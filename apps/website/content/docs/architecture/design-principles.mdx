@@ -1,146 +1,108 @@
 ---
 title: Design Principles
-description: The philosophy behind NextRush's architecture — minimal core, explicit composition, and zero runtime dependencies.
+description: "The engineering commitments behind NextRush: minimal core, explicit composition, and zero external runtime dependencies."
 keywords: [architecture, design, nextrush, principles]
 ---
 
 <DocHero eyebrow="Three commitments">
 
-NextRush's design decisions trace back to three commitments stated in the project's own
-[README](https://github.com/0xTanzim/nextRush/blob/main/README.md) and enforced as hard rules in
-its engineering standards: a minimal core, explicit behavior over hidden magic, and zero external
-runtime dependencies. This page explains what each commitment means in practice and where the
-codebase holds the line — or doesn't.
+NextRush's design decisions trace back to three commitments in the project [README](https://github.com/0xTanzim/nextRush/blob/main/README.md) and engineering standards: a minimal core, explicit behavior over hidden magic, and zero external runtime dependencies.
 
-<div className="not-prose mt-5 grid gap-2.5 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--brand-link)]">Minimal core</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Every capability that isn't Application + middleware composition lives in its own package.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Explicit over implicit</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">No automatic chaining based on return values or thrown sentinels.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Zero runtime dependencies</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Core, router, di, errors, types, adapters, and middleware carry no external runtime dependencies.</p>
-  </div>
+This page explains what each commitment means in practice and marks where the codebase currently sits relative to its targets.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Minimal core</DocHeroPill>
+  <DocHeroPill>Explicit over implicit</DocHeroPill>
+  <DocHeroPill>Zero runtime deps</DocHeroPill>
+  <DocHeroPill>Composition first</DocHeroPill>
 </div>
 
 </DocHero>
 
+<ConceptCards cols={3}>
+  <ConceptCard title="Minimal core" tone="fn" badge="Target">
+    Every capability outside Application and middleware composition lives in its own package.
+  </ConceptCard>
+  <ConceptCard title="Explicit over implicit" tone="info" badge="Rule">
+    Middleware calls `ctx.next()` explicitly. No automatic chaining from return values or thrown sentinels.
+  </ConceptCard>
+  <ConceptCard title="Zero runtime deps" tone="ok" badge="Verified">
+    Core, router, DI, errors, types, adapters, and middleware carry no external runtime dependencies.
+  </ConceptCard>
+</ConceptCards>
+
 ## Minimal core
 
-**@nextrush/core** targets **1,500 lines of code** as a hard ceiling (see [Package
-Hierarchy](/docs/architecture/package-hierarchy)). The README states the whole framework goal as
-"Under 3,000 lines of code" for the core. This is a deliberate constraint, not an accident: every
-capability that isn't Application + middleware composition lives in its own package — routing
-is **@nextrush/router**, dependency injection is **@nextrush/di**, HTTP errors are **@nextrush/errors**.
+`@nextrush/core` targets **1,500 lines of code** as a hard ceiling (see [Package Hierarchy](/docs/architecture/package-hierarchy)). The README states the whole framework goal as "Under 3,000 lines of code" for the core. Every capability outside `Application` and middleware composition stays in a separate package: routing is `@nextrush/router`, dependency injection is `@nextrush/di`, and HTTP errors are `@nextrush/errors`.
 
-The practical effect is that `createApp()` returns something you can read end-to-end in one
-sitting. There is no framework-wide singleton, no implicit global router, no hidden plugin
-registry inside core — those are composed in by the packages you choose to install.
+There is no framework-wide singleton, no implicit global router, and no hidden plugin registry inside core. Applications compose the packages they install.
 
-<Callout type="warn" title="Targets vs. today's source">
-  Measured with `wc -l` over `packages/core/src` (tests excluded), the package is **7,751 lines**
-  today — **4,758** of them the AX introspection layer (`src/ax/`, plus `ax.ts` and
-  `ax-ledger.ts`), leaving **2,993 lines** of non-AX source. Both figures exceed the 1,500-line
-  ceiling, and the total also exceeds the README's 3,000-line goal. Read the numbers above as
-  targets the package is measured against, not as a description of today's source.
-</Callout>
+<CheckListCard tone="warn" pill="Targets vs. today's source">
+  <CheckItem tone="warn" icon="alert">Measured with `wc -l` over `packages/core/src` (tests excluded), the package is **7,751 lines** today: **4,758** lines in the AX introspection layer (`src/ax/`, `ax.ts`, and `ax-ledger.ts`), leaving **2,993 lines** of non-AX source. Both figures exceed the 1,500-line ceiling, and the total exceeds the README's 3,000-line goal. Read the ceiling as a target the package is measured against, not today's line count.</CheckItem>
+</CheckListCard>
 
 ## Explicit over implicit
 
-Two places this shows up directly in the API surface:
+Two places show this directly in the API:
 
-- **Middleware controls its own flow.** NextRush middleware calls `ctx.next()` (or accepts
-  `(ctx, next)`) explicitly — there is no automatic chaining based on return values or thrown
-  sentinels. `compose()` in `@nextrush/core` is an index-based dispatcher with no hidden control
-  flow (see
-  [Middleware Flow](/docs/architecture/middleware-internals)); nothing about the pipeline is
-  inferred from the middleware's return type.
-- **Composition over convention-based discovery, by default.** `createRouter()` and `app.route()`
-  are explicit calls — a router isn't auto-mounted by file location unless you opt into
-  `registerControllers`'s filesystem discovery mode, which is itself an explicit call, not
-  something that runs implicitly on createApp().
+- **Middleware controls its own flow.** NextRush middleware calls `ctx.next()` (or accepts `(ctx, next)`) explicitly. `compose()` in `@nextrush/core` is an index-based dispatcher with no hidden control flow inferred from return types (see [Middleware Flow](/docs/architecture/middleware-internals)).
+- **Composition over convention-based discovery.** `createRouter()` and `app.route()` are explicit calls. A router is never auto-mounted by file location unless you opt into `registerControllers`'s filesystem discovery mode.
 
-The dependency injection layer follows the same rule at a smaller scale: `@Service()` defaults to
-singleton scope, but every other scope (`transient`, `request`) is an explicit option, not an
-inferred behavior based on how a class is used (see [DI Internals](/docs/architecture/di-internals)).
+Dependency injection follows the same rule: `@Service()` defaults to singleton scope, while `transient` and `request` are explicit options rather than inferred behaviors (see [DI Internals](/docs/architecture/di-internals)).
 
 ## Zero runtime dependencies
 
-Per the repository's `global-rules.instructions.md`, core, router, di, errors, types, adapters, and
-middleware packages carry **no external runtime dependencies**.
-
-`@nextrush/di` uses zero-reflection WeakMap metadata and `static readonly inject` arrays.
-It does so instead of `reflect-metadata` or `tsyringe`.
+Per the repository's `global-rules.instructions.md`, core, router, di, errors, types, adapters, and middleware packages carry **no external runtime dependencies**. `@nextrush/di` uses zero-reflection WeakMap metadata and `static readonly inject` arrays instead of `reflect-metadata` or `tsyringe`.
 
 Across the shipped packages, the only external runtime dependencies are:
 
-- `@clack/prompts` (interactive CLI prompts, scoped to the `create-nextrush` scaffolder only).
+- `@clack/prompts` (interactive CLI prompts, scoped to `create-nextrush`).
 - `@nextrush/log` (consumed by `@nextrush/logger`).
-- `@swc/core` (scoped to the `@nextrush/dev` development server only).
+- `@swc/core` (scoped to `@nextrush/dev`).
 
-The [generated dependency graph](/docs/architecture/package-hierarchy#dependency-graph-generated-from-source)
-confirms this directly by scanning every `packages/*/package.json`.
-
-Host-provided peer dependencies sit outside this claim — one required, the rest opt-in:
+Host-provided peer dependencies sit outside this claim (one required, the rest opt-in):
 
 - `ws` for `@nextrush/websocket` (required).
-- One template engine — ejs, eta, handlebars, nunjucks, or pug — for **@nextrush/template**.
+- One template engine (`ejs`, `eta`, `handlebars`, `nunjucks`, or `pug`) for `@nextrush/template`.
 - `next` for `@nextrush/adapter-nextjs`.
 - `typescript` for `@nextrush/di`.
 - `@opentelemetry/api` for `@nextrush/otel`.
 
-<Callout type="info" title="Why this constraint exists">
-  A zero-dependency core means the framework's attack surface, cold-start time, and version-drift
-  risk are bounded by NextRush's own code, not by a transitive dependency tree the maintainers
-  don't control. The tradeoff is that anything a dependency would normally provide — a JSON
-  schema validator, a template engine — has to be either vendored (if under ~50 lines) or shipped
-  as an opt-in package the application explicitly installs.
-</Callout>
+<TradeoffGrid>
+  <TradeoffCard kind="benefits" label="Why zero runtime dependencies">
+    Attack surface, cold-start time, and version-drift risk stay bounded by NextRush's own code instead of transitive dependency trees.
+  </TradeoffCard>
+  <TradeoffCard kind="costs" label="What this costs">
+    Anything a dependency would normally supply (a validator or template engine) must be vendored if under ~50 lines or shipped as an opt-in package the app installs.
+  </TradeoffCard>
+</TradeoffGrid>
 
 ## Composition over inheritance
 
-The class runtime (`@nextrush/class`) reads like decorators and DI, which can look
-inheritance-heavy from the outside. In practice, the object model is composition throughout:
+The class runtime (`@nextrush/class`) uses decorators and DI, yet the object model stays flat composition:
 
-- A **@Controller** doesn't extend a base controller class.
-- A **@Service** doesn't extend a base service class.
-- **@Module** composes other modules via `imports` rather than a subclassing hierarchy.
+- A `@Controller` does not extend a base controller class.
+- A `@Service` does not extend a base service class.
+- `@Module` composes other modules via `imports` instead of subclassing.
 
-registerControllers and registerModule walk a graph of plain classes wired
-together by DI, not an inheritance tree.
+`registerControllers` and `registerModule` walk a graph of plain classes wired by DI, not an inheritance tree.
 
-## Where the constraints were catching up to the code (now closed)
+## Closed terminology gaps
 
-Design principles are only useful if they're checked against what actually ships. Two gaps were
-tracked here rather than glossed over, and both are now fixed:
+Two earlier inconsistencies between code and documentation have been resolved:
 
-- **The router's internal file was named `radix-tree.ts`.** The router's own doc comments were
-  already explicit that the data structure is a **segment trie**, not a compressed radix tree
-  (see [Router Internals](/docs/architecture/router-internals) for the distinction), but the
-  implementation file and its `RadixNode` type predated that terminology correction. Both have
-  since been renamed — `radix-tree.ts` → `segment-trie.ts`, `RadixNode` → `TrieNode` — closing
-  the naming debt (verified against source: `packages/router/src/segment-trie.ts` exports
-  `TrieNode`).
-- **`CONTRIBUTING.md` at the repo root said "Radix tree routing"** and listed a package
-  hierarchy (`decorators → controllers → adapters`) that predated the `@nextrush/class`
-  consolidation. `CONTRIBUTING.md` has since been corrected to the current hierarchy and
-  terminology; [Contributing](/docs/community/contributing) documents the verified hierarchy.
-
-Both were small, tracked inconsistencies rather than architectural drift — the design principles
-above hold at the level that matters (dependency direction, package boundaries, zero-dep audit),
-and "explicit over implicit" applies to documentation honesty too.
+<CheckListCard tone="ok" pill="Resolved">
+  <CheckItem>The router's internal file was renamed from `radix-tree.ts` to `segment-trie.ts`, and `RadixNode` was renamed to `TrieNode`, matching the actual segment-trie implementation (`packages/router/src/segment-trie.ts`).</CheckItem>
+  <CheckItem>`CONTRIBUTING.md` at the repo root was updated from the pre-consolidation `decorators -> controllers -> adapters` diagram to the current `@nextrush/class` hierarchy and segment-trie terminology.</CheckItem>
+</CheckListCard>
 
 ## Next steps
 
 <Cards>
   <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
-    See the dependency direction these principles produce, generated from real package.json files.
+    See the dependency direction these principles produce, generated from real `package.json` files.
   </Card>
   <Card title="Middleware Flow" href="/docs/architecture/middleware-internals">
-    How the "explicit ctx.next()" principle is implemented in compose().
+    How the explicit `ctx.next()` principle is implemented in `compose()`.
   </Card>
 </Cards>

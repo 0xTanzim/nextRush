@@ -7,21 +7,27 @@ keywords: [community, nextrush, roadmap]
 <DocHero eyebrow="Where the framework is headed">
 
 NextRush development tracks what has shipped, what is actively being built, and what comes
-next. Each item below reflects the actual state of the codebase — verified against source, not
+next. Each item below reflects the actual state of the codebase, verified against source, not
 aspirational marketing copy.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Core foundation</DocHeroPill>
+  <DocHeroPill>Multi-runtime adapters</DocHeroPill>
+  <DocHeroPill>Middleware &amp; extensions</DocHeroPill>
+  <DocHeroPill>Verified status</DocHeroPill>
+</div>
 
 </DocHero>
 
-<Callout type="info">
-  Priorities may shift based on community feedback. Items without code or an RFC are considered
-  aspirational.
-</Callout>
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Priorities may shift based on community feedback. Items without code or an RFC are considered aspirational.</p>
+</div>
 
 ---
 
 ## Current status
 
-**Package versions**: mixed — the fixed core group is at **`4.4.0`**, and every other package
+**Package versions**: mixed. The fixed core group is at **`4.4.0`**, and every other package
 versions independently on its own semver line. See the
 [Compatibility Matrix](/docs/help/compatibility-matrix) for the full, regularly re-derived
 table.
@@ -56,10 +62,10 @@ when applicable, per [Semantic Versioning](https://semver.org/).
 
   <ul className="mt-3 grid list-none gap-2 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Dependency injection container (`@nextrush/di`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Consolidated class runtime — `@Controller`, `@Get`, `@Body`, `@UseGuard`, modules, interceptors, exception filters, lifecycle hooks (`@nextrush/class`; the former `@nextrush/decorators` and `@nextrush/controllers` packages have since been removed after serving briefly as deprecated compatibility shims)<span className="sr-only"> (completed)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Consolidated class runtime: `@Controller`, `@Get`, `@Body`, `@UseGuard`, modules, interceptors, exception filters, lifecycle hooks (`@nextrush/class`; the former `@nextrush/decorators` and `@nextrush/controllers` packages have since been removed after serving briefly as deprecated compatibility shims)<span className="sr-only"> (completed)</span></span></li>
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Dev tools CLI with hot reload and SWC-based production builds (`@nextrush/dev`)<span className="sr-only"> (completed)</span></span></li>
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Meta package re-exporting core essentials (`nextrush`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Interactive project scaffolder — `pnpm create nextrush` (`create-nextrush`)<span className="sr-only"> (completed)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Interactive project scaffolder: `pnpm create nextrush` (`create-nextrush`)<span className="sr-only"> (completed)</span></span></li>
   </ul>
 
 </div>
@@ -93,15 +99,15 @@ when applicable, per [Semantic Versioning](https://semver.org/).
 
 <div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
 
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Completed — Next.js in beta</span>
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Completed (Next.js in beta)</span>
 
   <ul className="mt-3 grid list-none gap-2 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Node.js adapter (`@nextrush/adapter-node`)<span className="sr-only"> (completed)</span></span></li>
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Bun adapter (`@nextrush/adapter-bun`)<span className="sr-only"> (completed)</span></span></li>
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Deno adapter (`@nextrush/adapter-deno`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Edge adapter — Cloudflare Workers, Vercel Edge, Netlify Edge (`@nextrush/adapter-edge`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Serverless adapter — AWS Lambda, Google Cloud Functions, Azure Functions (`@nextrush/adapter-serverless`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--text-secondary)]">☐</span><span>Next.js adapter — mount a NextRush app in a Next.js App Router route handler (`@nextrush/adapter-nextjs`, beta)<span className="sr-only"> (pending)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Edge adapter: Cloudflare Workers, Vercel Edge, Netlify Edge (`@nextrush/adapter-edge`)<span className="sr-only"> (completed)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Serverless adapter: AWS Lambda, Google Cloud Functions, Azure Functions (`@nextrush/adapter-serverless`)<span className="sr-only"> (completed)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--text-secondary)]">☐</span><span>Next.js adapter: mount a NextRush app in a Next.js App Router route handler (`@nextrush/adapter-nextjs`, beta)<span className="sr-only"> (pending)</span></span></li>
   </ul>
 
 </div>
@@ -114,7 +120,7 @@ when applicable, per [Semantic Versioning](https://semver.org/).
 
   <ul className="mt-3 grid list-none gap-2 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--status-success-text)]">☑</span><span>Benchmarking suite comparing Express, Fastify, Hono, Koa, and a raw Node.js baseline across 13 scenarios, with mechanically-validated fairness (`pnpm --filter nextrush-benchmark bench:validate`)<span className="sr-only"> (completed)</span></span></li>
-    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--text-secondary)]">☐</span><span>Published, reproducible benchmark results on a clean, CPU-pinned environment — prior figures were withdrawn pending re-measurement (see [Performance](/docs/production/performance-tuning))<span className="sr-only"> (pending)</span></span></li>
+    <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--text-secondary)]">☐</span><span>Published, reproducible benchmark results on a clean, CPU-pinned environment. Prior figures were withdrawn pending re-measurement (see [Performance](/docs/production/performance-tuning))<span className="sr-only"> (pending)</span></span></li>
     <li className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2"><span aria-hidden="true" className="text-[var(--text-secondary)]">☐</span><span>Memory profiling and optimization pass<span className="sr-only"> (pending)</span></span></li>
   </ul>
 
@@ -166,12 +172,12 @@ Items with no implementation yet. Some are tracked in RFCs; others are aspiratio
 
 ## Framework goals
 
-1. **Performance** — keep the benchmark harness honest and reproducible; document methodology
+1. **Performance**: keep the benchmark harness honest and reproducible; document methodology
    when it changes (see [Performance](/docs/production/performance-tuning)).
-2. **Bundle size** — keep the core under 200KB memory footprint.
-3. **Type safety** — full TypeScript strict mode, zero `any`.
-4. **Dual paradigm** — functional routes and decorator-based controllers, usable together.
-5. **Zero external runtime dependencies** — both the functional core and `@nextrush/di` /
+2. **Bundle size**: keep the core under 200KB memory footprint.
+3. **Type safety**: full TypeScript strict mode, zero `any`.
+4. **Dual paradigm**: functional routes and decorator-based controllers, usable together.
+5. **Zero external runtime dependencies**: both the functional core and `@nextrush/di` /
    `@nextrush/class` run with zero third-party runtime dependencies.
 
 ### Non-goals
@@ -186,11 +192,11 @@ Items with no implementation yet. Some are tracked in RFCs; others are aspiratio
 
 - **Vote** on existing issues to signal priority.
 - **Open a discussion** to propose new ideas.
-- **Contribute** by picking up an unassigned item — see [Contributing](/docs/community/contributing).
+- **Contribute** by picking up an unassigned item. See [Contributing](/docs/community/contributing).
 
 [Open a feature request](https://github.com/0xTanzim/nextRush/issues/new?template=feature_request.md)
 
 ## See also
 
-- [Changelog](/docs/community/changelog) — release history.
-- [Compatibility Matrix](/docs/help/compatibility-matrix) — current package versions.
+- [Changelog](/docs/community/changelog): release history.
+- [Compatibility Matrix](/docs/help/compatibility-matrix): current package versions.

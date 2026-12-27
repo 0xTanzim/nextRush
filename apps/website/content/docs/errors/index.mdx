@@ -15,6 +15,13 @@ lifecycle: stable
 
 Every NextRush error code is listed here from `packages/errors/src/catalog.ts`. Responses carry the `code` field inside the `nextrush.error.v1` envelope; branch on `code`, not on `message`.
 
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+  <DocHeroPill>Stable error codes</DocHeroPill>
+  <DocHeroPill>Dev &amp; prod envelopes</DocHeroPill>
+  <DocHeroPill>JSON catalog</DocHeroPill>
+</div>
+
 </DocHero>
 
 Looking for how error propagation and redaction work? Read [Error handling](/docs/concepts/errors) in Learn. For agents and tooling, fetch the machine-readable catalog at [`/errors.json`](/errors.json).

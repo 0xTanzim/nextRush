@@ -1,118 +1,92 @@
 ---
 title: RFCs & ADRs
-description: The design-decision record behind NextRush — 59 RFC files, grouped and numbered under docs/RFC/, and 43 ADRs under docs/adr/; this page tables RFCs 001–015 and 032 and ADR-0001–0007, with the linked indexes as the complete catalogues.
+description: "The design-decision record behind NextRush: 59 RFC files under docs/RFC/ and 43 ADRs under docs/adr/."
 keywords: [adrs, architecture, nextrush, rfcs]
 ---
 
-<DocHero eyebrow="59 RFCs, 43 ADRs — the decision record">
+<DocHero eyebrow="59 RFCs, 43 ADRs">
 
-RFCs were previously flat files named RFC-NEXTRUSH-&lt;TOPIC&gt;.md with no numbering. They are now
-numbered globally in authorship order — up to `058`. They are grouped into ten topic subfolders
-under docs/RFC/: release-process, request-data, class-runtime, runtime-adapters, dev-tooling,
-documentation, ecosystem-interop, framework-composition, repo-tooling, and scaffolding. 59 RFC
-files live there today. See
-[`docs/RFC/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/INDEX.md) for the
-full index and grouping rationale, and
-[`docs/adr/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/INDEX.md) for the 43 ADRs.
+RFCs are numbered globally in authorship order (up to `058`) and grouped into ten topic subfolders under `docs/RFC/`: `release-process`, `request-data`, `class-runtime`, `runtime-adapters`, `dev-tooling`, `documentation`, `ecosystem-interop`, `framework-composition`, `repo-tooling`, and `scaffolding`.
+
+See [`docs/RFC/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/INDEX.md) for all 59 RFC files and [`docs/adr/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/INDEX.md) for all 43 ADRs.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>59 RFC files</DocHeroPill>
+  <DocHeroPill>43 ADRs</DocHeroPill>
+  <DocHeroPill>10 topic folders</DocHeroPill>
+  <DocHeroPill>Linked decision pairs</DocHeroPill>
+</div>
 
 </DocHero>
 
-## RFCs (grouped by topic, numbered globally in authorship order)
-
-The tables below list RFCs 001–015 plus 032; the complete catalogue of 59 RFC files is
-[`docs/RFC/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/INDEX.md).
+## RFCs (001 through 015 and 032)
 
 ### `release-process/`
 
-<div className="rfcs-tables">
-
 | RFC | Status | Date | Scope |
 | --- | --- | --- | --- |
-| [`001-hybrid-versioning`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/release-process/001-hybrid-versioning.md) | Implemented | 2026-04-09 | Changesets fixed/independent versioning strategy — see [Versioning](/docs/architecture/versioning) |
-
-</div>
+| [`001-hybrid-versioning`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/release-process/001-hybrid-versioning.md) | Implemented | 2026-04-09 | Changesets fixed/independent versioning strategy (see [Versioning](/docs/architecture/versioning)) |
 
 ### `request-data/`
 
-<div className="rfcs-tables">
-
 | RFC | Status | Date | Scope |
 | --- | --- | --- | --- |
-| [`002-route-metadata`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/002-route-metadata.md) | Approved, shipped | 2026-07-06 | `endpoint()` inline metadata + `@nextrush/openapi` |
-| [`003-stream`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/003-stream.md) | Shipped | 2026-07-06 | `@nextrush/stream`'s writer-callback design |
-| [`004-validation`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/004-validation.md) | Shipped | 2026-07-06 | `@nextrush/validation`'s Standard Schema design |
-
-</div>
+| [`002-route-metadata`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/002-route-metadata.md) | Approved, shipped | 2026-07-06 | `endpoint()` inline metadata and `@nextrush/openapi` |
+| [`003-stream`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/003-stream.md) | Shipped | 2026-07-06 | `@nextrush/stream` writer-callback design |
+| [`004-validation`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/004-validation.md) | Shipped | 2026-07-06 | `@nextrush/validation` Standard Schema design |
 
 ### `class-runtime/`
 
-<div className="rfcs-tables">
-
 | RFC | Status | Date | Scope |
 | --- | --- | --- | --- |
-| [`005-plugin-system`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/005-plugin-system.md) | Shipped — see ADR-0002 | 2026-07-07 | The Extension/Composition-First model |
+| [`005-plugin-system`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/005-plugin-system.md) | Shipped (see ADR-0002) | 2026-07-07 | Extension/composition-first model |
 | [`006-di-container-ownership`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/006-di-container-ownership.md) | Shipped (Option A) | 2026-07-08 | Per-app DI container isolation (opt-in) |
-| [`007-class-consolidation`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/007-class-consolidation.md) | Shipped — see ADR-0003, ADR-0004 | 2026-07-08 | Merges `@nextrush/decorators` + `@nextrush/controllers` into `@nextrush/class` |
+| [`007-class-consolidation`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/007-class-consolidation.md) | Shipped (see ADR-0003, ADR-0004) | 2026-07-08 | Merges `@nextrush/decorators` and `@nextrush/controllers` into `@nextrush/class` |
 | [`008-request-scope`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/008-request-scope.md) | Shipped | 2026-07-08 | Per-request DI scope and bubbling |
 | [`009-lifecycle-hooks`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/009-lifecycle-hooks.md) | Shipped | 2026-07-08 | `OnInit`/`OnShutdown` duck-typed lifecycle hooks |
 | [`010-interceptors`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/010-interceptors.md) | Shipped | 2026-07-08 | `@UseInterceptor` cross-cutting interceptors |
 | [`011-exception-filters`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/011-exception-filters.md) | Shipped | 2026-07-08 | `@Catch`/`@UseFilter` exception filters |
-| [`012-modules`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/012-modules.md) | Shipped | 2026-07-08 | `@Module` + `registerModule` |
-| [`032-session-position`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/032-session-position.md) | Draft — documentation-only, no code | 2026-07-27 | Records the `@nextrush/session` position — see `docs/engineering/session-position.md` |
-
-</div>
+| [`012-modules`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/012-modules.md) | Shipped | 2026-07-08 | `@Module` and `registerModule` |
+| [`032-session-position`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/032-session-position.md) | Draft (docs only) | 2026-07-27 | Records the `@nextrush/session` position (`docs/engineering/session-position.md`) |
 
 ### `runtime-adapters/`
 
-<div className="rfcs-tables">
-
 | RFC | Status | Date | Scope |
 | --- | --- | --- | --- |
-| [`013-adapter-contract`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/013-adapter-contract.md) | Shipped — see ADR-0007 | 2026-07-15 | Enforced `ServerAdapter`/`FetchAdapter`/`AdapterContextFactory` contract |
-| [`014-adapter-serverless`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/014-adapter-serverless.md) | Shipped — see ADR-0007 | 2026-07-15 | `@nextrush/adapter-serverless` (Lambda/GCF/Azure event mappers) |
-| [`015-router-radix`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) | **Proposed — deferred**, not built | 2026-07-17 | A future, opt-in `@nextrush/router-radix` package — design specified, build gated on a confirmed driver |
+| [`013-adapter-contract`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/013-adapter-contract.md) | Shipped (see ADR-0007) | 2026-07-15 | Enforced `ServerAdapter`/`FetchAdapter`/`AdapterContextFactory` contract |
+| [`014-adapter-serverless`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/014-adapter-serverless.md) | Shipped (see ADR-0007) | 2026-07-15 | `@nextrush/adapter-serverless` (Lambda, GCF, Azure event mappers) |
+| [`015-router-radix`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) | Proposed (deferred) | 2026-07-17 | Opt-in `@nextrush/router-radix` design, gated on a confirmed driver |
 
-</div>
+<CheckListCard tone="info" pill="Status note">
+  <CheckItem tone="info">`005-plugin-system` still reads "Draft / ready for approval" in its file header, while `docs/adr/framework-composition/ADR-0002-extension-model.md` records it as "Accepted · Shipped."</CheckItem>
+</CheckListCard>
 
-`RFC 005 (plugin-system)`'s own status line still reads "Draft / ready for approval" from its last
-revision, even though `docs/adr/framework-composition/ADR-0002-extension-model.md` records the decision as "Accepted ·
-Shipped." That mismatch is real and minor — noted here rather than silently resolved.
-
-## ADRs (all in `docs/adr/`)
+## ADRs (0001 through 0007)
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [ADR-0001](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0001-decorator-dialect.md) | Support both TC39 Stage 3 and legacy decorators, without `reflect-metadata` | Accepted |
-| [ADR-0002](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0002-extension-model.md) | Extension Model (`Plugin` → `Extension`) | Accepted · Shipped |
-| [ADR-0003](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0003-class-consolidation.md) | Class Runtime Consolidation (`@nextrush/class`) | Accepted · Shipped |
-| [ADR-0004](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0004-application-graph-reflection-boundary.md) | Immutable Application Graph & single reflection boundary | Accepted · Shipped |
-| [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted |
+| [ADR-0001](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0001-decorator-dialect.md) | Support both TC39 Stage 3 and legacy decorators without `reflect-metadata` | Accepted |
+| [ADR-0002](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0002-extension-model.md) | Extension model (`Plugin` to `Extension`) | Accepted, shipped |
+| [ADR-0003](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0003-class-consolidation.md) | Class runtime consolidation (`@nextrush/class`) | Accepted, shipped |
+| [ADR-0004](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0004-application-graph-reflection-boundary.md) | Immutable application graph and single reflection boundary | Accepted, shipped |
+| [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public API, and shim deprecation | Accepted |
 | [ADR-0006](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/release-process/ADR-0006-deferred-1x-features.md) | Features deferred to 1.x (not 1.0 blockers) | Accepted |
-| [ADR-0007](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0007-serverless-adapter-and-enforced-contract.md) | Enforced adapter contract & serverless execution/event-format separation | Accepted |
+| [ADR-0007](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0007-serverless-adapter-and-enforced-contract.md) | Enforced adapter contract and serverless event-format separation | Accepted |
 
-Each ADR cross-references the RFC(s) it governs (e.g. ADR-0002 cites `005-plugin-system`,
-ADR-0007 cites `013-adapter-contract` + `014-adapter-serverless`) — the two document types are a
-linked pair, not independent artifacts. The table lists ADR-0001–0007;
-[`docs/adr/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/INDEX.md) catalogues
-all 43 ADRs.
+Each ADR cross-references the RFCs it governs (for example, ADR-0002 cites `005-plugin-system`, ADR-0007 cites `013-adapter-contract` and `014-adapter-serverless`). See [`docs/adr/INDEX.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/INDEX.md) for all 43 ADRs.
 
 ## Supporting documents
 
-`docs/audits/03-gap-checklist.md` is the production-readiness gap checklist referenced by several
-RFCs and ADRs. `docs/guides/` holds the framework-composition and extension-model migration
-guides; RFC-007 (`007-class-consolidation`) records a migration guide among its shipped Phase 3
-deliverables for the decorators/controllers → class consolidation.
-
-## Where to read the real documents
+`docs/audits/03-gap-checklist.md` tracks production-readiness gaps referenced by RFCs and ADRs. `docs/guides/` holds the framework-composition and extension-model migration guides.
 
 <Cards>
   <Card title="Class Consolidation RFC" href="https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/007-class-consolidation.md">
-    The RFC behind `@nextrush/class` — Shipped, Phase 3 landed.
+    The RFC behind `@nextrush/class`.
   </Card>
   <Card title="Stream RFC" href="https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/003-stream.md">
     Five revisions of design history for the writer-callback streaming API.
   </Card>
   <Card title="Extension Model ADR" href="https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0002-extension-model.md">
-    Why `Plugin` became `Extension` — Accepted and Shipped.
+    Why `Plugin` became `Extension`.
   </Card>
 </Cards>

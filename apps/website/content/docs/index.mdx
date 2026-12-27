@@ -1,14 +1,25 @@
 ---
 title: NextRush Documentation
-description: Visual-first, multi-runtime TypeScript backend framework — Bun-first, Node >= 24, Edge, Lambda, and Deno with strictly separated Functional and Class-Based tracks.
+description: "Visual-first, multi-runtime TypeScript backend framework: Bun-first, Node >= 24, Edge, Lambda, and Deno with strictly separated Functional and Class-Based tracks."
 keywords: [documentation, index, nextrush, bun, typescript]
 ---
 
+<DocHero eyebrow="One app.fetch across every runtime">
+
 NextRush is a **runtime-independent, Web-Standards-first TypeScript backend framework**. Core packages carry zero third-party runtime dependencies and zero `node:*` imports, so one `app.fetch` runs unchanged across **Bun (#1)**, **Node >= 24**, **Edge Workers**, **AWS Lambda**, and **Deno**.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first</DocHeroPill>
+  <DocHeroPill>Node &gt;= 24</DocHeroPill>
+  <DocHeroPill>Zero runtime deps</DocHeroPill>
+  <DocHeroPill>Functional &amp; Class tracks</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## Watch one request end to end
 
-Before reading a single paragraph of theory, step through how NextRush processes a real HTTP request — toggle **Simulate 401** or switch runtimes from Bun to Deno:
+Before reading a single paragraph of theory, step through how NextRush processes a real HTTP request. Toggle **Simulate 401** or switch runtimes from Bun to Deno:
 
 <RequestFlightVisualizer />
 
@@ -35,7 +46,7 @@ Before reading a single paragraph of theory, step through how NextRush processes
   </Card>
 </Cards>
 
-## Two pure tracks — never mixed
+## Two pure tracks, never mixed
 
 NextRush supports both **Functional** and **Class-Based** architectures without forcing them together on the same page:
 

@@ -1,15 +1,12 @@
 ---
 title: Capability Composition
-description: How middleware, registrars, Extensions, and adapters compose into one running NextRush application — and why the framework has four idioms instead of a single plugin interface.
+description: How middleware, registrars, Extensions, and adapters compose into one NextRush application instead of a single plugin interface.
 keywords: [architecture, capability, composition, nextrush]
 ---
 
-<DocHero eyebrow="No Plugin interface — four idioms">
+<DocHero eyebrow="No Plugin interface, four idioms">
 
-NextRush has no `Plugin` interface and no `app.plugin()`. Capability is added through four
-distinct idioms, each solving a different composition problem, and each verified against real
-source rather than a single unifying abstraction that would blur the differences between them:
-**middleware**, **registrar**, **Extension**, and **adapter**.
+NextRush has no `Plugin` interface and no `app.plugin()`. It separates extensibility into four distinct idioms so simple functions never carry lifecycle boilerplate: **middleware**, **registrar**, **Extension**, and **adapter**.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
   <DocHeroPill>Middleware</DocHeroPill>
@@ -22,68 +19,26 @@ source rather than a single unifying abstraction that would blur the differences
 
 ## The four idioms
 
-<div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Middleware</p>
-    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~99%</p>
-    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>app.use(mw)</code>. Runs per request, in registration order. Examples: <code>cors()</code>, <code>helmet()</code>, <code>json()</code>.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Registrar</p>
-    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~0.9%</p>
-    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: called directly, once. Runs at call time (synchronous or one <code>await</code>). Example: <code>registerControllers(app, […])</code>.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Extension</p>
-    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~0.1%</p>
-    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>app.extend(ext)</code>. Runs <code>setup()</code> once at <code>app.ready()</code>; <code>destroy()</code> once at <code>app.close()</code>. Examples: <code>createWebSocketExtension()</code>, <code>events()</code>.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Adapter</p>
-    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): one per runtime</p>
-    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>serve(app)</code>, <code>createHandler(app)</code>, <code>createFetchHandler(app)</code>, <code>createServerlessAdapter(app)</code>, or <code>handle(app)</code> (Next.js). Owns (or hands back) the actual request/response cycle. Examples: <code>@nextrush/adapter-node</code>, <code>-bun</code>, <code>-deno</code>, <code>-edge</code>, <code>-serverless</code>, <code>-nextjs</code>.</p>
-  </div>
-</div>
+<ConceptCards cols={2}>
+  <ConceptCard title="Middleware" tone="ok" badge="~99% of cases" code="app.use(mw)">
+    Runs per request in registration order. Examples: `cors()`, `helmet()`, `json()`. Answers: what runs on every request, and in what order?
+  </ConceptCard>
+  <ConceptCard title="Registrar" tone="info" badge="~0.9% of cases" code="registerControllers()">
+    Plain function called once at startup, synchronous or one `await`, with no teardown. Answers: what runs once to wire routes or modules?
+  </ConceptCard>
+  <ConceptCard title="Extension" tone="fn" badge="~0.1% of cases" code="app.extend(ext)">
+    Runs `setup()` once at `app.ready()` and `destroy()` once at `app.close()`. Examples: `createWebSocketExtension()`, `events()`. Answers: what holds app-lifetime state?
+  </ConceptCard>
+  <ConceptCard title="Adapter" tone="bun" badge="One per runtime" code="serve(app)">
+    Owns or returns the HTTP request/response loop. Examples: `@nextrush/adapter-bun`, `-node`, `-edge`, `-serverless`, `-deno`, `-nextjs`.
+  </ConceptCard>
+</ConceptCards>
 
-Reach for middleware first — it covers nearly everything: logging, parsing, security headers,
-static files, streaming, template rendering. Only fall back to a registrar or an Extension when
-middleware genuinely can't express what you need — see the decision criteria below, which mirror
-[Extensions](/docs/concepts/extensions)'s consumer-facing framing but ground it in real package
-source rather than restating the taxonomy in the abstract.
+Collapsing these four into one `Plugin.setup()` would force every middleware author to wrap a plain function in a lifecycle object, and force every registrar to carry an unused `destroy()` method.
 
-## Why four idioms instead of one
+## One package can use two idioms
 
-Each idiom answers a different structural question a single `Plugin` interface would conflate:
-
-<div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Middleware</h3>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what runs on every request, in what order?"</em> — a <code>Middleware</code> is <code>(ctx, next) =&gt; Promise&lt;void&gt;</code> (or the modern <code>ctx.next()</code> form); composing two middlewares is composing two functions. No lifecycle, no state beyond <code>ctx</code>.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Registrar</h3>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what needs to run once, at startup, to wire something up?"</em> — a plain function, not a class implementing an interface. <code>registerControllers(app, controllers, options)</code> (<code>packages/class/src/module-bootstrap.ts</code>) is the canonical example: it registers each controller's routes on <code>app.router</code> and returns — no <code>setup</code>/<code>destroy</code> pair, because controller registration has no ongoing lifecycle to manage after routes exist.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Extension</h3>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what needs to exist for the app's whole lifetime, boot asynchronously, and clean up on shutdown?"</em> — the one idiom with a real lifecycle contract (see <a href="/docs/architecture/contracts">Contracts</a>).</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <h3 className="text-base font-semibold text-[var(--text-primary)]">Adapter</h3>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"how does a Web-standard-shaped <code>Application</code> become a real running server (or fetch handler) on this specific runtime?"</em> — the one idiom that touches the actual network layer, and the one place runtime identity is allowed to matter at all.</p>
-  </div>
-</div>
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-base font-semibold text-[var(--text-primary)]">Collapsing these into one <code>Plugin.setup()</code> would force every middleware author to write a lifecycle object for something that's actually a plain function, and would force every registrar to accept a <code>destroy()</code> it will never use.</p>
-</div>
-
-## A concrete example: `@nextrush/websocket` uses two idioms in one package
-
-`packages/extensions/websocket/src/index.ts` demonstrates why "idiom" is a per-registration
-choice, not a per-package one. `createWebSocketExtension()` returns a real `Extension`:
-
-Consumer-side excerpt — imports adapted from `packages/extensions/websocket/src/index.ts`:
+`packages/extensions/websocket/src/index.ts` shows that idiom is a per-registration choice, not a per-package label. `createWebSocketExtension()` returns a real `Extension`:
 
 ```typescript
 import type { Extension, ExtensionContext } from '@nextrush/types';
@@ -105,18 +60,15 @@ export function createWebSocketExtension(
 }
 ```
 
-Registered with `app.extend(createWebSocketExtension())` — because a `WebSocketServer` is
-exactly the case an Extension exists for: it must outlive any single request, needs to attach
-itself to the app as `app.wss`, and must close its sockets on shutdown.
-
-The same package's middleware for upgrading individual connections is ordinary per-request
-middleware, registered with `app.use()`. One package, two idioms, because it has two different
-composition problems.
+You register it with `app.extend(createWebSocketExtension())` because `WebSocketServer` outlives individual requests, attaches as `app.wss`, and must close sockets on shutdown. The same package's upgrade middleware runs per request via `app.use()`.
 
 ## How the four idioms compose into one request path
 
-```mermaid
-sequenceDiagram
+<DiagramFrame
+  title="Boot and request sequence across the four idioms"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
     participant Boot as createApp() / registrars
     participant Ext as app.extend() Extensions
     participant Ready as app.ready()
@@ -124,61 +76,57 @@ sequenceDiagram
     participant MW as Middleware stack
     participant Router as app-owned Router
 
-    Boot->>Boot: app.use(mw) — queued in call order
-    Boot->>Ext: app.extend(extension) — queued, NOT booted yet
-    Boot->>Boot: registerControllers(app, controllers, opts) — runs NOW, builds routes on app.router
+    Boot->>Boot: app.use(mw) queued in call order
+    Boot->>Ext: app.extend(extension) queued, not booted yet
+    Boot->>Boot: registerControllers() runs now, builds routes
     Adapter->>Ready: await app.ready()
-    Ready->>Ext: run every setup(ctx) in registration order
+    Ready->>Ext: run setup(ctx) in registration order
     Ext->>Ready: ctx.decorate(name, value)
-    Ready->>Router: mount app.router's routes() LAST
-    Adapter->>Adapter: start() — freeze config, begin listening / return fetch handler
-    Adapter->>MW: incoming request enters compose()'d middleware stack
-    MW->>Router: request reaches router-mounted middleware last
+    Ready->>Router: mount app.router routes() LAST
+    Adapter->>Adapter: start() freezes config, begins serving
+    Adapter->>MW: request enters compose() stack
+    MW->>Router: request reaches router last
     Router-->>MW: handler response
     MW-->>Adapter: response
-```
+  `}
+  axFallback={`Registrars like registerControllers() build routes synchronously at call time. app.use() queues middleware and app.extend() queues extensions. When the adapter awaits app.ready(), extensions run setup(ctx) in registration order and decorate the app, then the app-owned router mounts last. Once started, requests pass through the composed middleware stack before reaching the router.`}
+/>
 
-Sequence diagram — you can pan the diagram on narrow screens, where its labels may be too small to read; the three numbered guarantees below restate this ordering in text.
+Three ordering guarantees fall out of `Application` in `packages/core/src/application.ts` (whose `ready()` delegates to `runApplicationBoot` in `packages/core/src/application-boot.ts`):
 
-Three ordering guarantees fall out of this, all verified against `Application` in
-`packages/core/src/application.ts`, whose `ready()` delegates boot to `runApplicationBoot` in
-`packages/core/src/application-boot.ts`:
-
-1. **Registrars run synchronously at call time** — before `ready()` exists at all, from the
-   registrar's caller's point of view. `registerControllers()` has already built every route on
-   app.router once `registerControllers(…)` returns; it is synchronous, so there is no await.
-2. **Extensions boot at `ready()`, not at `extend()`.** `app.extend(x)` only queues; `x.setup()`
-   runs later, in registration order, when `ready()` is awaited — which every adapter's
-   `serve()`/`listen()` does for you before it starts accepting connections.
-   `app.wss` does not exist until `ready()` has resolved.
-3. **The router is mounted last**, after every Extension's `setup()` has pushed its own
-   middleware (if any). Route handlers therefore always run after Extension middleware,
-   regardless of whether `app.extend()` was called before or after `app.get()`/`app.route()`.
+<StepFlow cols={3} label="Composition ordering guarantees">
+  <StepFlowItem step="01" title="Registrars run now" tone="info">
+    `registerControllers()` runs synchronously and finishes building routes on `app.router` before `ready()` is called.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Extensions boot at ready()" tone="fn">
+    `app.extend(x)` only queues. `x.setup()` runs in registration order when `ready()` is awaited, so `app.wss` does not exist before `ready()`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Router mounts last" tone="ok">
+    Route handlers always run after Extension middleware, regardless of whether `app.extend()` ran before or after `app.get()` or `app.route()`.
+  </StepFlowItem>
+</StepFlow>
 
 ## Choosing an idiom for new capability
 
-<Callout type="info" title="Default to middleware">
-  If you're not sure, it's middleware. Reach for a registrar only when the work is genuinely
-  one-time setup with no ongoing app-lifetime state; reach for an Extension only when that state
-  must survive across requests and needs an explicit teardown. Never write an adapter unless
-  you're adding support for a new runtime.
-</Callout>
+<CheckListCard tone="info" pill="Default to middleware">
+  <CheckItem tone="info">If you are unsure, write middleware. Use a registrar only for one-time setup with no lasting app-lifetime state. Use an Extension only for state that survives across requests and needs teardown. Write an adapter only when adding a new runtime.</CheckItem>
+</CheckListCard>
 
-| Ask | If yes → |
+| Question | If yes, use |
 | --- | --- |
 | Does it run per request? | Middleware |
 | Is it one-time setup with no lasting state after it runs? | Registrar |
-| Does it hold state that must outlive a single request, need async boot, or need explicit cleanup? | Extension |
-| Are you connecting `Application` to a new runtime's request/response primitives? | Adapter |
+| Does it hold state across requests, need async boot, or need cleanup? | Extension |
+| Are you connecting `Application` to a new runtime's HTTP API? | Adapter |
 
 ## Related
 
 <Cards>
   <Card title="Contracts" href="/docs/architecture/contracts">
-    The exact `Extension` and `ServerAdapter`/`FetchAdapter` interfaces this page's idioms implement.
+    The `Extension`, `ServerAdapter`, and `FetchAdapter` interfaces these idioms implement.
   </Card>
   <Card title="Extensions (concepts)" href="/docs/concepts/extensions">
-    The consumer-facing guide — when to write your own Extension vs. reach for middleware.
+    Consumer guide for choosing between middleware, registrars, and Extensions.
   </Card>
   <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
     Where each idiom's defining types live in the dependency graph.

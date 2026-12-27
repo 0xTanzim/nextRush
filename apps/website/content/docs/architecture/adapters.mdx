@@ -1,45 +1,34 @@
 ---
 title: Adapter Contract
-description: What the cross-adapter conformance suite actually enforces — the driver interface, and the exact behaviors every adapter must match or explicitly diverge from.
+description: "What the cross-adapter conformance suite enforces: the driver interface, shared behaviors, and four documented divergences."
 keywords: [adapter, adapters, architecture, contract, nextrush]
 ---
 
 <DocHero eyebrow="Every adapter must behave identically">
 
-Every NextRush adapter (`@nextrush/adapter-node`, `-bun`, `-deno`, `-edge`, `-serverless`,
-`-nextjs`) implements the same `Application` handler contract. This page documents that contract
-as enforced by `packages/adapters/conformance/src` — a shared test suite that runs the **same
-assertions** against every adapter via `describe.each`, operationalizing the project rule "every
-adapter must behave identically."
+Every NextRush adapter (`@nextrush/adapter-bun`, `-node`, `-edge`, `-serverless`, `-deno`, `-nextjs`) implements the same `Application` handler contract. The shared suite in `packages/adapters/conformance/src` runs identical assertions against every driver via `describe.each`.
 
-Where behavior legitimately can't be identical, the suite encodes the difference as an explicit
-capability flag rather than skipping the case — that distinction (documented divergence vs. an
-actual bug) is the core design of this suite.
+Where platform runtimes cannot match identically, the suite encodes the difference as an explicit capability flag instead of skipping the test.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Node</DocHeroPill>
   <DocHeroPill>Bun</DocHeroPill>
-  <DocHeroPill>Deno</DocHeroPill>
+  <DocHeroPill>Node</DocHeroPill>
   <DocHeroPill>Edge</DocHeroPill>
-  <DocHeroPill>Serverless</DocHeroPill>
-  <DocHeroPill>Next.js</DocHeroPill>
+  <DocHeroPill>Serverless & Deno</DocHeroPill>
 </div>
 
 </DocHero>
 
-Source — README and architecture per adapter: [node README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/README.md) · [node architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/ARCHITECTURE.md) · [bun README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/bun/README.md) · [bun architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/bun/ARCHITECTURE.md) · [deno README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/deno/README.md) · [deno architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/deno/ARCHITECTURE.md) · [edge README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/README.md) · [edge architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/ARCHITECTURE.md) · [serverless README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/README.md) · [serverless architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/ARCHITECTURE.md) · [nextjs README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/README.md) · [nextjs architecture](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/ARCHITECTURE.md)
+Per-adapter docs: [bun](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/bun/README.md) · [node](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/README.md) · [edge](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/README.md) · [serverless](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/README.md) · [deno](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/deno/README.md) · [nextjs](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/README.md)
 
 ## The driver interface
 
-Each adapter is exercised through one `ConformanceDriver` (`packages/adapters/conformance/src/drivers/types.ts`)
-that knows how to configure an app, dispatch a request through that adapter's real handler, and
-normalize the result:
+Each adapter runs through a single `ConformanceDriver` (`packages/adapters/conformance/src/drivers/types.ts`):
 
 ```ts
 import type { Application } from '@nextrush/core';
 import type { ProxyTrust } from '@nextrush/types';
 
-// Shapes from packages/adapters/conformance/src/drivers/types.ts
 type Transport = 'socket' | 'in-process';
 type RuntimeFidelity = 'real-runtime' | 'simulated';
 type Configure = (app: Application) => void;
@@ -77,133 +66,53 @@ export interface ConformanceDriver {
 }
 ```
 
-Six capability flags — booleans that let one test assert different, both-correct outcomes per
-adapter instead of pretending every runtime is capable of the same thing. `rawRequestTarget`
-records whether the platform hands over the request target un-reshaped, read from the runtime
-capability matrix rather than hard-coded per driver. The optional `supportsQuery` defaults to
-true on every driver except Nextjs, where it is false:
+<ApiTable
+  title="Driver capability flags"
+  track="shared"
+  rows={[
+    { name: 'handlerTimeout504', type: 'boolean', required: true, behavior: 'True on all six drivers today. Each adapter races the handler against a timer and returns 504 (replaced Node socket-level timeout in F-04/ADR-0010).' },
+    { name: 'teardownOnShutdown', type: 'boolean', required: true, behavior: 'True on Bun, Node, and Deno (run extension destroy() on close()). False on Edge, Serverless, and Next.js because they have no server lifetime (F-14).' },
+    { name: 'honorsCloudflareIp', type: 'boolean', required: true, behavior: 'True on Edge, Serverless, and Next.js (check cf-connecting-ip first when proxies are trusted). False on Bun, Node, and Deno (F-11).' },
+    { name: 'transportAbortFiresSignal', type: 'boolean', required: true, behavior: 'True on Bun, Node, Deno, Edge, and Next.js. False on Serverless, which receives a fully buffered event with no mid-request transport to abort.' },
+    { name: 'rawRequestTarget', type: 'boolean', required: true, behavior: 'Derived from the runtime capability matrix. Indicates whether the platform hands over the request target without resolving dot-segments.' },
+    { name: 'supportsQuery', type: 'boolean', defaultValue: 'true', behavior: 'True on every driver except Next.js, which sets it to false for HTTP QUERY method scenarios.' },
+  ]}
+/>
 
-- `handlerTimeout504` — every driver sets it today: each adapter races the handler against a
-  timer and returns a 504. Node included: since F-04/ADR-0010 it races too, replacing the
-  socket-level (`server.timeout`) enforcement that closed the connection without ever returning
-  a 504 — the F-08 distinction the flag was introduced to encode.
-- `teardownOnShutdown` — Node, Bun, and Deno run extension `destroy()` on `close()`; Edge,
-  Serverless, and Nextjs have no server lifetime to shut down, so they intentionally never do
-  (F-14).
-- `honorsCloudflareIp` — whether the adapter consults `cf-connecting-ip` at the front of the
-  client-IP precedence when proxies are trusted. Only Edge honors it directly — Serverless and
-  Nextjs reuse the edge engine and do too; Node/Bun/Deno ignore it and fall through to
-  `x-forwarded-for`/`x-real-ip` (F-11).
-- `transportAbortFiresSignal` — whether the runtime can deliver a mid-request transport abort at
-  all. Node/Bun/Deno/Edge can (a socket close or `Request.signal` abort reaches `ctx.signal`),
-  and Nextjs can via the forwarded request's own `signal`; Serverless cannot — its platform
-  delivers a fully-buffered event with no mid-request transport to abort, so cancellation there
-  is timeout-driven instead.
-- `rawRequestTarget` — whether the platform preserves the request target un-reshaped; the
-  dot-segment scenarios derive their expectation from the runtime capability matrix, so a
-  platform that resolved the target first is asserted on the resolved path instead.
-- `supportsQuery` — optional, and true by default: every driver except Nextjs runs the
-  HTTP `QUERY` scenarios, while the Nextjs driver sets it false.
+## Shared behaviors verified across every adapter
 
-## Behaviors verified identical across every adapter
+The three entry files (`conformance-request.test.ts`, `conformance-response.test.ts`, `conformance-runtime.test.ts`) run **71 shared scenarios** from `packages/adapters/conformance/src/suite.ts` (**82** in the full `defineConformanceSuite` including cookie and observability).
 
-The suite's three entry files (request, response, runtime) run 71 shared scenarios defined in
-`packages/adapters/conformance/src/suite.ts` (82 in the full `defineConformanceSuite` including
-cookie and observability), each re-run per driver via `describe.each`. A
-representative sample, by category — request (`conformance-request.test.ts`), response
-(`conformance-response.test.ts`), and runtime (`conformance-runtime.test.ts`):
+- **Request parsing:** HTTP method is upper-cased and path is split from the query string. Repeated query keys become arrays, and `__proto__`-style keys are rejected so `Object.prototype.evil` stays `undefined`. `ctx.params` defaults to an empty object and stays readable and writable across middleware. `ctx.get()` is case-insensitive. Bodies over the 1 MB default return **413**, and re-reading after `.stream()` returns **400** (`BodyConsumed`).
+- **Response headers and builders:** Headers set via `ctx.set()` survive empty responses and redirects (F-02 guard). `Set-Cookie` arrays emit multiple headers, survive bodyless `204` responses, and replace earlier `Set-Cookie` calls. `ctx.json()` emits bare `application/json`, `ctx.send()` emits `text/plain;charset=UTF-8` (matching Deno's static-response fast path), and `ctx.html()` emits `text/html; charset=utf-8`. `ctx.redirect()` defaults to **302** with body `Redirecting to <path>`.
+- **Onion order and client IP:** Middleware runs in onion order (before top-down, after bottom-up). With `proxy: 1` (single trusted hop; `proxy: true` is invalid), the rightmost `X-Forwarded-For` entry wins. With `proxy: false`, forwarded headers are ignored, and malformed values fall through to the real-IP header after validation.
 
-### Request parsing
-- HTTP method is upper-cased; path is split from the query string.
-- Query parsing turns repeated keys into arrays; `__proto__`-style keys are rejected
-  (prototype-pollution guard — verified as `Object.prototype.evil` staying `undefined`).
-- `ctx.params` defaults to an empty object and is both readable and writable across middleware.
-- `ctx.get()` header lookup is case-insensitive.
-- Body reading via `ctx.bodySource.text()` and `.json()` produce identical results.
-- A body over the default 1 MB limit returns **413** on every adapter.
-- Re-reading the body after `.stream()` has already consumed it returns **400** (`BodyConsumed`)
-  on every adapter.
+## Documented divergences (not bugs)
 
-### Response behavior
-- Headers set via `ctx.set()` survive an implicit/empty response and a redirect — labeled F-02 in
-  the suite's own comments as a headline guard, because this is the kind of behavior that
-  silently breaks on a Web `Response`-object adapter that constructs its response only once at
-  the end, while working correctly on Node's mutable response object without extra effort.
-- `Set-Cookie` set as an array produces multiple `Set-Cookie` headers, and survives a bodyless
-  `204` response; a later `ctx.set('Set-Cookie', [...])` call replaces the earlier one rather than
-  appending.
-- `ctx.json()` carries the bare `application/json` (RFC 8259 defines no `charset`), `ctx.send()`
-  carries `text/plain;charset=UTF-8`, and `ctx.html()` carries `text/html; charset=utf-8` —
-  byte-identical across adapters, not merely present in some form.
-- The `send()` spelling is the literal Deno's `Response` constructor accepts for its
-  static-response fast path; RFC 9110 makes the missing space and the charset case insignificant.
-- `ctx.redirect()` defaults to **302**, sets `Location`, and sends a `text/plain;charset=UTF-8`
-  body of the literal string `Redirecting to <path>`.
-- `ctx.state` is a mutable bag shared across the middleware chain.
-- Middleware executes in onion order: before-handlers run top-down, after-handlers run
-  bottom-up (same execution model as `compose()` — see [Middleware Flow](/docs/architecture/middleware-internals)).
+Four behaviors intentionally assert different outcomes per adapter, each tied to a capability flag:
 
-### Runtime/lifecycle behaviors
-- Client IP resolution uses the same trust-proxy precedence on every adapter. With `proxy: 1` —
-  a single trusted hop, since `proxy: true` is invalid — the rightmost `X-Forwarded-For` entry
-  wins, never the client-authored leftmost one. With `proxy: false`, forwarded headers are
-  ignored entirely, and a malformed forwarded value falls through to the real-IP header after
-  validation.
-- `ctx.signal` fires on a mid-request transport abort — a real client disconnect on Node, the
-  platform request signal on the Web-standard adapters — except on Serverless, whose
-  fully-buffered event has no mid-request transport to abort, so cancellation there is
-  timeout-driven instead (see the divergences below).
+<ConceptCards cols={2}>
+  <ConceptCard title="Handler timeout option" tone="ok" badge="All six">
+    All six adapters race the handler against a timer, return **504**, and fire `ctx.signal`. On Node this replaced socket-level `server.timeout` enforcement (F-04/ADR-0010, audit finding F-08).
+  </ConceptCard>
+  <ConceptCard title="Extension destroy() on shutdown" tone="info" badge="F-14">
+    Runs on `close()` for **Bun, Node, and Deno**. Never runs for **Edge, Serverless, and Next.js** because none has a server lifetime. Asserted via `expect(driver.teardownOnShutdown).toBe(hasServerLifetime)`.
+  </ConceptCard>
+  <ConceptCard title="cf-connecting-ip precedence" tone="info" badge="F-11">
+    Honored first when proxies are trusted on **Edge, Serverless, and Next.js**. Ignored on **Bun, Node, and Deno**, which fall through to `x-forwarded-for` and `x-real-ip`.
+  </ConceptCard>
+  <ConceptCard title="Mid-request transport abort" tone="warn" badge="Serverless">
+    Reaches `ctx.signal` on **Bun, Node, Deno, Edge, and Next.js**. Never fires on **Serverless** because buffered platform events have no live transport to abort mid-flight.
+  </ConceptCard>
+</ConceptCards>
 
-## Documented, deliberate divergences — not bugs
+<CheckListCard tone="warn" pill="Capability flag rule">
+  <CheckItem tone="warn" icon="alert">A capability flag is not an untested skip. Both branches run passing assertions with equal rigor. A new adapter that matches neither documented branch fails the suite and cannot introduce a fifth unencoded divergence without adding a flag and multi-branch assertion.</CheckItem>
+</CheckListCard>
 
-Four places the suite asserts **different** outcomes per adapter, each with a named reason in
-the source comments rather than a silent skip:
+## Writing a new adapter
 
-<div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Handler-level <code>timeout</code> option</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]"><strong className="text-[var(--text-primary)]">All six adapters</strong> race the handler against a timer, return <strong className="text-[var(--text-primary)]">504</strong>, and fire <code>ctx.signal</code> to cancel the handler. Serverless and Nextjs reuse the edge engine's timeout race. On Node this replaced the old socket-level (<code>server.timeout</code>) enforcement (F-04/ADR-0010).</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Extension <code>destroy()</code> teardown on shutdown</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Runs on <code>close()</code>: <strong className="text-[var(--text-primary)]">Node, Bun, and Deno</strong>. Never runs: <strong className="text-[var(--text-primary)]">Edge, Serverless, and Nextjs</strong> — none has a server lifetime to shut down.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Client-IP precedence honors <code>cf-connecting-ip</code></p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Honored first when proxies are trusted: <strong className="text-[var(--text-primary)]">Edge, Serverless, and Nextjs</strong>, which reuse the edge engine's precedence. Ignored: <strong className="text-[var(--text-primary)]">Node, Bun, and Deno</strong>, which fall through to <code>x-forwarded-for</code>/<code>x-real-ip</code>.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-semibold text-[var(--text-primary)]">Mid-request transport abort reaches <code>ctx.signal</code></p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Reaches the request signal: <strong className="text-[var(--text-primary)]">Node, Bun, Deno, Edge, and Nextjs</strong> — a socket close on Node, the platform signal on the Web adapters, and the forwarded request's signal on Nextjs. Never: <strong className="text-[var(--text-primary)]">Serverless</strong> — a fully-buffered event leaves no mid-request transport to abort.</p>
-  </div>
-</div>
-
-The runtime test file names these explicitly. `handlerTimeout504` was introduced to distinguish
-Node's former socket-level timeout from the Web adapters' handler-race timeout (audit finding
-F-08); since F-04/ADR-0010 every driver sets it, and `defineRuntimeConformance` now expects
-`{ status: 504, signalFired: true }` from all six. The teardown assertion is
-`expect(driver.teardownOnShutdown).toBe(hasServerLifetime)` — Edge, Serverless, and Nextjs are
-the adapters where "no teardown" is correct, not a gap (audit finding F-14).
-`honorsCloudflareIp` encodes the Cloudflare-header precedence as a per-adapter boolean so a future
-edit can't silently drop it (F-11); `transportAbortFiresSignal` distinguishes Serverless's
-buffered-event delivery, which has nothing to abort mid-flight, from every other adapter's real
-transport.
-
-<Callout type="warn" title="A capability flag is not the same as an untested difference">
-  Every divergence above has its own passing assertion for **both** branches — the suite doesn't
-  merely document that an adapter differs, it asserts what each adapter's actual behavior is (a
-  `{ status: 504, signalFired: true }` result for the timeout case) with the same rigor either
-  way. A new adapter that
-  can't match either documented branch fails the suite; it doesn't get to add a third, unverified
-  behavior.
-</Callout>
-
-## What this means for writing a new adapter
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-base font-semibold text-[var(--text-primary)]">A new adapter earns "conforms" by running against <code>packages/adapters/conformance/src/drivers</code> and passing every shared assertion — either by matching mainline behavior, or by matching one of the four already-documented divergence branches with a driver capability flag set correctly.</p>
-  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">There is no fifth, unencoded option in the suite today; a genuinely new kind of divergence would need its own capability flag and its own explicit multi-branch assertion, following the same pattern as <code>handlerTimeout504</code>/<code>teardownOnShutdown</code>/<code>honorsCloudflareIp</code>/<code>transportAbortFiresSignal</code> — not a silently adapter-specific <code>if</code> in application code.</p>
-</div>
+A new adapter earns conformance by running against `packages/adapters/conformance/src/drivers` and passing every shared assertion, either matching mainline behavior or matching one of the four documented divergence branches with its driver flag set accurately.
 
 ## Next steps
 
@@ -212,6 +121,6 @@ transport.
     Shipping the Node adapter to production.
   </Card>
   <Card title="Deployment: Edge" href="/docs/production/deployment/edge">
-    The one adapter that never runs the `destroy()` teardown hook on shutdown.
+    Running without a server lifetime or shutdown teardown hook.
   </Card>
 </Cards>
