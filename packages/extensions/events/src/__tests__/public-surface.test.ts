@@ -27,7 +27,7 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [EventEmitterOptions, EventHandler<never>, EventMap, EventNames<EventMap>, TypedEventEmitter<EventMap>, Unsubscribe, EventsOptions, WithEvents];
+    type Surface = [EventEmitterOptions, EventHandler<never>, EventMap, EventNames<EventMap>, TypedEventEmitter, Unsubscribe, EventsOptions, WithEvents];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

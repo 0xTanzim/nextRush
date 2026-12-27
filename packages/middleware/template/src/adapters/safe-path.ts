@@ -1,3 +1,4 @@
+import { hasTraversalSegment } from '@nextrush/http-codec/text';
 import { realpath } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 
@@ -8,7 +9,7 @@ export const MAX_ADAPTER_CACHE_SIZE = 512;
 export function resolveSafeTemplatePath(root: string, ext: string, filename: string): string {
   const normalizedFilename = normalize(filename);
 
-  if (normalizedFilename.includes('..')) {
+  if (hasTraversalSegment(filename) || hasTraversalSegment(normalizedFilename)) {
     throw new TemplateError(
       'TEMPLATE_PATH_TRAVERSAL',
       `Path traversal detected: "${filename}" contains ".." segments`,
@@ -56,7 +57,10 @@ export function setBoundedTemplateCache<K, V>(
   value: V,
   maxSize = MAX_ADAPTER_CACHE_SIZE
 ): void {
-  if (cache.size >= maxSize) {
+  if (maxSize <= 0) return;
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxSize) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }

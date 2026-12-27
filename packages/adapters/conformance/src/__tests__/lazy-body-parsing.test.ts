@@ -4,9 +4,8 @@ import { drivers } from '../drivers';
 import { defineConformanceSuite } from '../suite';
 import { json } from '../support';
 
-// Only node (live socket stream) and serverless (buffered event body) deliver
-// bodies differently; the web drivers share one in-process Request body path,
-// and real bun/deno socket lazy parsing is covered by their runner tests.
+// node (live socket stream) and serverless (buffered event body) are the two
+// distinct body paths; bun/deno socket lazy parsing is covered by their runners.
 const lazyDrivers = drivers
   .filter((driver) => driver.name === 'node' || driver.name === 'serverless')
   .map((driver) => ({ ...driver, name: `lazy:${driver.name}` }));

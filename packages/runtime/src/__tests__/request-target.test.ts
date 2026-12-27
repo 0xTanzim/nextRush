@@ -85,6 +85,15 @@ describe('requestTargetFromUrl — a dot segment is preserved, not resolved', ()
 });
 
 describe('requestTargetFromUrl — bounds', () => {
+  it.each([
+    ['http://a@b@c/path', '/path', ''],
+    ['http://[::1/path', '/', ''],
+    ['http://[::1]:8080/ok?x=1#frag', '/ok', '?x=1'],
+    ['http://example.com#frag?x=1', '/', ''],
+  ])('parses absolute target authority safely: %s', (url, path, search) => {
+    expect(requestTargetFromUrl(url)).toEqual({ path, search });
+  });
+
   it('handles a very long target without reshaping it', () => {
     const path = `/${'segment/'.repeat(5000)}`;
     const url = `https://h${path}?x=1`;

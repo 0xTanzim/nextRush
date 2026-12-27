@@ -3,8 +3,7 @@ export interface DeferredBodyReader {
   read<T = unknown>(): Promise<T>;
 }
 
-// Symbol.for so duplicated module graphs (source vs build) resolve the same key.
-export const BODY_READER: unique symbol = Symbol.for('@nextrush/body-reader');
+export declare const BODY_READER: unique symbol;
 
 export interface BodyReaderCarrier {
   [BODY_READER]?: DeferredBodyReader;

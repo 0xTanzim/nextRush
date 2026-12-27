@@ -36,19 +36,39 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function discoverWorkspacePackages(): Promise<WorkspacePackage[]> {
-  const globs = ['packages', 'packages/middleware', 'packages/extensions', 'packages/adapters', 'apps', 'examples'];
+export const PRIVATE_FIXTURE_PREFIXES = Object.freeze([
+  'packages/adapters/conformance/deploy-verification',
+]);
+
+export async function discoverWorkspacePackages(repoRoot = REPO_ROOT): Promise<WorkspacePackage[]> {
+  const globs = [
+    'packages',
+    'packages/middleware',
+    'packages/extensions',
+    'packages/adapters',
+    'packages/interop',
+    'packages/adapters/conformance/deploy-verification',
+    'apps',
+    'examples',
+  ];
   const found: WorkspacePackage[] = [];
 
   for (const glob of globs) {
-    const dir = path.join(REPO_ROOT, glob);
+    const dir = path.join(repoRoot, glob);
     if (!(await pathExists(dir))) continue;
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name === 'node_modules') continue;
+      const relDir = `${glob}/${entry.name}`.replaceAll('\\', '/');
       const manifestPath = path.join(dir, entry.name, 'package.json');
       if (!(await pathExists(manifestPath))) continue;
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as PackageManifest;
+      if (PRIVATE_FIXTURE_PREFIXES.some((prefix) => relDir === prefix || relDir.startsWith(`${prefix}/`))) {
+        if (manifest.private !== true) {
+          throw new Error(`Private fixture package ${manifestPath} must declare "private": true`);
+        }
+        continue;
+      }
       found.push({ manifest, manifestPath });
     }
   }
@@ -60,12 +80,30 @@ async function readChangesetConfig(): Promise<ChangesetConfig> {
   return JSON.parse(await readFile(configPath, 'utf8')) as ChangesetConfig;
 }
 
-async function hasPublishedHistory(packageName: string): Promise<boolean> {
+export type PublishCheckResult =
+  | { readonly status: 'published' }
+  | { readonly status: 'not-found' }
+  | { readonly status: 'indeterminate'; readonly reason: string };
+
+export function classifyNpmViewError(err: unknown): Exclude<PublishCheckResult, { status: 'published' }> {
+  const e = err as { readonly stderr?: unknown; readonly stdout?: unknown; readonly message?: unknown; readonly code?: unknown; readonly killed?: unknown } | null;
+  const text = [e?.stderr, e?.stdout, e?.message].filter((v): v is string => typeof v === 'string').join('\n');
+  if (/\bE404\b|404 Not Found|is not in this registry/i.test(text)) {
+    return { status: 'not-found' };
+  }
+  const code = typeof e?.code === 'string' || typeof e?.code === 'number' ? String(e.code) : '';
+  const reason = e?.killed
+    ? 'npm view timed out'
+    : text.trim().split('\n')[0] || code || 'unknown npm registry error';
+  return { status: 'indeterminate', reason };
+}
+
+async function checkPublishedHistory(packageName: string): Promise<PublishCheckResult> {
   try {
     await execFileAsync('npm', ['view', packageName, 'version'], { timeout: 15_000 });
-    return true;
-  } catch {
-    return false;
+    return { status: 'published' };
+  } catch (err: unknown) {
+    return classifyNpmViewError(err);
   }
 }
 
@@ -76,7 +114,7 @@ function looksInflatedForFirstRelease(version: string): boolean {
   return major >= 2;
 }
 
-async function checkFixedGroupConsistency(
+export async function checkFixedGroupConsistency(
   packages: WorkspacePackage[],
   config: ChangesetConfig
 ): Promise<string[]> {
@@ -107,14 +145,17 @@ async function checkFixedGroupConsistency(
   return problems;
 }
 
-async function checkNeverPublishedVersionSanity(packages: WorkspacePackage[]): Promise<string[]> {
+export async function checkNeverPublishedVersionSanity(
+  packages: WorkspacePackage[],
+  checkHistory: (packageName: string) => Promise<PublishCheckResult> = checkPublishedHistory
+): Promise<string[]> {
   const problems: string[] = [];
   for (const { manifest, manifestPath } of packages) {
     if (manifest.private) continue;
     if (!looksInflatedForFirstRelease(manifest.version)) continue;
 
-    const published = await hasPublishedHistory(manifest.name);
-    if (!published) {
+    const result = await checkHistory(manifest.name);
+    if (result.status === 'not-found') {
       const relPath = path.relative(REPO_ROOT, manifestPath);
       problems.push(
         `${manifest.name} (${relPath}): current version "${manifest.version}" has never been published ` +
@@ -122,12 +163,18 @@ async function checkNeverPublishedVersionSanity(packages: WorkspacePackage[]): P
           `A genuine first release should be "1.0.0" (optionally prerelease-tagged, e.g. "1.0.0-beta.0"). ` +
           `This is the exact class of mistake found in @nextrush/class on 2026-07-24 — fix the version by hand.`
       );
+    } else if (result.status === 'indeterminate') {
+      const relPath = path.relative(REPO_ROOT, manifestPath);
+      problems.push(
+        `${manifest.name} (${relPath}): npm registry check was indeterminate (${result.reason}). ` +
+          `Do NOT downgrade package.json version — retry \`bun scripts/verify-release-state.ts\` once connectivity recovers.`
+      );
     }
   }
   return problems;
 }
 
-async function checkIgnoreVsDependencyGraph(
+export async function checkIgnoreVsDependencyGraph(
   packages: WorkspacePackage[],
   config: ChangesetConfig
 ): Promise<string[]> {
@@ -138,7 +185,11 @@ async function checkIgnoreVsDependencyGraph(
   for (const { manifest } of packages) {
     if (manifest.private) continue;
     if (ignored.has(manifest.name)) continue;
-    const allDeps = { ...manifest.dependencies, ...manifest.peerDependencies };
+    const allDeps = {
+      ...manifest.dependencies,
+      ...manifest.peerDependencies,
+      ...(manifest as { optionalDependencies?: Record<string, string> }).optionalDependencies,
+    };
     for (const depName of Object.keys(allDeps ?? {})) {
       if (ignored.has(depName)) {
         problems.push(
@@ -155,8 +206,11 @@ async function checkIgnoreVsDependencyGraph(
   return problems;
 }
 
-async function checkStalePreJson(packages: WorkspacePackage[]): Promise<string[]> {
-  const preJsonPath = path.join(REPO_ROOT, '.changeset', 'pre.json');
+export async function checkStalePreJson(
+  packages: WorkspacePackage[],
+  repoRoot = REPO_ROOT
+): Promise<string[]> {
+  const preJsonPath = path.join(repoRoot, '.changeset', 'pre.json');
   if (!(await pathExists(preJsonPath))) return [];
 
   const preJson = JSON.parse(await readFile(preJsonPath, 'utf8')) as {
@@ -219,8 +273,10 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
-  console.error(err);
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

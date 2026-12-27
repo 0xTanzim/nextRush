@@ -14,13 +14,19 @@ export type EventMap = Record<string, unknown>;
 export type EventNames<T extends EventMap> = keyof T & string;
 
 export interface EventEmitterOptions {
+  app?: {
+    readonly capabilities?: {
+      // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+      get<T>(key: symbol | string): T | undefined;
+    };
+  };
   maxListeners?: number;
   errorIsolation?: boolean;
   onError?: (error: Error, eventName: string) => void;
 }
 
 export const DEFAULT_EMITTER_OPTIONS: Required<
-  Omit<EventEmitterOptions, 'onError'>
+  Omit<EventEmitterOptions, 'onError' | 'app'>
 > = {
   maxListeners: 10,
   errorIsolation: true,

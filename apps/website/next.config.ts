@@ -1,7 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
 
-const withMDX = createMDX();
+const nextrushPkg = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../../packages/nextrush/package.json'), 'utf8'),
+) as { version: string };
+
+const withMDX = createMDX({
+  macro: { include: ['src/lib/**/*.ts'] },
+});
 
 const basePath = process.env.NEXTRUSH_DOCS_BASE_PATH ?? '';
 const normalizedBasePath =
@@ -13,6 +21,9 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
+  env: {
+    NEXT_PUBLIC_APP_VERSION: nextrushPkg.version,
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

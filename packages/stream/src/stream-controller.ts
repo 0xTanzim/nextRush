@@ -1,14 +1,14 @@
-import { type TelemetryObserver } from '@nextrush/types';
+import type { TelemetryObserver } from '@nextrush/types';
 
 function toStreamWriteError(err: unknown): Error {
   if (err instanceof Error) return err;
   if (typeof err === 'string') return new Error(err);
   return new Error('Stream write failed', { cause: err });
 }
-import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs } from '@nextrush/shared/time';
-import { utf8ByteLength } from '@nextrush/shared/text';
-import { StreamAbortedError } from './errors';
+import { STREAM_SINK_KEY } from './symbols';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { utf8ByteLength } from '@nextrush/http-codec/text';
+import { StreamAbortedError, StreamError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
@@ -51,6 +51,7 @@ export class StreamController {
   private _heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private _lastWriteMs = 0;
   private _pullWaiters: (() => void)[] = [];
+  private _pullWaitersHead = 0;
   private _abortCallbacks: (() => void)[] = [];
   private _slab: Uint8Array | null = null;
   private _slabOffset = 0;
@@ -231,7 +232,11 @@ export class StreamController {
     this._notifyWrite(false, 1, this._streamObs !== undefined ? chunk.byteLength : 0);
     if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
-    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    if (!controller) {
+      return Promise.reject(
+        new StreamError('STREAM_NOT_ATTACHED', 'StreamController is not attached to a stream.')
+      );
+    }
     const wasOpen = controller.desiredSize !== null;
     try {
       controller.enqueue(chunk);
@@ -258,7 +263,11 @@ export class StreamController {
       return this._sink.writeText(text);
     }
     const controller = this._rsController;
-    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    if (!controller) {
+      return Promise.reject(
+        new StreamError('STREAM_NOT_ATTACHED', 'StreamController is not attached to a stream.')
+      );
+    }
     const encoded = this._encodeText(text);
     this._notifyWrite(isHeartbeat, itemCount, this._streamObs !== undefined ? encoded.byteLength : 0);
     const wasOpen = controller.desiredSize !== null;
@@ -347,8 +356,8 @@ export class StreamController {
       try {
         if (errored) this._rsController.error(err);
         else this._rsController.close();
-      } catch (closeErr) {
-        void closeErr;
+      } catch {
+        void 0;
       }
     }
     if (hasTelErr) throw telErr;
@@ -365,11 +374,13 @@ export class StreamController {
     this._streamObs = undefined;
     this._abortCallbacks = [];
     if (!this._closeState()) return;
+    this._closed = false;
+    this._attachBaseListener();
     if (this._rsController !== null) {
       try {
         this._rsController.close();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
   }
@@ -397,24 +408,32 @@ export class StreamController {
     for (const cb of callbacks) {
       try {
         cb();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
     if (hasTelErr) throw telErr;
   };
 
   private _resolveOnePull(): void {
-    const resolve = this._pullWaiters.shift();
-    if (resolve !== undefined) resolve();
+    const waiters = this._pullWaiters;
+    if (this._pullWaitersHead >= waiters.length) return;
+    const resolve = waiters[this._pullWaitersHead++]!;
+    if (this._pullWaitersHead >= waiters.length) {
+      waiters.length = 0;
+      this._pullWaitersHead = 0;
+    }
+    resolve();
   }
 
   private _resolveAllPulls(): void {
     const waiters = this._pullWaiters;
-    if (waiters.length === 0) return;
+    const head = this._pullWaitersHead;
+    if (head >= waiters.length) return;
     this._pullWaiters = [];
-    for (const resolve of waiters) {
-      resolve();
+    this._pullWaitersHead = 0;
+    for (let i = head; i < waiters.length; i++) {
+      waiters[i]!();
     }
   }
 

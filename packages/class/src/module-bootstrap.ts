@@ -14,25 +14,21 @@ import {
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
-import {
-  RouteCaps,
-  StageKind,
-  type IrPass,
-  type Middleware as CoreMiddleware,
-  type RouteHandler as CoreRouteHandler,
-  type TelemetryObserver,
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  Middleware as CoreMiddleware,
+  TelemetryObserver,
 } from '@nextrush/types';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
-  CLASS_OBSERVE_PASS_KEY,
   CLASS_REBIND_KEY,
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_HANDLE_KEY,
   OBSERVE_MODULE_HANDLE_KEY,
   OBSERVE_TRACER_CLASS_KEY,
-  OBSERVE_TRACER_TOKEN,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import { OBSERVE_TRACER_TOKEN } from './symbols.js';
 import { getControllerMetadata, getModuleMetadata } from './decorators.js';
 import { ClassError, ModuleCollisionError } from './errors.js';
 import { buildApplicationInspection } from './inspect.js';
@@ -69,7 +65,9 @@ import {
 } from './types.js';
 
 const lifecycleExtCounts = new WeakMap<AppLike, number>();
+const observePassCounts = new WeakMap<AppLike, number>();
 const appMountedRoutes = new WeakMap<AppLike, Map<string, string>>();
+const appMountedRoutesCleanup = new WeakSet<AppLike>();
 
 export class DuplicateRouteError extends ClassError {
   readonly routeKey: string;
@@ -438,24 +436,25 @@ interface ObserveAsyncFactoryDescriptor {
   readonly createHandle: (opts?: unknown) => ObserveHandleLike;
 }
 
-function findObserveAsyncFactoryInModule(
+function findSymbolInModuleGraph(
   input: ModuleInput,
+  key: symbol,
   seen = new WeakSet<object>(),
-): ObserveAsyncFactoryDescriptor | undefined {
+): unknown {
   if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, ObserveAsyncFactoryDescriptor>>;
-    if (modRec[OBSERVE_ASYNC_FACTORY_KEY] !== undefined) {
-      return modRec[OBSERVE_ASYNC_FACTORY_KEY];
+    const modRec = input as unknown as Partial<Record<symbol, unknown>>;
+    if (modRec[key] !== undefined) {
+      return modRec[key];
     }
     if (seen.has(input)) return undefined;
     seen.add(input);
     for (const imp of input.imports ?? []) {
-      const found = findObserveAsyncFactoryInModule(imp, seen);
+      const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
     const staticMeta = getModuleMetadata(input.module);
     for (const imp of staticMeta?.imports ?? []) {
-      const found = findObserveAsyncFactoryInModule(imp, seen);
+      const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
     return undefined;
@@ -464,45 +463,27 @@ function findObserveAsyncFactoryInModule(
   seen.add(input);
   const meta = getModuleMetadata(input);
   for (const imp of meta?.imports ?? []) {
-    const found = findObserveAsyncFactoryInModule(imp, seen);
+    const found = findSymbolInModuleGraph(imp, key, seen);
     if (found) return found;
   }
   return undefined;
 }
 
+function findObserveAsyncFactoryInModule(
+  input: ModuleInput,
+  seen = new WeakSet<object>(),
+): ObserveAsyncFactoryDescriptor | undefined {
+  return findSymbolInModuleGraph(input, OBSERVE_ASYNC_FACTORY_KEY, seen) as ObserveAsyncFactoryDescriptor | undefined;
+}
+
 function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object>()): ObserveHandleLike | undefined {
-  if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, ObserveHandleLike>>;
-    if (modRec[OBSERVE_MODULE_HANDLE_KEY] !== undefined) {
-      return modRec[OBSERVE_MODULE_HANDLE_KEY];
-    }
-    if (seen.has(input)) return undefined;
-    seen.add(input);
-    for (const imp of input.imports ?? []) {
-      const found = findObserveHandleInModule(imp, seen);
-      if (found) return found;
-    }
-    const staticMeta = getModuleMetadata(input.module);
-    for (const imp of staticMeta?.imports ?? []) {
-      const found = findObserveHandleInModule(imp, seen);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (seen.has(input)) return undefined;
-  seen.add(input);
-  const meta = getModuleMetadata(input);
-  for (const imp of meta?.imports ?? []) {
-    const found = findObserveHandleInModule(imp, seen);
-    if (found) return found;
-  }
-  return undefined;
+  return findSymbolInModuleGraph(input, OBSERVE_MODULE_HANDLE_KEY, seen) as ObserveHandleLike | undefined;
 }
 
 function resolveDiContainer(explicit: Container | undefined, appContainer: AppLike['container']): Container {
   if (explicit !== undefined) return explicit;
   if (appContainer !== undefined && typeof (appContainer as Partial<Container>).compile === 'function') {
-    return appContainer as Container;
+    return appContainer;
   }
   return createContainer();
 }
@@ -699,9 +680,7 @@ function finalizeRegistration<TApp extends AppLike>(
   const isCompilableHost =
     typeof (app as { compile?: unknown }).compile === 'function' &&
     typeof (app.router as { compileRoutes?: unknown } | undefined)?.compileRoutes === 'function';
-  const attachedHandle = (obsRef as unknown as Partial<Record<symbol, ObserveHandleLike>> | undefined)?.[
-    OBSERVE_HANDLE_KEY
-  ];
+  const attachedHandle = app.capabilities?.get<ObserveHandleLike>(OBSERVE_HANDLE_KEY);
   if (attachedHandle !== undefined) {
     const tracerClass = attachedHandle[OBSERVE_TRACER_CLASS_KEY];
     if (tracerClass !== undefined && !container.isRegistered(tracerClass)) {
@@ -764,7 +743,7 @@ function finalizeRegistration<TApp extends AppLike>(
   const compiledRoutes: CompiledRoute[] = [];
   const pendingRebinds: {
     readonly leafHandler: RouteHandler;
-    readonly preStageCount: number;
+    readonly preStages: readonly MiddlewareFn[] | undefined;
     readonly compileInput: Omit<Parameters<typeof compileRoute>[0], 'telemetryObserver' | 'isCompilableHost'>;
   }[] = [];
 
@@ -816,7 +795,7 @@ function finalizeRegistration<TApp extends AppLike>(
       if (app.telemetryObserver === undefined && isCompilableHost) {
         pendingRebinds.push({
           leafHandler: compiledRoute.handler,
-          preStageCount: compiledRoute.preStages?.length ?? 0,
+          preStages: compiledRoute.preStages,
           compileInput,
         });
       }
@@ -858,78 +837,81 @@ function finalizeRegistration<TApp extends AppLike>(
       }
     };
 
-    const existingPasses = appRec[CLASS_OBSERVE_PASS_KEY] as IrPass[] | undefined;
-    const observePass: IrPass = {
-      name: 'nextrush:class-observe',
-      order: 50,
-      apply(ir, context) {
-        const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
-          ._telemetryObserver;
-        if (obs === undefined) return { ir };
-        ensureLateServiceTracing(obs);
-        const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();
-        for (const p of pendingRebinds) {
-          byLeaf.set(p.leafHandler, p);
-        }
-        let changed = false;
-        const nextRoutes = ir.routes.slice();
-        for (let rIdx = 0; rIdx < nextRoutes.length; rIdx++) {
-          const route = nextRoutes[rIdx]!;
-          const entry = byLeaf.get(route.handler as unknown as RouteHandler);
-          if (entry === undefined) continue;
-          const observed = compileRoute({
-            ...entry.compileInput,
-            telemetryObserver: obs,
-          }).handler;
-          if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
-            observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
-          }
-          const stages = route.stages;
-          let hIdx = -1;
-          for (let i = stages.length - 1; i >= 0; i--) {
-            if (stages[i]!.kind === StageKind.HANDLER && stages[i]!.fn === (entry.leafHandler as unknown)) {
-              hIdx = i;
-              break;
-            }
-          }
-          if (hIdx === -1) {
-            continue;
-          }
-          const preStart = Math.max(0, hIdx - entry.preStageCount);
-          const prefix = stages.slice(0, preStart);
-          const suffix = stages.slice(hIdx + 1);
-          const nextStages = [
-            ...prefix,
-            {
-              kind: StageKind.HANDLER,
-              name: observed.name || 'classHandler',
-              fn: observed as unknown as CoreMiddleware,
-            },
-            ...suffix,
-          ];
-          let hasOnion = false;
-          for (const stage of nextStages) {
-            if (stage.kind === StageKind.ONION) {
-              hasOnion = true;
-              break;
-            }
-          }
-          changed = true;
-          nextRoutes[rIdx] = {
-            ...route,
-            caps: hasOnion ? route.caps | RouteCaps.HAS_ONION_WRAPPER : route.caps & ~RouteCaps.HAS_ONION_WRAPPER,
-            stages: nextStages,
-            handler: observed as unknown as CoreRouteHandler,
-            executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',
-          };
-        }
-        return changed ? { ir: { ...ir, routes: nextRoutes } } : { ir };
-      },
+    const passHost = app as unknown as {
+      addPlanObserver?: (observer: {
+        readonly name: string;
+        readonly order: number;
+        readonly phase?: 'observe' | 'analyze';
+        observe(
+          builder: {
+            readonly routes: readonly {
+              readonly handler: unknown;
+              readonly stages: readonly { readonly kind: number; readonly fn: unknown }[];
+            }[];
+            wrapHandler(
+              routeIdx: number,
+              wrapperFn: (fn: CoreMiddleware) => CoreMiddleware,
+              options?: {
+                readonly name?: string;
+                readonly subsumedPreStages?: readonly CoreMiddleware[];
+              },
+            ): unknown;
+          },
+          context: { readonly app: unknown },
+        ): void;
+      }) => unknown;
     };
-    if (existingPasses !== undefined) {
-      existingPasses.push(observePass);
-    } else {
-      appRec[CLASS_OBSERVE_PASS_KEY] = [observePass];
+    if (typeof passHost.addPlanObserver === 'function') {
+      const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
+      observePassCounts.set(app, nextPassId);
+      passHost.addPlanObserver({
+        name: `nextrush:class-observe#${String(nextPassId)}`,
+        order: 50,
+        observe(builder, context) {
+          const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
+            ._telemetryObserver;
+          if (obs === undefined) return;
+          ensureLateServiceTracing(obs);
+          const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();
+          for (const p of pendingRebinds) {
+            byLeaf.set(p.leafHandler, p);
+          }
+          const routes = builder.routes;
+          for (let rIdx = 0; rIdx < routes.length; rIdx++) {
+            const route = routes[rIdx]!;
+            const entry = byLeaf.get(route.handler as RouteHandler);
+            if (entry === undefined) continue;
+            const stages = route.stages;
+            let hIdx = -1;
+            for (let i = stages.length - 1; i >= 0; i--) {
+              if (stages[i]!.kind === StageKind.HANDLER && stages[i]!.fn === (entry.leafHandler as unknown)) {
+                hIdx = i;
+                break;
+              }
+            }
+            if (hIdx === -1) {
+              continue;
+            }
+            const observed = compileRoute({
+              ...entry.compileInput,
+              telemetryObserver: obs,
+            }).handler;
+            if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
+              observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
+            }
+            builder.wrapHandler(
+              rIdx,
+              () => observed as unknown as CoreMiddleware,
+              {
+                name: observed.name || 'classHandler',
+                ...(entry.preStages !== undefined && entry.preStages.length > 0
+                  ? { subsumedPreStages: entry.preStages as unknown as readonly CoreMiddleware[] }
+                  : {}),
+              },
+            );
+          }
+        },
+      });
     }
   }
 
@@ -943,7 +925,12 @@ function finalizeRegistration<TApp extends AppLike>(
       app.extend({
         name: extName,
         setup: () => compiled.init(),
-        destroy: async (destroyOptions?: ShutdownOptions) => {
+        destroy: async (ctx) => {
+          const remaining = ctx?.remainingMs();
+          const destroyOptions: ShutdownOptions | undefined =
+            typeof remaining === 'number' && Number.isFinite(remaining)
+              ? { timeout: Math.max(0, remaining) }
+              : undefined;
           const errors = await compiled.shutdown(destroyOptions);
           if (errors.length === 1) throw errors[0] ?? new Error('Service shutdown hook failed');
           if (errors.length > 1) {
@@ -956,10 +943,20 @@ function finalizeRegistration<TApp extends AppLike>(
       });
     } else if (typeof app.onClose === 'function') {
       lifecycleWiredToApp = true;
+      appMountedRoutesCleanup.add(app);
       app.onClose(async () => {
+        appMountedRoutes.delete(app);
+        appMountedRoutesCleanup.delete(app);
         await compiled.shutdown();
       });
     }
+  }
+  if (!appMountedRoutesCleanup.has(app) && typeof app.onClose === 'function') {
+    appMountedRoutesCleanup.add(app);
+    app.onClose(() => {
+      appMountedRoutes.delete(app);
+      appMountedRoutesCleanup.delete(app);
+    });
   }
 
   const graph: ApplicationGraph = Object.freeze({

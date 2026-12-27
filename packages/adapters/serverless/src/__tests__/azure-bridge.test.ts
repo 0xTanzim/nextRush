@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '@nextrush/core';
 import type { AzureHttpRequestLike } from '../platform-shapes';
-import { toAzureEvent, toAzureResponse } from '../azure';
+import {
+  createAzureEventHandler,
+  createAzureHandler,
+  toAzureEvent,
+  toAzureResponse,
+} from '../azure';
 
 function mockAzureReq(overrides: Partial<AzureHttpRequestLike> = {}): AzureHttpRequestLike {
   return {
@@ -57,6 +64,137 @@ describe('toAzureEvent', () => {
     const event = await toAzureEvent(req);
     expect(event.body).toBeUndefined();
   });
+
+  it.each(['gzip', 'br', 'deflate', 'zstd', 'gzip, br'])(
+    'base64-encodes compressed application/json and text/plain bodies when content-encoding is %j',
+    async (encoding) => {
+      const gz = new Uint8Array(gzipSync(Buffer.from('{"ok":true,"emoji":"🚀"}', 'utf8')));
+      for (const contentType of ['application/json; charset=utf-8', 'text/plain; charset=utf-8']) {
+        const req = mockAzureReq({
+          method: 'POST',
+          headers: [
+            ['content-type', contentType],
+            ['content-encoding', encoding],
+          ],
+          async arrayBuffer() {
+            return gz.slice().buffer;
+          },
+        });
+        const event = await toAzureEvent(req);
+        expect(event.isBase64Encoded).toBe(true);
+        expect(Buffer.from(event.body ?? '', 'base64').equals(gz)).toBe(true);
+      }
+    }
+  );
+
+  it('detects mixed-case Content-Encoding and duplicate encoding headers without corrupting bytes', async () => {
+    const raw = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xfe, 0xff, 0x80, 0xc0]);
+    const mixedCase = await toAzureEvent(
+      mockAzureReq({
+        method: 'POST',
+        headers: [
+          ['Content-Type', 'application/json'],
+          ['Content-Encoding', 'gzip'],
+        ],
+        async arrayBuffer() {
+          return raw.slice().buffer;
+        },
+      })
+    );
+    expect(mixedCase.isBase64Encoded).toBe(true);
+    expect(Buffer.from(mixedCase.body ?? '', 'base64').equals(raw)).toBe(true);
+
+    const dup = await toAzureEvent(
+      mockAzureReq({
+        method: 'POST',
+        headers: [
+          ['content-type', 'application/json'],
+          ['content-encoding', 'gzip'],
+          ['content-encoding', 'identity'],
+        ],
+        async arrayBuffer() {
+          return raw.slice().buffer;
+        },
+      })
+    );
+    expect(dup.isBase64Encoded).toBe(true);
+    expect(Buffer.from(dup.body ?? '', 'base64').equals(raw)).toBe(true);
+    expect(dup.headers?.['content-encoding']).toBe('gzip,identity');
+  });
+
+  it('decodes plain UTF-8 JSON body as text when content-encoding is absent or identity', async () => {
+    const jsonText = '{"ok":true,"emoji":"🚀"}';
+    const raw = new TextEncoder().encode(jsonText);
+    for (const headers of [
+      [['content-type', 'application/json']],
+      [
+        ['content-type', 'application/json'],
+        ['content-encoding', 'identity'],
+      ],
+    ] as [string, string][][]) {
+      const event = await toAzureEvent(
+        mockAzureReq({
+          method: 'POST',
+          headers,
+          async arrayBuffer() {
+            return raw.slice().buffer;
+          },
+        })
+      );
+      expect(event.isBase64Encoded).toBe(false);
+      expect(event.body).toBe(jsonText);
+    }
+  });
+
+  it('preserves exact gzip bytes end-to-end through toAzureEvent + createAzureEventHandler and createAzureHandler', async () => {
+    const gz = new Uint8Array(gzipSync(Buffer.from('{"hello":"azure","bin":"🚀"}', 'utf8')));
+
+    let eventBody: Uint8Array | undefined;
+    const eventApp = createApp();
+    eventApp.use(async (ctx) => {
+      eventBody = new Uint8Array(await ctx.bodySource.buffer());
+      ctx.json({ bytes: eventBody.length });
+    });
+    const eventRes = await createAzureEventHandler(eventApp)(
+      await toAzureEvent(
+        mockAzureReq({
+          method: 'POST',
+          headers: [
+            ['content-type', 'application/json'],
+            ['content-encoding', 'gzip'],
+          ],
+          async arrayBuffer() {
+            return gz.slice().buffer;
+          },
+        })
+      )
+    );
+    expect(eventRes.status).toBe(200);
+    expect(eventBody).toBeDefined();
+    expect(Buffer.from(eventBody!).equals(gz)).toBe(true);
+
+    let directBody: Uint8Array | undefined;
+    const directApp = createApp();
+    directApp.use(async (ctx) => {
+      directBody = new Uint8Array(await ctx.bodySource.buffer());
+      ctx.json({ bytes: directBody.length });
+    });
+    const directRes = await createAzureHandler(directApp)(
+      mockAzureReq({
+        method: 'POST',
+        headers: [
+          ['content-type', 'application/json'],
+          ['content-encoding', 'gzip'],
+        ],
+        async arrayBuffer() {
+          return gz.slice().buffer;
+        },
+      })
+    );
+    expect(directRes.status).toBe(200);
+    expect(directBody).toBeDefined();
+    expect(Buffer.from(directBody!).equals(gz)).toBe(true);
+  });
 });
 
 describe('toAzureResponse', () => {
@@ -99,5 +237,26 @@ describe('toAzureResponse', () => {
       { name: 'a', value: '1', path: '/' },
       { name: 'b', value: '2', path: '/' },
     ]);
+  });
+});
+
+describe('createAzureHandler InvocationContext forwarding', () => {
+  it('forwards the Azure InvocationContext argument to the serverless adapter', async () => {
+    const app = createApp();
+    app.use((ctx) => {
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(Promise.resolve());
+      ctx.json({ ok: true });
+    });
+    const handler = createAzureHandler(app);
+    const getRemainingTimeInMillis = vi.fn(() => 2000);
+    const invocationContext = {
+      invocationId: 'inv-1',
+      getRemainingTimeInMillis,
+    };
+
+    const res = await handler(mockAzureReq(), invocationContext);
+
+    expect(res.status).toBe(200);
+    expect(getRemainingTimeInMillis).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { NextRushError } from '../base';
 import { getErrorStatus, toError, unwrapErrorChain } from '../coerce';
@@ -20,11 +20,11 @@ function oracleFingerprint(name: string, code: string, status: number, stage: st
 }
 
 describe('@nextrush/errors invariants — property tests', () => {
-  it('toOperatorErrorRecord fingerprint matches the regex oracle for arbitrary stacks and always terminates', () => {
+  it('toOperatorErrorRecord fingerprint matches the regex oracle for arbitrary stacks and always terminates', async () => {
     const frameLine = fc
       .tuple(
         fc.constantFrom('at foo (', 'at node:', 'at C:\\src\\', 'at file:///', 'at async ', 'at '),
-        fc.stringMatching(/^[a-zA-Z0-9\/.:_-]*$/),
+        fc.stringMatching(/^[a-zA-Z0-9/.:_-]*$/),
         fc.constantFrom(')', '', ':12:3', ':999')
       )
       .map(([a, b, c]) => `${a}${b}${c}`);
@@ -32,7 +32,7 @@ describe('@nextrush/errors invariants — property tests', () => {
       .array(fc.oneof(frameLine, fc.string({ maxLength: 40 })), { maxLength: 4 })
       .map((lines) => ['Error: x', ...lines].join('\n'));
 
-    fc.assert(
+    await fc.assert(
       fc.property(stack, (value) => {
         const err = new NextRushError('x', { status: 500 });
         err.stack = value;
@@ -45,8 +45,8 @@ describe('@nextrush/errors invariants — property tests', () => {
     );
   });
 
-  it('non-exposed envelopes never leak message, details, or cause text', () => {
-    fc.assert(
+  it('non-exposed envelopes never leak message, details, or cause text', async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           status: fc.integer({ min: 400, max: 599 }),
@@ -77,8 +77,8 @@ describe('@nextrush/errors invariants — property tests', () => {
     );
   });
 
-  it('cause serialization terminates on cyclic and deep cause graphs', () => {
-    fc.assert(
+  it('cause serialization terminates on cyclic and deep cause graphs', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(0, 1, 2, 3, 4, 5),
         fc.string({ maxLength: 20 }),
@@ -105,7 +105,7 @@ describe('@nextrush/errors invariants — property tests', () => {
     );
   });
 
-  it('toError is total and getErrorStatus stays in range for arbitrary thrown values', () => {
+  it('toError is total and getErrorStatus stays in range for arbitrary thrown values', async () => {
     const hostile = new Proxy(
       {},
       {
@@ -123,7 +123,7 @@ describe('@nextrush/errors invariants — property tests', () => {
       },
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 3 }), fc.anything(), (selector, generated) => {
         const value =
           selector === 0

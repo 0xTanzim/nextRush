@@ -40,6 +40,9 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
     stageChannel,
 
     wrapObserver(inner: TelemetryObserver): TelemetryObserver {
+      const innerObservePlan = (
+        inner as unknown as { readonly observePlan?: (...args: unknown[]) => unknown }
+      ).observePlan;
       const wrapped: TelemetryObserver = {
         onRequestStart(ctx: Context, startNs: number): unknown {
           const token = inner.onRequestStart(ctx, startNs);
@@ -80,6 +83,9 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
         },
 
         onMetricRecord: inner.onMetricRecord?.bind(inner),
+        ...(typeof innerObservePlan === 'function'
+          ? { observePlan: innerObservePlan.bind(inner) }
+          : {}),
         ...(inner.irPass ? { irPass: inner.irPass.bind(inner) } : {}),
         ...(inner.shutdown ? { shutdown: inner.shutdown.bind(inner) } : {}),
         ...(inner.flush ? { flush: inner.flush.bind(inner) } : {}),

@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge, browser (Web Compression Streams API; Brotli requires Node's `zlib`) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v3.0.0 |
 
 > [!IMPORTANT]
@@ -132,7 +132,7 @@ listen(app, 8080);
 - A compression-ratio ceiling (1000x) throws if exceeded, as a decompression-bomb sanity check on the *compression* side
 - A response carrying `Cache-Control: no-transform` is never compressed -- that directive is an explicit instruction that no intermediary may transform the entity body, and compression is exactly such a transform
 - An optional `skip` predicate lets a specific response opt out per-request, independent of `filter`
-- Optional `breachMitigation` adds a random-length `X-Pad` header, mitigating BREACH-style compression-oracle attacks on responses that reflect user input alongside secrets
+- Optional `breachMitigation` restricts negotiation to `gzip` and appends a randomized trailing RFC 1952 gzip member (plus a random-length `X-Pad` header), mitigating BREACH-style compression-oracle attacks on responses that reflect user input alongside secrets without falling back to unpadded `br`/`deflate`
 
 > [!WARNING]
 > **BREACH and CSRF tokens.** BREACH is a compression-oracle attack: if a response body contains
@@ -261,7 +261,7 @@ Every default below is read directly from `src/constants.ts`'s `DEFAULT_OPTIONS`
 | `exclude` | `readonly string[]` | No | `DEFAULT_EXCLUDED_TYPES` | No | Checked before `contentTypes` -- an exclusion always wins over an inclusion. |
 | `filter` | `(ctx: Context) => boolean` | No | `undefined` (no extra filter) | No | Runs after every other check; returning `false` skips compression for that response. Typically encodes a route/type-shaped policy decided once at construction. |
 | `skip` | `(ctx: Context) => boolean` | No | `undefined` (no skip predicate) | Yes | Checked independently of `filter` -- returning `true` skips compression for that response. Intended for opting out a specific response carrying a secret (e.g. a CSRF token) whose body also reflects attacker-influenced input; see the BREACH note below. Either `filter` returning `false` or `skip` returning `true` is sufficient to skip. |
-| `breachMitigation` | `boolean` | No | `false` | Yes | Adds a random-length `X-Pad` header (1-256 `x` characters) as defense-in-depth against BREACH-style compression-oracle attacks. |
+| `breachMitigation` | `boolean` | No | `false` | Yes | Restricts negotiation to `gzip` (disabling unpadded `br`/`deflate`), appends randomized RFC 1952 gzip padding bytes to the body, and adds a random-length `X-Pad` header (1-256 `x` characters) as defense-in-depth against BREACH-style compression-oracle attacks. |
 
 ## Performance
 
@@ -278,8 +278,8 @@ Measured characteristics come from `apps/benchmark`; run the suite yourself for 
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
@@ -289,7 +289,7 @@ unwinds (RFC-041), so the behaviour does not depend on the runtime (see [Respons
 
 | Runtime | Loads | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | Gzip/deflate via Web Compression Streams or `node:zlib`; Brotli via `node:zlib` |
+| Node.js >=24 | Yes | Gzip/deflate via Web Compression Streams or `node:zlib`; Brotli via `node:zlib` |
 | Bun | Yes (gzip/deflate) / Reports yes, fails closed (Brotli) | `detectCapabilities()` hardcodes `hasBrotli: true` for Bun rather than probing actual `CompressionStream` Brotli support; since Bun has no `node:zlib` fallback either, a negotiated `br` on Bun throws inside `compress()` and is caught by the middleware's degrade-to-uncompressed path -- see [Troubleshooting](#troubleshooting) |
 | Deno / Edge / browser | Yes (gzip/deflate) / No (Brotli) | Brotli is gated off automatically (`hasBrotli: false`) since none of these expose Node's `zlib` |
 
@@ -313,7 +313,7 @@ request back.
 A streamed response (`ctx.stream()`, SSE, NDJSON) has no recorded body to rewrite and is left
 untouched. A `Content-Length` that the middleware sets is honoured by both families, and the Node
 adapter derives the same value from the rewritten bytes, so a rewrite can never flush a length that
-disagrees with the body. The real-adapter tests in `src/__tests__/real-adapter.test.ts` pin this
+disagrees with the body. The real-adapter tests in `packages/integration-tests/src/compression/real-adapter.test.ts` pin this
 behaviour, including the decompressed body, so it cannot drift from the documentation.
 
 A response-*header* write made after the response has been flushed is discarded and reported once per
@@ -321,7 +321,7 @@ process, naming the field, instead of failing the request. The chain still compl
 that writes a header after `await ctx.next()` keeps its post-`next()` work on every adapter.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

@@ -32,10 +32,10 @@ app.route('/API', router);
 const mountedThrowRouter = createRouter();
 mountedThrowRouter.get('/orders/:id', async (ctx) => {
   await Promise.resolve();
-  throw new Error(`mounted-boom:${ctx.path}`);
+  throw new Error(`boom:${ctx.path}`);
 });
 app.setErrorHandler((err, ctx) => {
-  if (err.message.startsWith('mounted-boom:')) {
+  if (err.message.startsWith('boom:')) {
     ctx.json({ observedPath: ctx.path, err: err.message }, 500);
   }
 });
@@ -79,8 +79,8 @@ app.use(async (ctx) => {
     return;
   }
   if (ctx.path === '/echo' && ctx.method === 'POST') {
-    const raw = await ctx.bodySource.text();
-    ctx.json({ echo: JSON.parse(raw) });
+    const echo = ctx.body !== undefined ? ctx.body : JSON.parse(await ctx.bodySource.text());
+    ctx.json({ echo });
     return;
   }
   if (ctx.path === '/dup') {
@@ -126,7 +126,7 @@ app.use(async (ctx) => {
     return;
   }
   if (ctx.path === '/boom') {
-    ctx.throw(404, 'nope');
+    ctx.throw(403, 'Forbidden-XYZ');
     return;
   }
   if (ctx.path === '/cookies') {

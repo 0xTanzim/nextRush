@@ -1,3 +1,4 @@
+import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { createContainer } from '@nextrush/di';
@@ -11,12 +12,12 @@ import type {
   ModuleProviderInput,
   RegisteredApplication,
 } from '@nextrush/class';
-import { BODY_READER, type BodyReaderCarrier, type Container as CoreContainer } from '@nextrush/types';
 
 type FactoryFn = (...args: unknown[]) => unknown;
 
 interface OverrideConfig {
   token: Token;
+  hasValue?: boolean;
   useValue?: unknown;
   useClass?: Constructor;
   useFactory?: FactoryFn;
@@ -37,6 +38,7 @@ export interface TestModuleConfig {
   interceptors?: InterceptorInput[];
   middlewares?: MiddlewareFn[];
   filters?: FilterInput[];
+  bodyParser?: boolean | BodyParserOptions;
 }
 
 export interface TestRequestOptions {
@@ -156,7 +158,7 @@ export class TestModuleBuilder {
   override(token: Token): OverrideBuilder {
     return {
       useValue: (value: unknown): TestModuleBuilder => {
-        this.overrides.set(token, { token, useValue: value });
+        this.overrides.set(token, { token, hasValue: true, useValue: value });
         return this;
       },
 
@@ -186,24 +188,13 @@ export class TestModuleBuilder {
     await container.bootstrap();
 
     const router = new Router();
-    const app = new Application({ router, container: container as unknown as CoreContainer });
+    const app = new Application({ router, container });
 
-    app.use(async (ctx, next) => {
-      if (
-        ctx.body === undefined &&
-        (ctx as BodyReaderCarrier)[BODY_READER] === undefined &&
-        ctx.method !== 'GET' &&
-        ctx.method !== 'HEAD'
-      ) {
-        const ct = ctx.get('content-type') ?? '';
-        if (ct.includes('application/json') || ct.includes('+json')) {
-          ctx.body = await ctx.bodySource.json();
-        } else if (ct.startsWith('text/')) {
-          ctx.body = await ctx.bodySource.text();
-        }
-      }
-      await next();
-    });
+    if (this.config.bodyParser === true) {
+      app.use(bodyParser());
+    } else if (typeof this.config.bodyParser === 'object') {
+      app.use(bodyParser(this.config.bodyParser));
+    }
 
     const registered = registerControllers(
       app as unknown as Parameters<typeof registerControllers>[0],
@@ -257,19 +248,19 @@ function registerProvider(provider: ModuleProviderInput, container: Container): 
 }
 
 function registerOverride(override: OverrideConfig, container: Container): void {
-  if (override.useValue !== undefined) {
-    container.register(override.token, { useValue: override.useValue });
+  if (override.hasValue) {
+    container.register(override.token, { useValue: override.useValue }, { multi: false });
     return;
   }
   if (override.useClass) {
-    container.register(override.token, { useClass: override.useClass });
+    container.register(override.token, { useClass: override.useClass }, { multi: false });
     return;
   }
   if (override.useFactory) {
     container.register(override.token, {
       useFactory: override.useFactory,
       inject: override.useFactoryInjects,
-    });
+    }, { multi: false });
   }
 }
 

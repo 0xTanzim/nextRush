@@ -1,0 +1,26 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/stage",
+  "version": "1.0.0",
+  "description": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
+  "source": "packages/stage",
+  "entrypoints": [
+    ".",
+    "./exec",
+    "./meta"
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

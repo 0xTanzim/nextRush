@@ -141,7 +141,6 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
   it('records middleware-mounted route templates under unsampled production head ratio', async () => {
     const tel = createTelemetry({
       serviceName: 'mw-route-unsampled',
-      transport: { mode: 'inline' },
       environment: 'production',
       sampling: { ratio: 0 },
     });
@@ -194,11 +193,10 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
   });
 
   it('nests middleware -> withSpan(ctx) -> withSpan(no-ctx) under one traceId with unique spanIds', async () => {
-    const spans: { name: string; traceId: string; spanId: string; parentSpanId?: string }[] = [];
+    const spans: { name: string; kind: string; traceId: string; spanId: string; parentSpanId?: string }[] = [];
     const tel = createTelemetry({
       serviceName: 'nested-tree-test',
       sampling: { ratio: 1.0 },
-      worker: { enabled: false },
       sinks: [
         {
           onSpan(span) {

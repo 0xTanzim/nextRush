@@ -1,5 +1,13 @@
-import type { Middleware, Next } from '@nextrush/types';
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import {
+  BadRequestError,
+  ForbiddenError,
+  NextRushError,
+  NotFoundError,
+  toErrorEnvelope,
+} from '@nextrush/errors';
+import { hasTraversalSegment } from '@nextrush/http-codec/text';
+import { MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Middleware, Next, SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
@@ -59,26 +67,13 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
 
 
 
-class StaticConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
+class StaticConfigError extends NextRushError {
   constructor(code: string, message: string, status = 500) {
-    super(message);
-    this.name = 'StaticConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
+    super(message, {
+      code,
+      status,
+      expose: status < 500,
+    });
   }
 }
 
@@ -119,7 +114,13 @@ async function failOrNext(
     return next();
   }
   ctx.status = status;
-  ctx.json({ error: message });
+  const error =
+    status === 400
+      ? new BadRequestError(message)
+      : status === 403
+        ? new ForbiddenError(message)
+        : new NotFoundError(message);
+  ctx.json({ ...toErrorEnvelope(error) });
 }
 
 export function serveStatic(options: StaticOptions): Middleware {
@@ -147,7 +148,7 @@ export function serveStatic(options: StaticOptions): Middleware {
     }
 
     if (
-      decodedPath.includes('..') ||
+      hasTraversalSegment(decodedPath) ||
       decodedPath.includes('\0') ||
       decodedPath.includes('//')
     ) {
@@ -227,7 +228,7 @@ export function serveStatic(options: StaticOptions): Middleware {
       return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
     }
 
-    if (!stat || !stat.isFile()) {
+    if (!stat?.isFile()) {
       return failOrNext(ctx, next, 404, 'Not Found', fallthrough);
     }
 

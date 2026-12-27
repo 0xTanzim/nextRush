@@ -132,10 +132,9 @@ export function defineRequestConformance(
     }, { path: '/Users/ABC123' });
 
     const body = json<{ id: string; path: string }>(res);
-    // The value is data the handler acts on, so it keeps the client's casing...
+    // The handler acts on the value, so it keeps the client's casing; the route
+    // decision stays folded and that folded string is what the app sees.
     expect(body.id).toBe('ABC123');
-    // ...while the route decision stays folded, and that folded string is what
-    // the app sees on ctx.path.
     expect(body.path).toBe('/users/abc123');
   });
 
@@ -161,9 +160,8 @@ export function defineRequestConformance(
     }, { path: '/API/Users/ABC' });
 
     const body = json<{ name: string; path: string }>(res);
-    // The mount boundary is matched case-insensitively, and the remainder the
-    // mounted router then sees must still carry the client's casing — folding it
-    // at the boundary would make the value unrecoverable.
+    // Folding the remainder at the mount boundary would make the client's casing
+    // unrecoverable.
     expect(body.name).toBe('ABC');
     expect(body.path).toBe('/users/abc');
   });
@@ -248,7 +246,7 @@ export function defineRequestConformance(
     expect(res.status).toBe(413);
     if (driver.platformEnforcedBodyLimit === true) {
       // The platform rejected the body before the handler ran: bare 413, no
-      // framework envelope. Encoded so a platform/adapter change surfaces here.
+      // framework envelope.
       expect(res.text()).toBe('');
       return;
     }
@@ -266,9 +264,8 @@ export function defineRequestConformance(
     expect(parsed.code).toBe('BODY_TOO_LARGE');
     expect(parsed.status).toBe(413);
     expect(parsed.details.limit).toBe(1048576);
-    // `received` is the count at the chunk that crossed the limit, so its exact
-    // value is transport chunking, not contract; the contract is that it
-    // crossed the limit.
+    // `received` counts at the chunk that crossed the limit, so its exact value
+    // is transport chunking; the contract is that it crossed.
     expect(parsed.details.received).toBeGreaterThan(1048576);
     expect(parsed.message.startsWith('Body too large: received ')).toBe(true);
   });
@@ -375,17 +372,11 @@ export function defineRequestConformance(
     expect(body).toContain('data: world\n\n');
   });
 
-  // Socket-required, and the target is written into the request line rather than
-  // sent through `fetch`, which resolves a dot segment client-side on every
-  // runtime. Two spellings, because a client that spells `..` as `%2e%2e` must not
-  // get a different answer than one that spells it literally.
-  //
-  // The expectation comes from the driver's declared capability rather than from a
-  // table kept here: a platform that hands the target over un-reshaped has to
-  // reject the segment (400), and one that resolved it before the framework ran
-  // answers with the resolved path. Whichever the driver declares, the observed
-  // behaviour must agree — so a platform that changes under the framework fails
-  // this test instead of quietly turning the rejection into a no-op.
+  // Socket-required: `fetch` resolves a dot segment client-side, so the target must
+  // go into the request line. Two spellings (`..` and `%2e%2e`) guard against a
+  // client-dependent answer. The expectation comes from the driver's declared
+  // capability, so a platform that changes under the framework fails here instead
+  // of quietly turning the rejection into a no-op.
   registerScenario(
     driver,
     '#28 request line: a dot-segment target is rejected where the platform preserves it',
@@ -394,11 +385,9 @@ export function defineRequestConformance(
       for (const target of ['/files/../admin', '/files/%2e%2e/admin']) {
         const res = await driver.dispatch(
           (app) => {
-            // A mounted router, because that is what puts the canonical-path check
-            // in the chain: the rejection lives in the routing middleware, which a
-            // router-less application never installs. Declaring the resolved path as
-            // a route is what makes the platform's answer observable rather than a
-            // 404 either way.
+            // The canonical-path rejection lives in the routing middleware, which a
+            // router-less application never installs; routing the resolved path makes
+            // the platform's answer observable instead of a 404 either way.
             const router = createRouter();
             router.get('/admin', (ctx) => {
               ctx.json({ path: ctx.path });
@@ -585,5 +574,3 @@ export function defineRequestConformance(
     });
   }
 }
-
-/** Response-side behaviors (audit F-01, spec rows #5-#10, #12). */

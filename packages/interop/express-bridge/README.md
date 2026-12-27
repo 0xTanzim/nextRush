@@ -16,7 +16,7 @@
 | **Support tier** | `Public — interop` — see [ADR-0026](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node-shaped raw HTTP only (not Edge/serverless fetch) |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v0.1.0` |
 
 ## Highlights
@@ -163,14 +163,14 @@ app.use(compat((req, res) => {
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `4.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only, Node-shaped `ctx.raw` |
+| Node.js `>=24` | ✅ | ESM-only, Node-shaped `ctx.raw` |
 | Bun / Deno (Node-compat raw) | ⚠️ | not claimed in v1 (follow-up probe) |
 | Edge / serverless fetch | ❌ | Web-shaped `ctx.raw` — refused with an actionable error |
 

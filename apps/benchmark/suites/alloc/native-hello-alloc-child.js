@@ -87,7 +87,7 @@ async function measure() {
   globalThis.gc();
   const before = process.memoryUsage().heapUsed;
 
-  process.stderr.write('MEASURE_START\n'); // --trace-gc calibration bracket
+  process.stdout.write('MEASURE_START\n');
 
   const retained = new Array(N);
   for (let i = 0; i < N; i++) {
@@ -97,7 +97,7 @@ async function measure() {
   }
 
   const after = process.memoryUsage().heapUsed;
-  process.stderr.write('MEASURE_END\n');
+  process.stdout.write('MEASURE_END\n');
 
   // Touch the retained batch so the JIT cannot dead-code-eliminate it.
   let kept = 0;

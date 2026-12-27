@@ -9,7 +9,6 @@ import type {
   ILogger,
   LogContext,
   LogEntry,
-  Logger,
   LoggerOptions,
   LogLevel,
   LogTransport,

@@ -9,16 +9,13 @@ describe('Atomic file writes (M4)', () => {
     const fs = await import( NODE_FS_PROMISES);
     const path = await import( NODE_PATH);
 
-    testDir = path.join('/tmp', 'nextrush-atomic-' + Date.now());
+    testDir = path.join('/tmp', `nextrush-atomic-${Date.now()}`);
     await fs.mkdir(testDir, { recursive: true });
   });
 
   afterEach(async () => {
     const fs = await import( NODE_FS_PROMISES);
-    try {
-      await fs.rm(testDir, { recursive: true, force: true });
-    } catch {
-    }
+    await fs.rm(testDir, { recursive: true, force: true });
   });
 
   it('should write a file atomically', async () => {

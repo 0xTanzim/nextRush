@@ -73,7 +73,7 @@ function createMockContext(options: MockContextOptions = {}): Context {
     url = pathValue,
     query = {},
     headers = {},
-    body = undefined,
+    body,
     params = {},
     ip = '127.0.0.1',
   } = options;
@@ -923,7 +923,7 @@ describe('Error Handling Integration', () => {
 
     app.use(async (ctx) => {
       const body = ctx.body as { email?: string };
-      if (!body.email || !body.email.includes('@')) {
+      if (!body.email?.includes('@')) {
         throw new BadRequestError('Invalid email format');
       }
       ctx.json({ success: true });

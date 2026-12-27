@@ -18,7 +18,7 @@
 | **Support tier** | Public - core (stable, semver-guarded) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (via `@nextrush/adapter-node`) - other runtimes via their own adapter, imported directly |
-| **Requires** | Node `>=22`, ESM-only, TypeScript `>=5.x` |
+| **Requires** | Node `>=24`, ESM-only, TypeScript `>=7.x` |
 | **Introduced** | `v3.0.0` |
 
 ## Highlights
@@ -382,14 +382,14 @@ specific to the meta package itself: it adds one behavior (a default router inje
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | [x] | Via `@nextrush/adapter-node`; ESM-only |
+| Node.js `>=24` | [x] | Via `@nextrush/adapter-node`; ESM-only |
 | Bun / Deno / Edge | Not via this package | Import `@nextrush/core` + `@nextrush/router` + the matching `@nextrush/adapter-{bun,deno,edge}` directly - `nextrush`'s `listen`/`serve` are Node-specific |
 
 **Dependency footprint by usage path**
@@ -416,7 +416,7 @@ API yourself rather than through the adapter.
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** - no CommonJS build. On Node `>=22`, CommonJS consumers
+> NextRush is **ESM-only, permanently** - no CommonJS build. On Node `>=24`, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

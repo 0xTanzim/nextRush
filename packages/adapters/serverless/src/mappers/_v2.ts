@@ -1,5 +1,47 @@
 import { NextRushError } from '@nextrush/errors';
 import { isValidClientIp } from '@nextrush/runtime';
+import {
+  TEXT_CONTENT_TYPE,
+  base64ToBytes,
+  buildServerlessRequest,
+  bytesToBase64,
+  collectResponseHeaders,
+  readResponsePayload,
+} from './_shared';
+
+export {
+  TEXT_CONTENT_TYPE,
+  base64ToBytes,
+  buildServerlessRequest,
+  bytesToBase64,
+  collectResponseHeaders,
+  readResponsePayload,
+};
+
+export function validateServerlessPath(provider: string, rawPath: string | undefined): string {
+  if (rawPath === undefined) return '/';
+  if (
+    typeof rawPath !== 'string' ||
+    rawPath.length === 0 ||
+    rawPath.charCodeAt(0) !== 47 ||
+    rawPath.includes('//')
+  ) {
+    throw new NextRushError(
+      `[nextrush/serverless] The ${provider} mapper received an invalid request path. Expected a relative path starting with a single "/".`,
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+  for (let i = 0; i < rawPath.length; i++) {
+    const code = rawPath.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 92 || code === 0x3f || code === 0x23) {
+      throw new NextRushError(
+        `[nextrush/serverless] The ${provider} mapper received a request path containing forbidden query, fragment, backslash, or control characters.`,
+        { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+      );
+    }
+  }
+  return rawPath;
+}
 
 export interface ApiGatewayV2Event {
   version?: string;
@@ -20,79 +62,6 @@ export interface ApiGatewayV2Result {
   isBase64Encoded: boolean;
 }
 
-export const TEXT_CONTENT_TYPE =
-  /^text\/|^application\/(json|xml|javascript|graphql|x-www-form-urlencoded)|\+json|\+xml/i;
-
-const HAS_NATIVE_TO_BASE64 =
-  typeof (Uint8Array.prototype as unknown as { toBase64?: unknown }).toBase64 === 'function';
-const HAS_NATIVE_FROM_BASE64 =
-  typeof (Uint8Array as unknown as { fromBase64?: unknown }).fromBase64 === 'function';
-const HAS_BUFFER = typeof Buffer === 'function';
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  if (HAS_NATIVE_TO_BASE64) {
-    return (bytes as unknown as { toBase64(): string }).toBase64();
-  }
-  if (HAS_BUFFER) {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-  }
-  const len = bytes.length;
-  if (len <= 0x8000) {
-    return btoa(String.fromCharCode(...bytes));
-  }
-  const chunks: string[] = [];
-  for (let i = 0; i < len; i += 0x8000) {
-    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
-  }
-  return btoa(chunks.join(''));
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  if (HAS_NATIVE_FROM_BASE64) {
-    return (Uint8Array as unknown as { fromBase64(s: string): Uint8Array }).fromBase64(b64);
-  }
-  if (HAS_BUFFER) {
-    return Buffer.from(b64, 'base64');
-  }
-  const binary = atob(b64);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-export function collectResponseHeaders(response: Response): {
-  headers: Record<string, string>;
-  cookies: string[];
-} {
-  const headers = Object.create(null) as Record<string, string>;
-  for (const [name, value] of response.headers) {
-    if (name !== 'set-cookie') headers[name] = value;
-  }
-  return { headers, cookies: response.headers.getSetCookie() };
-}
-
-export async function readResponsePayload(
-  response: Response
-): Promise<{ body: string; isBase64Encoded: boolean }> {
-  if (response.body === null) {
-    return { body: '', isBase64Encoded: false };
-  }
-  const contentType = response.headers.get('content-type') ?? '';
-  if (
-    contentType.startsWith('application/json') ||
-    contentType.startsWith('text/') ||
-    TEXT_CONTENT_TYPE.test(contentType)
-  ) {
-    return { body: await response.text(), isBase64Encoded: false };
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length === 0) {
-    return { body: '', isBase64Encoded: false };
-  }
-  return { body: bytesToBase64(bytes), isBase64Encoded: true };
-}
-
 export function readPlatformSourceIp(sourceIp: string | undefined): string {
   if (sourceIp === undefined) return '';
   return isValidClientIp(sourceIp) ?? '';
@@ -106,8 +75,6 @@ export function appendPlatformHop(headers: Headers, sourceIp: string | undefined
     headers.set('x-forwarded-for', peer);
     return;
   }
-  const lastComma = forwarded.lastIndexOf(',');
-  if (forwarded.slice(lastComma + 1).trim() === peer) return;
   headers.set('x-forwarded-for', `${forwarded}, ${peer}`);
 }
 
@@ -141,13 +108,14 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
     rawMethod === 'OPTIONS'
       ? rawMethod
       : rawMethod.toUpperCase();
-  const path = event.rawPath ?? '/';
+  const path = validateServerlessPath('apigw-v2', event.rawPath);
   const qs = event.rawQueryString !== undefined && event.rawQueryString !== '' ? `?${event.rawQueryString}` : '';
 
   const headers = new Headers();
   const rawHeaders = event.headers;
   if (rawHeaders !== undefined) {
     for (const name in rawHeaders) {
+      if (!Object.hasOwn(rawHeaders, name)) continue;
       const value = rawHeaders[name];
       if (value !== undefined) headers.set(name, value);
     }
@@ -163,7 +131,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  return new Request(`http://localhost${path}${qs}`, { method, headers, body });
+  return buildServerlessRequest('apigw-v2', `http://localhost${path}${qs}`, { method, headers, body });
 }
 
 export async function v2FromResponse(response: Response): Promise<ApiGatewayV2Result> {

@@ -21,10 +21,8 @@ describe('TypeScript ergonomics for validated() and createValidate()', () => {
     expectTypeOf(optVal.query).toEqualTypeOf<MyQuery | undefined>();
     expectTypeOf(optVal.params).toEqualTypeOf<MyParams | undefined>();
 
-    if (val.query) {
-      expectTypeOf(val.query.limit).toEqualTypeOf<number>();
-      expectTypeOf(val.query.page).toEqualTypeOf<number>();
-    }
+    expectTypeOf<typeof val.query['limit']>().toEqualTypeOf<number>();
+    expectTypeOf<typeof val.query['page']>().toEqualTypeOf<number>();
   });
 
   it('allows positional generic typing on validated<TBody, TQuery, TParams>(ctx)', () => {

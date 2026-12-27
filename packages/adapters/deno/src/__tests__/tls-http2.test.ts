@@ -7,7 +7,7 @@ function installDenoServeStub(): { restore: () => void; calls: unknown[] } {
   const denoGlobal = (globalThis as { Deno?: unknown }).Deno;
   (globalThis as { Deno?: unknown }).Deno = {
     ...(denoGlobal as object),
-    serve(options: unknown, handler: unknown) {
+    serve(options: unknown, _handler: unknown) {
       calls.push(options);
       return {
         addr: { hostname: '127.0.0.1', port: 0 },

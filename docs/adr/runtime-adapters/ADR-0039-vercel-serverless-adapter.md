@@ -19,7 +19,7 @@
 
 ## Context
 
-NextRush developers deploying to Vercel's Node.js Serverless environment (such as LunaMission in `apps/api/src/index.mts`) were forced to maintain ~100 lines of brittle boilerplate. `@nextrush/adapter-edge`'s `createVercelHandler` only targets Vercel Edge (`runtime: 'edge'`) with Web standard `Request`/`Response`.
+NextRush developers deploying to Vercel's Node.js Serverless environment (such as LunaMission in external repo path apps/api/src/index.mts) were forced to maintain ~100 lines of brittle boilerplate. `@nextrush/adapter-edge`'s `createVercelHandler` only targets Vercel Edge (`runtime: 'edge'`) with Web standard `Request`/`Response`.
 
 In contrast, Vercel Serverless Functions default to Node.js Fluid Compute, where invocations arrive either as Web Fetch requests or Node.js `(IncomingMessage, ServerResponse)` streams depending on file convention (`api/index.ts` vs route handlers). Developers had to manually parse forwarded headers, construct duplex readable streams, implement chunk writing and `drain` backpressure, handle premature client disconnection, polyfill HTTP verb exports, and wrap standalone runners with environment guards (`if (!process.env.VERCEL)`).
 

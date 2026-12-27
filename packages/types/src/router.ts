@@ -56,6 +56,8 @@ export interface Router {
   compileRoutes(): readonly CompiledRouteIR[];
 
   compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher;
+
+  matchesMountPrefix?(path: string, prefix: string): string | undefined;
 }
 
 export interface RouterOptions {

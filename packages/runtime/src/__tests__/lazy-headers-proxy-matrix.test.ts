@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { headersToRecord } from '../headers';
 
-function makeBunLikeHeaders(init: Array<[string, string]>): Headers {
+function makeBunLikeHeaders(init: [string, string][]): Headers {
   const h = new Headers(init);
   (h as unknown as { toJSON: () => Record<string, string | string[]> }).toJSON = () => {
     const out: Record<string, string | string[]> = {};
@@ -53,7 +53,7 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
     expect(Object.getOwnPropertySymbols(sealed)).toEqual([]);
     expect(sealed['x-only']).toBe('1');
     expect(Object.keys(sealed)).toEqual(['x-only']);
-    sealed['x-only'] = '2';
+    (sealed as Record<string, unknown>)['x-only'] = '2';
     expect(sealed['x-only']).toBe('2');
     expect(() => {
       (sealed as Record<string, unknown>)['x-extra'] = 'nope';
@@ -62,7 +62,7 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
 
   it('persists pre-materialization set, delete, and Object.defineProperty into subsequent enumeration and freeze', () => {
     const rSet = headersToRecord(makeBunLikeHeaders([['x-keep', 'v1']]));
-    rSet['x-added'] = 'v2';
+    (rSet as Record<string, unknown>)['x-added'] = 'v2';
     expect(Object.getOwnPropertySymbols(rSet)).toEqual([]);
     expect(Object.keys(rSet).sort()).toEqual(['x-added', 'x-keep']);
     expect({ ...rSet }).toEqual({ 'x-keep': 'v1', 'x-added': 'v2' });
@@ -73,7 +73,7 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
         ['x-drop', 'bye'],
       ])
     );
-    expect(delete rDel['x-drop']).toBe(true);
+    expect(delete (rDel as Record<string, unknown>)['x-drop']).toBe(true);
     expect('x-drop' in rDel).toBe(false);
     expect(rDel['x-drop']).toBeUndefined();
     expect({ ...rDel }).toEqual({ 'x-keep': 'v1' });
@@ -118,13 +118,13 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
   });
 
   it('matches Deno forEach parity on 0/1/2+ set-cookie, duplicate folding, uppercase rejection, and invalid RFC header names', () => {
-    const pairs0: Array<[string, string]> = [
+    const pairs0: [string, string][] = [
       ['x-dup', 'one'],
       ['x-dup', 'two'],
       ['123', 'numeric'],
     ];
-    const pairs1: Array<[string, string]> = [...pairs0, ['set-cookie', 'a=1; HttpOnly']];
-    const pairs2: Array<[string, string]> = [
+    const pairs1: [string, string][] = [...pairs0, ['set-cookie', 'a=1; HttpOnly']];
+    const pairs2: [string, string][] = [
       ...pairs1,
       ['set-cookie', 'b=2; Path=/'],
     ];
@@ -189,7 +189,7 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
     anyRec[dynSym] = 'dyn-val';
     expect(anyRec[dynSym]).toBe('dyn-val');
     expect(dynSym in rec).toBe(true);
-    expect(delete anyRec[dynSym]).toBe(true);
+    expect(Reflect.deleteProperty(anyRec, dynSym)).toBe(true);
     expect(dynSym in rec).toBe(false);
 
     expect(() => Object.freeze(rec)).not.toThrow();

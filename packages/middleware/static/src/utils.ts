@@ -14,15 +14,21 @@ export function stripPrefix(pathname: string, prefix: string): string {
 }
 
 export function safeJoin(root: string, urlPath: string): string | null {
-  const cleaned = normalize(urlPath).replace(/^\/+/, '');
+  if (urlPath.includes('\0')) {
+    return null;
+  }
+
+  const cleaned = normalize(urlPath).replace(/^[\\/]+/, '');
 
   if (cleaned.startsWith('..') || cleaned.includes(`..${sep}`)) {
     return null;
   }
 
-  const abs = resolve(root, cleaned);
+  const resolvedRoot = resolve(root);
+  const abs = resolve(resolvedRoot, cleaned);
+  const rootPrefix = resolvedRoot.endsWith(sep) ? resolvedRoot : `${resolvedRoot}${sep}`;
 
-  if (abs !== root && !abs.startsWith(root + sep)) {
+  if (abs !== resolvedRoot && !abs.startsWith(rootPrefix)) {
     return null;
   }
 
@@ -44,7 +50,8 @@ export async function statSafe(
       } catch {
         return null;
       }
-      if (realPath !== realRoot && !realPath.startsWith(realRoot + sep)) {
+      const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+      if (realPath !== realRoot && !realPath.startsWith(realRootPrefix)) {
         return null;
       }
     }
@@ -64,6 +71,8 @@ export async function statSafe(
       return {
         size: s.size,
         mtime: s.mtime,
+        ino: s.ino,
+        dev: s.dev,
         isFile: () => s.isFile(),
         isDirectory: () => s.isDirectory(),
       };
@@ -72,6 +81,8 @@ export async function statSafe(
     return {
       size: lstats.size,
       mtime: lstats.mtime,
+      ino: lstats.ino,
+      dev: lstats.dev,
       isFile: () => lstats.isFile(),
       isDirectory: () => lstats.isDirectory(),
     };
@@ -113,6 +124,36 @@ export function isFresh(ctx: Context, stat: StatsLike, etag: string): boolean {
   return false;
 }
 
+export function shouldIgnoreRange(rangeHeader: string): boolean {
+  if (!rangeHeader.startsWith('bytes=')) {
+    return true;
+  }
+  return rangeHeader.slice(6).includes(',');
+}
+
+export function isIfRangeSatisfied(ctx: Context, stat: StatsLike, etag: string): boolean {
+  const ifRange = ctx.headers['if-range'];
+  if (typeof ifRange !== 'string') {
+    return true;
+  }
+  const trimmed = ifRange.trim();
+  if (trimmed === '') {
+    return true;
+  }
+  if (trimmed.startsWith('"') || trimmed.startsWith('W/"')) {
+    if (trimmed.startsWith('W/') || etag === '' || etag.startsWith('W/')) {
+      return false;
+    }
+    return trimmed === etag;
+  }
+  const since = Date.parse(trimmed);
+  if (Number.isNaN(since)) {
+    return false;
+  }
+  const mtimeSecMs = Math.floor(stat.mtime.getTime() / 1000) * 1000;
+  return mtimeSecMs === since;
+}
+
 export function parseRange(
   rangeHeader: string,
   size: number
@@ -133,22 +174,23 @@ export function parseRange(
     return null;
   }
 
-  const parts = rangePart.split('-');
-  const startStr = parts[0] ?? '';
-  const endStr = parts[1] ?? '';
+  const match = /^(\d*)-(\d*)$/.exec(rangePart);
+  if (!match) return null;
+  const startStr = match[1] ?? '';
+  const endStr = match[2] ?? '';
 
   let start: number;
   let end: number;
 
   if (startStr === '') {
-    const suffix = parseInt(endStr, 10);
+    const suffix = /^\d+$/.test(endStr) ? Number(endStr) : NaN;
     if (Number.isNaN(suffix) || suffix <= 0 || suffix > MAX_RANGE_VALUE) {
       return null;
     }
     start = Math.max(0, size - suffix);
     end = size - 1;
   } else {
-    start = parseInt(startStr, 10);
+    start = /^\d+$/.test(startStr) ? Number(startStr) : NaN;
     if (Number.isNaN(start) || start < 0 || start > MAX_RANGE_VALUE) {
       return null;
     }
@@ -156,7 +198,7 @@ export function parseRange(
     if (endStr === '') {
       end = size - 1;
     } else {
-      end = parseInt(endStr, 10);
+      end = /^\d+$/.test(endStr) ? Number(endStr) : NaN;
       if (Number.isNaN(end) || end > MAX_RANGE_VALUE) {
         return null;
       }

@@ -18,6 +18,5 @@ const app = createApp({ telemetry: observe('my-api') });
 | `@nextrush/observe/profiler` | `@nextrush/profiler` |
 | `@nextrush/observe/cls` | `@nextrush/telemetry/cls` |
 | `@nextrush/observe/diagnostics` | `@nextrush/telemetry/diagnostics` |
-| `@nextrush/observe/worker` | `@nextrush/telemetry/worker` |
 
 Power users can still install `@nextrush/telemetry`, `@nextrush/otel`, or `@nextrush/profiler` alone.

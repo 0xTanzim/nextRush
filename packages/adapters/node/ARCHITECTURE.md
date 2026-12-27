@@ -388,7 +388,7 @@ understand what a change here must keep identical across all adapters).
 
 Before changing this package, confirm:
 - [ ] Does this preserve the single-drain-implementation invariant?
-- [ ] Does this increase coupling to a specific Node version's `http` behavior beyond `>=22`?
+- [ ] Does this increase coupling to a specific Node version's `http` behavior beyond `>=24`?
 - [ ] Does this affect the request hot path (allocations / complexity)?
 - [ ] Does this change the public API (semver / ADR-0005)?
 - [ ] Does it need an RFC?

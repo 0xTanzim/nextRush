@@ -1,10 +1,54 @@
+import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
+import { jsonErrorResponse } from '@nextrush/runtime';
 import type { Application } from '@nextrush/core';
+import { NextRushError } from '@nextrush/errors';
 import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
-import { gcf, type GcfEvent, type GcfResult } from './mappers/gcf';
-import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
+import { dispatchToPlatformResponse, type PlatformResponse } from './direct';
+import { gcf, gcfUrl, type GcfEvent, type GcfResult } from './mappers/gcf';
+import {
+  buildServerlessHeaders,
+  buildServerlessRequest,
+  firstHeaderValue,
+  isCompressedContentEncoding,
+  isTextualContentType,
+} from './mappers/_shared';
+import {
+  appendPlatformHop,
+  base64ToBytes,
+  bytesToBase64,
+  readPlatformSourceIp,
+} from './mappers/_v2';
 import type { GcfHttpRequest, GcfHttpResponse } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
+
+function readHeaderCaseInsensitive(
+  headers: Record<string, string | string[] | undefined>,
+  targetLower: string,
+  joinArrays = false
+): string | undefined {
+  if (!joinArrays) {
+    const direct = headers[targetLower];
+    if (direct !== undefined) return firstHeaderValue(direct);
+    for (const key in headers) {
+      if (Object.hasOwn(headers, key) && key.toLowerCase() === targetLower) {
+        const value = headers[key];
+        if (value !== undefined) return firstHeaderValue(value);
+      }
+    }
+    return undefined;
+  }
+  let joined: string | undefined;
+  for (const key in headers) {
+    if (Object.hasOwn(headers, key) && key.toLowerCase() === targetLower) {
+      const value = headers[key];
+      if (value === undefined) continue;
+      const part = Array.isArray(value) ? value.join(',') : value;
+      joined = joined === undefined ? part : `${joined},${part}`;
+    }
+  }
+  return joined;
+}
 
 export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
   const method = req.method;
@@ -17,23 +61,22 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
 
   if (!bodilessMethod) {
     if (req.rawBody !== undefined) {
-      const contentType = firstHeaderValue(headers['content-type']) ?? '';
-      const isText = req.rawBody.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
+      const contentType = readHeaderCaseInsensitive(headers, 'content-type') ?? '';
+      const contentEncoding = readHeaderCaseInsensitive(headers, 'content-encoding', true) ?? null;
+      const isText =
+        req.rawBody.length === 0 ||
+        (isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding));
       body = isText ? decodeTextBytes(req.rawBody) : bytesToBase64(req.rawBody);
       isBase64Encoded = !isText;
     } else if (typeof req.body === 'string') {
       body = req.body;
     } else if (req.body !== undefined) {
-      console.warn(
-        '[nextrush/serverless] createGoogleHandler received a request whose body was already ' +
-          "parsed (functions-framework's req.body) with no req.rawBody available. The raw bytes " +
-          "can't be recovered from a parsed object, so the body was omitted rather than sending a " +
-          "corrupted \"[object Object]\" string. This usually means a non-standard host populated " +
-          'req.body without rawBody — use createGoogleEventHandler with your own bridge if this ' +
-          'host never provides rawBody.'
-      );
+      warnParsedBodyWithoutRawBytes();
     }
   }
+
+  // Only read socket.remoteAddress; Express req.ip honors trust proxy and may reflect spoofed headers.
+  const sourceIp = readPlatformSourceIp(req.socket?.remoteAddress);
 
   return {
     method,
@@ -41,44 +84,136 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
     ...(req.query !== undefined ? { query: req.query } : {}),
     headers,
     ...(body !== undefined ? { body, isBase64Encoded } : {}),
+    ...(sourceIp !== '' ? { sourceIp } : {}),
   };
 }
 
-function firstHeaderValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
+function toGcfBinaryPayload(bytes: Uint8Array): Uint8Array {
+  return typeof Buffer !== 'undefined' && !Buffer.isBuffer(bytes)
+    ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : bytes;
 }
 
 export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.status(result.statusCode);
   const hdrs = result.headers;
+  let mergedCookies: string[] | undefined;
   for (const name in hdrs) {
+    if (!Object.hasOwn(hdrs, name)) continue;
     const value = hdrs[name];
-    if (value !== undefined) res.setHeader(name, value);
+    if (value === undefined) continue;
+    if (name.length === 10 && name.toLowerCase() === 'set-cookie') {
+      mergedCookies ??= [];
+      mergedCookies.push(value);
+      continue;
+    }
+    res.setHeader(name, value);
   }
-  if (result.cookies !== undefined && result.cookies.length > 0) {
-    res.setHeader('Set-Cookie', result.cookies);
+  const resultCookies = result.cookies;
+  if (mergedCookies !== undefined) {
+    if (resultCookies !== undefined && resultCookies.length > 0) {
+      for (const cookie of resultCookies) {
+        if (!mergedCookies.includes(cookie)) mergedCookies.push(cookie);
+      }
+    }
+    res.setHeader('Set-Cookie', mergedCookies);
+  } else if (resultCookies !== undefined && resultCookies.length > 0) {
+    res.setHeader('Set-Cookie', resultCookies);
   }
-  res.send(result.isBase64Encoded ? base64ToBytes(result.body) : result.body);
+  res.send(result.isBase64Encoded ? toGcfBinaryPayload(base64ToBytes(result.body)) : result.body);
 }
 
 export function createGoogleHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {}
 ): (req: GcfHttpRequest, res: GcfHttpResponse) => Promise<void> {
-  const eventHandler = createGoogleEventHandler(app, options);
+  const engine = createEdgeFetchHandler(app, {
+    platform: 'gcf',
+    cloudflare: false,
+    requirePlatformPeerIp: true,
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.onError !== undefined ? { onError: options.onError } : {}),
+  });
   return async (req: GcfHttpRequest, res: GcfHttpResponse): Promise<void> => {
+    const platformPeerIp = readPlatformSourceIp(req.socket?.remoteAddress);
+    const request = toGcfRequest(req, platformPeerIp);
+    let out: PlatformResponse;
     try {
-      const result = await eventHandler(toGcfEvent(req));
-      writeGcfResult(res, result);
+      out = await dispatchToPlatformResponse(
+        engine,
+        request,
+        undefined,
+        options.waitUntilTimeout,
+        platformPeerIp
+      );
     } catch (err) {
       console.error('[nextrush/serverless] Unhandled error in Google Cloud Function handler:', err);
       if (!res.headersSent) {
-        res.status(500);
+        const errorResponse = jsonErrorResponse(500, 'Internal Server Error');
+        res.status(errorResponse.status);
         res.setHeader('content-type', 'application/json; charset=utf-8');
-        res.send(JSON.stringify({ error: 'Internal Server Error' }));
+        res.send(await errorResponse.text());
       }
+      return;
     }
+    res.status(out.status);
+    for (const [name, value] of Object.entries(out.headers)) {
+      res.setHeader(name, value);
+    }
+    if (out.cookies.length > 0) res.setHeader('Set-Cookie', out.cookies);
+    res.send(out.body instanceof Uint8Array ? toGcfBinaryPayload(out.body) : out.body);
   };
+}
+
+function toGcfRequest(req: GcfHttpRequest, platformPeerIp: string): Request {
+  if (typeof req.method !== 'string') {
+    throw new NextRushError(
+      '[nextrush/serverless] The gcf mapper received an event with no method. This usually means the ' +
+        "request-to-event bridge at your function's entry point is incomplete — check that it maps " +
+        "req.method onto the event's method field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+
+  const headers = buildServerlessHeaders(
+    'gcf',
+    req.headers as Record<string, string | string[] | undefined> | null | undefined
+  );
+  appendPlatformHop(headers, platformPeerIp);
+
+  const method = req.method.toUpperCase();
+  const bodilessMethod = method === 'GET' || method === 'HEAD';
+  let body: BodyInit | undefined;
+  if (!bodilessMethod) {
+    if (req.rawBody !== undefined) {
+      if (req.rawBody.length > 0) body = req.rawBody as unknown as BodyInit;
+    } else if (typeof req.body === 'string' && req.body !== '') {
+      body = req.body;
+    } else if (req.body !== undefined) {
+      warnParsedBodyWithoutRawBytes();
+    }
+  }
+
+  return buildServerlessRequest(
+    'gcf',
+    gcfUrl(req.path ?? req.originalUrl ?? req.url ?? '/', req.query),
+    {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+    }
+  );
+}
+
+function warnParsedBodyWithoutRawBytes(): void {
+  console.warn(
+    '[nextrush/serverless] createGoogleHandler received a request whose body was already ' +
+      "parsed (functions-framework's req.body) with no req.rawBody available. The raw bytes " +
+      "can't be recovered from a parsed object, so the body was omitted rather than sending a " +
+      "corrupted \"[object Object]\" string. This usually means a non-standard host populated " +
+      'req.body without rawBody — use createGoogleEventHandler with your own bridge if this ' +
+      'host never provides rawBody.'
+  );
 }
 
 /**
@@ -104,6 +239,7 @@ export function createGoogleEventHandler(
     provider: 'gcf',
     platform: 'gcf',
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.waitUntilTimeout !== undefined ? { waitUntilTimeout: options.waitUntilTimeout } : {}),
   }).createHandler(app);
 }
 

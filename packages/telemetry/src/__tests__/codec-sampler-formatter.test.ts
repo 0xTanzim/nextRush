@@ -3,7 +3,6 @@ import {
   DEFAULT_BAGGAGE_MAX_ENTRIES,
   createRedactor,
   createSampler,
-  createTelemetry,
   createTracedFetch,
   executeWithSpan,
   extractTraceContextFromHeaders,
@@ -435,15 +434,15 @@ describe('span-record building and exception handling', () => {
     const result = await executeWithSpan(
       'bounded',
       (span) => {
-        span.setAttribute('__proto__', 'nope');
-        span.setAttribute('constructor', 'nope');
-        span.setAttribute('a', 1);
-        span.setAttribute('b', 2);
-        span.setAttribute('c', 3);
-        span.addEvent('first');
-        span.addEvent('second');
-        span.setStatus(200);
-        span.recordException(new Error('boom'));
+        span.setAttribute!('__proto__', 'nope');
+        span.setAttribute!('constructor', 'nope');
+        span.setAttribute!('a', 1);
+        span.setAttribute!('b', 2);
+        span.setAttribute!('c', 3);
+        span.addEvent!('first');
+        span.addEvent!('second');
+        span.setStatus!(200);
+        span.recordException!(new Error('boom'));
         return 'done';
       },
       { attributes: { 'code.function.name': 'bounded' } },

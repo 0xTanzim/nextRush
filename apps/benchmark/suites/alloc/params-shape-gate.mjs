@@ -26,10 +26,10 @@
  * Exits non-zero on any violation.
  */
 
-import { createRouter } from '../../../../packages/router/dist/index.js';
-import { parseQueryString } from '../../../../packages/runtime/dist/index.js';
-import { parseUrlEncoded } from '../../../../packages/middleware/body-parser/dist/index.js';
-import { parseCookies } from '../../../../packages/middleware/cookies/dist/index.js';
+import { createRouter } from '@nextrush/router';
+import { parseQueryString } from '@nextrush/runtime';
+import { parseUrlEncoded } from '@nextrush/body-parser';
+import { parseCookies } from '@nextrush/cookies';
 
 const failures = [];
 

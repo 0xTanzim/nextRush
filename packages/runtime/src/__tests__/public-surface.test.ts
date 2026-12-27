@@ -20,6 +20,8 @@ import {
   createUniversalFetchHandler,
 } from '../index';
 import type {
+  AxCaptureFn,
+  AxCaptureProvider,
   BodySource,
   BodySourceOptions,
   BootableApp,
@@ -104,9 +106,12 @@ describe('Public API surface (runtime exports)', () => {
 
       'UNINITIALIZED_COOKIES',
       'UNINITIALIZED_SIGNED_COOKIES',
+      'SNAPSHOT_RESPONSE_HEADERS_KEY',
 
       'applyResponseHeaders',
+      'applyStatusOrOptions',
       'assertResponseStatus',
+      'readContextBody',
       'resolveResponseArgs',
 
       'assertHeaderSafe',
@@ -127,7 +132,9 @@ describe('Public API surface (runtime exports)', () => {
 
       'createBootGate',
 
+      'DEADLINE_CAPACITY_EXCEEDED_MESSAGE',
       'DeadlineScheduler',
+      'deferMicrotasks',
       'createUniversalFetchHandler',
       'buildNativeRouteTable',
       'createNativeRouteHandler',
@@ -141,10 +148,15 @@ describe('Public API surface (runtime exports)', () => {
       'SERVICE_UNAVAILABLE_JSON',
       'TARGET_SLOT',
       'createLoadShedder',
+      'createServerErrorHandler',
       'createServiceUnavailableResponse',
+      'extractLoadShedPath',
+      'wrapWithLoadShedder',
       'decodeTextBytes',
       'drainTrackedPromises',
+      'getActiveAxCapture',
       'parseTargetInto',
+      'registerAxCaptureProvider',
       'resolveGlobalWaitUntilContext',
       'trackBackgroundPromise',
       'drainAndCloseServer',
@@ -155,12 +167,15 @@ describe('Public API surface (runtime exports)', () => {
       'BodyConsumedError',
       'BodyTooLargeError',
       'RequestAbortedError',
+      'createStreamAbortedError',
       'DEFAULT_BODY_LIMIT',
       'EmptyBodySource',
       'WebBodySource',
       'createEmptyBodySource',
       'createWebBodySource',
       'resolveBodyLimit',
+      'sameHeaderName',
+      'specialHeaderMask',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -193,12 +208,43 @@ describe('Public API surface (runtime exports)', () => {
     }
     expect(LambdaProfile).toBe(NodeProfile);
     expect(capabilityProfileFor('bun')).toEqual(BunProfile);
+    expect(Object.keys(NodeProfile.capabilities).sort()).toEqual([
+      'cryptoSubtle',
+      'denoMemory',
+      'diagnosticsChannel',
+      'eventLoopDelay',
+      'fetch',
+      'fileSystem',
+      'highResMonotonicClock',
+      'http2',
+      'jscProfiler',
+      'nativeOtelEnv',
+      'nodeStreams',
+      'rawRequestTarget',
+      'secureServing',
+      'v8Profiler',
+      'webSocket',
+      'webStreams',
+    ]);
   });
 });
 
 describe('Public API surface (type-only exports)', () => {
+  it('excludes workers and sharedArrayBuffer from RuntimeCapabilities', () => {
+    const caps = NodeProfile.capabilities;
+    // @ts-expect-error workers was removed from RuntimeCapabilities
+    const _w = caps.workers;
+    // @ts-expect-error sharedArrayBuffer was removed from RuntimeCapabilities
+    const _s = caps.sharedArrayBuffer;
+    expect(_w).toBeUndefined();
+    expect(_s).toBeUndefined();
+    expect('workers' in caps).toBe(false);
+    expect('sharedArrayBuffer' in caps).toBe(false);
+  });
   it('the type-only surface stays importable from the barrel', () => {
     type Surface = [
+      AxCaptureFn,
+      AxCaptureProvider,
       BodySource,
       BodySourceOptions,
       Runtime,

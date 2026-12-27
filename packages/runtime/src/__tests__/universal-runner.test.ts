@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Logger } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Logger } from '@nextrush/types';
 import {
   createUniversalFetchHandler,
   DEFAULT_UNIVERSAL_TIMEOUT_MS,
@@ -67,7 +68,12 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: false,
     });
 
-    const r2 = await fetch(
+    const cfFetch = createUniversalFetchHandler(app, {
+      proxy: 1,
+      platform: 'cloudflare-workers',
+    });
+
+    const r2 = await cfFetch(
       new Request('http://localhost/api/cf', {
         headers: { 'cf-connecting-ip': '203.0.113.88' },
       }),
@@ -79,6 +85,22 @@ describe('createUniversalFetchHandler', () => {
       ok: true,
       path: '/api/cf',
       ip: '203.0.113.88',
+      hasEnv: true,
+      hasExecutionCtx: true,
+    });
+
+    const r2UntrustedCfHeader = await fetch(
+      new Request('http://localhost/api/cf', {
+        headers: { 'cf-connecting-ip': '203.0.113.88' },
+      }),
+      { KV: {} },
+      { waitUntil() {} }
+    );
+    expect(r2UntrustedCfHeader.status).toBe(200);
+    expect(await r2UntrustedCfHeader.json()).toEqual({
+      ok: true,
+      path: '/api/cf',
+      ip: '',
       hasEnv: true,
       hasExecutionCtx: true,
     });
@@ -182,7 +204,13 @@ describe('createUniversalFetchHandler', () => {
 
       const res1 = await fetch(new Request('http://localhost/retry'));
       expect(res1.status).toBe(500);
-      expect(await res1.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res1.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
 
       const res2 = await fetch(new Request('http://localhost/retry'));
       expect(res2.status).toBe(200);
@@ -236,7 +264,13 @@ describe('createUniversalFetchHandler', () => {
       const res = await fetch(new Request('http://localhost/slow'));
 
       expect(res.status).toBe(504);
-      expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'GATEWAY_TIMEOUT',
+        message: 'Gateway Timeout',
+        status: 504,
+      });
       expect(contextCaptured?.signal.aborted).toBe(true);
     });
 
@@ -277,7 +311,13 @@ describe('createUniversalFetchHandler', () => {
       const res = await fetch(new Request('http://localhost/crash'));
 
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
 
     it('catches unhandled asynchronous rejections and returns 500 error envelope', async () => {
@@ -290,7 +330,13 @@ describe('createUniversalFetchHandler', () => {
       const res = await fetch(new Request('http://localhost/async-crash'));
 
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
 
     it('delegates to custom onError handler returning custom response', async () => {
@@ -325,7 +371,13 @@ describe('createUniversalFetchHandler', () => {
 
       const res = await fetch(new Request('http://localhost/nested-crash'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
 
     it('shields against custom onError handler rejecting asynchronously', async () => {
@@ -342,7 +394,13 @@ describe('createUniversalFetchHandler', () => {
 
       const res = await fetch(new Request('http://localhost/nested-async-crash'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
 
     it('handles context construction failure (e.g. invalid CIDR proxy on edge)', async () => {
@@ -361,7 +419,13 @@ describe('createUniversalFetchHandler', () => {
       );
 
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
   });
 
@@ -375,7 +439,13 @@ describe('createUniversalFetchHandler', () => {
       const res = await fetch(new Request('http://localhost/unhandled'));
 
       expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: 'Not Found' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'NOT_FOUND',
+        message: 'Not Found',
+        status: 404,
+      });
     });
   });
 
@@ -468,7 +538,7 @@ describe('createUniversalFetchHandler', () => {
 
     expect(res).toBeInstanceOf(Response);
     expect(res instanceof Promise).toBe(false);
-    expect(res.status).toBe(500);
+    expect((res as Response).status).toBe(500);
   });
 
   it('catches non-Error thrown objects (primitives, null, undefined, plain objects)', async () => {
@@ -489,12 +559,21 @@ describe('createUniversalFetchHandler', () => {
 
       const res = await fetch(new Request('http://localhost/throw-primitive'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     }
   });
 
   it('catches circular error structures without JSON.stringify stack overflow or crash', async () => {
-    const circularError: Record<string, unknown> = new Error('Circular structure error');
+    const circularError: Error & Record<string, unknown> = Object.assign(
+      new Error('Circular structure error'),
+      {} as Record<string, unknown>
+    );
     circularError.self = circularError;
     circularError.nested = { parent: circularError };
 
@@ -505,11 +584,20 @@ describe('createUniversalFetchHandler', () => {
 
     const res = await fetch(new Request('http://localhost/throw-circular'));
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+    expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
   });
 
   it('shields against custom onError hook throwing circular errors', async () => {
-    const circularHookError: Record<string, unknown> = new Error('Circular onError error');
+    const circularHookError: Error & Record<string, unknown> = Object.assign(
+      new Error('Circular onError error'),
+      {} as Record<string, unknown>
+    );
     circularHookError.self = circularHookError;
 
     const app = createMockApp(() => {
@@ -524,7 +612,13 @@ describe('createUniversalFetchHandler', () => {
 
     const res = await fetch(new Request('http://localhost/onerror-circular'));
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+    expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
   });
 
   it('tracks waitUntil promises even when route returns synchronously via fast-path bypass', async () => {
@@ -552,7 +646,7 @@ describe('createUniversalFetchHandler', () => {
     const res = fetch(new Request('http://localhost/fast-sync-waituntil'));
     expect(res).toBeInstanceOf(Response);
     expect(res instanceof Promise).toBe(false);
-    expect(res.status).toBe(200);
+    expect((res as Response).status).toBe(200);
 
     expect(capturedCtx).toBeDefined();
     expect(capturedCtx!.pendingWaitUntils).toHaveLength(1);

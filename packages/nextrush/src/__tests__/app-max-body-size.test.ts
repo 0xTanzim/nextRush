@@ -64,7 +64,7 @@ describe('app.maxBodySize is the ceiling for bodyParser() routes', () => {
   it('still rejects with 413 when an earlier middleware materializes ctx.bodySource before bodyParser()', async () => {
     const app = createApp({ router: createRouter(), maxBodySize: 64 });
     app.use(async (ctx, next) => {
-      void ctx.bodySource;
+      expect(ctx.bodySource).toBeDefined();
       await next();
     });
     app.use(bodyParser({ limit: 2 * 1024 * 1024 }));

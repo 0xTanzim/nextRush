@@ -43,3 +43,8 @@ export {
     formatTopLevelAwaitWarning,
     type TopLevelAwaitCheckResult
 } from './checker/serverless-check.js';
+
+export {
+    getActiveAxCapture,
+    type AxCaptureFn
+} from './app-entry/load-app-entry.js';

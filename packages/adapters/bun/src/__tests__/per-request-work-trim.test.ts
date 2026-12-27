@@ -27,12 +27,14 @@ afterEach(() => {
 describe('HP-1: Bun ctx.ip resolution', () => {
 
   it('2.6 [trim] proxy: false + clientIp present does NOT invoke getClientIp', () => {
-    void new BunContext(makeRequest(), CLIENT_IP, false);
+    const ctx = new BunContext(makeRequest(), CLIENT_IP, false);
+    expect(ctx).toBeInstanceOf(BunContext);
     expect(getClientIpMock).not.toHaveBeenCalled();
   });
 
   it('2.6 [trim] proxy: false + clientIp absent does NOT invoke getClientIp', () => {
-    void new BunContext(makeRequest(), undefined, false);
+    const ctx = new BunContext(makeRequest(), undefined, false);
+    expect(ctx).toBeInstanceOf(BunContext);
     expect(getClientIpMock).not.toHaveBeenCalled();
   });
 

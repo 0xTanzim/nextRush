@@ -18,7 +18,7 @@
 | **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Bun only (this adapter) -- part of the universal Node / Bun / Deno / Edge family |
-| **Requires** | Bun `>=1.0.0` -- ESM-only -- TypeScript `>=5.x` |
+| **Requires** | Bun `>=1.5.0` -- ESM-only -- TypeScript `>=7.x` |
 | **Introduced** | `v1.0.0` |
 
 ## Highlights
@@ -235,14 +235,14 @@ adds one context-creation call and a `Promise.race`-based timeout per request on
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Bun | `>=1.0.0` |
-| TypeScript | `>=5.x` |
+| Bun | `>=1.5.0` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Bun `>=1.0.0` | Yes | This package |
+| Bun `>=1.5.0` | Yes | This package |
 | Node.js / Deno / Edge | Yes | Via `@nextrush/adapter-node` / `@nextrush/adapter-deno` / `@nextrush/adapter-edge` -- pinned by the internal conformance suite |
 
 **Integration**

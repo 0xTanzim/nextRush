@@ -1,4 +1,4 @@
-import { formatBytes } from '@nextrush/shared/text';
+import { formatBytes } from '@nextrush/http-codec/text';
 import type { FormDataErrorCode } from './types.js';
 
 const V8Error = Error as {
@@ -29,12 +29,16 @@ export class FormDataError extends Error {
   }
 
   toJSON(): {
+    schema: 'nextrush.error.v1';
+    error: FormDataErrorCode;
     name: string;
     message: string;
     status: number;
     code: FormDataErrorCode;
   } {
     return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
       name: this.name,
       message: this.message,
       status: this.status,

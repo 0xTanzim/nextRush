@@ -142,3 +142,65 @@ discovery mechanism, not a meta-package barrel that re-exports every satellite p
 - **GIVEN** `nextrush`, `@nextrush/core`, and `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`
 - **WHEN** `pnpm validate:esm-only`, `pnpm validate:manifest-composition`, `pnpm validate:package-registry`, and `bundle-budget` checks run
 - **THEN** all three new packages SHALL pass manifest/ESM/registry checks and `hello-nextrush-*` bundles SHALL contain zero static imports from `@nextrush/{telemetry,otel,profiler}`
+
+### Requirement: Future off-thread execution boundary is locked in `ADR-0043` before shipping any worker package
+The repository SHALL record `docs/adr/framework-composition/ADR-0043-execution-boundary-and-resource-ownership.md` in `docs/adr/INDEX.md` to lock the future execution boundary before adding any worker package or speculative runtime capability API.
+
+#### Scenario: `ADR-0043` is sequentially registered and satisfies doc-link validation without introducing speculative code
+- **GIVEN** `docs/adr/INDEX.md` previously ended at `ADR-0042` (`42` records, `framework-composition: 3`)
+- **WHEN** `ADR-0043` is authored from `docs/adr/TEMPLATE.md` and registered in `docs/adr/INDEX.md`
+- **THEN** `ADR-0043` defines the 3-class workload taxonomy, `TaskEnvelopeV1` canonical byte/transfer accounting, dual queue bounds, 1-in-flight-task-per-CPU-worker isolation with 3-layer cancellation, minimal W3C `TaskTraceContext`, `AT-MOST-ONCE` crash semantics, 4-stage shutdown ownership, and explicit `workerd: UNMEASURED` status; `docs/adr/INDEX.md` records `43` ADRs (`framework-composition: 4`, next free ID `ADR-0044`); `pnpm validate:doc-links` passes; and zero speculative worker packages or `RuntimeCapabilities` flags are added
+
+### Requirement: Live reference docs and release pack checks match shipped package contracts
+Live website reference docs (`runtime.mdx`, `types.mdx`) and active RFC summaries (`RFC-055`, `RFC-058`) SHALL match the shipped `RuntimeCapabilities`, telemetry, and `EXECUTION_TIERS` contracts, and changed public packages MUST pass full repo verification and isolated tarball pack smokes before release.
+
+#### Scenario: Docs, full verification, and isolated tarball smoke confirm release readiness
+- **GIVEN** the completed Changes #1–#4 working tree with live docs swept and `validate-foundation-legacy-purge.mjs` added
+- **WHEN** `pnpm validate:doc-links`, `node scripts/validate-foundation-legacy-purge.mjs`, `pnpm verify`, and isolated `pnpm pack` import smokes run across changed public packages
+- **THEN** zero stale `workers` or `sharedArrayBuffer` entries remain in `runtime.mdx` / `types.mdx`, all gates exit `0`, packed tarballs import cleanly from outside the workspace, and independent sign-off status (cross-vendor vs same-vendor) is recorded honestly
+
+### Requirement: Active RFCs, isolated consumer tarballs, cross-runtime probes, and journey log align before closure
+Active RFCs (`RFC-055`, `RFC-058`, `RFC-059`) SHALL match live `RouteCaps`, `EXECUTION_TIERS`, and telemetry contracts; packed public tarballs MUST import cleanly from an isolated `/tmp` ESM consumer; cross-runtime lifecycle/IR/runtime probes MUST pass on Node, Bun, and Deno (`workerd`: `UNMEASURED`); and `docs/engineering/journey/engineering-journey.md` SHALL record the milestone.
+
+#### Scenario: Consumer install, cross-runtime smokes, and full `pnpm verify` confirm zero-legacy closure
+- **GIVEN** reconciled RFCs (`055`, `058`, `059`), the hardened purge gate wired into `pnpm verify`, and packed tarballs for `@nextrush/{types,shared,runtime,core,telemetry,observe,ax,dev}`
+- **WHEN** an isolated `/tmp` consumer imports live entrypoints (confirming purged `./worker` subpaths fail resolution), Node/Bun/Deno run lifecycle DAG + IR v2 + 16-key capability probes, hot-path checks execute, and `pnpm verify` completes
+- **THEN** live imports succeed, purged subpaths fail resolution, Node `v26.15.1` / Bun `1.5.0` / Deno `2.9.9` probes pass, `pnpm verify` exits `0` (`0` skipped), `engineering-journey.md` is updated with no private IDs, and independent sign-off (`se-red-team`, `se-validator`, cross-vendor `codex exec`) reports exact findings honestly
+
+### Requirement: `@nextrush/types` ships zero runtime exports and zero workspace dependencies
+The `@nextrush/types` package SHALL export only compile-time TypeScript `type` and `interface` declarations, declare zero workspace dependencies, and omit any runtime symbol side-channel subpath (such as `./symbols`). Downstream publishable packages MUST NOT emit runtime imports from `@nextrush/types` in their built JavaScript artifacts.
+
+#### Scenario: Architecture boundary check rejects a runtime export added to `@nextrush/types`
+- **GIVEN** the repository architecture boundary validator runs against `packages/types/src/`
+- **WHEN** a contributor adds an exported runtime constant, function, class, or `Symbol.for(...)` key to `packages/types/src/`
+- **THEN** `pnpm validate:architecture-boundaries` fails with a `types-purity` violation naming the offending file and symbol
+
+#### Scenario: Built downstream bundles erase `@nextrush/types` completely
+- **GIVEN** the full workspace is built with `pnpm build`
+- **WHEN** every publishable package's `dist/*.js` output is inspected
+- **THEN** zero built JavaScript files contain a runtime `import` from `@nextrush/types`
+
+### Requirement: Foundational runtime helpers are split into domain-sovereign L0/L1 packages without a generic `@nextrush/shared` catch-all
+The monorepo SHALL NOT contain `@nextrush/shared`. Portable HTTP/encoding/network primitives SHALL reside in L0 `@nextrush/http-codec`, error primitives in L0 `@nextrush/errors`, stage metadata/tagging in L0 `@nextrush/stage-meta`, Standard Schema execution in L1 `@nextrush/schema`, and stage execution/composition in L1 `@nextrush/stage` (`./meta`, `./exec`).
+
+#### Scenario: Built-in middleware depends only on lightweight stage metadata
+- **GIVEN** any built-in middleware package under `packages/middleware/*`
+- **WHEN** its compiled `dist/*.js` bundle and `package.json` are inspected
+- **THEN** it may import `@nextrush/stage-meta` for effect/metadata stamping and MUST NOT depend on `@nextrush/stage` (`./exec`) or `@nextrush/runtime`
+
+#### Scenario: L0 and L1 leaf packages enforce bounded scope and zero upward edges
+- **WHEN** `pnpm validate:architecture-boundaries` runs
+- **THEN** `@nextrush/http-codec` stays within its configured LOC ceiling (`<= 1,000` non-test LOC), `@nextrush/schema` stays within `<= 250` non-test LOC, and zero workspace dependency cycles exist across `dependencies`, `devDependencies`, `peerDependencies`, and `optionalDependencies`
+
+### Requirement: Application compilation seals routes monotonically and exposes a frozen manifest subpath
+Application compilation SHALL assemble route and global stages through a monotone `PlanBuilder` over closed scalar `RouteMeta`, enforcing phase ordering (`BEFORE < GUARD < BODY < VALIDATE < HANDLER < AFTER`) and non-downgradeable `authPolicy` in a single linear `O(R·S)` `seal()` pass, and SHALL expose a frozen, deterministic application manifest via `@nextrush/core/manifest` without private `Symbol.for` reach-through.
+
+#### Scenario: Observer cannot downgrade route auth policy or drop security capabilities
+- **GIVEN** an application with a route declaring `authPolicy: 'authorized'` and a security guard stage
+- **WHEN** an observer wraps or observes stages during compilation and `seal()` executes
+- **THEN** the sealed plan preserves the stage's `originStageId`, `StageEffects`, `SecurityCapability` set, and `authPolicy`, and any attempt to invert stage phases or weaken `authPolicy` fails closed
+
+#### Scenario: Linear sealing scales predictably on large route tables
+- **GIVEN** two synthetic applications with `1,200` and `4,800` routes respectively
+- **WHEN** `compileApp()` seals both applications
+- **THEN** the CPU scaling ratio `T(4800) / T(1200)` stays within `<= 8x` (rejecting quadratic ~`16x` growth) and `T(1200)` completes in under `500ms` wall time

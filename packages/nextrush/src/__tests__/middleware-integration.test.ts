@@ -74,7 +74,7 @@ function createMockContext(options: MockContextOptions = {}): Context & {
     url = pathValue,
     query = {},
     headers = {},
-    body = undefined,
+    body,
     params = {},
     ip = '127.0.0.1',
     bodyText,
@@ -366,7 +366,7 @@ describe('Full Middleware Stack Integration', () => {
       order.push('error-handler-start');
       try {
         await next();
-      } catch (e) {
+      } catch {
         order.push('error-handler-catch');
       }
       order.push('error-handler-end');

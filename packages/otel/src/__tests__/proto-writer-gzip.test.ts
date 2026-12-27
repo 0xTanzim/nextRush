@@ -82,7 +82,7 @@ describe('ProtoSlabPool', () => {
 });
 
 describe('gzip compressor', () => {
-  it('compresses with the node zlib path and caches the resolver', async () => {
+  it('compresses repeated payloads via portable Web CompressionStream', async () => {
     const input = new TextEncoder().encode('hello world '.repeat(100));
     const first = await gzipCompressor.compress(input);
     expect(startsWithGzip(first)).toBe(true);
@@ -91,21 +91,16 @@ describe('gzip compressor', () => {
     expect(gzipCompressor.encoding).toBe('gzip');
   });
 
-  it('falls back to the Web CompressionStream in an edge runtime', async () => {
-    vi.resetModules();
-    vi.stubGlobal('EdgeRuntime', 'edge-runtime');
-    const mod = await import('../compress/gzip');
+  it('compresses large multi-chunk payloads via Web CompressionStream', async () => {
     const input = new Uint8Array(120_000).fill(7);
-    const out = await mod.gzipCompressor.compress(input);
+    const out = await gzipCompressor.compress(input);
     expect(startsWithGzip(out)).toBe(true);
     expect(out.byteLength).toBeGreaterThan(0);
+    expect(out.byteLength).toBeLessThan(input.byteLength);
   });
 
-  it('detects a Cloudflare Worker user agent as an edge runtime', async () => {
-    vi.resetModules();
-    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Cloudflare-Workers)' });
-    const mod = await import('../compress/gzip');
-    const out = await mod.gzipCompressor.compress(new Uint8Array([1, 2, 3, 4]));
+  it('compresses small payloads via Web CompressionStream without runtime sniffing', async () => {
+    const out = await gzipCompressor.compress(new Uint8Array([1, 2, 3, 4]));
     expect(startsWithGzip(out)).toBe(true);
   });
 });

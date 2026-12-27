@@ -98,7 +98,7 @@ describe('Router', () => {
     });
 
     it('should allow method chaining', () => {
-      const result = router.get('/a', vi.fn()).post('/b', vi.fn()).put('/c', vi.fn());
+      const result = router.get('/a', vi.fn<RouteHandler>()).post('/b', vi.fn<RouteHandler>()).put('/c', vi.fn<RouteHandler>());
 
       expect(result).toBe(router);
     });
@@ -115,14 +115,14 @@ describe('Router', () => {
     });
 
     it('should return null for non-matching path', () => {
-      router.get('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/posts');
       expect(match).toBeNull();
     });
 
     it('should return null for non-matching method', () => {
-      router.get('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
 
       const match = router.match('POST', '/users');
       expect(match).toBeNull();
@@ -139,21 +139,21 @@ describe('Router', () => {
 
   describe('parameter extraction', () => {
     it('should extract single parameter', () => {
-      router.get('/users/:id', vi.fn());
+      router.get('/users/:id', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/users/123');
       expect(match?.params).toEqual({ id: '123' });
     });
 
     it('should extract multiple parameters', () => {
-      router.get('/users/:userId/posts/:postId', vi.fn());
+      router.get('/users/:userId/posts/:postId', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/users/1/posts/2');
       expect(match?.params).toEqual({ userId: '1', postId: '2' });
     });
 
     it('should decode URL-encoded parameters by default', () => {
-      router.get('/search/:query', vi.fn());
+      router.get('/search/:query', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/search/hello%20world');
       expect(match?.params).toEqual({ query: 'hello world' });
@@ -162,7 +162,7 @@ describe('Router', () => {
 
   describe('wildcard routes', () => {
     it('should match wildcard at end', () => {
-      router.get('/files/*', vi.fn());
+      router.get('/files/*', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/files/docs/readme.md');
       expect(match).not.toBeNull();
@@ -170,7 +170,7 @@ describe('Router', () => {
     });
 
     it('should match single segment wildcard', () => {
-      router.get('/static/*', vi.fn());
+      router.get('/static/*', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/static/style.css');
       expect(match?.params['*']).toBe('style.css');
@@ -180,7 +180,7 @@ describe('Router', () => {
   describe('prefix option', () => {
     it('should prepend prefix to routes', () => {
       const r = createRouter({ prefix: '/api/v1' });
-      r.get('/users', vi.fn());
+      r.get('/users', vi.fn<RouteHandler>());
 
       const match = r.match('GET', '/api/v1/users');
       expect(match).not.toBeNull();
@@ -188,7 +188,7 @@ describe('Router', () => {
 
     it('should handle trailing slash in prefix', () => {
       const r = createRouter({ prefix: '/api' });
-      r.get('/users', vi.fn());
+      r.get('/users', vi.fn<RouteHandler>());
 
       const match = r.match('GET', '/api/users');
       expect(match).not.toBeNull();
@@ -197,7 +197,7 @@ describe('Router', () => {
 
   describe('case sensitivity', () => {
     it('should be case-insensitive by default', () => {
-      router.get('/Users', vi.fn());
+      router.get('/Users', vi.fn<RouteHandler>());
 
       const match = router.match('GET', '/users');
       expect(match).not.toBeNull();
@@ -205,7 +205,7 @@ describe('Router', () => {
 
     it('should be case-sensitive when enabled', () => {
       const r = createRouter({ caseSensitive: true });
-      r.get('/Users', vi.fn());
+      r.get('/Users', vi.fn<RouteHandler>());
 
       expect(r.match('GET', '/Users')).not.toBeNull();
       expect(r.match('GET', '/users')).toBeNull();
@@ -214,7 +214,7 @@ describe('Router', () => {
 
   describe('strict routing', () => {
     it('should ignore trailing slash by default', () => {
-      router.get('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
 
       expect(router.match('GET', '/users')).not.toBeNull();
       expect(router.match('GET', '/users/')).not.toBeNull();
@@ -222,7 +222,7 @@ describe('Router', () => {
 
     it('should respect trailing slash when strict', () => {
       const r = createRouter({ strict: true });
-      r.get('/users', vi.fn());
+      r.get('/users', vi.fn<RouteHandler>());
 
       expect(r.match('GET', '/users')).not.toBeNull();
       expect(r.match('GET', '/users/')).toBeNull();
@@ -236,7 +236,7 @@ describe('Router', () => {
     });
 
     it('should call handler when route matches', async () => {
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       router.get('/test', handler);
 
       const ctx = createMockContext({ method: 'GET', path: '/test' });
@@ -249,7 +249,7 @@ describe('Router', () => {
     });
 
     it('should set params on context', async () => {
-      router.get('/users/:id', vi.fn());
+      router.get('/users/:id', vi.fn<RouteHandler>());
 
       const ctx = createMockContext({ method: 'GET', path: '/users/42' });
       await router.routes()(ctx, async () => {});
@@ -258,7 +258,7 @@ describe('Router', () => {
     });
 
     it('should call next when no route matches', async () => {
-      router.get('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
 
       const ctx = createMockContext({ method: 'GET', path: '/posts' });
       const next = vi.fn();
@@ -275,12 +275,12 @@ describe('Router', () => {
 
       const mw1: RouteHandler = async (_ctx, next) => {
         order.push(1);
-        if (next) await next();
+        await next();
       };
 
       const mw2: RouteHandler = async (_ctx, next) => {
         order.push(2);
-        if (next) await next();
+        await next();
       };
 
       const handler: RouteHandler = async () => {
@@ -343,8 +343,8 @@ describe('Router', () => {
   describe('route groups', () => {
     it('should create a group with prefix', () => {
       router.group('/api', (r) => {
-        r.get('/users', vi.fn());
-        r.get('/posts', vi.fn());
+        r.get('/users', vi.fn<RouteHandler>());
+        r.get('/posts', vi.fn<RouteHandler>());
       });
 
       expect(router.match('GET', '/api/users')).not.toBeNull();
@@ -353,9 +353,9 @@ describe('Router', () => {
 
     it('should create a group with middleware', async () => {
       const order: number[] = [];
-      const groupMiddleware = vi.fn(async (_ctx: Context, next?: () => Promise<void>) => {
+      const groupMiddleware = vi.fn(async (_ctx: Context, next: () => Promise<void>) => {
         order.push(1);
-        if (next) await next();
+        await next();
       });
 
       const handler = vi.fn(async () => {
@@ -377,10 +377,10 @@ describe('Router', () => {
     it('should support nested groups', () => {
       router.group('/api', (r) => {
         r.group('/v1', (v1) => {
-          v1.get('/users', vi.fn());
+          v1.get('/users', vi.fn<RouteHandler>());
         });
         r.group('/v2', (v2) => {
-          v2.get('/users', vi.fn());
+          v2.get('/users', vi.fn<RouteHandler>());
         });
       });
 
@@ -391,14 +391,14 @@ describe('Router', () => {
     it('should combine middleware in nested groups', async () => {
       const order: number[] = [];
 
-      const outerMw = vi.fn(async (_ctx: Context, next?: () => Promise<void>) => {
+      const outerMw = vi.fn(async (_ctx: Context, next: () => Promise<void>) => {
         order.push(1);
-        if (next) await next();
+        await next();
       });
 
-      const innerMw = vi.fn(async (_ctx: Context, next?: () => Promise<void>) => {
+      const innerMw = vi.fn(async (_ctx: Context, next: () => Promise<void>) => {
         order.push(2);
-        if (next) await next();
+        await next();
       });
 
       const handler = vi.fn(async () => {
@@ -419,8 +419,8 @@ describe('Router', () => {
 
     it('should extract params in group routes', () => {
       router.group('/users', (r) => {
-        r.get('/:id', vi.fn());
-        r.get('/:id/posts/:postId', vi.fn());
+        r.get('/:id', vi.fn<RouteHandler>());
+        r.get('/:id/posts/:postId', vi.fn<RouteHandler>());
       });
 
       const match1 = router.match('GET', '/users/42');
@@ -515,8 +515,8 @@ describe('Router', () => {
 
   describe('reset', () => {
     it('should clear all registered routes', () => {
-      router.get('/users', vi.fn());
-      router.post('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
+      router.post('/users', vi.fn<RouteHandler>());
 
       expect(router.match('GET', '/users')).not.toBeNull();
 
@@ -527,7 +527,7 @@ describe('Router', () => {
     });
 
     it('should clear parameterized routes', () => {
-      router.get('/users/:id', vi.fn());
+      router.get('/users/:id', vi.fn<RouteHandler>());
       expect(router.match('GET', '/users/123')).not.toBeNull();
 
       router.reset();
@@ -535,9 +535,9 @@ describe('Router', () => {
     });
 
     it('should allow new routes after reset', () => {
-      router.get('/old', vi.fn());
+      router.get('/old', vi.fn<RouteHandler>());
       router.reset();
-      router.get('/new', vi.fn());
+      router.get('/new', vi.fn<RouteHandler>());
 
       expect(router.match('GET', '/old')).toBeNull();
       expect(router.match('GET', '/new')).not.toBeNull();

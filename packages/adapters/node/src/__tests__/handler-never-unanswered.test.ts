@@ -87,7 +87,7 @@ describe('the adapter finalizer answers an error status nothing wrote', () => {
 
     expect(res.status).toBe(503);
     expect(res.contentType).toBe('application/json');
-    expect(JSON.parse(res.body)).toEqual({ error: 'Service Unavailable' });
+    expect(JSON.parse(res.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Service Unavailable', status: 503 });
   });
 
   it('keeps the framework 404 body for an unresponded 404', async () => {
@@ -99,7 +99,7 @@ describe('the adapter finalizer answers an error status nothing wrote', () => {
     const res = await request(app);
 
     expect(res.status).toBe(404);
-    expect(JSON.parse(res.body)).toEqual({ error: 'Not Found' });
+    expect(JSON.parse(res.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Not Found', status: 404 });
   });
 
   it('leaves a handler that resolved with a success status and no body empty', async () => {

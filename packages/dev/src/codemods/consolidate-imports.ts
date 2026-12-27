@@ -91,19 +91,19 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
 
   if (valueImports.size > 0) {
     const specs = Array.from(valueImports.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     );
     result.push({ source: 'nextrush/class', specs });
   }
 
   if (typeImports.size > 0 && valueImports.size === 0) {
     const specs = Array.from(typeImports.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     );
     result.push({ source: 'nextrush/class', specs });
   } else if (typeImports.size > 0) {
     const specs = Array.from(typeImports.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     );
     result.push({ source: 'nextrush/class', specs });
   }

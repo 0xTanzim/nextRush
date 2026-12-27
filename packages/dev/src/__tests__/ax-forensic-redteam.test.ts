@@ -121,6 +121,59 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
       },
     ]);
 
+    const secBefore = {
+      schema: 'nextrush.model.v1',
+      routes: [
+        {
+          method: 'POST',
+          path: '/submit',
+          middleware: ['csrf', 'helmet'],
+          effects: 1 << 5,
+          stages: [
+            { name: 'csrf', securityCapabilities: ['csrf'] },
+            { name: 'helmet' },
+          ],
+        },
+      ],
+      mounts: [],
+      middleware: [],
+    };
+    const secAfter = {
+      schema: 'nextrush.model.v1',
+      routes: [
+        {
+          method: 'POST',
+          path: '/submit',
+          middleware: ['helmet'],
+          effects: 1 << 5,
+          stages: [{ name: 'helmet' }],
+        },
+      ],
+      mounts: [],
+      middleware: [],
+    };
+    writeFileSync(join(dir, 'sec-before.json'), JSON.stringify(secBefore));
+    writeFileSync(join(dir, 'sec-after.json'), JSON.stringify(secAfter));
+    const secDiff = diffSnapshotFiles('sec-before.json', 'sec-after.json', dir);
+    expect(secDiff.envelope.ok).toBe(true);
+    const secData = (
+      secDiff.envelope as {
+        data: {
+          deltas: { category: string; route: string; reason: string }[];
+          summary: { securityWeakened: number };
+        };
+      }
+    ).data;
+    expect(secData.summary.securityWeakened).toBe(1);
+    expect(
+      secData.deltas.some(
+        (e) =>
+          e.category === 'security-weakened' &&
+          e.route === 'POST /submit' &&
+          e.reason.includes('csrf')
+      )
+    ).toBe(true);
+
     const keyOrderA = join(dir, 'order-a.json');
     const keyOrderB = join(dir, 'order-b.json');
     writeFileSync(
@@ -149,27 +202,27 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
 
   it('AX-16: parseAxArgs rejects CRLF, leading/trailing control chars, and invalid RFC token header names', () => {
     const badVal = parseAxArgs(['/health', '--header', 'x-user: alice\r\nX-Injected: pwn']);
-    expect('schema' in badVal && badVal.schema === 'nextrush.error.v1').toBe(true);
+    expect(badVal).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const badName = parseAxArgs(['/health', '--header', 'x-user\nfoo: alice']);
-    expect('schema' in badName && badName.schema === 'nextrush.error.v1').toBe(true);
+    expect(badName).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const leadingCrlf = parseAxArgs(['/health', '--header', '\r\nx-user: alice\r\n']);
-    expect('schema' in leadingCrlf && leadingCrlf.schema === 'nextrush.error.v1').toBe(true);
+    expect(leadingCrlf).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const spaceInName = parseAxArgs(['/health', '--header', 'x user: alice']);
-    expect('schema' in spaceInName && spaceInName.schema === 'nextrush.error.v1').toBe(true);
+    expect(spaceInName).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('parseAxArgs rejects Unicode line separators and non-ByteString header values before Request construction', () => {
     const lineSep = parseAxArgs(['/health', '--header', 'x-user: a\u2028b']);
-    expect('schema' in lineSep && lineSep.schema === 'nextrush.error.v1').toBe(true);
+    expect(lineSep).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const paraSep = parseAxArgs(['/health', '--header', 'x-user: a\u2029b']);
-    expect('schema' in paraSep && paraSep.schema === 'nextrush.error.v1').toBe(true);
+    expect(paraSep).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const nonByte = parseAxArgs(['/health', '--header', 'x-user: a\u0100b']);
-    expect('schema' in nonByte && nonByte.schema === 'nextrush.error.v1').toBe(true);
+    expect(nonByte).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('parseAxArgs accepts HTAB in header values and still rejects HTAB in header names', () => {
@@ -180,7 +233,7 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
     }
 
     const tabInName = parseAxArgs(['/health', '--header', 'x\tnote: alice']);
-    expect('schema' in tabInName && tabInName.schema === 'nextrush.error.v1').toBe(true);
+    expect(tabInName).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('Real AI-Agent E2E Workflow on examples/ax-sandbox: accurate middleware names, 400 schema, 401 culprit, and complete doctor', async () => {

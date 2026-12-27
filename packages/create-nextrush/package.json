@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -27,7 +28,7 @@
     "clean": "rm -rf dist",
     "typecheck": "bun check --no-script",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot"
   },
@@ -59,6 +60,7 @@
     "node": ">=24.0.0"
   },
   "preferUnplugged": true,
+  "sideEffects": true,
   "publishConfig": {
     "access": "public"
   },
@@ -66,11 +68,11 @@
     "@clack/prompts": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "catalog:",
+    "@types/node": "catalog:node",
     "dotenv": "catalog:",
     "nextrush": "workspace:*",
     "tsdown": "catalog:tooling",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "catalog:testing"
   }
 }

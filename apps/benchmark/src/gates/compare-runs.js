@@ -1,6 +1,21 @@
+import {
+  buildEnvironmentFingerprint,
+  compareSchemaCompatibility,
+  diffEnvironmentFingerprints,
+  diffOptionalFingerprintCaveats,
+} from '../core/environment-fingerprint.js';
 import { bootstrapRatio, hashSeed } from '../report/ratio.js';
+import { evaluateMandatoryCellCoverage } from './workload-budgets.js';
 
-export const COMPARE_SCHEMA = 'nextrush-benchmark-compare/v1';
+export const COMPARE_SCHEMA = 'nextrush-benchmark-compare/v2';
+
+function isCellInvalid(result) {
+  return Boolean(
+    result?.invalid ||
+      result?.allInvalid === true ||
+      result?.evidence?.validity?.status === 'INVALID_CONTAMINATED'
+  );
+}
 
 function collectCells(report) {
   const cells = new Map();
@@ -15,25 +30,12 @@ function collectCells(report) {
           connections: Number(conn),
           rps: result.stats.mean,
           values: Array.isArray(result.stats.values) ? result.stats.values : [],
-          invalid: Boolean(result.invalid),
+          invalid: isCellInvalid(result),
         });
       }
     }
   }
   return cells;
-}
-
-function caveatsFor(a, b) {
-  const caveats = [];
-  const differs = (label, x, y) => {
-    if ((x ?? null) !== (y ?? null)) caveats.push(`${label} differs: ${x ?? 'unknown'} vs ${y ?? 'unknown'}`);
-  };
-  differs('load tool', a.tool, b.tool);
-  differs('CPU', a.system?.cpuModel, b.system?.cpuModel);
-  differs('Node.js version', a.system?.nodeVersion, b.system?.nodeVersion);
-  differs('CPU pinning', a.system?.cpuPinning, b.system?.cpuPinning);
-  differs('run duration', a.configuration?.duration, b.configuration?.duration);
-  return caveats;
 }
 
 function verdictOf(ci) {
@@ -43,7 +45,62 @@ function verdictOf(ci) {
   return 'tie';
 }
 
-export function compareRuns(reportA, reportB, { samples } = {}) {
+export function compareRuns(reportA, reportB, { samples, mandatoryCells = null } = {}) {
+  const schemaCompatibility = compareSchemaCompatibility(reportA, reportB);
+  if (!schemaCompatibility.compatible) {
+    return {
+      schema: COMPARE_SCHEMA,
+      comparisonMode: 'advisory_unpaired',
+      comparisonVerdict: 'INCOMPARABLE',
+      schemaCompatibility,
+      mismatches: [
+        {
+          field: 'schemaVersion',
+          required: true,
+          reason: schemaCompatibility.code,
+          baseline: reportA?.schemaVersion ?? 'missing',
+          latest: reportB?.schemaVersion ?? 'missing',
+        },
+      ],
+      a: { runId: reportA?.runId ?? null, commit: reportA?.git?.commit ?? null },
+      b: { runId: reportB?.runId ?? null, commit: reportB?.git?.commit ?? null },
+      direction: 'ratio is B over A: above 1 means B is faster',
+      interval: '95% percentile bootstrap over per-run throughput',
+      caveats: [schemaCompatibility.reason],
+      coverage: { verdict: 'INCOMPARABLE', requiredCount: 0, presentCount: 0, missingCells: [] },
+      summary: { faster: 0, slower: 0, tie: 0, unresolved: 0, invalid: 0, onlyInA: 0, onlyInB: 0 },
+      cells: [],
+    };
+  }
+
+  const fpA = buildEnvironmentFingerprint(reportA);
+  const fpB = buildEnvironmentFingerprint(reportB);
+  const mismatches = diffEnvironmentFingerprints(fpA, fpB);
+  const optionalCaveats = diffOptionalFingerprintCaveats(fpA, fpB);
+  if (mismatches.length > 0) {
+    return {
+      schema: COMPARE_SCHEMA,
+      comparisonMode: 'advisory_unpaired',
+      comparisonVerdict: 'INCOMPARABLE',
+      schemaCompatibility,
+      fingerprints: { a: fpA.staticHash, b: fpB.staticHash },
+      mismatches,
+      a: { runId: reportA.runId, commit: reportA.git?.commit ?? null },
+      b: { runId: reportB.runId, commit: reportB.git?.commit ?? null },
+      direction: 'ratio is B over A: above 1 means B is faster',
+      interval: '95% percentile bootstrap over per-run throughput',
+      caveats: [
+        ...mismatches.map(
+          (m) => `${m.field} (${m.reason}): ${JSON.stringify(m.baseline)} vs ${JSON.stringify(m.latest)}`
+        ),
+        ...optionalCaveats,
+      ],
+      coverage: { verdict: 'INCOMPARABLE', requiredCount: 0, presentCount: 0, missingCells: [] },
+      summary: { faster: 0, slower: 0, tie: 0, unresolved: 0, invalid: 0, onlyInA: 0, onlyInB: 0 },
+      cells: [],
+    };
+  }
+
   const cellsA = collectCells(reportA);
   const cellsB = collectCells(reportB);
   const summary = { faster: 0, slower: 0, tie: 0, unresolved: 0, invalid: 0, onlyInA: 0, onlyInB: 0 };
@@ -76,13 +133,26 @@ export function compareRuns(reportA, reportB, { samples } = {}) {
   }
   for (const key of cellsB.keys()) if (!cellsA.has(key)) summary.onlyInB += 1;
 
+  const validComparedKeys = cells
+    .filter((c) => c.verdict !== 'invalid' && c.verdict !== 'unresolved')
+    .map((c) => `${c.framework}|${c.scenario}|${c.connections}`);
+  const coverage = Array.isArray(mandatoryCells)
+    ? evaluateMandatoryCellCoverage(validComparedKeys, mandatoryCells)
+    : { verdict: 'COMPLETE', requiredCount: 0, presentCount: 0, missingCells: [] };
+
   return {
     schema: COMPARE_SCHEMA,
+    comparisonMode: 'advisory_unpaired',
+    comparisonVerdict: 'COMPARABLE',
+    schemaCompatibility,
+    fingerprints: { a: fpA.staticHash, b: fpB.staticHash },
+    mismatches: [],
     a: { runId: reportA.runId, commit: reportA.git?.commit ?? null },
     b: { runId: reportB.runId, commit: reportB.git?.commit ?? null },
     direction: 'ratio is B over A: above 1 means B is faster',
     interval: '95% percentile bootstrap over per-run throughput',
-    caveats: caveatsFor(reportA, reportB),
+    caveats: optionalCaveats,
+    coverage,
     summary,
     cells,
   };

@@ -1,16 +1,21 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json';
 import type { BodyParserContext } from '../types';
 
-type Source = NonNullable<BodyParserContext['bodySource']>;
+type Source = NonNullable<BodyParserContext['bodySource']> & {
+  readTextIfProvenWithin?: (limit: number) => Promise<string | undefined>;
+};
 
-function contextWith(source: Source): BodyParserContext {
+type TestContext = Context & { rawBody?: Buffer | Uint8Array };
+
+function contextWith(source: Source): TestContext {
   return {
     method: 'POST',
     path: '/',
     headers: { 'content-type': 'application/json' },
     bodySource: source,
-  } as unknown as BodyParserContext;
+  } as unknown as TestContext;
 }
 
 interface CapableOptions {
@@ -45,7 +50,7 @@ function bytesOnly(text: string): Source {
 
 describe('json parser — body read selection', () => {
   it('parses through readTextMappedWithin when offered before falling back to readTextIfProvenWithin', async () => {
-    const mapped = vi.fn(async (limit: number, transform?: (t: string) => unknown) =>
+    const mapped = vi.fn(async (_limit: number, transform?: (t: string) => unknown) =>
       transform ? transform('{"mapped":true}') : '{"mapped":true}'
     );
     const source = {
@@ -54,7 +59,7 @@ describe('json parser — body read selection', () => {
     } as unknown as Source;
     const ctx = contextWith(source);
 
-    await json({ limit: 1024 })(ctx);
+    await json({ limit: 1024 })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ mapped: true });
     expect(mapped).toHaveBeenCalledTimes(1);
@@ -65,7 +70,7 @@ describe('json parser — body read selection', () => {
     const source = textCapable({ contentLength: 7, text: '{"a":1}' });
     const ctx = contextWith(source);
 
-    await json({ limit: 1024 })(ctx);
+    await json({ limit: 1024 })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ a: 1 });
     expect(source.readTextIfProvenWithin).toHaveBeenCalledWith(1024);
@@ -76,7 +81,7 @@ describe('json parser — body read selection', () => {
     const source = bytesOnly('{"a":2}');
     const ctx = contextWith(source);
 
-    await json({ limit: 1024 })(ctx);
+    await json({ limit: 1024 })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ a: 2 });
     expect(source.buffer).toHaveBeenCalledWith(1024);
@@ -86,7 +91,7 @@ describe('json parser — body read selection', () => {
     const source = textCapable({ contentLength: 7, text: '{"a":3}' });
     const ctx = contextWith(source);
 
-    await json({ limit: 1024, rawBody: true })(ctx);
+    await json({ limit: 1024, rawBody: true })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ a: 3 });
     expect(source.readTextIfProvenWithin).not.toHaveBeenCalled();
@@ -105,7 +110,7 @@ describe('json parser — body read selection', () => {
       verify: async (_ctx, bytes) => {
         seen.push(bytes.length);
       },
-    })(ctx);
+    })(ctx, vi.fn(async () => undefined));
 
     expect(seen).toEqual([7]);
     expect(source.readTextIfProvenWithin).not.toHaveBeenCalled();
@@ -126,13 +131,13 @@ describe('json parser — body read selection', () => {
     const source = textCapable({ contentLength: 14, text: '{"é":{"b":1}}' });
     const ctx = contextWith(source);
 
-    await expect(json({ limit: 1024, maxDepth: 1 })(ctx)).rejects.toMatchObject({
+    await expect(json({ limit: 1024, maxDepth: 1 })(ctx, vi.fn(async () => undefined))).rejects.toMatchObject({
       name: 'BodyParserError',
     });
     expect(ctx.body).toBeUndefined();
 
     const malformed = contextWith(textCapable({ contentLength: 9, text: '{"a":oops}' }));
-    await expect(json({ limit: 1024 })(malformed)).rejects.toMatchObject({
+    await expect(json({ limit: 1024 })(malformed, vi.fn(async () => undefined))).rejects.toMatchObject({
       name: 'BodyParserError',
     });
     expect(malformed.body).toBeUndefined();
@@ -147,7 +152,7 @@ describe('json parser — body read selection', () => {
     } as unknown as Source;
     const ctx = contextWith(source);
 
-    await expect(json({ limit: 1024 })(ctx)).rejects.toMatchObject({
+    await expect(json({ limit: 1024 })(ctx, vi.fn(async () => undefined))).rejects.toMatchObject({
       name: 'BodyParserError',
       code: 'ENTITY_TOO_LARGE',
     });
@@ -157,7 +162,7 @@ describe('json parser — body read selection', () => {
     const source = textCapable({ contentLength: 4096, text: '{}' });
     const ctx = contextWith(source);
 
-    await expect(json({ limit: 1024 })(ctx)).rejects.toMatchObject({
+    await expect(json({ limit: 1024 })(ctx, vi.fn(async () => undefined))).rejects.toMatchObject({
       name: 'BodyParserError',
     });
     expect(source.readTextIfProvenWithin).not.toHaveBeenCalled();

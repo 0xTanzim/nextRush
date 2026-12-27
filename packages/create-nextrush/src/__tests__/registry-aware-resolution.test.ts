@@ -8,7 +8,7 @@ describe('version resolution honors the configured registry (task 5.4)', () => {
   beforeEach(() => {
     requestedUrls = [];
     globalThis.fetch = vi.fn((input: string | URL | Request) => {
-      const url = typeof input === 'string' ? input : input.toString();
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       requestedUrls.push(url);
       return Promise.resolve(
         new Response(JSON.stringify({ version: '1.2.3' }), {

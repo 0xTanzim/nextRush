@@ -1,5 +1,5 @@
 import type { Context, Middleware, Router } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import { toError } from '../error-handler';

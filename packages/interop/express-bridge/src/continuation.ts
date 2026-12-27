@@ -10,7 +10,7 @@ export type ContinuationState =
   | 'protocolError';
 
 function isDev(): boolean {
-  return process.env.NODE_ENV !== 'production';
+  return typeof process !== 'undefined' && Boolean(process.env) && process.env.NODE_ENV !== 'production';
 }
 
 function warnOnce(message: string): void {

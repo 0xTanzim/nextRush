@@ -1,26 +1,30 @@
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { createApp } from '@nextrush/core';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 
 import { createTelemetry, observe, type TelemetrySink } from '../index';
 
-describe('observe() global handle registration & observer.emitLog', () => {
-  it('registers OBSERVE_HANDLE_KEY on globalThis during observe() and clears on shutdown()', async () => {
+describe('observe() per-app capability registration & observer.emitLog', () => {
+  it('registers OBSERVE_HANDLE_KEY on app.capabilities without mutating globalThis and clears on shutdown()', async () => {
     const g = globalThis as Record<symbol, unknown>;
     const before = g[OBSERVE_HANDLE_KEY];
 
     const handle = observe({
-      service: 'global-handle-test',
+      service: 'app-capabilities-test',
       endpoints: false,
       sample: 1,
     });
+    const app = createApp({ telemetry: handle });
 
     try {
-      expect(g[OBSERVE_HANDLE_KEY]).toBe(handle);
+      expect(g[OBSERVE_HANDLE_KEY]).toBe(before);
+      expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle);
     } finally {
       await handle.shutdown();
     }
 
     expect(g[OBSERVE_HANDLE_KEY]).toBe(before);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBeUndefined();
   });
 
   it('populates observer.emitLog so logger forwarding works without observe() stubbing', async () => {
@@ -75,7 +79,7 @@ describe('createTelemetry custom bucketsMs & withSpan runtime', () => {
   });
 
   it('routes tel.withSpan() through makeWithSpanRuntime so maxAttributesPerSpan is enforced', async () => {
-    const emitted: Array<{ readonly attributes?: Readonly<Record<string, unknown>> }> = [];
+    const emitted: { readonly attributes?: Readonly<Record<string, unknown>> }[] = [];
     const tel = createTelemetry({
       serviceName: 'withspan-runtime',
       limits: { maxAttributesPerSpan: 1 },

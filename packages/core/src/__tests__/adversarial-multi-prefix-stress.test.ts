@@ -27,7 +27,7 @@ function createMockRouter(hasMatchesMountPrefix = false): Routable & {
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
-        } else if (next) {
+        } else {
           await next();
         }
       };
@@ -446,7 +446,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
               if (ctx.path === '/action') {
                 seenPathInHandler = ctx.path;
                 ctx.json({ handled: true });
-              } else if (next) {
+              } else {
                 await next();
               }
             };
@@ -484,7 +484,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
             return async (ctx: Context, next: Next) => {
               if (ctx.path === '/inspect') {
                 ctx.json({ custom: true });
-              } else if (next) {
+              } else {
                 await next();
               }
             };
@@ -532,7 +532,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
 
         app.use(async (_ctx, next) => {
           order.push('downstream');
-          if (next) await next();
+          await next();
         });
 
         const handler = app.callback();
@@ -554,9 +554,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
 
         const router = createMockRouter();
         router.addRoute('/delegate', async (ctx, next) => {
-          if (next) {
-            await next();
-          }
+          await next();
           postNextObservedPath = ctx.path;
         });
 
@@ -565,7 +563,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         app.use(async (ctx, next) => {
           downstreamObservedPath = ctx.path;
           ctx.json({ forwarded: true });
-          if (next) await next();
+          await next();
         });
 
         const handler = app.callback();

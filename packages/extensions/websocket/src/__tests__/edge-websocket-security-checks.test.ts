@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWebSocket, type EdgeWebSocketLike } from '../index';
+import { createWebSocket } from '../index';
+import type { EdgeWebSocketLike } from '../types';
 
 function makeMockEdgeWs(): EdgeWebSocketLike & { accepted: boolean; closed: { code?: number; reason?: string } | null } {
   const ws = {
+    readyState: 1,
     accepted: false,
     closed: null as { code?: number; reason?: string } | null,
     accept() {
@@ -13,6 +15,7 @@ function makeMockEdgeWs(): EdgeWebSocketLike & { accepted: boolean; closed: { co
       ws.closed = { code, reason };
     },
     addEventListener() {},
+    removeEventListener() {},
   };
   return ws;
 }

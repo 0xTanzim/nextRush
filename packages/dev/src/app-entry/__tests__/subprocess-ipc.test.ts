@@ -48,7 +48,7 @@ describe('writeIpcResultAtomic', () => {
       }
 
       expect((caught as NodeJS.ErrnoException).code).toBe('EISDIR');
-      expect(readdirSync(parent).filter((name) => /\.tmp$/.test(name))).toEqual([]);
+      expect(readdirSync(parent).filter((name) => name.endsWith('.tmp'))).toEqual([]);
       expect(readdirSync(parent)).toEqual(['result.json']);
     },
   );

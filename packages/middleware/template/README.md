@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js only -- the built-in engine and file-loading paths use `node:fs`/`node:path`; no Bun/Deno/Edge claim is made by this package |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -326,14 +326,14 @@ The sealed public surface (`src/index.ts`, guarded by a public-surface test -- A
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | :---: | ----- |
-| Node.js >=22 | Yes | ESM-only; the built-in engine's file loader and `TemplateEngine` use `node:fs/promises`/`node:path` directly |
+| Node.js >=24 | Yes | ESM-only; the built-in engine's file loader and `TemplateEngine` use `node:fs/promises`/`node:path` directly |
 | Bun / Deno / Edge | Not claimed | This package targets Node's filesystem APIs with no adapter abstraction or conformance-suite coverage; the pure string-based `render()`/`renderAsync()`/`compile()` functions have no Node dependency, but file-based rendering (`ctx.render()`, `TemplateEngine`, adapter `renderFile()`) does |
 
 **Integration**
@@ -342,7 +342,7 @@ The sealed public surface (`src/index.ts`, guarded by a public-surface test -- A
 - **Incompatible with:** none directly.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

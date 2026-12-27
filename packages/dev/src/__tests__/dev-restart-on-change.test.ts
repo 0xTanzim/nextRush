@@ -39,12 +39,13 @@ async function waitForBodyOk(url: string, expected: boolean, deadlineMs: number)
   const deadline = Date.now() + deadlineMs;
   let lastBody = '';
   while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url);
-      const body = (await res.json()) as { ok: boolean };
-      lastBody = JSON.stringify(body);
-      if (body.ok === expected) return;
-    } catch {
+    const res = await fetch(url).catch(() => null);
+    if (res !== null) {
+      const body = (await res.json().catch(() => null)) as { ok: boolean } | null;
+      if (body !== null) {
+        lastBody = JSON.stringify(body);
+        if (body.ok === expected) return;
+      }
     }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -72,7 +73,8 @@ describe('nextrush dev — restart on file change (task 2.2)', () => {
         } else {
           child.kill('SIGKILL');
         }
-      } catch {
+      } catch (err: unknown) {
+        if (process.platform !== 'win32' && (err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
       }
     }
     child = undefined;

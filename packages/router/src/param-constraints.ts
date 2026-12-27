@@ -107,7 +107,7 @@ export function compileParamConstraint(constraint: ParamConstraintIR): ParamCons
 
 const PARAM_NAME_PATTERN = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
-export function isValidParamName(name: string): boolean {
+function isValidParamName(name: string): boolean {
   return PARAM_NAME_PATTERN.test(name);
 }
 

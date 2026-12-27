@@ -33,7 +33,7 @@ const COLUMNS = [
 function escapeField(value) {
   if (value === null || value === undefined) return '';
   const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function toCsv(scoreboard) {
@@ -58,8 +58,8 @@ export function toCsv(scoreboard) {
             scenario.name,
             scenario.identicalOutput,
             conn,
-            Math.round(cell.rps * 100) / 100,
-            Math.round(cell.stddev * 100) / 100,
+            Number.isFinite(cell.rps) ? Math.round(cell.rps * 100) / 100 : '',
+            Number.isFinite(cell.stddev) ? Math.round(cell.stddev * 100) / 100 : '',
             cell.cv,
             cell.p50,
             cell.p99,
@@ -69,9 +69,9 @@ export function toCsv(scoreboard) {
             cell.perf?.cyclesPerReq ?? '',
             ranked?.rank ?? '',
             ranked?.tiedWithNext ?? '',
-            ratio?.ratio === null || ratio === undefined ? '' : Math.round(ratio.ratio * 10000) / 10000,
-            ratio?.lo === null || ratio === undefined ? '' : Math.round(ratio.lo * 10000) / 10000,
-            ratio?.hi === null || ratio === undefined ? '' : Math.round(ratio.hi * 10000) / 10000,
+            typeof ratio?.ratio === 'number' && Number.isFinite(ratio.ratio) ? Math.round(ratio.ratio * 10000) / 10000 : '',
+            typeof ratio?.lo === 'number' && Number.isFinite(ratio.lo) ? Math.round(ratio.lo * 10000) / 10000 : '',
+            typeof ratio?.hi === 'number' && Number.isFinite(ratio.hi) ? Math.round(ratio.hi * 10000) / 10000 : '',
           ]
             .map(escapeField)
             .join(',')

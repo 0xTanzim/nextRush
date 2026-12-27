@@ -3,7 +3,7 @@ import { doctorDriverSpecs } from '../drivers/index.js';
 import { doctorRuntimeSpecs } from '../exec/runtimes.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from '../gates/publishable.js';
 
-export const DOCTOR_SCHEMA = 'nextrush-benchmark-doctor/v1';
+export const DOCTOR_SCHEMA = 'nextrush-benchmark-doctor/v2';
 
 const check = (id, status, message, { fix = null, blocksPublish = false, exitCode = null } = {}) => ({
   id,
@@ -130,6 +130,25 @@ function driverToolCheck(probes, spec) {
     : optionalTool(probes, spec.binary, { id, purpose: spec.purpose });
 }
 
+function perfCapabilityChecks(probes) {
+  const cap = probes.perfCapabilities;
+  if (!cap) return [];
+  const statCheck = cap.perfStat?.available
+    ? check('perf.stat', 'pass', `perf stat -e cycles:u works (${cap.perfStat.permissionMechanism})`)
+    : check('perf.stat', cap.perfStat?.status === 'unsupported' ? 'skip' : 'warn', `perf stat unavailable: ${cap.perfStat?.reason ?? 'blocked'}`, {
+        fix: 'Install linux perf or check /proc/sys/kernel/perf_event_paranoid (<= 2 for :u counting).',
+      });
+  const recordCheck = cap.perfRecord?.available
+    ? check('perf.record', 'pass', `perf record -e cycles:u works (${cap.perfRecord.permissionMechanism})`)
+    : check(
+        'perf.record',
+        cap.perfRecord?.status === 'unsupported' ? 'skip' : 'warn',
+        `perf record blocked (${cap.perfRecord?.reason ?? `perf_event_paranoid=${cap.perfEventParanoid}`})`,
+        { fix: 'Run `bash apps/benchmark/scripts/bench-host-prep.sh --apply` only for an explicit diagnostic sampling session, then `--revert`.' }
+      );
+  return [statCheck, recordCheck];
+}
+
 export function diagnose(
   probes,
   { publish = false, driverSpecs = doctorDriverSpecs(), runtimeSpecs = doctorRuntimeSpecs() } = {}
@@ -138,10 +157,18 @@ export function diagnose(
     ...driverSpecs.map((spec) => driverToolCheck(probes, spec)),
     tasksetCheck(probes),
     optionalTool(probes, 'perf', { id: 'tool.perf', purpose: '--perf / X-Ray Pass 2 PMU counters' }),
+    ...perfCapabilityChecks(probes),
     optionalTool(probes, 'hyperfine', { id: 'tool.hyperfine', purpose: 'X-Ray Pass 5 cold-start benchmark' }),
     optionalTool(probes, 'strace', { id: 'tool.strace', purpose: 'X-Ray Pass 5 syscall breakdown' }),
     optionalTool(probes, 'pidstat', { id: 'tool.pidstat', purpose: 'X-Ray Pass 5 scheduler/wait stats' }),
     optionalTool(probes, 'samply', { id: 'tool.samply', purpose: 'X-Ray --native Rust/C++/JIT flamegraph' }),
+    optionalTool(probes, 'inferno-collapse-perf', { id: 'tool.inferno', purpose: 'X-Ray --jit-flame folded stack + diff SVG' }),
+    optionalTool(probes, 'lstopo-no-graphics', { id: 'tool.hwloc', purpose: 'exact cache/SMT/PCI topology provenance' }),
+    optionalTool(probes, 'bpftool', { id: 'tool.bpftool', purpose: 'BPF/BTF inspection (requires sudo)' }),
+    optionalTool(probes, 'hotspot', { id: 'tool.hotspot', purpose: 'desktop GUI viewer for perf-jit.data' }),
+    optionalTool(probes, 'trace-cmd', { id: 'tool.trace_cmd', purpose: 'ftrace wake-up latency for p99 tail spikes' }),
+    optionalTool(probes, 'vegeta', { id: 'tool.vegeta', purpose: 'ad-hoc CLI HTTP rate driver' }),
+    optionalTool(probes, 'h2load', { id: 'tool.h2load', purpose: 'HTTP/2 multiplex tail-latency check' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
     ...runtimeSpecs.map((spec) =>
       optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })
@@ -151,6 +178,45 @@ export function diagnose(
     turboCheck(probes),
     buildCheck(probes),
     pinningCheck(probes),
+    ...(probes.cgroupCapabilities
+      ? [
+          check(
+            'cgroup.v2',
+            probes.cgroupCapabilities.cgroupV2Mounted && probes.cgroupCapabilities.systemdRunAvailable ? 'pass' : 'warn',
+            probes.cgroupCapabilities.cgroupV2Mounted && probes.cgroupCapabilities.systemdRunAvailable
+              ? `delegated controllers: ${probes.cgroupCapabilities.delegatedControllers.join(', ') || 'none'}`
+              : 'systemd-run or cgroup v2 unavailable; placement degrades to affinity_only/unverified'
+          ),
+          check(
+            'cgroup.cpuset_delegation',
+            probes.cgroupCapabilities.cpusetDelegated ? 'pass' : 'warn',
+            probes.cgroupCapabilities.cpusetDelegated
+              ? 'cpuset controller is delegated in user slice'
+              : 'cpuset is NOT delegated in user slice; max placementStrength is cgroup_contained (not isolated_verified)'
+          ),
+        ]
+      : []),
+    ...(probes.psiIoAvailable !== undefined
+      ? [check('telemetry.psi_io', probes.psiIoAvailable ? 'pass' : 'skip', probes.psiIoAvailable ? '/proc/pressure/io readable' : '/proc/pressure/io unavailable')]
+      : []),
+    ...(probes.boottimeAvailable !== undefined
+      ? [check('clock.boottime', probes.boottimeAvailable ? 'pass' : 'warn', probes.boottimeAvailable ? '/proc/uptime CLOCK_BOOTTIME readable' : '/proc/uptime unavailable; suspend detection uses wall fallback')]
+      : []),
+    ...(probes.powerSupply
+      ? [check('telemetry.power_supply', probes.powerSupply.status === 'measured' ? 'pass' : 'skip', probes.powerSupply.status === 'measured' ? `power source: ${probes.powerSupply.value}` : 'power supply sensors unavailable')]
+      : []),
+    ...(probes.staleScopes
+      ? [
+          check(
+            'lease.stale_scopes',
+            probes.staleScopes.units?.length > 0 ? 'warn' : 'pass',
+            probes.staleScopes.units?.length > 0
+              ? `${probes.staleScopes.units.length} benchmark scope(s) present: ${probes.staleScopes.units.join(', ')}`
+              : 'no stale benchmark scopes found',
+            probes.staleScopes.units?.length > 0 ? { fix: 'Inspect ownership or run `node scripts/run.js --recover`.' } : {}
+          ),
+        ]
+      : []),
   ];
 
   const failing = checks.find((c) => c.status === 'fail');
@@ -166,6 +232,8 @@ export function diagnose(
   return {
     schema: DOCTOR_SCHEMA,
     ok: !failing,
+    developerReady: !failing,
+    controlledReady: !failing && blockers.length === 0,
     publishReady: !failing && blockers.length === 0,
     exitCode,
     blockers,

@@ -8,6 +8,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -25,7 +26,7 @@
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "keywords": [
     "nextrush",
@@ -48,6 +49,9 @@
     "directory": "packages/middleware/template"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
@@ -55,8 +59,8 @@
     "vitest": "catalog:testing"
   },
   "peerDependencies": {
-    "ejs": "^3.0.0",
-    "eta": "^3.0.0",
+    "ejs": "^7.0.0",
+    "eta": "^4.0.0",
     "handlebars": "^4.0.0",
     "nunjucks": "^3.0.0",
     "pug": "^3.0.0"

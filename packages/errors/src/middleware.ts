@@ -1,8 +1,9 @@
-import { CAUGHT_ERROR_KEY, MIDDLEWARE_META, SECURITY_AUDIT, type Context, type Middleware, type Next, type SecurityAuditVerdict } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import type { Context, Middleware, Next, SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import { HttpError, NextRushError } from './base';
 import { getErrorStatus, toError } from './coerce';
 import { toErrorEnvelope } from './envelope';
+import { CAUGHT_ERROR_KEY } from './structured';
 import { readActiveTraceId } from './trace-context';
 import { ValidationError } from './validation';
 
@@ -15,11 +16,15 @@ export interface ErrorHandlerOptions {
   handlers?: Map<new (...args: unknown[]) => Error, (error: Error, ctx: Context) => void>;
 }
 
-function defaultLogger(error: Error, ctx: Context): void {
+function defaultLogger(error: Error, ctx: Context, isProduction = false): void {
   const status = error instanceof NextRushError ? error.status : 500;
 
   if (status >= 500) {
-    console.error(`[ERROR] ${ctx.method} ${ctx.path}:`, error);
+    if (isProduction) {
+      console.error(`[ERROR] ${ctx.method} ${ctx.path}: Internal Server Error`);
+    } else {
+      console.error(`[ERROR] ${ctx.method} ${ctx.path}:`, error);
+    }
   } else {
     console.warn(`[WARN] ${ctx.method} ${ctx.path}: ${error.message}`);
   }
@@ -66,7 +71,11 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   function handleCaught(ctx: Context, error: unknown): void {
     const err = toError(error);
     (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
-    logger(err, ctx);
+    if (logger === defaultLogger) {
+      defaultLogger(err, ctx, isProduction);
+    } else {
+      logger(err, ctx);
+    }
 
     if (ctx.responded) {
       return;

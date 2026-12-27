@@ -106,4 +106,41 @@ describe('Adversarial overhaul — CSRF double generateToken, cookie injection &
     expect(nextCalled).toBe(false);
     expect(ctx.status).toBe(403);
   });
+
+  it('trims only RFC 6265 OWS (space and tab) when reading the CSRF cookie', async () => {
+    const mw = csrf({
+      secret: SECRET,
+      sessionBinding: 'none',
+      originCheck: false,
+      cookie: { name: 'csrf-token' },
+    });
+
+    const seed = createMockCtx('GET', '/form');
+    let validToken = '';
+    await mw(seed.ctx, async () => {
+      const api = seed.ctx.state.csrf as { generateToken: () => Promise<string> };
+      validToken = await api.generateToken();
+    });
+
+    let smuggledAccepted = false;
+    const smuggled = createMockCtx('POST', '/submit', {
+      cookie: `\x0bcsrf-token=${validToken}`,
+      'x-csrf-token': validToken,
+    });
+    await mw(smuggled.ctx, async () => {
+      smuggledAccepted = true;
+    });
+    expect(smuggledAccepted).toBe(false);
+    expect(smuggled.ctx.status).toBe(403);
+
+    let owsAccepted = false;
+    const validOws = createMockCtx('POST', '/submit', {
+      cookie: ` \tcsrf-token=${validToken}\t `,
+      'x-csrf-token': validToken,
+    });
+    await mw(validOws.ctx, async () => {
+      owsAccepted = true;
+    });
+    expect(owsAccepted).toBe(true);
+  });
 });

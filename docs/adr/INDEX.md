@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0043**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0048**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 42 ADRs · 13 registered groups (11 with records) · IDs remain global.
+**Current catalogue:** 47 ADRs · 14 registered groups (12 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -32,14 +32,15 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 4 |
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
 | `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 19 |
-| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 3 |
-| `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 1 |
+| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 5 |
+| `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 2 |
 | `scaffolding` | Project generation, scaffolder contracts, generated environment and package-version resolution | 3 |
 | `dev-tooling` | Developer CLI and framework development tooling | 2 |
 | `ecosystem-interop` | Interoperability with external frameworks and ecosystems | 1 |
 | `repo-tooling` | Repository-level compilers, linters, build and verification tooling | 1 |
 | `release-process` | Release scope, deferrals and release-readiness decisions | 1 |
 | `design-system` | Design tokens, visual identity and shared design-system architecture | 1 |
+| `governance` | Cross-release product-call registers and maintainer sign-off governance records | 2 |
 | `cross-cutting` | Decisions with no single primary engineering owner after review; not a miscellaneous bucket | 0 |
 | `documentation` | Documentation architecture, information architecture and documentation governance | 0 |
 
@@ -71,7 +72,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0039`; the next expected ID is `ADR-0040`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0047`; the next expected ID is `ADR-0048`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -130,7 +131,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0038](runtime-adapters/ADR-0038-handler-return-settlement.md) | Settle a handler's returned value into the response through one shared table | Accepted | `docs/RFC/runtime-adapters/050-handler-return-settlement.md` |
 | [ADR-0039](runtime-adapters/ADR-0039-vercel-serverless-adapter.md) | First-class Vercel Serverless Function adapter with dual-protocol invocation and standalone runner | Accepted | — |
 | [ADR-0040](runtime-adapters/ADR-0040-http-query-method.md) | First-class HTTP `QUERY` method (RFC 10008), `@HttpQuery` separation, and conditional OpenAPI 3.2.0 upgrade | Accepted · Shipped | `docs/RFC/runtime-adapters/054-http-query-method.md` |
-| [ADR-0041](runtime-adapters/ADR-0041-telemetry-otel-and-multi-runtime-profiling.md) | Multi-runtime telemetry, hybrid OTLP codec, adaptive worker transport, and `@nextrush/timer` removal | Accepted | `docs/RFC/runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md` |
+| [ADR-0041](runtime-adapters/ADR-0041-telemetry-otel-and-multi-runtime-profiling.md) | Multi-runtime telemetry, hybrid OTLP codec, and `@nextrush/timer` removal *(worker transport superseded)* | Accepted | `docs/RFC/runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md` |
 
 ## `framework-composition`
 
@@ -139,12 +140,15 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0002](framework-composition/ADR-0002-extension-model.md) | Extension Model (`Plugin` → `Extension`) | Accepted · Shipped | `docs/RFC/class-runtime/005-plugin-system.md` |
 | [ADR-0009](framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md) | `framework-composition` capability & functional/class install boundary via optional peers | Accepted · Shipped | `docs/RFC/framework-composition/020-framework-composition-integrity.md` |
 | [ADR-0042](framework-composition/ADR-0042-package-native-ax-architecture.md) | Package-native AX architecture, brand-matched leaf diagnostics, and split-core `./ax` subpaths | Accepted | `docs/RFC/framework-composition/057-ax-first-platform.md` |
+| [ADR-0043](framework-composition/ADR-0043-execution-boundary-and-resource-ownership.md) | Execution boundary and resource ownership for off-thread work | Accepted | — (foundation boundary lock; no worker package ships) |
+| [ADR-0047](framework-composition/ADR-0047-monotone-plan-builder-and-frozen-manifest.md) | Monotone `PlanBuilder`, closed `RouteMeta`, and frozen `@nextrush/core/manifest` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
 
 ## `package-governance`
 
 | ADR | Decision | Status | Governing RFC |
 | --- | --- | --- | --- |
 | [ADR-0005](package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted | — |
+| [ADR-0046](package-governance/ADR-0046-pure-type-only-types-package-and-domain-split.md) | Pure type-only `@nextrush/types` and domain-sovereign split of `@nextrush/shared` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
 
 ## `scaffolding`
 
@@ -185,6 +189,13 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | --- | --- | --- | --- |
 | [ADR-0022](design-system/ADR-0022-design-token-architecture-orange-identity.md) | Layered design-token architecture & orange `#F16913` identity (warm-paper/graphite), CI-enforced | Accepted · Shipped | — |
 
+## `governance`
+
+| ADR | Decision | Status | Governing RFC |
+| --- | --- | --- | --- |
+| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Accepted · Implemented | — |
+| [ADR-0045](governance/ADR-0045-v6-next-major-deferral-and-gates.md) | V6 Next-Major Deferral and Prerequisite Evidence Gates | Proposed (Deferred — V5 Remains Canonical) | — |
+
 ## `cross-cutting`
 
 _No ADRs are currently classified here._
@@ -211,7 +222,7 @@ duplicating an ADR in multiple sections.
 
 **Status reconciliation.** ADR-0017, ADR-0018, ADR-0019 and ADR-0020 were listed as `Proposed` in
 earlier index snapshots while their own metadata reads `Accepted`; this index mirrors the ADR files.
-Only ADR-0016 is currently `Proposed`.
+Only ADR-0016 and ADR-0045 are currently `Proposed` (with ADR-0045 explicitly marked `Proposed (Deferred — V5 Remains Canonical)`). ADR-0044 became `Accepted` on 2026-12-25 with decisions recorded; its implementation follow-ups are tracked in the ADR.
 
 **RFC-link correction.** ADR-0023 previously pointed at the removed RFC-034/035/036 drafts. Its
 governing RFC is RFC-021 (the scaffolder capability); the env-config/manifest/Deno-parity

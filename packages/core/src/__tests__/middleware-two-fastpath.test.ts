@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '@nextrush/shared/executor';
-import { type Context } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { compose } from '@nextrush/stage/exec';
+import type { Context } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 
 function makeContext(): Context {
   let _next: (() => Promise<void>) | undefined;

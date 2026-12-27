@@ -151,7 +151,7 @@ describe('AX CLI v2 — benchmark, diff --base, snapshot --jsonl | batch -, and 
     expect('code' in badJsonl).toBe(true);
     if ('code' in badJsonl) {
       expect(badJsonl.code).toBe('NR_BATCH_JSONL_LINE_INVALID');
-      expect((badJsonl.details as { line?: number })?.line).toBe(3);
+      expect((badJsonl.details as { line?: number }).line).toBe(3);
     }
 
     const oversized = parseBatchStepsInput('a'.repeat(1_048_577));

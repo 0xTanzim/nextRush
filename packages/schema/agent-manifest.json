@@ -1,0 +1,22 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/schema",
+  "version": "1.0.0",
+  "description": "Portable Standard Schema v1 runtime validation helpers for NextRush",
+  "source": "packages/schema",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

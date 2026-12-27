@@ -9,7 +9,6 @@ export default defineConfig({
     profiler: 'src/profiler.ts',
     cls: 'src/cls.ts',
     diagnostics: 'src/diagnostics.ts',
-    worker: 'src/worker.ts',
   },
   format: ['esm'],
   dts: true,

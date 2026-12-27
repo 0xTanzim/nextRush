@@ -78,16 +78,16 @@ async function startServer(wssInstance: WebSocketServer): Promise<number> {
   });
 }
 
-describe('WebSocketServer upgrade — Origin validation (audit-unreviewed-security-surface, 6.1/6.2)', () => {
-  it('FINDING: with the documented default (allowedOrigins: []), a cross-site Origin completes the handshake (101) — no CSWSH check unless explicitly configured', async () => {
+describe('WebSocketServer upgrade — Origin validation (fail-closed defaults)', () => {
+  it('rejects a cross-site Origin with 403 by default (CSWSH protection without explicit allowedOrigins)', async () => {
     const port = await startServer(new WebSocketServer());
 
     const { statusLine } = await rawUpgrade(port, upgradeRequest(port, 'https://evil.attacker.example'));
 
-    expect(statusLine).toContain('101');
+    expect(statusLine).toContain('403');
   });
 
-  it('a request with NO Origin header at all also completes the handshake by default (non-browser clients are indistinguishable from a hijacked browser tab)', async () => {
+  it('allows a request with NO Origin header when allowedOrigins is empty (non-browser clients)', async () => {
     const port = await startServer(new WebSocketServer());
 
     const { statusLine } = await rawUpgrade(port, upgradeRequest(port, undefined));

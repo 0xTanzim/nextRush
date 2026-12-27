@@ -26,7 +26,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn(),
     get: vi.fn((field: string) => headers[field.toLowerCase()] as string | undefined),
@@ -38,8 +40,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 function reqTarget() {
@@ -56,19 +59,19 @@ function reqTarget() {
 }
 
 function resTarget() {
-  const headers: Record<string, unknown> = {};
+  const headers = new Map<string, unknown>();
   return {
     statusCode: 200,
     headersSent: false,
     finished: false,
     setHeader(name: string, value: unknown) {
-      headers[name] = value;
+      headers.set(name, value);
     },
     getHeader(name: string) {
-      return headers[name];
+      return headers.get(name);
     },
     removeHeader(name: string) {
-      delete headers[name];
+      headers.delete(name);
     },
     end() {},
     write() {

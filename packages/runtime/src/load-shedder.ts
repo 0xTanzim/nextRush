@@ -1,3 +1,5 @@
+import { jsonErrorResponse } from './response-builder';
+
 export interface LoadSheddingOptions {
   /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
   maxEventLoopDelayMs?: number;
@@ -13,7 +15,25 @@ export interface LoadShedder {
   readonly sheds: (rawUrl: string) => boolean;
 }
 
-export const SERVICE_UNAVAILABLE_JSON = '{"error":"Service Unavailable"}';
+export const SERVICE_UNAVAILABLE_JSON =
+  '{"schema":"nextrush.error.v1","error":"HttpError","code":"SERVICE_UNAVAILABLE","message":"Service Unavailable","status":503}';
+
+export function extractLoadShedPath(rawUrl: string): string {
+  const schemeEnd = rawUrl.indexOf('://');
+  if (schemeEnd === -1) return rawUrl.length === 0 ? '/' : rawUrl;
+  const slash = rawUrl.indexOf('/', schemeEnd + 3);
+  return slash === -1 ? '/' : rawUrl.slice(slash);
+}
+
+function hasBypassPath(bypass: Set<string>, rawUrl: string, end: number): boolean {
+  for (const path of bypass) {
+    if (path.length !== end) continue;
+    let i = 0;
+    while (i < end && path.charCodeAt(i) === rawUrl.charCodeAt(i)) i += 1;
+    if (i === end) return true;
+  }
+  return false;
+}
 
 let serviceUnavailableInit: ResponseInit | undefined;
 
@@ -56,7 +76,7 @@ export function createLoadShedder(
     },
     sheds(rawUrl: string): boolean {
       const q = rawUrl.indexOf('?');
-      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
+      if (hasBypassPath(bypass, rawUrl, q === -1 ? rawUrl.length : q)) return false;
       if (overloaded || performance.now() - expectedAt > maxDelay) {
         onShed?.(rawUrl, 'eld');
         return true;
@@ -67,5 +87,32 @@ export function createLoadShedder(
       }
       return false;
     },
+  };
+}
+
+export function wrapWithLoadShedder<TExtra>(
+  base: (request: Request, extra?: TExtra) => Response | Promise<Response>,
+  shedder: LoadShedder | undefined
+): (request: Request, extra?: TExtra) => Response | Promise<Response> {
+  if (shedder === undefined) return base;
+  return (request, extra) => {
+    if (shedder.sheds(extractLoadShedPath(request.url))) {
+      return createServiceUnavailableResponse();
+    }
+    return base(request, extra);
+  };
+}
+
+export function createServerErrorHandler(
+  logger: { error(...args: unknown[]): void },
+  onError?: (error: Error) => void
+): (error: unknown) => Response {
+  return (error: unknown): Response => {
+    if (onError) {
+      onError(error as Error);
+    } else {
+      logger.error('Server error:', error);
+    }
+    return jsonErrorResponse(500, 'Internal Server Error');
   };
 }

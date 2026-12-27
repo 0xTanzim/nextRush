@@ -9,13 +9,16 @@
   "exports": {
     ".": {
       "workerd": {
+        "nextrush-source": "./src/edge.ts",
         "types": "./dist/edge.d.ts",
         "import": "./dist/edge.js"
       },
       "edge-light": {
+        "nextrush-source": "./src/edge.ts",
         "types": "./dist/edge.d.ts",
         "import": "./dist/edge.js"
       },
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -30,17 +33,18 @@
     "dev": "tsdown --watch",
     "typecheck": "bun check --no-script",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/telemetry": "workspace:^",
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
-    "@opentelemetry/api": "^1.9.0"
+    "@opentelemetry/api": "^1.10.0"
   },
   "peerDependenciesMeta": {
     "@opentelemetry/api": {

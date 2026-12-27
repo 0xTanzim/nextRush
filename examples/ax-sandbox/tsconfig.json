@@ -3,6 +3,8 @@
     "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "customConditions": ["nextrush-source"],
+    "lib": ["ES2025", "DOM", "DOM.Iterable"],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

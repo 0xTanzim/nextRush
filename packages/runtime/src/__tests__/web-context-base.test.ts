@@ -4,12 +4,27 @@ import { WebContextBase } from '../web-context-base';
 import type { WebStreamRunners } from '../web-context-base';
 
 class TestContext extends WebContextBase {
-  constructor(request: Request, ip = '', streamRunners?: Partial<WebStreamRunners>) {
-    super(request, ip, 'bun', {
-      runTextStream: streamRunners?.runTextStream ?? (async () => undefined),
-      runSSEStream: streamRunners?.runSSEStream ?? (async () => undefined),
-      runNDJSONStream: streamRunners?.runNDJSONStream ?? (async () => undefined),
-    });
+  constructor(
+    request: Request,
+    ip = '',
+    streamRunners?: Partial<WebStreamRunners>,
+    knownMethod?: 'GET' | 'POST',
+    knownPath?: string
+  ) {
+    super(
+      request,
+      ip,
+      'bun',
+      {
+        runTextStream: streamRunners?.runTextStream ?? (async () => undefined),
+        runSSEStream: streamRunners?.runSSEStream ?? (async () => undefined),
+        runNDJSONStream: streamRunners?.runNDJSONStream ?? (async () => undefined),
+      },
+      undefined,
+      undefined,
+      knownMethod,
+      knownPath
+    );
   }
 }
 
@@ -465,5 +480,25 @@ describe('WebContextBase — lazy header access', () => {
     expect(ctx.get('X-A')).toBe('1');
     expect(counting.headerReads()).toBe(1);
     expect(counting.headerOperations()).toBe(1);
+  });
+});
+
+describe('WebContextBase — static known target fast path', () => {
+  it('uses known method and path directly when URL has no query or fragment', () => {
+    const req = { method: 'GET', url: 'http://127.0.0.1:8080/', headers: new Headers() } as unknown as Request;
+    const ctx = new TestContext(req, '', undefined, 'GET', '/');
+    expect(ctx.method).toBe('GET');
+    expect(ctx.path).toBe('/');
+    expect(ctx.query).toEqual({});
+  });
+
+  it('falls back to parseTargetInto when URL contains a query string or fragment', () => {
+    const qCtx = new TestContext(new Request('http://127.0.0.1:8080/?a=1&b=2'), '', undefined, 'GET', '/');
+    expect(qCtx.path).toBe('/');
+    expect(qCtx.query).toEqual({ a: '1', b: '2' });
+
+    const fCtx = new TestContext(rawTargetRequest('/#section'), '', undefined, 'GET', '/');
+    expect(fCtx.path).toBe('/');
+    expect(fCtx.url).toBe('/');
   });
 });

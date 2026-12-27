@@ -22,7 +22,7 @@ export interface BufferCapableStorage extends StorageStrategy {
  */
 export class MemoryStorage implements StorageStrategy {
   [HANDLE_BUFFER](data: Uint8Array, _info: FileInfo): StorageResult {
-    return { size: data.byteLength, buffer: data };
+    return { size: data.byteLength, buffer: new Uint8Array(data) };
   }
 
   async handle(stream: ReadableStream<Uint8Array>, _info: FileInfo): Promise<StorageResult> {
@@ -48,7 +48,7 @@ export class MemoryStorage implements StorageStrategy {
     if (chunks.length === 0) {
       buffer = new Uint8Array(0);
     } else if (chunks.length === 1) {
-      buffer = chunks[0]!;
+      buffer = new Uint8Array(chunks[0]!);
     } else {
       buffer = new Uint8Array(size);
       let offset = 0;

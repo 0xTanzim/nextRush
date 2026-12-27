@@ -18,7 +18,7 @@
 | **Support tier** | Public -- extensions (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js only -- see [Compatibility](#compatibility) for exactly what that means and why |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x, `ws` (peer, `^8.0.0`) |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x, `ws` (peer, `^8.0.0`) |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -290,15 +290,15 @@ Every default below is read directly from `src/types.ts`'s `DEFAULT_WS_OPTIONS`.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 | `ws` (peer) | `^8.0.0` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | The only supported runtime. Imports `node:http` and `node:net` types directly and dynamically loads the `ws` library at `attach()` time. |
+| Node.js >=24 | Yes | The only supported runtime. Imports `node:http` and `node:net` types directly and dynamically loads the `ws` library at `attach()` time. |
 | Bun | No | No native-WebSocket code path exists in `src/`; use Bun's own `WebSocket` API instead. |
 | Deno | No | No native-WebSocket code path exists in `src/`; use `Deno.upgradeWebSocket` instead. |
 | Edge (Cloudflare Workers, etc.) | No | No `WebSocketPair`/Durable-Objects code path exists in `src/`; use the platform's native WebSocket support instead. |
@@ -317,7 +317,7 @@ Every default below is read directly from `src/types.ts`'s `DEFAULT_WS_OPTIONS`.
 - **Incompatible with:** none
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

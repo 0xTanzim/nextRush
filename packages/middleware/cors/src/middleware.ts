@@ -1,9 +1,16 @@
-import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
-import { hasCtlChar } from '@nextrush/shared/text';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { hasCtlChar } from '@nextrush/http-codec/text';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  SECURITY_AUDIT,
+  StageEffects,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { SecurityAuditVerdict } from '@nextrush/types';
 import {
   CORS_HEADERS,
   DEFAULT_ALLOWED_HEADERS,
@@ -29,6 +36,28 @@ type TrustedHeadersFn = (
 const BATCH_ORIGIN_NAMES: readonly string[] = [VARY_HEADER, CORS_HEADERS.allowOrigin];
 const BATCH_ORIGIN_MASK = hdrBit(VARY_HEADER) | hdrBit(CORS_HEADERS.allowOrigin);
 const WILDCARD_BATCH_VALUES: readonly string[] = ['Origin', '*'];
+
+function tryBatchSimpleOrigin(
+  ctx: Context,
+  canBatchSimpleOrigin: boolean,
+  values: readonly string[]
+): boolean {
+  if (
+    !canBatchSimpleOrigin ||
+    ctx.method === 'OPTIONS' ||
+    (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] !== undefined ||
+    readExistingVary(ctx) !== undefined
+  ) {
+    return false;
+  }
+  const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+    SET_TRUSTED_HEADERS
+  ];
+  if (batch === undefined) return false;
+  (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
+  batch.call(ctx, BATCH_ORIGIN_NAMES, values, BATCH_ORIGIN_MASK);
+  return true;
+}
 import { CorsConfigError } from './errors.js';
 import type { CorsContext, CorsOptions } from './types.js';
 import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
@@ -90,7 +119,19 @@ export function cors(options: CorsOptions = {}): Middleware {
       'CORS_INVALID_CONFIG',
       '[@nextrush/cors] Security Error: Cannot use credentials=true with origin="*". ' +
         'This would allow any site to make credentialed requests. ' +
-        'Use an explicit origin or array of origins instead.'
+        'Use an explicit origin or array of origins instead.',
+      500,
+      'Set origin to an explicit origin string, allowlist array, or callback, or set credentials: false.'
+    );
+  }
+
+  if (credentials && allowedOrigin === true) {
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
+      '[@nextrush/cors] Security Error: Cannot use credentials=true with origin=true. ' +
+        'Reflecting arbitrary origins with credentials allows any site to read authenticated responses.',
+      500,
+      'Set origin to an explicit origin string, allowlist array, or validating callback, or set credentials: false.'
     );
   }
 
@@ -145,24 +186,7 @@ export function cors(options: CorsOptions = {}): Middleware {
     });
   }
 
-  /**
-   * Boot-time verdict for the reflected-origin-plus-credentials
-   * misconfiguration (task 8.1/8.2): `securityWarning()` already logs this in
-   * development, but that warning is a no-op in production — where a
-   * silent, always-credentialed CORS reflection is exploitable. The boot
-   * audit is the one mechanism that enforces this in production; this
-   * function is that mechanism's sole input for `cors()`, not a second one.
-   */
   function auditVerdict(): SecurityAuditVerdict {
-    if (credentials && allowedOrigin === true) {
-      return {
-        level: 'throw',
-        message:
-          'cors({ origin: true, credentials: true }) reflects any origin while allowing ' +
-          'credentialed requests — any site can read authenticated responses. Use an ' +
-          'explicit origin allowlist, or drop credentials: true.',
-      };
-    }
     return { level: 'ok' };
   }
 
@@ -266,20 +290,10 @@ export function cors(options: CorsOptions = {}): Middleware {
         requestOrigin === allowedOrigin && (requestOrigin !== 'null' || !blockNullOrigin);
       if (
         allowed &&
-        canBatchSimpleOrigin &&
         staticBatchValues !== undefined &&
-        ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
-        readExistingVary(ctx) === undefined
+        tryBatchSimpleOrigin(ctx, canBatchSimpleOrigin, staticBatchValues)
       ) {
-        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
-          SET_TRUSTED_HEADERS
-        ];
-        if (batch !== undefined) {
-          (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
-          batch.call(ctx, BATCH_ORIGIN_NAMES, staticBatchValues, BATCH_ORIGIN_MASK);
-          return next ? next() : ctx.next();
-        }
+        return next ? next() : ctx.next();
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOrigin)) {
@@ -290,21 +304,8 @@ export function cors(options: CorsOptions = {}): Middleware {
 
     if (isWildcardOrigin) {
       const allowed = requestOrigin !== 'null' || !blockNullOrigin;
-      if (
-        allowed &&
-        canBatchSimpleOrigin &&
-        ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
-        readExistingVary(ctx) === undefined
-      ) {
-        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
-          SET_TRUSTED_HEADERS
-        ];
-        if (batch !== undefined) {
-          (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
-          batch.call(ctx, BATCH_ORIGIN_NAMES, WILDCARD_BATCH_VALUES, BATCH_ORIGIN_MASK);
-          return next ? next() : ctx.next();
-        }
+      if (allowed && tryBatchSimpleOrigin(ctx, canBatchSimpleOrigin, WILDCARD_BATCH_VALUES)) {
+        return next ? next() : ctx.next();
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, '*')) {
@@ -350,12 +351,10 @@ export function cors(options: CorsOptions = {}): Middleware {
     value: auditVerdict,
     enumerable: false,
   });
-  Object.defineProperty(middleware, MIDDLEWARE_META, {
-    value: { name: 'cors', category: 'security' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(middleware, { name: 'cors', category: 'security' });
 
-  return middleware;
+  tagStageEffects(middleware, StageEffects.HARDENS_HTTP);
+  return tagSecurityCapabilities(middleware, ['cors']);
 }
 
 /**

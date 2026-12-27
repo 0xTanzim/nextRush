@@ -1,6 +1,10 @@
 import os from 'node:os';
 
 const cpuThreads = Math.max(2, Math.min(os.cpus().length, 16));
+const PUBLISHABLE_DURATION = '30s';
+const PUBLISHABLE_WARMUP = '15s';
+const PUBLISHABLE_SCENARIO_WARMUP = '2s';
+const PUBLISHABLE_RUNS = 9;
 
 export const PROFILES = {
   quick: {
@@ -17,45 +21,45 @@ export const PROFILES = {
   },
 
   standard: {
-    duration: '10s',
+    duration: PUBLISHABLE_DURATION,
     connections: [1, 64, 256],
     threads: Math.min(cpuThreads, 4),
-    runs: 3,
-    warmupDuration: '3s',
-    scenarioWarmupDuration: '1s',
+    runs: PUBLISHABLE_RUNS,
+    warmupDuration: PUBLISHABLE_WARMUP,
+    scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 1000,
     pauseBetweenTestsMs: 250,
     comparison: true,
     publishable: true,
-    description: 'Standard CI benchmark (3 runs, 3 concurrency levels, 10s/cell)',
+    description: `Standard publishable benchmark (${PUBLISHABLE_RUNS} runs, 3 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   full: {
-    duration: '15s',
+    duration: PUBLISHABLE_DURATION,
     connections: [1, 64, 256, 512],
     threads: cpuThreads,
-    runs: 5,
-    warmupDuration: '5s',
-    scenarioWarmupDuration: '2s',
+    runs: PUBLISHABLE_RUNS,
+    warmupDuration: PUBLISHABLE_WARMUP,
+    scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 1500,
     pauseBetweenTestsMs: 500,
     comparison: true,
     publishable: true,
-    description: 'Full release benchmark (5 runs, 4 concurrency levels, 15s/cell)',
+    description: `Full release benchmark (${PUBLISHABLE_RUNS} runs, 4 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   modern: {
-    duration: '10s',
+    duration: PUBLISHABLE_DURATION,
     connections: [64, 256],
     threads: Math.min(cpuThreads, 4),
-    runs: 3,
-    warmupDuration: '3s',
-    scenarioWarmupDuration: '1s',
+    runs: PUBLISHABLE_RUNS,
+    warmupDuration: PUBLISHABLE_WARMUP,
+    scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 500,
     pauseBetweenTestsMs: 200,
     comparison: true,
     publishable: true,
-    description: 'Modern fast publishable benchmark (3 runs, 64+256 connections, 10s/cell)',
+    description: `Modern publishable benchmark (${PUBLISHABLE_RUNS} runs, 64+256 connections, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   stress: {
@@ -87,5 +91,11 @@ export const PROFILES = {
       'for validating harness behavior, never for publishing framework performance numbers',
   },
 };
+
+export const PUBLISHABLE_PROFILE_NAMES = Object.freeze(
+  Object.entries(PROFILES)
+    .filter(([, profile]) => profile.publishable === true)
+    .map(([name]) => name)
+);
 
 export const DEFAULT_PROFILE = 'quick';

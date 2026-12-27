@@ -1,5 +1,5 @@
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {
@@ -107,9 +107,10 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
   const seen = new Set<unknown>();
   const out: Error[] = [];
   const queue: { readonly node: unknown; readonly depth: number }[] = [{ node: root, depth: 0 }];
+  let head = 0;
 
-  while (queue.length > 0 && out.length < 16) {
-    const current = queue.shift()!;
+  while (head < queue.length && out.length < 16) {
+    const current = queue[head++]!;
     const node = current.node;
     if (node === null || node === undefined) continue;
     if (typeof node === 'object') {
@@ -128,13 +129,13 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
       };
       try {
         if (rec.error !== undefined) queue.push({ node: rec.error, depth: current.depth + 1 });
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (rec.suppressed !== undefined) queue.push({ node: rec.suppressed, depth: current.depth + 1 });
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (Array.isArray(rec.errors)) {
@@ -142,15 +143,15 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
             queue.push({ node: rec.errors[i], depth: current.depth + 1 });
           }
         }
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (rec.cause !== undefined) {
           queue.push({ node: rec.cause, depth: current.depth + 1 });
         }
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
   }
@@ -459,8 +460,12 @@ export function executeWithSpanSync<T>(
   const pushToStack = !useClsFrame && activeStack !== undefined;
   const cleanupStackAndEnd = (): void => {
     if (pushToStack && activeStack !== undefined) {
-      const idx = activeStack.lastIndexOf(spanId);
-      if (idx !== -1) activeStack.splice(idx, 1);
+      if (activeStack[activeStack.length - 1] === spanId) {
+        activeStack.pop();
+      } else {
+        const idx = activeStack.lastIndexOf(spanId);
+        if (idx !== -1) activeStack.splice(idx, 1);
+      }
     }
     span.end();
   };

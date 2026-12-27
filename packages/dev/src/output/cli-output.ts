@@ -1,22 +1,13 @@
+import type {
+  CliEnvelope as BaseCliEnvelope,
+  CliFailureEnvelope as BaseCliFailureEnvelope,
+  CliNextAction,
+  CliNextActionSafety,
+  CliSuccessEnvelope,
+} from '@nextrush/types';
 import { renderPlainText } from './plain-text.js';
 
-export type CliNextActionSafety = 'read-only' | 'in-memory-exec' | 'local-write' | 'network';
-
-export interface CliNextAction {
-  readonly id: string;
-  readonly by: 'agent' | 'user';
-  readonly argv: readonly string[];
-  readonly command: string;
-  readonly cwd?: string;
-  readonly preconditions?: readonly string[];
-  readonly why: string;
-  readonly expectedOutcome: string;
-  readonly safety: CliNextActionSafety;
-  readonly idempotent: boolean;
-  readonly requiresConfirmation: boolean;
-  readonly sideEffects?: readonly string[];
-  readonly relatedDiagnostic?: string;
-}
+export type { CliNextAction, CliNextActionSafety, CliSuccessEnvelope };
 
 export interface CliErrorEnvelope {
   readonly schema: 'nextrush.error.v1';
@@ -28,23 +19,9 @@ export interface CliErrorEnvelope {
   readonly details?: unknown;
 }
 
-export interface CliSuccessEnvelope<TData = unknown> {
-  readonly schema: 'nextrush.cli.v1';
-  readonly ok: true;
-  readonly command: string;
-  readonly data: TData;
-  readonly next?: readonly CliNextAction[];
-}
+export type CliFailureEnvelope = BaseCliFailureEnvelope<CliErrorEnvelope>;
 
-export interface CliFailureEnvelope {
-  readonly schema: 'nextrush.cli.v1';
-  readonly ok: false;
-  readonly command: string;
-  readonly error: CliErrorEnvelope;
-  readonly next?: readonly CliNextAction[];
-}
-
-export type CliEnvelope<TData = unknown> = CliSuccessEnvelope<TData> | CliFailureEnvelope;
+export type CliEnvelope<TData = unknown> = BaseCliEnvelope<TData, CliErrorEnvelope>;
 
 export interface OutputMode {
   readonly plain: boolean;

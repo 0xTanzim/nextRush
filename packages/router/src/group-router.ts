@@ -1,4 +1,5 @@
-import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler } from '@nextrush/types';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import type { HttpMethod, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
 import { RouterError } from './errors';
 import { type RedirectStatus } from './redirect';
 import { registerRedirect } from './registration';
@@ -101,8 +102,9 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
   }
 
   redirect(from: string, to: string, status: RedirectStatus = 301): this {
-    registerRedirect(from, to, status, (method, _from, entries) => {
-      this._verbRoute(method, from, entries);
+    const fullFrom = this.fullPath(from);
+    registerRedirect(fullFrom, to, status, (method, resolvedFrom, entries) => {
+      this.parent._addGroupRoute(method, resolvedFrom, entries, this.middleware);
     });
     return this;
   }

@@ -1,0 +1,54 @@
+{
+  "name": "@nextrush/schema",
+  "version": "1.0.0",
+  "description": "Portable Standard Schema v1 runtime validation helpers for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "lint": "oxlint src",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/schema"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/schema#readme"
+}

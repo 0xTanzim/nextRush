@@ -108,7 +108,7 @@ Root-caused to `compileExecutor` not wiring `ctx.setNext`; also added double-`ne
 and sync-throw propagation to match core `compose()`. See the middleware changeset + suites.
 
 > Superseded: `compileExecutor` was deleted in the IR single-engine consolidation; per-route
-> middleware now runs through the shared stage executor in `@nextrush/shared/executor`.
+> middleware now runs through the shared stage executor in `@nextrush/stage/exec`.
 
 ## 12. Root cause analysis
 See per-bug root causes in §11. Common theme: the *public* `match()`/registration surface was

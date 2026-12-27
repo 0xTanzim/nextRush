@@ -25,6 +25,7 @@ flowchart LR
 - `src/ir/{types.ts,mapper.ts}`: Maps `SpanExportRecord` and `TelemetrySnapshot` (plus `ExemplarRecord`s) into monomorphic `SpanBatchIR` and `MetricBatchIR` structures using OpenTelemetry Semantic Conventions `1.31.0`.
 - `src/codec/proto-writer.ts`: Bounded zero-dependency proto3 wire encoder (`ProtoWriter` + `ProtoSlabPool`) with `TextEncoder.encodeInto()`, stack-based length-prefix backpatching, and `maxBytes`/`maxDepth` safety caps.
 - `src/codec/{otlp-protobuf.ts,otlp-json.ts}`: Exact `ExportTraceServiceRequest` (`v1/traces`) and `ExportMetricsServiceRequest` (`v1/metrics`) encoders.
+- `src/codec/otlp-protobuf.ts`: Exported Protobuf decoders enforce a 10-byte varint width, maximum nesting depth of 64, and a request-wide field budget of 10,000. Malformed input uses the `OTEL_PROTOBUF_*` error codes documented in the package README; these codes are the machine-readable decoder contract.
 - `src/compress/gzip.ts`: Portable Web `CompressionStream('gzip')` and `identity` passthrough.
 - `src/transport/otlp-http.ts`: Web `fetch` transport with `AbortSignal.timeout`, `Retry-After` parsing, and capped exponential backoff with jitter.
 - `src/bridge/{otel-api.ts,deno-interop.ts}`: Lazy `@opentelemetry/api` context bridge and permission-safe `OTEL_DENO=true` `'enrich'` mode.

@@ -20,7 +20,7 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
       await next();
     };
 
-    app.get('/static-ok', authMw, () => ({ ok: true, mode: 'static-return' }));
+    app.get('/static-ok', authMw, (() => ({ ok: true, mode: 'static-return' })) as never);
     app.post('/static-err', authMw, () => {
       throw new Error('static-handler-boom');
     });
@@ -79,7 +79,7 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     });
 
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
-    app.get('/work', () => ({ done: true }));
+    app.get('/work', (() => ({ done: true })) as never);
     await app.ready();
 
     await app.fetch(new Request('http://localhost/work'));
@@ -120,7 +120,7 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
       exportTo: 'http://127.0.0.1:1/otlp-unreachable',
       endpoints: { allowUnauthenticatedInProduction: true },
       profiler: {
-        handler: () => () => ({ profile: 'ok' }),
+        handler: () => (() => ({ profile: 'ok' })) as never,
         shutdown: () => {
           profilerShutdownCalled = true;
         },

@@ -40,8 +40,10 @@ describe('Adversarial overhaul — WebSocket CSWSH, TOCTOU maxConnections & Edge
     });
     server.on('/ws', () => {});
 
-    const verifyOrigin = (server as unknown as { verifyOrigin: (req: IncomingMessage) => boolean })
-      .verifyOrigin.bind(server);
+    const upgradeGate = (
+      server as unknown as { upgradeGate: { verifyOrigin: (req: IncomingMessage) => boolean } }
+    ).upgradeGate;
+    const verifyOrigin = upgradeGate.verifyOrigin.bind(upgradeGate);
 
     expect(verifyOrigin({ headers: { origin: 'https://app.example.com' } } as IncomingMessage)).toBe(true);
     expect(verifyOrigin({ headers: { origin: 'https://a.b.example.com' } } as IncomingMessage)).toBe(true);
@@ -68,7 +70,9 @@ describe('Adversarial overhaul — WebSocket CSWSH, TOCTOU maxConnections & Edge
     server.on('/ws', () => {});
 
     let upgraded = 0;
-    (server as unknown as { wss: { handleUpgrade: (...args: unknown[]) => void } }).wss = {
+    (server as unknown as {
+      wss: { handleUpgrade: (_req: unknown, _sock: unknown, _head: unknown, cb: (ws: unknown) => void) => void };
+    }).wss = {
       handleUpgrade: (_req: unknown, _sock: unknown, _head: unknown, cb: (ws: unknown) => void) => {
         upgraded += 1;
         cb(createFakeWs());

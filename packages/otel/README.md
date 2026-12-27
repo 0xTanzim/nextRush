@@ -22,6 +22,30 @@ NextRush.
 - **Optional `@opentelemetry/api` & Deno interop:** Lazy `@opentelemetry/api`
   context sync and permission-safe `OTEL_DENO=true` `'enrich'` mode.
 
+## Protobuf Decoder Limits and Errors
+
+The exported OTLP Protobuf decoder accepts varints up to 10 bytes, nested
+messages up to a depth of 64, and at most 10,000 fields per decoded request.
+The field limit is shared across nested messages in one request. These limits
+are part of the decoder contract; payloads outside them are rejected.
+
+Malformed or over-limit input throws a structured `OtelError` carrying a
+machine-readable `OTEL_PROTOBUF_*` code. The decoder uses these codes:
+
+- `OTEL_PROTOBUF_INVALID_VARINT`
+- `OTEL_PROTOBUF_TRUNCATED_VARINT`
+- `OTEL_PROTOBUF_MAX_DEPTH_EXCEEDED`
+- `OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED`
+- `OTEL_PROTOBUF_INVALID_TAG`
+- `OTEL_PROTOBUF_TRUNCATED_FIXED64`
+- `OTEL_PROTOBUF_INVALID_LENGTH`
+- `OTEL_PROTOBUF_TRUNCATED_LENGTH_DELIMITED`
+- `OTEL_PROTOBUF_UNSUPPORTED_WIRE_TYPE`
+- `OTEL_PROTOBUF_INVALID_PACKED_FIELD`
+
+Callers can branch on `error.code`; the error message is intended for
+diagnosis and is not the stable identifier.
+
 ## Installation
 
 ```bash

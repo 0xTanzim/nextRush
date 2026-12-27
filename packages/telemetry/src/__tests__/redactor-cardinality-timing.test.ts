@@ -202,7 +202,7 @@ describe('timing headers helpers', () => {
         throw new Error('plain failure');
       },
     } as unknown as Context;
-    await expect(mw(ctx, undefined)).rejects.toThrow('plain failure');
+    await expect(mw(ctx, ctx.next)).rejects.toThrow('plain failure');
     expect(set).toHaveBeenCalledWith('Server-Timing', expect.stringContaining('app;dur='));
   });
 

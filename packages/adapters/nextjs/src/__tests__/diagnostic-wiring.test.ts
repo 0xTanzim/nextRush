@@ -44,7 +44,13 @@ describe('handle() — mount-mismatch diagnostic wiring', () => {
     });
 
     expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toEqual({ error: 'Not Found' });
+    await expect(response.json()).resolves.toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'NOT_FOUND',
+      message: 'Not Found',
+      status: 404,
+    });
   });
 
   it('does not diagnose or log in production, even on a genuine mismatch', async () => {

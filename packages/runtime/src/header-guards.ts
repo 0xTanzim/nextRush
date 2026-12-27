@@ -5,7 +5,7 @@ const H_VALUE = 2;
 
 const HEADER_CHAR_LUT = new Uint8Array(256);
 for (let c = 0; c < 256; c++) {
-  if (c === 9 || (c >= 0x20 && c !== 0x7f)) HEADER_CHAR_LUT[c] = H_VALUE;
+  if (c === 9 || (c >= 0x20 && (c < 0x7f || c > 0x9f))) HEADER_CHAR_LUT[c] = H_VALUE;
   if ((c > 47 && c < 58) || (c > 64 && c < 91) || (c > 96 && c < 123)) {
     HEADER_CHAR_LUT[c] = H_TOKEN | H_VALUE;
   }
@@ -27,11 +27,13 @@ function assertValueGrammar(value: string): void {
   if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
     throwInvalidHeader('value');
   }
+  let ok = H_VALUE;
   for (let i = 0; i < len; i++) {
     const c = value.charCodeAt(i);
-    if (c > 0xff || ((HEADER_CHAR_LUT[c] ?? 0) & H_VALUE) === 0) {
-      throwInvalidHeader('value');
-    }
+    ok &= c > 0xff ? 0 : HEADER_CHAR_LUT[c]!;
+  }
+  if (ok === 0) {
+    throwInvalidHeader('value');
   }
 }
 

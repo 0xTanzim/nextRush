@@ -33,7 +33,7 @@
 - **v1 (`2026-10-29`)** — Initial draft. Behaviour verified against the built workspace packages
   through the Next.js adapter entry (`@nextrush/adapter-nextjs`), the router executor
   (`packages/router/src/segment-trie.ts`), and the class executor
-  (`packages/class/src/runtime/handler.ts`).
+  (`packages/class/src/response-settler.ts`, replacing packages/class/src/runtime/handler.ts).
 
 ---
 
@@ -267,7 +267,7 @@ export function settleHandlerReturn(ctx: Context, value: unknown): void;
 - `packages/router/src/settlement.ts` — the table; one responsibility: map a value to `ctx` response
   state, no-op when `ctx.responded`.
 - `compileExecutor` — calls the helper on the final handler's resolved value in both branches.
-- `packages/class/src/runtime/handler.ts` — calls the helper behind its existing guard.
+- `packages/class/src/response-settler.ts` (replacing packages/class/src/runtime/handler.ts) — calls the helper behind its existing guard.
 
 ### 8.3 Request / execution flow
 
@@ -496,7 +496,7 @@ None.
 
 - `openspec/changes/handler-return-settlement/proposal.md`, `design.md`
 - `packages/router/src/segment-trie.ts` — `compileExecutor`
-- `packages/class/src/runtime/handler.ts` — controller executor
+- `packages/class/src/response-settler.ts` (replacing packages/class/src/runtime/handler.ts) — controller executor
 - `packages/runtime/src/response-body.ts` — `prepareBody` value support
 - `packages/runtime/src/serialize-json.ts` — JSON failure semantics
 - `docs/RFC/runtime-adapters/041-recorded-response-model.md`

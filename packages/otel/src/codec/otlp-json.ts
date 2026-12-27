@@ -1,3 +1,4 @@
+import { fromBase64, toBase64 } from '@nextrush/http-codec/encoding';
 import {
   OTEL_INSTRUMENTATION_SCOPE_NAME,
   OTEL_SEMCONV_SCHEMA_URL,
@@ -66,22 +67,11 @@ function numToTemporality(n: unknown): AggregationTemporalityIR {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  if (bytes.byteLength === 0) return '';
-  let bin = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    bin += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(bin);
+  return bytes.byteLength === 0 ? '' : toBase64(bytes);
 }
 
 function base64ToBytes(b64: string): Uint8Array {
-  if (b64.length === 0) return new Uint8Array(0);
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
+  return b64.length === 0 ? new Uint8Array(0) : fromBase64(b64);
 }
 
 function mapKeyValueJson(kv: KeyValueIR): Record<string, unknown> {

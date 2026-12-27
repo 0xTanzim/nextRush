@@ -11,7 +11,7 @@ import { ChevronDown, Menu, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentProps, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 function subscribeNoop() {
   return () => {};
@@ -159,7 +159,12 @@ function SkipToContent({ pathname }: { pathname: string }) {
   );
 }
 
-export function SiteHeader({ version }: { version: string }) {
+const DEFAULT_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? '';
+
+export function SiteHeader({
+  version = DEFAULT_VERSION,
+  ...headerProps
+}: ComponentProps<'header'> & { version?: string }) {
   const pathname = usePathname();
   const { open: searchOpen, setOpenSearch } = useSearchContext();
   const [askOpen, setAskOpen] = useState(false);
@@ -191,6 +196,7 @@ export function SiteHeader({ version }: { version: string }) {
 
   return (
     <header
+      {...headerProps}
       className={cn(
         '[grid-area:header] sticky top-0 z-40',
 

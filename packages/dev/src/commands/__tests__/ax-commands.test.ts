@@ -4,11 +4,19 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pathToFileURL } from 'node:url';
+import { getActiveAxCapture } from '../../app-entry/load-app-entry.js';
 import { runAxCommand } from '../ax-commands.js';
 
+const TEST_SERVE = Symbol.for('nextrush.test.serve');
+const DEV_DIST_URL = pathToFileURL(resolve(process.cwd(), 'dist/index.js')).href;
+
 const SERVE_PRELUDE = `
-const capture = globalThis[Symbol.for('nextrush.ax.capture')];
+const inProcessServe = globalThis[Symbol.for('nextrush.test.serve')];
 async function serve(app, options) {
+  if (typeof inProcessServe === 'function') return inProcessServe(app, options);
+  const { getActiveAxCapture } = await import(${JSON.stringify(DEV_DIST_URL)});
+  const capture = getActiveAxCapture();
   if (typeof capture === 'function') return capture(app);
   throw new Error('REAL_LISTEN_REACHED on port ' + options.port);
 }
@@ -119,9 +127,18 @@ describe('ax commands', () => {
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n');
     mkdirSync(join(dir, 'src'), { recursive: true });
     writeFileSync(join(dir, 'src', 'index.ts'), FUNCTIONAL_APP);
+    (globalThis as Record<symbol, unknown>)[TEST_SERVE] = async (
+      app: unknown,
+      options: { port: number },
+    ) => {
+      const capture = getActiveAxCapture();
+      if (typeof capture === 'function') return capture(app);
+      throw new Error(`REAL_LISTEN_REACHED on port ${String(options.port)}`);
+    };
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, TEST_SERVE);
     rmSync(dir, { recursive: true, force: true });
   });
 

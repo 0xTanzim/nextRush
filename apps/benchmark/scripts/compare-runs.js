@@ -8,6 +8,7 @@ import { UsageError, exitWithError } from '../src/core/cli-error.js';
 import { compareRuns } from '../src/gates/compare-runs.js';
 import { EXIT } from '../src/core/exit-codes.js';
 import { RESULTS_DIR } from '../src/core/paths.js';
+import { validateStoredReport } from '../src/report/report-validation.js';
 
 const FLAGS = { values: ['a', 'b', 'results-dir'], booleans: ['json', 'fail-on-slower', 'help'] };
 
@@ -29,7 +30,21 @@ function loadRun(ref, resultsRoot) {
   ].filter(Boolean);
   for (const dir of candidates) {
     const file = join(dir, 'results.json');
-    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+    if (existsSync(file)) {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      const problems = validateStoredReport(parsed);
+      if (problems.length > 0 && parsed?.schemaVersion !== 'nextrush-benchmark-results/v1') {
+        throw new UsageError(
+          `invalid results.json for run "${ref}": ${problems.map((p) => `${p.field}: ${p.message}`).join('; ')}`,
+          {
+            code: 'E_INVALID_REPORT',
+            fix: problems[0].fix,
+            exitCode: EXIT.ENVIRONMENT,
+          }
+        );
+      }
+      return parsed;
+    }
   }
   throw new UsageError(`no results.json found for run "${ref}" (looked in ${candidates.join(', ')})`, {
     code: 'E_RUN_NOT_FOUND',
@@ -82,4 +97,14 @@ try {
 }
 
 process.stdout.write(jsonMode ? `${JSON.stringify(result)}\n` : renderHuman(result));
-process.exit(args['fail-on-slower'] === true && result.summary.slower > 0 ? EXIT.FAILURE : EXIT.PASS);
+if (result.comparisonVerdict === 'INCOMPARABLE') {
+  process.exit(EXIT.ENVIRONMENT);
+}
+const hasBlockingOutcome =
+  args['fail-on-slower'] === true &&
+  (result.summary.slower > 0 ||
+    result.summary.invalid > 0 ||
+    result.summary.unresolved > 0 ||
+    result.summary.onlyInA > 0 ||
+    result.cells.length === 0);
+process.exit(hasBlockingOutcome ? EXIT.FAILURE : EXIT.PASS);

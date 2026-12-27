@@ -1,7 +1,7 @@
 import type { Context, Middleware } from '@nextrush/types';
 import type { SignedCookieContext, SignedCookieMiddlewareOptions } from './middleware-types.js';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { createDeleteCookie, serializeCookie } from './serializer.js';
 import { resolveSecureOption } from './secure-resolution.js';
 import { signCookie, unsignCookieWithRotation, type SigningKeys } from './signing.js';

@@ -72,7 +72,7 @@ function resolveSignalUrl(options: OtlpHttpTransportOptions, signal: TelemetrySi
   return `${base}/v1/${signal}`;
 }
 
-import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
+import { isPrivateOrMetadataHost } from '@nextrush/http-codec/net';
 
 function isBlockedHost(hostname: string, allowPrivateTargets: boolean): boolean {
   if (allowPrivateTargets) {
@@ -170,8 +170,8 @@ function parsePartialSuccess(text: string): PartialSuccessSummary | undefined {
         ...(errorMessage !== undefined ? { errorMessage } : {}),
       };
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
   return undefined;
 }
@@ -247,8 +247,8 @@ export function createOtlpHttpTransport(
 
       try {
         await res.body?.cancel();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
 
       return {

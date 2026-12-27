@@ -8,20 +8,19 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./cls": {
+      "nextrush-source": "./src/cls/index.ts",
       "types": "./dist/cls/index.d.ts",
       "import": "./dist/cls/index.js"
     },
     "./diagnostics": {
+      "nextrush-source": "./src/diagnostics/index.ts",
       "types": "./dist/diagnostics/index.d.ts",
       "import": "./dist/diagnostics/index.js"
-    },
-    "./worker": {
-      "types": "./dist/worker/index.d.ts",
-      "import": "./dist/worker/index.js"
     }
   },
   "files": [
@@ -34,13 +33,15 @@
     "dev": "tsdown --watch",
     "typecheck": "bun check --no-script",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
     "@nextrush/cls": "workspace:*"
@@ -51,7 +52,6 @@
     }
   },
   "devDependencies": {
-    "@nextrush/ax": "workspace:*",
     "@nextrush/cls": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/router": "workspace:*",

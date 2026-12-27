@@ -23,11 +23,11 @@ describe('production error envelope redaction', () => {
     const prod = toErrorEnvelope(err, { isProduction: true });
     expect(prod.status).toBe(400);
     expect(prod.message).toBe('Invalid payload');
-    expect((prod as Record<string, unknown>).cause).toBeUndefined();
+    expect((prod as unknown as Record<string, unknown>).cause).toBeUndefined();
     expect(prod.causeChain).toBeUndefined();
     expect(JSON.stringify(prod)).not.toContain('postgres://');
 
     const dev = toErrorEnvelope(err, { isProduction: false });
-    expect((dev as Record<string, unknown>).cause).toBeDefined();
+    expect((dev as unknown as Record<string, unknown>).cause).toBeDefined();
   });
 });

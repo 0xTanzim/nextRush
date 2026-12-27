@@ -15,11 +15,11 @@ secrets are absent (forks, and any environment without the deploy credentials co
 
 | Dir | Deploys | Smoke-tests | Destroys |
 |---|---|---|---|
-| `lambda-app/` | A real Lambda function + Function URL (`nodejs22.x`, `AuthType: NONE`) | `curl`s the Function URL, asserts `{"ok":true,"runtime":"lambda"}` | Deletes the Function URL config + function |
+| `lambda-app/` | A real Lambda function + Function URL (`nodejs24.x`, `AuthType: NONE`) | `curl`s the Function URL, asserts `{"ok":true,"runtime":"lambda"}` | Deletes the Function URL config + function |
 | `cloudflare-app/` | A real Cloudflare Worker via `wrangler deploy` | `curl`s the `*.workers.dev` URL, asserts `{"ok":true,"runtime":"cloudflare"}` | `wrangler delete` |
 | `vercel-app/` | A real Vercel Edge Function via `vercel deploy --prod` | `curl`s the deployment URL's `/api` route, asserts `{"ok":true,"runtime":"vercel"}` | `vercel project rm` on the uniquely-named project |
 | `gcf-app/` | A real Google Cloud Function (2nd gen, HTTP trigger, unauthenticated) via `gcloud functions deploy` | `curl`s the Cloud Run service URI, asserts `{"ok":true,"runtime":"gcf"}` | `gcloud functions delete` |
-| `azure-app/` | A real Azure Functions app (Consumption plan, Linux, Node 22, v4 model, anonymous auth) via `az functionapp create` + zip deploy | `curl`s the `*.azurewebsites.net/api/api` route, asserts `{"ok":true,"runtime":"azure"}` | `az functionapp delete` |
+| `azure-app/` | A real Azure Functions app (Consumption plan, Linux, Node 24, v4 model, anonymous auth) via `az functionapp create` + zip deploy | `curl`s the `*.azurewebsites.net/api/api` route, asserts `{"ok":true,"runtime":"azure"}` | `az functionapp delete` |
 
 Every deployed resource is named `nextrush-deploy-verify-<run-id>` and tagged
 `ephemeral=true` so a failed teardown is identifiable and cheap to clean up by hand.

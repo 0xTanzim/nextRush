@@ -1,69 +1,24 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- conformance test driver selects the adapter under test by runtime; not a capability decision */
-/**
- * Web-adapter conformance drivers (Bun, Deno, Edge).
- *
- * @remarks
- * Bun/Deno/Edge all produce a Web `Response` from a real handler built over an
- * `Application`. They share one factory; only the handler-construction and the
- * per-runtime "extra" invocation argument differ. Driving the real handler (not
- * just the `Context`) is deliberate — the F-02 header-drop bug lived in the
- * adapter's not-responded finalize path, not in the context.
- *
- * The Web `serve()` entry points need `Bun.serve`/`Deno.serve` globals, so they
- * are NOT exercised here (covered by each adapter's own `adapter.test.ts`); the
- * handler path is the runtime-neutral seam that runs under Node/vitest.
- *
- * @packageDocumentation
- */
 
 import { createHandler as createBunHandler } from '@nextrush/adapter-bun';
 import { createHandler as createDenoHandler } from '@nextrush/adapter-deno';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { type Application, createApp } from '@nextrush/core';
 import { capabilitiesFor } from '@nextrush/runtime';
+import type { PlatformId } from '@nextrush/types';
 import { buildConformanceApp } from './app-shape';
+import { toHeaders, toResult } from './_shared';
 import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from './types';
 
-/**
- * Builds a Web `Response` from an app + request for one specific adapter.
- *
- * The union mirrors the adapters' own handler contract: a dispatch that settles
- * synchronously is answered with a bare `Response` (the synchronous dispatch fast
- * path), so every call site must adopt the result rather than assume a promise.
- */
+// A synchronously-settled dispatch answers with a bare `Response`, so every call
+// site must adopt the result rather than assume a promise.
 type WebInvoke = (
   app: Application,
   request: Request,
-  options: { timeout?: number },
+  options: { timeout?: number; platform?: PlatformId },
   directIp: string
 ) => Response | Promise<Response>;
 
-/** Normalize a Web `Response` (already produced by the adapter) into a result. */
-async function toResult(response: Response): Promise<DispatchResult> {
-  const bodyText = await response.text();
-  return {
-    status: response.status,
-    header: (name) => response.headers.get(name) ?? undefined,
-    setCookies: () => response.headers.getSetCookie(),
-    text: () => bodyText,
-  };
-}
-
-/** Build wire headers from a dispatch spec, appending duplicate fields. */
-function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
-  if (headers === undefined) return undefined;
-  const built = new Headers();
-  for (const [name, value] of Object.entries(headers)) {
-    if (Array.isArray(value)) {
-      for (const entry of value) built.append(name, entry);
-    } else {
-      built.append(name, value);
-    }
-  }
-  return built;
-}
-
-/** Assemble a request URL + init from the dispatch spec. */
 function buildRequest(init: DispatchInit | undefined, signal?: AbortSignal): Request {
   const path = init?.path ?? '/';
   const requestInit: RequestInit = {
@@ -75,7 +30,6 @@ function buildRequest(init: DispatchInit | undefined, signal?: AbortSignal): Req
   return new Request(`http://localhost${path}`, requestInit);
 }
 
-/** Create a conformance driver for a Web adapter. */
 function createWebDriver(
   name: string,
   invoke: WebInvoke,
@@ -84,38 +38,36 @@ function createWebDriver(
 ): ConformanceDriver {
   return {
     name,
-    // The factory invokes the adapter's handler function directly from this test
-    // process, which is always Node/vitest even when the adapter being simulated
-    // runs on Bun, Deno, or an edge isolate. Nothing about the transport is
-    // therefore observable here — see `../scenario.ts`.
+    // The factory calls the handler in this Node/vitest process, so no transport
+    // behaviour is observable — see `../scenario.ts`.
     transport: 'in-process',
     runtimeFidelity: 'simulated',
     handlerTimeout504: true,
-    teardownOnShutdown: name !== 'edge', // edge has no teardown seam (F-14)
+    teardownOnShutdown: name !== 'edge',
     transportAbortFiresSignal: true,
     honorsCloudflareIp,
     honorsPostHandlerHeaderWrite: true,
-    // The response is recorded and materialised after the chain unwinds, so a
-    // header written after `await next()` still reaches the client.
-    // The capability of the platform being simulated, not of this Node process —
-    // a simulated driver must not claim Node's answer for a Bun adapter.
+    // The platform being simulated, not this Node process: a simulated driver must
+    // not claim Node's answer for a Bun adapter.
     rawRequestTarget: capabilitiesFor(simulatedRuntime).rawRequestTarget,
 
     async dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult> {
       const app = buildConformanceApp(init);
       configure(app);
-      // Boot extensions before building the handler so setup() runs first and
-      // extension-registered middleware is included (edge boots lazily itself,
-      // but ready() is idempotent). Skipped for a `beforeBoot` dispatch, where
-      // the handler being built is the thing under test.
+      // Boot before building the handler so setup() runs first and
+      // extension-registered middleware is included; skipped for a `beforeBoot`
+      // dispatch, where the handler being built is the thing under test.
       if (init?.beforeBoot !== true) await app.ready();
+      const invokeOptions: { timeout?: number; platform?: PlatformId } = {};
+      if (init?.timeout !== undefined) invokeOptions.timeout = init.timeout;
+      if (init?.platform !== undefined) invokeOptions.platform = init.platform;
       const response = await invoke(
         app,
         buildRequest(init),
-        init?.timeout !== undefined ? { timeout: init.timeout } : {},
+        invokeOptions,
         init?.directIp ?? ''
       );
-      return toResult(response);
+      return toResult(response, await response.text());
     },
 
     async abortFiresSignal(): Promise<boolean> {
@@ -189,16 +141,16 @@ function createWebDriver(
 }
 
 export const bunDriver: ConformanceDriver = createWebDriver('bun', (app, request, options, ip) => {
-  const handler = createBunHandler(app, options);
+  const handler = createBunHandler(app, options.timeout !== undefined ? { timeout: options.timeout } : {});
   // Bun's fetch handler receives the full `Bun.Server` as its 2nd argument, but
-  // the runner only calls `server.requestIP(request)`. A minimal stub is enough
-  // for the conformance path; erase the Bun-specific server type at this seam.
+  // the runner only calls `server.requestIP(request)`; a minimal stub is enough,
+  // and the Bun-specific server type is erased at this seam.
   const serverStub = { requestIP: () => ({ address: ip, family: 'IPv4', port: 0 }) };
   return (handler as unknown as (r: Request, s: unknown) => Promise<Response>)(request, serverStub);
 }, false, 'bun');
 
 export const denoDriver: ConformanceDriver = createWebDriver('deno', (app, request, options, ip) => {
-  const handler = createDenoHandler(app, options);
+  const handler = createDenoHandler(app, options.timeout !== undefined ? { timeout: options.timeout } : {});
   return handler(request, { remoteAddr: { hostname: ip, port: 0 } });
 }, false, 'deno');
 

@@ -8,7 +8,7 @@
 | --- | --- |
 | **Package** | `@nextrush/cookies` |
 | **Layer** | `middleware` (above `types`; below nothing — a leaf middleware) |
-| **Depends on** | `@nextrush/types` (types only, erased at build) — no third-party runtime deps |
+| **Depends on** | `@nextrush/types`, `@nextrush/errors`, `@nextrush/http-codec`, and `@nextrush/stage-meta` — no third-party runtime deps |
 | **Depended on by** | Application code that calls `app.use(cookies())` / `app.use(signedCookies(...))`; not depended on by any other `@nextrush/*` package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 18 files (excl. tests) · 2,565 LOC · largest `serializer.ts` 278 LOC (package cap 300 — all files comply) |
@@ -48,7 +48,7 @@ The package intentionally does not:
 Must remain:
 
 - **Runtime-independent** — zero `node:*` imports; signing uses only the Web Crypto API (`crypto.subtle`) and standard globals (`TextEncoder`, `btoa`, `atob`), identical on Node, Bun, Deno, and Edge
-- **Zero third-party dependency** — types-only `@nextrush/types` plus framework-internal `@nextrush/runtime` (the shared uninitialized stub) and `@nextrush/errors` (the capability diagnostic)
+- **Zero third-party dependency** — types-only `@nextrush/types` plus framework-internal `@nextrush/errors` (the shared uninitialized stub via `@nextrush/errors/capabilities` and the capability diagnostic), `@nextrush/http-codec` (encoding/HMAC key cache), and `@nextrush/stage-meta` (middleware metadata)
 - **ESM-only** — no CommonJS build
 - **Fail-secure on ambiguity** — a missing, malformed, or unverifiable signed value returns `undefined`, never a partially-trusted value
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005), locked by `__tests__/public-surface.test.ts`
@@ -67,15 +67,15 @@ flowchart TB
 
 > [!IMPORTANT]
 > Imports flow **downward only**. `@nextrush/cookies` imports from `@nextrush/types`,
-> `@nextrush/runtime` (the shared uninitialized cookie stub), and `@nextrush/errors` (the
-> capability diagnostic) only, and MUST NOT be imported by `types`, `errors`, `core`, `router`,
-> `class`, or any adapter (project-rules §1). It sits at the middleware layer as a leaf: nothing
-> in the framework core depends on it — an application opts in by calling `app.use(cookies())` or
-> `app.use(signedCookies(...))`.
+> `@nextrush/errors` (the shared uninitialized cookie stub via `@nextrush/errors/capabilities`
+> and the capability diagnostic), `@nextrush/http-codec`, and `@nextrush/stage-meta` only, and MUST NOT depend on
+> `@nextrush/runtime`, `@nextrush/stage`, `core`, `router`, `class`, or any adapter (project-rules §1). It sits
+> at the middleware layer as a leaf: nothing in the framework core depends on it — an
+> application opts in by calling `app.use(cookies())` or `app.use(signedCookies(...))`.
 
 **Dependency rules:**
-- **Allowed:** `cookies → types`, `cookies → runtime`, `cookies → errors`
-- **Forbidden:** `cookies → core / router / class / adapters / any other middleware package`
+- **Allowed:** `cookies → types`, `cookies → errors`, `cookies → http-codec`, `cookies → stage-meta`
+- **Forbidden:** `cookies → runtime / stage / core / router / class / adapters / any other middleware package`
 
 ---
 
@@ -85,7 +85,7 @@ The package splits into five independent concerns that compose rather than coupl
 
 `middleware.ts` and `signed-middleware.ts` are the only two modules that touch `Context`. Between them they wire the other five concerns into two middleware factories — `cookies()` for plain read/write access, `signedCookies()` for the same shape with signing interposed on every `get()`/`set()`. The two are separate functions in separate files, not one function with a `signed: true` flag, because a signed cookie's `get()`/`set()` are necessarily `async` (they call into `crypto.subtle`), while a plain cookie's are not — merging them into one API would force every consumer to `await` even when no signing is happening.
 
-Per RFC-034, the two factories **activate** the first-class `ctx.cookies` capability rather than attaching to `ctx.state`: `cookies()` replaces the context's shared uninitialized stub (wired by `@nextrush/runtime` into every adapter) with the per-request store, and `signedCookies()` replaces the store's `signed` sub-slot — first asserting `cookies()` ran (otherwise it throws `COOKIES_NOT_INITIALIZED`). `ctx.state.cookies` / `ctx.state.signedCookies` remain as deprecated aliases with a once-per-process warning, removed next major.
+Per RFC-034, the two factories **activate** the first-class `ctx.cookies` capability rather than attaching to `ctx.state`: `cookies()` replaces the context's shared uninitialized stub (defined in `@nextrush/errors/capabilities` and re-exported by `@nextrush/runtime` into every adapter) with the per-request store, and `signedCookies()` replaces the store's `signed` sub-slot — first asserting `cookies()` ran (otherwise it throws `COOKIES_NOT_INITIALIZED`). `ctx.state.cookies` / `ctx.state.signedCookies` remain as deprecated aliases with a once-per-process warning, removed next major.
 
 The most consequential design decision in the package is *when* `Set-Cookie` gets written. NextRush's response commits as soon as a handler calls `ctx.json()`/`ctx.send()`/etc — there is no post-handler "flush headers" phase this middleware can hook into after the fact. So `set()` and `delete()` on both `ctx.cookies` and `ctx.cookies.signed` call `ctx.set('Set-Cookie', ...)` immediately, inside the same synchronous (or awaited) call, rather than deferring to a buffered array written out after `next()`. The middleware's own `await next()` at the end exists to let downstream handlers run and call `set()`/`delete()` themselves — it does not defer or batch anything this middleware itself wrote.
 
@@ -97,7 +97,7 @@ The most consequential design decision in the package is *when* `Set-Cookie` get
 4. **Validation is layered: predicate functions for checking, throwing functions for enforcing.** `validateCookieName`/`validateDomain`/etc. return a `ValidationResult` for callers that want to inspect all errors; `validateCookieOptions`/`validateCookiePrefix` wrap the same checks and throw a `SecurityError` on the first failure — `serializeCookie()` uses only the throwing versions, so a caller cannot accidentally construct an invalid cookie by ignoring a boolean return value. Both forms check `secure` for exact `true`, never truthiness — an unresolved `secure: 'auto'` must never satisfy a hard Secure requirement (see `secure-resolution.ts`).
 5. **Read-after-write is consistent within a single request.** `cookies()`'s `set()`/`delete()` mutate the in-memory `parsed` object in addition to writing the header, so a handler that calls `set('x', 'y')` and then `get('x')` later in the same request sees `'y'`, not the pre-request value — even though the actual header the browser receives is unaffected by this in-memory update.
 6. **`secure: 'auto'` fails closed, not open.** `resolveSecureOption()` emits `Secure` unless the request is demonstrably plaintext loopback; an untrusted `X-Forwarded-Proto: https` claim on a plaintext non-loopback request never suppresses `Secure` (SEC-08) — the function has exactly one path that returns `false`, every other path (including "don't know") returns `true`.
-7. **Activation is a reference swap, failure is a diagnostic, never a TypeError.** `ctx.cookies` always exists (every adapter constructs with the shared frozen stub from `@nextrush/runtime`); the middleware activates it with one assignment. Before activation, operations throw `CapabilityNotInitializedError` (`COOKIES_NOT_INITIALIZED` / `SIGNED_COOKIES_NOT_INITIALIZED`) with a WHAT/WHY/HOW/WHERE message — property access never throws, so inspecting `ctx.cookies` is always safe.
+7. **Activation is a reference swap, failure is a diagnostic, never a TypeError.** `ctx.cookies` always exists (every adapter constructs with the shared frozen stub from `@nextrush/errors/capabilities`); the middleware activates it with one assignment. Before activation, operations throw `CapabilityNotInitializedError` (`COOKIES_NOT_INITIALIZED` / `SIGNED_COOKIES_NOT_INITIALIZED`) with a WHAT/WHY/HOW/WHERE message — property access never throws, so inspecting `ctx.cookies` is always safe.
 
 ---
 
@@ -280,7 +280,7 @@ The ordering a reader would otherwise get wrong: **`get()` tries `keys.current` 
 | `Context` (owned by `core`) | Response headers (`Set-Cookie`, appended per call), the `ctx.cookies` / `ctx.cookies.signed` capability (RFC-034) and the deprecated `ctx.state.cookies` / `ctx.state.signedCookies` aliases | per request |
 | Client's cookie store | The (possibly signed) cookie value itself | per browser/client — outlives any single request |
 
-There is no per-request mutable state shared *across* requests — `parsed` is recreated fresh on every request via a new call to `parseCookies()`. `KEY_CACHE` is the one piece of app-scoped state, bounded (`MAX_CACHED_KEYS = 10`) with FIFO eviction (the same shape as `@nextrush/csrf`'s equivalent cache).
+There is no per-request mutable state shared *across* requests — `parsed` is recreated fresh on every request via a new call to `parseCookies()`. `KEY_CACHE` is the one piece of app-scoped state, bounded (`MAX_CACHED_KEYS = 10`) with O(1) LRU eviction via `@nextrush/http-codec/encoding` (the same shared cache used by `@nextrush/csrf`).
 
 ## Data structures
 
@@ -319,7 +319,7 @@ interface SignedCookieContext {
 
 ## Concurrency & edge behaviour
 
-- **Shared, mutable, bounded:** `KEY_CACHE` in `signing.ts` — a `CryptoKey` is imported once per distinct secret string and reused; eviction is FIFO once the cache reaches 10 entries. Concurrent requests using the same secret share the cached key with no explicit lock (JS's single-threaded event loop makes the read-check-insert sequence safe without synchronization, the same reasoning `@nextrush/csrf`'s equivalent cache relies on).
+- **Shared, mutable, bounded:** `KEY_CACHE` in `signing.ts` — a `CryptoKey` is imported once per distinct secret string and reused; eviction is O(1) LRU once the cache reaches 10 entries. Concurrent requests using the same secret share the cached key with no explicit lock (JS's single-threaded event loop makes the read-check-insert sequence safe without synchronization, the same reasoning `@nextrush/csrf`'s equivalent cache relies on).
 - **Per-request, never shared:** the `parsed` object built fresh by `parseCookies()` on every request, and the `CookieContext`/`SignedCookieContext` closures created for that request.
 - **Idempotency:** parsing and verification are pure functions of their input (header string, secret) — replaying an identical request against unchanged cookie state and secrets produces an identical result. `set()`/`delete()` are not idempotent in the sense that matters here: each call unconditionally appends another `Set-Cookie` header via `ctx.set`, so calling `set()` twice for the same name in one request sends two `Set-Cookie` headers (the browser applies the last one for a given name/domain/path).
 - **Malformed input:** a `decodeURIComponent` failure during parsing falls back to the raw value rather than throwing; a `crypto.subtle.verify` failure (malformed base64, corrupted bytes) is caught inside `unsignCookie()` and treated identically to a bad signature — both resolve to `undefined`, never to a thrown error escaping the middleware.
@@ -389,7 +389,7 @@ These are part of the package's architecture. They do not change without an RFC:
 | `secure` default | `'auto'` — resolved per request, fails closed | Removes the most common cookie-hardening footgun (shipping `secure: false` by omission) at the cost of a resolution step every `set()` now performs, and of the prefix/`SameSite=None` checks needing to check for exact `true` rather than truthiness (SEC-08) | `secure-resolution.ts` |
 | Verification failure surface | One undistinguishable `undefined` outcome | Removes an oracle for probing cookie presence vs. tampering vs. wrong-name vs. expiry, at the cost of harder debugging when a secret mismatch is the real cause (see Troubleshooting) | `signing.ts` |
 | Public suffix list | Curated common-suffix set, not the full PSL, with an injection point | Zero dependency, small bundle, catches the common footguns (`.com`, `github.io`, etc.) and lets callers extend it — at the cost of not catching every real-world public suffix without supplying `publicSuffixList` (SEC-18) | `constants.ts`, `domain-validation.ts` |
-| `CryptoKey` caching | Bounded `Map`, FIFO eviction at 10 entries | Avoids re-importing a key on every sign/verify call for the common single/rotating-secret case, mirroring `@nextrush/csrf`'s identical strategy | `signing.ts` (`importKey`) |
+| `CryptoKey` caching | Bounded `Map`, O(1) LRU eviction at 10 entries | Avoids re-importing a key on every sign/verify call for the common single/rotating-secret case, sharing `@nextrush/http-codec/encoding`'s `createHmacKeyCache` with `@nextrush/csrf` | `signing.ts` (`importKey`) |
 
 ## Rejected alternatives
 

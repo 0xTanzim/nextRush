@@ -1,6 +1,9 @@
+import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import { DEFAULT_PARAMETER_LIMITS } from '../constants.js';
 import { Errors } from '../errors.js';
 import type { ParsedUrlEncoded } from '../types.js';
+
+export { safeDecodeURIComponent };
 
 // Inherit a null-prototype base via a monomorphic constructor to keep fast properties while preventing prototype pollution.
 const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
@@ -12,18 +15,6 @@ UrlEncodedBagFn.prototype = NULL_PROTO;
 
 export function createUrlEncodedBag(): Record<string, unknown> {
   return new (UrlEncodedBagFn as unknown as new () => Record<string, unknown>)();
-}
-
-export function safeDecodeURIComponent(str: string): string {
-  if (!str.includes('%') && !str.includes('+')) {
-    return str;
-  }
-  try {
-    const decoded = str.includes('+') ? str.replace(/\+/g, ' ') : str;
-    return decodeURIComponent(decoded);
-  } catch {
-    return str;
-  }
 }
 
 function extractBracketParts(cleanKey: string, maxBrackets: number, isArrayPush: boolean): string[] {

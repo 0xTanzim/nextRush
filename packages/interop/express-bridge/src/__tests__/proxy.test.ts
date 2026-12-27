@@ -26,12 +26,17 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       headers[field.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
     }),
-    get: vi.fn((field: string) => headers[field.toLowerCase()]),
+    get: vi.fn((field: string) => {
+      const val = headers[field.toLowerCase()];
+      return typeof val === 'string' ? val : undefined;
+    }),
     next: vi.fn(),
     responded: false,
     bodySource: {} as never,
@@ -40,8 +45,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 function rawReq() {
@@ -159,11 +165,17 @@ describe('response proxy (four buckets)', () => {
     expect(rawSetHeader).not.toHaveBeenCalled();
   });
 
-  it('passes through Node response members (on, write)', () => {
+  it('passes through Node response event members and delegates write() to rawRes', () => {
     const r = rawRes();
-    const res = createResponseProxy({ ctx: ctx(), rawRes: r, onTerminal: vi.fn() }) as Record<string, unknown>;
+    const rawWrite = vi.fn(() => true);
+    r.write = rawWrite;
+    const res = createResponseProxy({ ctx: ctx(), rawRes: r, onTerminal: vi.fn() }) as Record<string, unknown> & {
+      write: (chunk: string) => boolean;
+    };
     expect(res.on).toBe(r.on);
-    expect(res.write).toBe(r.write);
+    expect(res.write('chunk')).toBe(true);
+    expect(rawWrite).toHaveBeenCalledWith('chunk');
+    expect(rawWrite.mock.instances[0]).toBe(r);
   });
 
   it('traps a known-unsupported Express response API', () => {

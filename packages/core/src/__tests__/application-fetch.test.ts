@@ -23,9 +23,7 @@ describe('Application.prototype.fetch', () => {
 
   afterEach(async () => {
     vi.clearAllMocks();
-    if (app) {
-      await app.close();
-    }
+    await app.close();
   });
 
   describe('Instance-Bound Property & Destructuring Safety', () => {
@@ -206,7 +204,7 @@ describe('Application.prototype.fetch', () => {
       app.get('/concurrent', (ctx) => ctx.json({ bootCalls }));
 
       const concurrentRequests = Array.from({ length: 20 }, () =>
-        app.fetch(req('/concurrent'))
+        Promise.resolve(app.fetch(req('/concurrent')))
       );
 
       const responses = await Promise.all(concurrentRequests);
@@ -234,7 +232,13 @@ describe('Application.prototype.fetch', () => {
 
       const res1 = await app.fetch(req('/retryable'));
       expect(res1.status).toBe(500);
-      expect(await res1.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res1.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
       expect(app.isReady).toBe(false);
 
       const res2 = await app.fetch(req('/retryable'));
@@ -296,7 +300,13 @@ describe('Application.prototype.fetch', () => {
 
       const res = await timeoutApp.fetch(req('/slow'));
       expect(res.status).toBe(504);
-      expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'GATEWAY_TIMEOUT',
+        message: 'Gateway Timeout',
+        status: 504,
+      });
       expect(signalAborted).toBe(true);
 
       await timeoutApp.close();
@@ -349,11 +359,23 @@ describe('Application.prototype.fetch', () => {
 
       const resSync = await app.fetch(req('/crash-sync'));
       expect(resSync.status).toBe(500);
-      expect(await resSync.json()).toMatchObject({ status: 500, error: 'Internal Server Error' });
+      expect(await resSync.json()).toMatchObject({
+        schema: 'nextrush.error.v1',
+        status: 500,
+        error: 'Internal Server Error',
+        code: 'INTERNAL_ERROR',
+        message: 'Internal Server Error',
+      });
 
       const resAsync = await app.fetch(req('/crash-async'));
       expect(resAsync.status).toBe(500);
-      expect(await resAsync.json()).toMatchObject({ status: 500, error: 'Internal Server Error' });
+      expect(await resAsync.json()).toMatchObject({
+        schema: 'nextrush.error.v1',
+        status: 500,
+        error: 'Internal Server Error',
+        code: 'INTERNAL_ERROR',
+        message: 'Internal Server Error',
+      });
     });
 
     it('boot gate respects subclass callback overrides over runner compilation', async () => {
@@ -417,7 +439,13 @@ describe('Application.prototype.fetch', () => {
 
       const res = await brokenHookApp.fetch(req('/hook-fail'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
 
       await brokenHookApp.close();
     });
@@ -442,7 +470,13 @@ describe('Application.prototype.fetch', () => {
     it('UNIT-FETCH-22: unhandled routes return default 404 JSON envelope', async () => {
       const res = await app.fetch(req('/non-existent-route'));
       expect(res.status).toBe(404);
-      expect(await res.json()).toEqual({ error: 'Not Found' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'NOT_FOUND',
+        message: 'Not Found',
+        status: 404,
+      });
     });
 
     it('UNIT-FETCH-23: app.fetch supports ctx.sse() with Last-Event-ID and Cache-Control: no-cache, no-transform', async () => {
@@ -473,7 +507,13 @@ describe('Application.prototype.fetch', () => {
 
       const res = await app.fetch(req('/sse-fail'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toMatchObject({ error: 'Internal Server Error', status: 500 });
+      expect(await res.json()).toMatchObject({
+        schema: 'nextrush.error.v1',
+        error: 'Internal Server Error',
+        code: 'INTERNAL_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
     });
   });
 });

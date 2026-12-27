@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { cookies, signedCookies } from '../middleware';
 
 const SECRET = 'test-secret-0123456789';
@@ -65,7 +65,8 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
 
     await ctx.cookies.signed.set('user', 'u1');
     const wire = (ctx._responseHeaders['set-cookie'] as string[])[0];
-    const tampered = `${wire.replace(/^user=/, 'user=FORGED')}`;
+    if (!wire) throw new Error('expected set-cookie');
+    const tampered = wire.replace(/^user=/, 'user=FORGED');
     const ctx2 = createMockContext(tampered.split(';')[0]);
     await cookies()(ctx2 as never, createNext());
     await signedCookies({ secret: SECRET })(ctx2 as never, createNext());
@@ -79,7 +80,7 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
 
     await ctx.cookies.signed.set('tier', 'premium');
     const wire = (ctx._responseHeaders['set-cookie'] as string[])[0];
-
+    if (!wire) throw new Error('expected set-cookie');
     const crossName = wire.replace(/^tier=/, 'role=');
     const ctx2 = createMockContext(crossName.split(';')[0]);
     await cookies()(ctx2 as never, createNext());
@@ -93,7 +94,7 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
     await signedCookies({ secret: OLD_SECRET })(ctx as never, createNext());
     await ctx.cookies.signed.set('user', 'u1');
     const wire = (ctx._responseHeaders['set-cookie'] as string[])[0];
-
+    if (!wire) throw new Error('expected set-cookie');
     const ctx2 = createMockContext(wire.split(';')[0]);
     await cookies()(ctx2 as never, createNext());
     await signedCookies({ secret: SECRET, previousSecrets: [OLD_SECRET] })(ctx2 as never, createNext());
@@ -106,14 +107,14 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
     await expect(middleware(ctx as never, createNext())).rejects.toThrow(
       CapabilityNotInitializedError
     );
-    await expect(middleware(ctx as never, createNext())).rejects.toThrowError(
+    await expect(middleware(ctx as never, createNext())).rejects.toThrow(
       expect.objectContaining({ code: 'COOKIES_NOT_INITIALIZED' })
     );
   });
 
   it('rejects more than 10 previous secrets at configuration time', () => {
     const eleven = Array.from({ length: 11 }, (_, i) => `secret-${String(i)}`);
-    expect(() => signedCookies({ secret: SECRET, previousSecrets: eleven })).toThrowError(
+    expect(() => signedCookies({ secret: SECRET, previousSecrets: eleven })).toThrow(
       new TypeError('signedCookies accepts at most 10 previousSecrets (got 11)')
     );
   });

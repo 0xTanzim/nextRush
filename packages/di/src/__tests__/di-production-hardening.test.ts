@@ -25,7 +25,7 @@ describe('@nextrush/di production hardening', () => {
 
     const c = createContainer();
     c.register(Repo, { useClass: Repo });
-    c.register(FACTORY, { inject: [Repo], useFactory: (repo: Repo) => ({ repo }) });
+    c.register(FACTORY, { inject: [Repo], useFactory: (repo: unknown) => ({ repo: repo as Repo }) });
     c.register(VALUE, { useValue: Object.freeze({ tag: 'value' }) });
 
     const compiled = c.compile({

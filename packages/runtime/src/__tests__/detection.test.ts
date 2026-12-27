@@ -62,7 +62,8 @@ describe('Runtime Detection', () => {
       expect(caps.webSocket).toBe(true);
       expect(caps.fetch).toBe(true);
       expect(caps.cryptoSubtle).toBe(true);
-      expect(caps.workers).toBe(true);
+      expect('workers' in caps).toBe(false);
+      expect('sharedArrayBuffer' in caps).toBe(false);
       expect(caps.secureServing).toBe(true);
       expect(caps.http2).toBe(true);
       expect(caps.rawRequestTarget).toBe(true);

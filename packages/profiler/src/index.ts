@@ -6,8 +6,31 @@ import type {
   ProfilerHandlerOptions,
   ProfilerInstance,
   ProfilerOptions,
+  SmapsRollup,
+  WatchdogInstance,
+  WatchdogOptions,
 } from './types';
-import { createWatchdog } from './watchdog';
+import { createWatchdog as createPortableWatchdog, parseSmapsRollup } from './watchdog';
+
+async function defaultReadSmapsRollup(): Promise<SmapsRollup | undefined> {
+  try {
+    const modName = 'node:fs/promises';
+    const fs = (await import(/* @vite-ignore */ modName)) as {
+      readFile(path: string, enc: string): Promise<string>;
+    };
+    const raw = await fs.readFile('/proc/self/smaps_rollup', 'utf8');
+    return parseSmapsRollup(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+export function createWatchdog(options: WatchdogOptions = {}): WatchdogInstance {
+  return createPortableWatchdog({
+    readSmapsRollup: defaultReadSmapsRollup,
+    ...options,
+  });
+}
 
 export function createProfiler(options: ProfilerOptions = {}): ProfilerInstance {
   const driver =
@@ -116,4 +139,4 @@ export {
   type WatchdogInstance,
   type WatchdogOptions,
 } from './types';
-export { analyzeHeapDiff, createWatchdog, parseSmapsRollup } from './watchdog';
+export { analyzeHeapDiff, parseSmapsRollup } from './watchdog';

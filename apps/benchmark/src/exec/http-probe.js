@@ -1,12 +1,12 @@
 import http from 'node:http';
 
-import { parseArgs } from '../core/args.js';
 import { getFreePort } from './process-supervisor.js';
 
 export const pickPort = () => getFreePort('127.0.0.1');
 
-function collect(res, resolve) {
+function collect(res, resolve, reject) {
   const chunks = [];
+  res.on('error', reject);
   res.on('data', (chunk) => chunks.push(chunk));
   res.on('end', () => {
     resolve({
@@ -26,7 +26,7 @@ function send({ host = '127.0.0.1', port, path, method, headers, body, timeoutMs
     };
     const req = http.request(
       { hostname: host, port, path, method, headers, agent, timeout: timeoutMs },
-      (res) => collect(res, settle(resolve))
+      (res) => collect(res, settle(resolve), settle(reject))
     );
     req.on('error', settle(reject));
     req.on('timeout', () => {
@@ -65,6 +65,7 @@ export function probeChunkedJson(port, path, body, { timeoutMs = 5000, host = '1
 }
 
 export async function mapConcurrent(items, limit, fn) {
+  const safeLimit = Math.max(1, Math.floor(Number(limit) || 1));
   const results = new Array(items.length);
   let cursor = 0;
   const worker = async () => {
@@ -73,14 +74,25 @@ export async function mapConcurrent(items, limit, fn) {
       results[i] = await fn(items[i], i);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(safeLimit, items.length) }, worker));
   return results;
 }
 
 export function resolveFrameworkTargets(argv, frameworks, fallbackIds) {
-  const parsed = parseArgs(argv);
-  const positional = argv.filter((a) => !a.startsWith('-'));
-  const raw = parsed.frameworks ? String(parsed.frameworks) : positional.join(',');
+  let flagValue = null;
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--frameworks') {
+      flagValue = argv[i + 1] ?? '';
+      i++;
+    } else if (arg.startsWith('--frameworks=')) {
+      flagValue = arg.slice('--frameworks='.length);
+    } else if (!arg.startsWith('-')) {
+      positional.push(arg);
+    }
+  }
+  const raw = flagValue !== null ? String(flagValue) : positional.join(',');
   if (!raw) return fallbackIds;
   if (raw === 'all') return Object.keys(frameworks);
   return raw.split(',').map((s) => s.trim()).filter(Boolean);

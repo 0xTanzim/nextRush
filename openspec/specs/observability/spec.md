@@ -30,18 +30,18 @@ In production (`NODE_ENV === 'production'`), head sampling SHALL default to `rat
 - **WHEN** 5,000 requests per second fail with HTTP `500`
 - **THEN** Tier 1 error counters SHALL still record 100% of failures while Tier 2 error trace sampling SHALL cap at 100 sampled error traces per second and increment `nextrush_telemetry_error_storm_throttled_total`
 
-### Requirement: Adaptive multi-worker transport and dual-budget bounded queues
-`transport.mode: 'auto'` SHALL deterministically resolve `'inline'`, `'worker'` (`1:1`), or `'shared-worker-pool'` (`N:1` fan-in over disjoint power-of-2 `SharedArrayBuffer` SPSC rings) from `RuntimeCapabilities`, sink presence, `cgroup v2` quotas (`>= 512 MiB` and `>= 2 vCPU`), and `multiProcessReusePort`, using non-atomic single-writer `Uint32Array` writes on the HTTP thread and enforcing dual queue bounds (`maxQueueSize: 2048`, `maxQueueBytes: 4 MiB`) with drop-on-full accounting. Saturation of an individual SPSC ring MUST drop the new item immediately, MUST increment the corresponding item/byte drop counters exactly once, and MUST NOT block the request hot path.
+### Requirement: L1 telemetry operates strictly inline without no-op transport options
+`@nextrush/telemetry` SHALL execute all configured `TelemetrySink` instances inline without exposing `TransportOptions`, `TelemetryOptions.transport`, `SelfTelemetrySnapshot.workerStats`, a `nextrush_worker_ring_dropped_bytes_total` Prometheus metric branch, or a `./worker` subpath export.
 
-#### Scenario: Export queue reaches byte or item limit during collector stall
-- **GIVEN** an unreachable OTLP collector and a bounded export queue (`maxQueueSize: 2048`, `maxQueueBytes: 4 MiB`)
-- **WHEN** sampled spans exceed either the item count or byte budget
-- **THEN** new spans SHALL be dropped immediately without blocking the HTTP event loop and `droppedSpansTotal` / `droppedBytesTotal` SHALL increment accurately
+#### Scenario: Telemetry core initializes and exports Prometheus metrics without worker fields
+- **GIVEN** a caller creates a telemetry instance with `createTelemetry({ serviceName: 'api' })` and formats a snapshot via `formatPrometheusText()`
+- **WHEN** `formatPrometheusText()` renders `selfTelemetry`
+- **THEN** the snapshot schema contains no `workerStats` field and the rendered Prometheus output never emits `nextrush_worker_ring_dropped_bytes_total`
 
-#### Scenario: Individual SPSC ring saturates under burst load
-- **GIVEN** a shared-worker-pool transport whose ring for one worker is full
-- **WHEN** a burst of sampled spans arrives on the HTTP thread
-- **THEN** the overflow item SHALL be dropped without waiting, the ring's drop counter SHALL increment once, and the request path SHALL remain synchronous and unblocked
+#### Scenario: `@nextrush/otel` HTTP transport and `@nextrush/profiler` remain unaffected
+- **GIVEN** `@nextrush/otel` is configured with `OtlpHttpTransportOptions` / `createOtlpHttpTransport` and `@nextrush/profiler` invokes `parseSmapsRollup`
+- **WHEN** both packages are built and tested after removing `@nextrush/telemetry/worker`
+- **THEN** `@nextrush/otel` continues exporting over OTLP/HTTP and `@nextrush/profiler` continues parsing `smaps_rollup` without behavioral or export changes
 
 ### Requirement: Hybrid extensible OTLP wire-codec pipeline and Deno interop
 `@nextrush/otel` SHALL decouple `SpanBatchIR`/`MetricBatchIR` from `TelemetryWireCodec`, `TelemetryCompressor`, and `TelemetryExporterTransport`, shipping zero-dependency `otlpJsonCodec` and `otlpProtobufCodec`, defaulting `protocol: 'auto'` to `'http/protobuf'` in production (with one-time sticky `415` downgrade to `'http/json'`) and `'http/json'` in development, and defaulting `OTEL_DENO=true` to `'enrich'` mode.

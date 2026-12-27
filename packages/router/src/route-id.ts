@@ -1,5 +1,10 @@
-import { DYNAMIC_OVERFLOW_ROUTE_ID, TELEMETRY_CARRIER_KEY, UNMATCHED_ROUTE_ID, type Context, type HttpMethod, type TelemetryObserver } from '@nextrush/types';
-import { methodToId } from '@nextrush/shared/http';
+import { methodToId } from '@nextrush/http-codec/http';
+import {
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  TELEMETRY_CARRIER_KEY,
+  UNMATCHED_ROUTE_ID,
+} from '@nextrush/stage-meta';
+import type { Context, HttpMethod, TelemetryObserver } from '@nextrush/types';
 
 export const MAX_DENSE_ROUTE_ID = 65534;
 

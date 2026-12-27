@@ -1,5 +1,9 @@
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
+import { hdrBit, isHttpToken } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { stampMiddlewareMeta } from '@nextrush/stage-meta';
+import type { Middleware as NextrushMiddleware } from '@nextrush/types';
+
+import { RequestIdConfigError } from './errors';
 
 import {
   CORRELATION_HEADER,
@@ -20,9 +24,8 @@ import type {
 import { defaultValidator, isValidUuid, validateId } from './validation';
 
 const HAS_NATIVE_RANDOM_UUID =
-  typeof globalThis.crypto.randomUUID === 'function';
+  typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function';
 
-const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 type TrustedHeadersFn = (
@@ -36,33 +39,8 @@ function isTrustedHeaderName(name: string): boolean {
   return low !== 'content-type' && low !== 'content-length' && low !== 'set-cookie';
 }
 
-
-
-class RequestIdConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
-  constructor(code: string, message: string, status = 500) {
-    super(message);
-    this.name = 'RequestIdConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
-  }
-}
-
 function validateHeaderName(name: string): void {
-  if (!HEADER_TOKEN_PATTERN.test(name)) {
+  if (!isHttpToken(name)) {
     throw new RequestIdConfigError(
       'REQUEST_ID_INVALID_HEADER',
       `[@nextrush/request-id] Invalid header name: "${name}". Header names must be valid HTTP tokens.`
@@ -131,13 +109,8 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     return validateId(generated, maxLength) ? generated : defaultGenerator();
   };
 
-  const tag = (mw: NextrushMiddleware): NextrushMiddleware => {
-    Object.defineProperty(mw, MIDDLEWARE_META, {
-      value: { name: 'requestId', category: 'observability' },
-      enumerable: false,
-    });
-    return mw;
-  };
+  const tag = (mw: NextrushMiddleware): NextrushMiddleware =>
+    stampMiddlewareMeta(mw, { name: 'requestId', category: 'observability' });
 
   if (!trustIncoming) {
     if (!exposeHeader) {

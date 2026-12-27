@@ -26,8 +26,8 @@ export function detectRuntime(): Runtime {
         globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }
       ).Deno;
       if (deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
     return 'deno';
   }
@@ -108,8 +108,6 @@ function probeCapabilities(): RuntimeCapabilities {
     ReadableStream?: unknown;
     WebSocket?: unknown;
     crypto?: { subtle?: unknown } | null;
-    Worker?: unknown;
-    SharedArrayBuffer?: unknown;
     performance?: { now?: unknown } | null;
   };
   return {
@@ -119,11 +117,9 @@ function probeCapabilities(): RuntimeCapabilities {
     webSocket: typeof g.WebSocket !== 'undefined',
     fetch: typeof g.fetch === 'function',
     cryptoSubtle: typeof g.crypto === 'object' && g.crypto !== null && 'subtle' in g.crypto,
-    workers: typeof g.Worker !== 'undefined',
     secureServing: false,
     http2: false,
     rawRequestTarget: false,
-    sharedArrayBuffer: typeof g.SharedArrayBuffer === 'function',
     diagnosticsChannel: false,
     eventLoopDelay: false,
     v8Profiler: false,
@@ -152,7 +148,6 @@ function probeCapabilities(): RuntimeCapabilities {
 function buildCaps(
   nodeStreams: boolean,
   fileSystem: boolean,
-  workers: boolean,
   secureServing: boolean,
   http2: boolean,
   rawRequestTarget: boolean,
@@ -165,35 +160,33 @@ function buildCaps(
     webSocket: true,
     fetch: true,
     cryptoSubtle: true,
-    workers,
     secureServing,
     http2,
     rawRequestTarget,
-    sharedArrayBuffer: (mask & 1) !== 0,
-    diagnosticsChannel: (mask & 2) !== 0,
-    eventLoopDelay: (mask & 4) !== 0,
-    v8Profiler: (mask & 8) !== 0,
-    jscProfiler: (mask & 16) !== 0,
-    denoMemory: (mask & 32) !== 0,
-    nativeOtelEnv: (mask & 64) !== 0,
-    highResMonotonicClock: (mask & 128) !== 0,
+    diagnosticsChannel: (mask & 1) !== 0,
+    eventLoopDelay: (mask & 2) !== 0,
+    v8Profiler: (mask & 4) !== 0,
+    jscProfiler: (mask & 8) !== 0,
+    denoMemory: (mask & 16) !== 0,
+    nativeOtelEnv: (mask & 32) !== 0,
+    highResMonotonicClock: (mask & 64) !== 0,
   };
 }
 
 export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
   switch (runtime) {
     case 'node':
-      return buildCaps(true, true, true, true, true, true, 1 | 2 | 4 | 8 | 128);
+      return buildCaps(true, true, true, true, true, 1 | 2 | 4 | 64);
     case 'bun':
-      return buildCaps(true, true, true, true, false, false, 1 | 2 | 16 | 128);
+      return buildCaps(true, true, true, false, false, 1 | 8 | 64);
     case 'deno':
-      return buildCaps(false, true, true, true, true, true, 1 | 2 | 8 | 32 | 64 | 128);
+      return buildCaps(false, true, true, true, true, 1 | 4 | 16 | 32 | 64);
     case 'deno-deploy':
-      return buildCaps(false, false, false, false, false, false, 64);
+      return buildCaps(false, false, false, false, false, 32);
     case 'cloudflare-workers':
     case 'vercel-edge':
     case 'edge':
-      return buildCaps(false, false, false, false, false, false, 0);
+      return buildCaps(false, false, false, false, false, 0);
     default:
       return probeCapabilities();
   }

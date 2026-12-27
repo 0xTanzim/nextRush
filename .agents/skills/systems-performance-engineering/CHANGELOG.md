@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.2.0 — 2026-12-22
+
+- **Workflow & Harness Sync:** Aligned `framework-profiling` (`2.2.0`) and `references/21-nextrush-request-path.md` with live `perf-loop.mjs` (`init|evaluate|status|rollback`, `METRIC_REGISTRY`), `13` scenarios, `evidence-contract.js` tiers, `tools.yaml`, `verdict.v1.json`, `G0 -> G5`, `F1-F8`, `check.mjs verdict|work status|work prune`, SQLite ledger v3, and `runtime-baseline.json` (`Node 26.15.1`, `Bun 1.5.0`, `Deno 2.9.9`, `workerd 1.20261217.1`).
+- **Contradiction Fixes:** Removed banned `autocannon`/`wrk2` recommendation in `references/18`, dropped dead `framework-audit-profiling` from `AGENTS-md-integration.md`, aligned steady-state durations (`>= 30s` dev / `>= 60s` publish), and updated `Bun 1.4.5` → `Bun 1.5.0`.
+- **Concept Parity with Playbook `9.0.0` + `KN-31`:** Closed all missing queuing, GC/memory, TMA/frontend, JSC/V8/workerd/string, kernel/TCP/codec, profiler, and statistical-rigor gaps across `references/{01,06,07,10,13,14,17,18,21}`.
+- **Drift Guardrails:** Extended `scripts/validate_skill.py` to reject stale `framework-audit-profiling` references and unflagged `autocannon` recommendations in active docs.
+
 ## 4.0.0 — 2026-12-07
 
 - **AI-Native Format Migration:** Rewrote `SKILL.md` (`335` lines -> compact `< 190` lines), all `26` `references/*.md`, and `7` `templates/*.md` into hybrid **YAML frontmatter + Semantic XML + Markdown** with zero human-oriented prose or meta-packaging instructions in runtime context.

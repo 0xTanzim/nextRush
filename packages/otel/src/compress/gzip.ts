@@ -7,49 +7,6 @@ export const identityCompressor: TelemetryCompressor = {
   },
 };
 
-let cachedNodeGzip: ((input: Uint8Array) => Promise<Uint8Array>) | null | undefined;
-
-function isEdgeEnvironment(): boolean {
-  const g = globalThis as unknown as {
-    readonly EdgeRuntime?: unknown;
-    readonly WebSocketPair?: unknown;
-    readonly navigator?: { readonly userAgent?: string };
-  };
-  if (g.EdgeRuntime !== undefined || g.WebSocketPair !== undefined) {
-    return true;
-  }
-  return typeof g.navigator?.userAgent === 'string' && g.navigator.userAgent.includes('Cloudflare-Workers');
-}
-
-async function resolveNodeGzip(): Promise<((input: Uint8Array) => Promise<Uint8Array>) | null> {
-  if (cachedNodeGzip !== undefined) return cachedNodeGzip;
-  if (isEdgeEnvironment()) {
-    cachedNodeGzip = null;
-    return null;
-  }
-  try {
-    const modName = 'node:zlib';
-    const zlib = (await import(/* @vite-ignore */ modName)) as {
-      gzip?: (buf: Uint8Array, cb: (err: Error | null, res: Uint8Array) => void) => void;
-    };
-    if (typeof zlib.gzip === 'function') {
-      const fn = zlib.gzip;
-      cachedNodeGzip = (buf: Uint8Array): Promise<Uint8Array> =>
-        new Promise<Uint8Array>((resolve, reject) => {
-          fn(buf, (err, res) => {
-            if (err) reject(err);
-            else resolve(res);
-          });
-        });
-      return cachedNodeGzip;
-    }
-  } catch (err) {
-    void err;
-  }
-  cachedNodeGzip = null;
-  return null;
-}
-
 export async function compressWithStream(input: Uint8Array): Promise<Uint8Array> {
   const stream = new CompressionStream('gzip');
   const writer = stream.writable.getWriter();
@@ -93,11 +50,7 @@ export async function compressWithStream(input: Uint8Array): Promise<Uint8Array>
 
 export const gzipCompressor: TelemetryCompressor = {
   encoding: 'gzip',
-  async compress(input: Uint8Array): Promise<Uint8Array> {
-    const nodeGzip = await resolveNodeGzip();
-    if (nodeGzip !== null) {
-      return nodeGzip(input);
-    }
+  compress(input: Uint8Array): Promise<Uint8Array> {
     return compressWithStream(input);
   },
 };

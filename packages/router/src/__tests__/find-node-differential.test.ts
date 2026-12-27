@@ -7,7 +7,7 @@ import { createNode, type TrieNode } from '../segment-trie';
 const noop: RouteHandler = async () => {};
 
 function buildRoot(
-  routes: ReadonlyArray<readonly [HttpMethod, string]>,
+  routes: readonly (readonly [HttpMethod, string])[],
   caseSensitive = false
 ): TrieNode {
   const root = createNode('');
@@ -16,6 +16,7 @@ function buildRoot(
     caseSensitive,
     staticRoutes: new Map(),
     maxDepth: 0,
+    version: 0,
   };
   for (const [method, path] of routes) {
     addRoute(method, path, [noop], [], state);

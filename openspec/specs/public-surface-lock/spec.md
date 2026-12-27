@@ -152,3 +152,65 @@ Public-surface locks for `@nextrush/types`, `@nextrush/core`, and `@nextrush/rou
 - **GIVEN** the built ESM bundles, TypeScript declarations, `public-surface.test.ts` suites, and `deno-runner/deno.json` import map after removing `ROUTER_DIRECT_DISPATCH`, `Application.syncDispatchSafe`, and `structural-matcher.ts`
 - **WHEN** `pnpm build`, `pnpm verify`, `pnpm validate:package-exports`, and `pnpm validate:bundle-size` run
 - **THEN** `ROUTER_DIRECT_DISPATCH` is absent from `@nextrush/types` runtime exports, `Application.syncDispatchSafe` is absent from `@nextrush/core`, `Router.compileRoutes` and `Router.compileMatcher` are required in TypeScript contracts, `di-leaf` and `router-leaf` incur `0 B` bundle growth, and `edge-core-router` and `node-root` shrink measurably
+
+### Requirement: Public surface locks cover `TeardownContext` on `@nextrush/types` and `@nextrush/core`
+The compile-time type-surface locks in `packages/types/src/__tests__/public-surface.test.ts` and
+`packages/core/src/__tests__/public-surface.test.ts` SHALL include `TeardownContext`, exported from
+`@nextrush/types` and re-exported from `@nextrush/core` alongside `Extension`, `ExtensionContext`,
+and `ExtensionHost`. Runtime export locks for `@nextrush/types` and `@nextrush/core` root barrels
+SHALL remain unchanged (zero new runtime symbols on `@nextrush/types` root or `@nextrush/core` root).
+
+#### Scenario: `TeardownContext` is importable from both `@nextrush/types` and `@nextrush/core`
+- **GIVEN** a TypeScript consumer imports `type { TeardownContext }` from `@nextrush/types` or
+  `@nextrush/core`
+- **WHEN** the package surface-lock test suites run
+- **THEN** both root barrels expose `TeardownContext` with `readonly signal: AbortSignal`,
+  `readonly deadlineMs: number`, and `remainingMs(): number`, and no runtime exports are added to
+  `Object.keys()` of either root barrel
+
+### Requirement: Removed telemetry worker subpaths and no-op transport types are excluded from public surface locks
+`packages/telemetry/package.json` and `packages/observe/package.json` SHALL NOT expose a `./worker` subpath export. `@nextrush/telemetry` SHALL NOT export `TransportOptions`, `TelemetryOptions.transport`, or `SelfTelemetrySnapshot.workerStats`. `packages/observe/src/__tests__/public-surface.test.ts` SHALL continue locking `.`, `./otel`, `./profiler`, `./cls`, and `./diagnostics` while removing the `./worker` export check.
+
+#### Scenario: Built package exports exclude `./worker` while preserving all live observability subpaths
+- **GIVEN** `@nextrush/telemetry` and `@nextrush/observe` are built
+- **WHEN** `public-surface.test.ts` runs for both packages and `validate:package-exports` checks their manifests
+- **THEN** neither package declares `./worker` in `exports` or emits `dist/worker*`, `TransportOptions` and `workerStats` are absent from `@nextrush/telemetry` types, and `@nextrush/observe` preserves its locked `.`, `./otel`, `./profiler`, `./cls`, and `./diagnostics` exports
+
+### Requirement: Public surface locks enforce IR v2 schema constants, compacted `RouteCaps`, trimmed `ExecutionTier`, and shared validators
+`@nextrush/types` surface locks SHALL enforce `CURRENT_IR_SCHEMA_VERSION = 2`, `IR_COMPILER_VERSION = 2`, 8-bit `StageEffects` (`0xff`) with `ENFORCES_REQUEST_SECURITY`, `EFFECTS_FORBIDDEN_AFTER_HANDLER = 0xdf`, contiguous 3-bit `RouteCaps` (`0x07`), and 3-value `EXECUTION_TIERS`. `@nextrush/shared` and `./executor` locks SHALL include all four IR validators.
+
+#### Scenario: Surface-lock tests and architecture purity gate pass for all IR v2 exports
+- **GIVEN** the updated `@nextrush/types` and `@nextrush/shared` barrels and `TYPES_TOKEN_ALLOWLIST` in `scripts/validate-architecture-boundaries.ts`
+- **WHEN** `public-surface.test.ts` runs for `@nextrush/types` and `@nextrush/shared`, alongside `pnpm validate:architecture-boundaries`
+- **THEN** every new mask/tier constant (`STAGE_EFFECTS_ALL_MASK`, `EFFECTS_FORBIDDEN_AFTER_HANDLER`, `ROUTE_CAPS_ALL_MASK`, `EXECUTION_TIERS`, `StageEffects.ENFORCES_REQUEST_SECURITY = 1 << 7`) passes `types-purity` with zero exported functions in `@nextrush/types`, the 10 dormant `RouteCaps` bits and 3 dead `ExecutionTier` literals are absent, and both `@nextrush/shared` root `.` and `./executor` lock `isValidStageEffectsMask`, `isValidRouteCapsMask`, `isValidStageKind`, and `isValidExecutionTier`
+
+### Requirement: Public surface locks exclude `RuntimeCapabilities.workers` and `RuntimeCapabilities.sharedArrayBuffer`
+`packages/runtime/src/__tests__/public-surface.test.ts`, `packages/runtime/src/__tests__/detection.test.ts`, and `packages/runtime/src/__tests__/capability-negotiation.test.ts` SHALL lock the exact 16-key `RuntimeCapabilities` shape on `@nextrush/types` and `@nextrush/runtime`, ensuring `workers` and `sharedArrayBuffer` are absent and no speculative worker capability properties are introduced.
+
+#### Scenario: Compile-time and runtime checks reject `workers` and `sharedArrayBuffer` on `RuntimeCapabilities`
+- **GIVEN** a consumer inspecting `RuntimeCapabilities` from `@nextrush/types` or `capabilitiesFor('node')` from `@nextrush/runtime`
+- **WHEN** the `@nextrush/types` and `@nextrush/runtime` test suites and raw typechecks run
+- **THEN** `Object.keys(capabilitiesFor('node')).sort()` equals the exact 16 live capability keys without `workers` or `sharedArrayBuffer`, and referencing `caps.workers` or `caps.sharedArrayBuffer` fails TypeScript compilation
+
+### Requirement: Mechanical zero-legacy purge gate prevents purged symbols from returning
+The repository SHALL include `scripts/validate-foundation-legacy-purge.mjs` checking production code, package manifests, and live reference docs for purged symbols from Phases 1–5 (`@nextrush/telemetry/worker`, `@nextrush/observe/worker`, telemetry `TransportOptions`, `workerStats`, `RuntimeCapabilities.workers`/`sharedArrayBuffer`, and dead `ExecutionTier` literals) without flagging unrelated live symbols.
+
+#### Scenario: Gate fails on reintroduced purged symbols and ignores unrelated live types
+- **GIVEN** a temporary fixture containing a purged symbol such as `@nextrush/telemetry/worker`, `workerStats`, or `'bun-native'`
+- **WHEN** `node scripts/validate-foundation-legacy-purge.mjs` executes against the fixture
+- **THEN** the script exits non-zero and prints the offending `file:line` diagnostic, while unrelated live identifiers (`OtlpHttpTransportOptions`, `BatchTransportOptions`, `'cloudflare-workers'`) pass with exit `0`
+
+### Requirement: Zero-legacy purge gate enforces removed `RouteCaps`, dead `ExecutionTier`s, and active RFCs inside `pnpm verify`
+`scripts/validate-foundation-legacy-purge.mjs` SHALL be wired into root `package.json` (`validate:foundation-legacy-purge` and `verify`), fail fast on invalid CLI arguments, and reject removed `RouteCaps` bits, dead `ExecutionTier` literals, and purged worker/capability symbols in production code and active RFCs while exempting documented historical lines and live symbols.
+
+#### Scenario: Expanded gate rejects dead `RouteCaps`, dead tiers, and bad CLI flags while keeping live symbols and historical notes green
+- **GIVEN** fixture trees containing removed `RouteCaps` (`NEEDS_QUERY`, `IS_CONSTANT_RESPONSE`), dead tiers (`'static-template'`, `'onion-fallback'`, `'bun-native'`, `'tier2-aot'`, `'tier1-data'`), invalid `--root` paths, historical RFC lines marked `Superseded`/`Removed`/`M-03`, and live symbols (`OtlpHttpTransportOptions`, `BatchTransportOptions`, `'cloudflare-workers'`, `@nextrush/telemetry/cls`)
+- **WHEN** `bun test scripts/__tests__/validate-foundation-legacy-purge.test.ts` and `pnpm validate:foundation-legacy-purge` run
+- **THEN** every reintroduced legacy symbol exits `1` with `file:line`, missing/invalid `--root` exits `2` with actionable stderr, historical RFC annotations and live symbols pass with exit `0`, and `pnpm verify` runs the gate automatically
+
+### Requirement: New foundational packages lock their root and subpath export surfaces
+Every newly introduced publishable foundational package (`@nextrush/http-codec`, `@nextrush/stage-meta`, `@nextrush/schema`, `@nextrush/stage` including `./meta` and `./exec`, and `@nextrush/core/manifest`) SHALL ship a surface-lock test verifying both its runtime `Object.keys()` surface and its exported TypeScript types.
+
+#### Scenario: Unintended export added to `@nextrush/stage-meta` or `@nextrush/stage/meta` fails the surface lock
+- **WHEN** an unapproved function or constant is exported from `@nextrush/stage-meta` or `@nextrush/stage/meta`
+- **THEN** `packages/stage-meta/src/__tests__/public-surface.test.ts` and `packages/stage/src/__tests__/public-surface.test.ts` fail and name the unexpected export

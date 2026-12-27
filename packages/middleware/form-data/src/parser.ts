@@ -19,23 +19,9 @@ import {
 } from './storage/memory.js';
 import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } from './types.js';
 
-/**
- * Prototype for the per-request parsed-fields container.
- *
- * `Object.create(null)` satisfies the same prototype-pollution requirement —
- * `Object.prototype` unreachable, so a field named `__proto__` binds as an
- * own key — but it additionally puts the object into V8 dictionary mode,
- * where property loads cannot be inline-cached. Deriving from a
- * null-prototype base instead keeps fast properties with identical safety.
- *
- * Carries its own copy rather than depending on `@nextrush/runtime`: no
- * `@nextrush/middleware/*` package currently depends on `runtime`, and one
- * leaf constant does not justify adding that edge.
- *
- * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
- */
 const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';
+import { readStreamBounded } from '@nextrush/http-codec/text';
 
 export interface ParsedResult {
   files: UploadedFile[];
@@ -310,6 +296,17 @@ interface PartHeaders {
   encoding: string | undefined;
 }
 
+function eqAsciiLower(src: string, start: number, end: number, lowerTarget: string): boolean {
+  const len = end - start;
+  if (len !== lowerTarget.length) return false;
+  for (let i = 0; i < len; i++) {
+    const c = src.charCodeAt(start + i);
+    const lc = c >= 65 && c <= 90 ? c + 32 : c;
+    if (lc !== lowerTarget.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): PartHeaders {
   const headerText = decoder.decode(headerBytes);
   const len = headerText.length;
@@ -329,12 +326,16 @@ function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): PartHeader
 
       const colonIdx = headerText.indexOf(':', pos);
       if (colonIdx !== -1 && colonIdx < lineEnd) {
-        const key = headerText.slice(pos, colonIdx).trim().toLowerCase();
-        if (key === 'content-disposition') {
+        let ks = pos;
+        let ke = colonIdx;
+        while (ks < ke && headerText.charCodeAt(ks) <= 0x20) ks++;
+        while (ke > ks && headerText.charCodeAt(ke - 1) <= 0x20) ke--;
+        const kLen = ke - ks;
+        if (kLen === 19 && eqAsciiLower(headerText, ks, ke, 'content-disposition')) {
           disposition = headerText.slice(colonIdx + 1, lineEnd).trim();
-        } else if (key === 'content-type') {
+        } else if (kLen === 12 && eqAsciiLower(headerText, ks, ke, 'content-type')) {
           contentType = headerText.slice(colonIdx + 1, lineEnd).trim();
-        } else if (key === 'content-transfer-encoding') {
+        } else if (kLen === 25 && eqAsciiLower(headerText, ks, ke, 'content-transfer-encoding')) {
           encoding = headerText.slice(colonIdx + 1, lineEnd).trim();
         }
       }
@@ -442,34 +443,7 @@ async function streamToUint8Array(
   stream: ReadableStream<Uint8Array>,
   maxBodySize: number
 ): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalLength += value.length;
-      if (totalLength > maxBodySize) {
-        throw Errors.bodySizeExceeded(maxBodySize);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (chunks.length === 1) return chunks[0]!;
-
-  const result = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return result;
+  return readStreamBounded(stream, maxBodySize, (limit) => Errors.bodySizeExceeded(limit));
 }
 
 /**
@@ -528,9 +502,10 @@ async function cleanupOnError(
   storageResults: StorageResult[],
   storage: StorageStrategy
 ): Promise<void> {
+  const results = storageResults.splice(0);
   if (!storage.remove) return;
 
-  for (const result of storageResults) {
+  for (const result of results) {
     try {
       await storage.remove(result);
     } catch {

@@ -1,20 +1,20 @@
-import {
-  ROUTE_METADATA,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteHandler,
-  type RouteMatch,
-  type Router,
-  type StandardSchemaV1,
+import { ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteHandler,
+  RouteMatch,
+  Router,
+  StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
+import { ValidationError } from '@nextrush/errors';
 import { createApp } from '../application';
-import { classifyStageKind } from '@nextrush/shared/executor';
+import { classifyStageKind } from '@nextrush/stage-meta';
 
 function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
   return {
@@ -52,12 +52,12 @@ function createBodySchema(): StandardSchemaV1<{ name: string }, { name: string }
 }
 
 function createStubRouter(): Router & {
-  readonly registered: Array<{ method: string; path: string; entries: RouteEntry[] }>;
-  readonly mounted: Array<{ path: string | readonly string[]; router: Router }>;
+  readonly registered: { method: string; path: string; entries: RouteEntry[] }[];
+  readonly mounted: { path: string | readonly string[]; router: Router }[];
   sealed: boolean;
 } {
-  const registered: Array<{ method: string; path: string; entries: RouteEntry[] }> = [];
-  const mounted: Array<{ path: string | readonly string[]; router: Router }> = [];
+  const registered: { method: string; path: string; entries: RouteEntry[] }[] = [];
+  const mounted: { path: string | readonly string[]; router: Router }[] = [];
   const stub = {
     registered,
     mounted,
@@ -198,7 +198,6 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
     expect(classifyStageKind(validateStage)).toBe(StageKind.VALIDATE);
     expect(entry.entries[2]).toBe(handler);
 
-    let jsonOut: unknown;
     const badCtx = {
       status: 200,
       params: {},
@@ -206,16 +205,23 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
       headers: {},
       body: { name: '' },
       responded: false,
-      json(v: unknown) {
-        jsonOut = v;
+      json(_v: unknown) {
         (this as unknown as { responded: boolean }).responded = true;
       },
     } as unknown as Context;
 
-    await validateStage(badCtx, async () => {});
-    expect(badCtx.status).toBe(400);
-    expect(badCtx.responded).toBe(true);
-    expect((jsonOut as { target: string }).target).toBe('body');
+    let caught: unknown;
+    try {
+      await validateStage(badCtx, async () => {});
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ValidationError);
+    const validationErr = caught as ValidationError;
+    expect(validationErr.status).toBe(400);
+    expect(validationErr.code).toBe('VALIDATION_ERROR');
+    expect(validationErr.details).toMatchObject({ target: 'body' });
+    expect(badCtx.responded).toBe(false);
 
     const goodCtx = {
       status: 200,

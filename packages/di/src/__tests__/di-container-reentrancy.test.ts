@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   CONTAINER,
   CircularDependencyError,
@@ -142,8 +142,8 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
     assert.ok(calls <= 2, `factory calls must be bounded, got ${calls}`);
   });
 
-  it('rejects every re-entrant cycle length with a bounded number of factory calls', () => {
-    fc.assert(
+  it('rejects every re-entrant cycle length with a bounded number of factory calls', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 8 }),
         fc.integer({ min: 0, max: 7 }),
@@ -286,8 +286,8 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
     assert.deepEqual(db, { ready: true });
   });
 
-  it('rejects every compiled transient class cycle length with bounded constructor calls', () => {
-    fc.assert(
+  it('rejects every compiled transient class cycle length with bounded constructor calls', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 4 }), (length) => {
         const classes = Array.from({ length }, (_, i) => {
           const next = i + 1;
@@ -329,8 +329,8 @@ function buildScopeReadCase(kind: ScopeReadKind) {
     c.register(
       'capture',
       {
-        useFactory: (ctr: Container) => {
-          viewB = ctr;
+        useFactory: (ctr: unknown) => {
+          viewB = ctr as Container;
           return {};
         },
         inject: [CONTAINER],
@@ -414,8 +414,8 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     c.register(
       'standalone',
       {
-        useFactory: (ctr: Container) => {
-          views.push(ctr);
+        useFactory: (ctr: unknown) => {
+          views.push(ctr as Container);
           return { view: views.length };
         },
         inject: [CONTAINER],
@@ -455,9 +455,9 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
   it('skips chain scope entry for mode-none plans only when the graph has no CONTAINER token', () => {
     const original = ResolutionChains.prototype.runInScope;
     let scopes = 0;
-    ResolutionChains.prototype.runInScope = function (fn: () => unknown) {
+    ResolutionChains.prototype.runInScope = function <T>(fn: () => T): T {
       scopes++;
-      return original.call(this, fn);
+      return original.call(this, fn) as T;
     };
     try {
       class TransientController {}
@@ -484,14 +484,14 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     }
   });
 
-  it('isolates independent mode-none route plan invocations when CONTAINER is enabled on an unrelated provider', () => {
-    fc.assert(
+  it('isolates independent mode-none route plan invocations when CONTAINER is enabled on an unrelated provider', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 4 }), (depth) => {
         const c = createContainer();
         let remaining = depth;
         let calls = 0;
         let nested: unknown;
-        let plan!: CompiledRoutePlan;
+        const planRef: { current?: CompiledRoutePlan } = {};
         class UnrelatedContainerConsumer {
           static readonly inject = [CONTAINER] as const;
           constructor(readonly ctr: Container) {}
@@ -501,14 +501,15 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
             calls++;
             if (remaining > 0) {
               remaining--;
-              nested = plan.getResolver(TransientController)();
+              nested = planRef.current!.getResolver(TransientController)();
             }
           }
         }
         c.register(UnrelatedContainerConsumer, { useClass: UnrelatedContainerConsumer });
         c.register(TransientController, { useClass: TransientController }, { scope: 'transient' });
         const compiled = c.compile();
-        plan = compiled.compileRoutePlan([TransientController]);
+        const plan = compiled.compileRoutePlan([TransientController]);
+        planRef.current = plan;
         assert.equal(plan.mode, 'none');
         const outer = plan.getResolver(TransientController)();
         assert.ok(outer);
@@ -524,7 +525,7 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     let nested: unknown;
     let serviceCalls = 0;
     let rootCalls = 0;
-    let plan!: CompiledRoutePlan;
+    const planRef: { current?: CompiledRoutePlan } = {};
     class Shared {
       readonly id = ++serviceCalls;
     }
@@ -533,7 +534,7 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
       readonly shared: unknown;
       constructor(shared: unknown) {
         if (rootCalls++ === 0) {
-          nested = plan.getResolver('root')();
+          nested = planRef.current!.getResolver('root')();
         }
         this.shared = shared;
       }
@@ -541,7 +542,8 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     c.register('shared', { useClass: Shared }, { scope: 'request' });
     c.register('root', { useClass: Root }, { scope: 'request' });
     const compiled = c.compile();
-    plan = compiled.compileRoutePlan(['root']);
+    const plan = compiled.compileRoutePlan(['root']);
+    planRef.current = plan;
     assert.equal(plan.mode, 'tree');
     assert.equal(plan.slotCount, 0);
     const outer = plan.getResolver('root')();

@@ -145,4 +145,53 @@ describe('WebBodySource.readTextIfProvenWithin', () => {
       )
     ).rejects.toBe(handlerErr);
   });
+
+  it('bounds chunked text reads before decoding and cancels an oversized stream', async () => {
+    let cancelled = false;
+    const request = new Request('http://localhost/echo', {
+      method: 'POST',
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) { controller.enqueue(new Uint8Array(9)); },
+        cancel() { cancelled = true; },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    const source = new WebBodySource(request, { limit: 8 });
+    await expect(source.readTextMappedWithin(8, (text) => text)).resolves.toBeUndefined();
+    expect(source.consumed).toBe(false);
+    await expect(source.text()).rejects.toMatchObject({
+      name: 'BodyTooLargeError', limit: 8, received: 9,
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  it('cancels an oversized streaming body even when Content-Length is spoofed small', async () => {
+    let cancelled = false;
+    let pulls = 0;
+    const request = new Request('http://localhost/echo', {
+      method: 'POST',
+      headers: {
+        'content-type': JSON_TYPE,
+        'content-length': '4',
+      },
+      body: new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls++;
+          controller.enqueue(new Uint8Array(6));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    const source = new WebBodySource(request, { limit: 8 });
+    await expect(source.readTextMappedWithin(8, (text) => text)).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      limit: 8,
+      received: 12,
+    });
+    expect(cancelled).toBe(true);
+    expect(pulls).toBe(2);
+  });
 });

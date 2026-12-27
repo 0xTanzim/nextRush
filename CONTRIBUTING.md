@@ -5,7 +5,8 @@ Thank you for your interest in contributing to NextRush! This guide covers the e
 ## Prerequisites
 
 - **Node.js** ≥ 24.0.0
-- **pnpm** (latest)
+- **Bun** ≥ 1.5.0
+- **pnpm** 12.30.1 (pinned via `packageManager`)
 - **Git**
 
 ## Quick Start
@@ -92,11 +93,7 @@ types → errors → core → router → runtime → di → class → adapters �
 
 ### Dependency Footprint
 
-The functional core (`createApp`/`createRouter`/`listen` from `nextrush`) has zero external
-runtime dependencies. The class/DI path (`nextrush/class`) depends on `tsyringe` and
-`reflect-metadata` — see the [Dependency Footprint](README.md#dependency-footprint) table in the
-README for the full breakdown. If you need utility functionality elsewhere, implement it
-internally rather than adding a dependency.
+The functional core (`createApp`/`createRouter`/`listen` from `nextrush`) and the class/DI path (`nextrush/class`) have zero external runtime dependencies — see the [Dependency Footprint](README.md#dependency-footprint) table in the README for the full breakdown. If you need utility functionality elsewhere, implement it internally rather than adding a dependency.
 
 ## Testing
 
@@ -144,7 +141,7 @@ Types: `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `chore`
 
 ## Package Size Limits
 
-Each package has a maximum LOC target. Check the [copilot instructions](.github/copilot-instructions.md) for limits.
+Each package has a maximum LOC target. Check the package `README.md` / `ARCHITECTURE.md` for scope and limits.
 
 ## Reporting Issues
 

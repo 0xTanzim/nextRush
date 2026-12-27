@@ -49,7 +49,7 @@ test('REPORT.md renders p95/p99.9 columns plus optional rateSweep and gcSaturati
   const md = generateMarkdownReport(report);
   assert.match(md, /\| p50 \| p95 \| p99 \| p99\.9 \|/);
   assert.match(md, /### Latency vs RPS Curve \(Open-Loop `--rate-sweep`\)/);
-  assert.match(md, /\| 25,000 \| 24,990 \| 0\.45ms \| 0\.92ms \| 1\.85ms \| 3\.40ms \|/);
+  assert.match(md, /\| 25,000 \| 24,990 \| unavailable \| scheduled_start_corrected \| 0\.45ms \| 0\.92ms \| 1\.85ms \| 3\.40ms \|/);
   assert.match(md, /### GC & Memory Behaviour at Saturation \(`--gc-pass`\)/);
   assert.match(md, /\| NextRush v4 \| node \| 140 \| 138 \| 2 \| 42\.5ms \| 0\.3ms \| 1\.8ms \| 48\.2 MB \|/);
 });

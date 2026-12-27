@@ -1,4 +1,5 @@
-import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { SecurityAuditCheck } from '@nextrush/types';
 
 export function composeSecurityAudits(layers: readonly unknown[]): SecurityAuditCheck | undefined {
   const checks: SecurityAuditCheck[] = [];

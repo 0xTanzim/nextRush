@@ -156,7 +156,8 @@ export async function generateDeclarations(
           resolve();
         } else {
           reject(
-            new Error(
+            new DevError(
+              'DEV_TSC_FAILED',
               `Type declaration generation failed (code ${String(code)})\n` +
               (stderr || stdout || 'No output from tsc')
             )
@@ -165,7 +166,7 @@ export async function generateDeclarations(
       });
 
       tsc.on('error', (err: Error) => {
-        reject(new Error(`Failed to spawn tsc: ${err.message}`, { cause: err }));
+        reject(new DevError('DEV_TSC_SPAWN_FAILED', `Failed to spawn tsc: ${err.message}`, { cause: err }));
       });
     });
 

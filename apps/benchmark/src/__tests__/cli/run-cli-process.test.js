@@ -9,10 +9,12 @@ import { ROOT_DIR } from '../../core/paths.js';
 import { RUN_OPTIONS } from '../../cli/run-cli.js';
 
 function runCli(args, env = {}) {
+  const childEnv = { ...process.env, NO_COLOR: '1', ...env };
+  if (!Object.hasOwn(env, 'NODE_OPTIONS')) delete childEnv.NODE_OPTIONS;
   return spawnSync(process.execPath, [join(ROOT_DIR, 'scripts/run.js'), ...args], {
     encoding: 'utf8',
     timeout: 30_000,
-    env: { ...process.env, NO_COLOR: '1', ...env },
+    env: childEnv,
   });
 }
 
@@ -56,9 +58,17 @@ test('a usage error without --json keeps stdout empty', () => {
 });
 
 test('--publish with a timing override exits 2 with E_PUBLISH_OVERRIDE before any server starts', () => {
-  const result = runCli(['--publish', '--time', '5s', '--json']);
+  const result = runCli(['--publish', '--duration', '5s', '--json']);
   assert.equal(result.status, 2);
   assert.equal(parseStdout(result).error.code, 'E_PUBLISH_OVERRIDE');
+});
+
+test('--publish with NODE_OPTIONS set exits 2 with E_PUBLISH_OVERRIDE', () => {
+  const result = runCli(['--publish', '--json'], { NODE_OPTIONS: '--max-old-space-size=4096' });
+  assert.equal(result.status, 2);
+  const payload = parseStdout(result);
+  assert.equal(payload.error.code, 'E_PUBLISH_OVERRIDE');
+  assert.match(payload.error.message, /NODE_OPTIONS/);
 });
 
 test('--publish with a non-publishable profile exits 2 with E_PUBLISH_PROFILE', () => {
@@ -74,7 +84,7 @@ test('--plan is a dry run: pure JSON on stdout, exit 0, nothing written, no serv
     assert.equal(result.status, 0, result.stderr);
     const payload = parseStdout(result);
     assert.equal(payload.ok, true);
-    assert.equal(payload.schemaVersion, 'nextrush-benchmark-plan/v1');
+    assert.equal(payload.schemaVersion, 'nextrush-benchmark-plan/v2');
     assert.deepEqual(payload.plan.frameworks, ['raw-node']);
     assert.deepEqual(payload.plan.scenarios, ['hello-world']);
     assert.equal(payload.plan.profile, 'quick');
@@ -92,7 +102,7 @@ test('--plan is a dry run: pure JSON on stdout, exit 0, nothing written, no serv
 });
 
 test('--plan resolves overrides exactly as a real run would', () => {
-  const result = runCli(['--plan', '--framework', 'raw-node', '--scenario', 'hello-world', '--time', '7', '--runs', '2', '--connections', '32,64']);
+  const result = runCli(['--plan', '--framework', 'raw-node', '--scenario', 'hello-world', '--duration', '7', '--runs', '2', '--connections', '32,64']);
   assert.equal(result.status, 0, result.stderr);
   const { plan } = parseStdout(result);
   assert.equal(plan.duration, '7s');

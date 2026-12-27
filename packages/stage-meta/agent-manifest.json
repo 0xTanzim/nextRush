@@ -1,0 +1,22 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/stage-meta",
+  "version": "1.0.0",
+  "description": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
+  "source": "packages/stage-meta",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

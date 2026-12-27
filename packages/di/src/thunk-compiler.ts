@@ -1,3 +1,4 @@
+import { createDelayedProxy, runWithScopeSlots } from './delayed-proxy.js';
 import { CircularDependencyError, DIError, InvalidProviderError, formatToken } from './errors.js';
 import type { ProviderRecord } from './graph-analyzer.js';
 import {
@@ -73,8 +74,6 @@ export class ResolutionChains {
     return chain;
   }
 }
-type BoundMethodFn = (...args: unknown[]) => unknown;
-const DELAYED_BOUND_FN_CACHE = new WeakMap<object, Map<PropertyKey, BoundMethodFn>>();
 
 export function invalidateScopedView(slots: unknown[]): void {
   const view = ACTIVE_SCOPED_VIEWS.get(slots);
@@ -148,7 +147,7 @@ export class ScopedContainerView implements Container {
     if (compiledFn) {
       return compiledFn(this._slots) as T;
     }
-    return this._base.resolve(token);
+    return runWithScopeSlots(this._slots, () => this._base.resolve(token));
   }
 
   async resolveAsync<T>(token: Token<T>): Promise<T> {
@@ -194,53 +193,6 @@ function getOrCreateScopedView(
     ACTIVE_SCOPED_VIEWS.set(slots, view);
   }
   return view;
-}
-
-function createDelayedProxy(
-  resolveTarget: () => object,
-  slotsToCheck?: unknown[],
-): object {
-  const getTarget = (): object => {
-    if (slotsToCheck !== undefined && DISPOSED_SLOT_ARRAYS.has(slotsToCheck)) {
-      throw new DIError('Request scope has already been disposed', 'DI_SCOPE_DISPOSED');
-    }
-    return resolveTarget();
-  };
-
-  return new Proxy(Object.create(null) as object, {
-    get(_target, prop) {
-      const instance = getTarget();
-      const value: unknown = Reflect.get(instance, prop, instance);
-      if (typeof value !== 'function') return value;
-      let cache = DELAYED_BOUND_FN_CACHE.get(instance);
-      let bound = cache?.get(prop);
-      if (!bound) {
-        bound = (value as BoundMethodFn).bind(instance);
-        if (!cache) {
-          cache = new Map();
-          DELAYED_BOUND_FN_CACHE.set(instance, cache);
-        }
-        cache.set(prop, bound);
-      }
-      return bound;
-    },
-    set(_target, prop, value) {
-      const instance = getTarget();
-      return Reflect.set(instance, prop, value, instance);
-    },
-    has(_target, prop) {
-      return Reflect.has(getTarget(), prop);
-    },
-    ownKeys() {
-      return Reflect.ownKeys(getTarget());
-    },
-    getOwnPropertyDescriptor(_target, prop) {
-      return Reflect.getOwnPropertyDescriptor(getTarget(), prop);
-    },
-    getPrototypeOf() {
-      return Reflect.getPrototypeOf(getTarget());
-    },
-  });
 }
 
 function bindingToFn(b: ArgBinding): RawResolverFn | undefined {

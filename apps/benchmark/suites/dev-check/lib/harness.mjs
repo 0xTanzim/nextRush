@@ -103,11 +103,11 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     }
   }
 
-  async function withServer(file, port, env, fn) {
+  async function withServer(file, port, env, fn, options = {}) {
     if (await isPortListening(port, '127.0.0.1')) {
       throw new Error(`Port 127.0.0.1:${port} is already in use before dev-check server start`);
     }
-    const { serverPin } = allocateDisjointPins();
+    const serverPin = options?.serverPin ?? allocateDisjointPins().serverPin;
     const { command: cmd, args } = wrapWithTaskset(rt, runtimeArgs(rt, file), serverPin, { label: 'Server' });
     let stderr = '';
     const child = spawnDetached(cmd, args, {

@@ -46,13 +46,13 @@ function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions 
 
 function expectedSets(style: Style, runtime: Runtime, middleware: MiddlewarePreset) {
   const dependencies: Record<string, string> = { nextrush: '^3.0.0' };
-  if (runtime !== 'deno') dependencies.dotenv = '^17.4.2';
+  if (runtime !== 'deno') dependencies.dotenv = '^18.0.10';
   if (style !== 'functional') dependencies['@nextrush/class'] = '^3.0.0';
   for (const name of MIDDLEWARE_DEPS[middleware]) dependencies[name] = '^3.0.0';
   if (runtime === 'bun') dependencies['@nextrush/adapter-bun'] = '^3.0.0';
   if (runtime === 'deno') dependencies['@nextrush/adapter-deno'] = '^3.0.0';
   const devDependencies: Record<string, string> = {
-    oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.0.2', vitest: '^4.1.10',
+    oxlint: '1.98.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.1.2', vitest: '^5.1.2',
   };
   if (runtime !== 'deno') devDependencies['@types/node'] = '^24.0.0';
   return { dependencies, devDependencies };
@@ -92,10 +92,10 @@ describe('dependency manifest system', () => {
 
   it('matches one fully literal dependency-set anchor', () => {
     expect(getDependencies(createOptions({}))).toEqual({
-      dependencies: { nextrush: '^3.0.0', dotenv: '^17.4.2' },
+      dependencies: { nextrush: '^3.0.0', dotenv: '^18.0.10' },
       devDependencies: {
-        oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0',
-        typescript: '^7.0.2', vitest: '^4.1.10', '@types/node': '^24.0.0',
+        oxlint: '1.98.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0',
+        typescript: '^7.1.2', vitest: '^5.1.2', '@types/node': '^24.0.0',
       },
     });
   });
@@ -118,6 +118,7 @@ describe('dependency manifest system', () => {
     const offlineError = await captureScaffoldError(() => resolveVersions(['dotenv'], { offline: true }));
     expect(offlineError.toJSON()).toEqual({
       schema: 'nextrush.error.v1',
+      error: 'SCAFFOLD_VERSION_OFFLINE_MISSING',
       code: 'SCAFFOLD_VERSION_OFFLINE_MISSING',
       message: 'Unable to resolve a version for package "dotenv" in offline mode: no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.',
       status: 500,
@@ -145,7 +146,7 @@ describe('dependency manifest system', () => {
     };
     expect(denoPkg.engines).toBeUndefined();
     expect(denoPkg.devDependencies).toEqual({
-      oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.0.2', vitest: '^4.1.10',
+      oxlint: '1.98.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.1.2', vitest: '^5.1.2',
     });
   });
 });

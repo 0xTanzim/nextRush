@@ -52,7 +52,7 @@ describe('NodeContext', () => {
       expect(ctx.status).toBe(200);
       expect(ctx.params).toEqual({});
       expect(ctx.body).toBeUndefined();
-      const cases: Array<readonly [string, string, Record<string, string>]> = [
+      const cases: (readonly [string, string, Record<string, string>])[] = [
         ['/users/123', '/users/123', {}],
         ['/search?q=test&limit=10', '/search', { q: 'test', limit: '10' }],
         ['/users', '/users', {}],
@@ -106,7 +106,7 @@ describe('NodeContext', () => {
       { label: 'buffer', input: Buffer.from('binary data') as unknown, type: 'application/octet-stream', body: Buffer.from('binary data') as unknown },
       { label: 'object as JSON', input: { data: 'test' } as unknown, type: 'application/json', body: '{"data":"test"}' as unknown },
     ])('send $label', ({ input, type, body }) => {
-      ctx.send(input);
+      ctx.send(input as never);
       ctx.flushResponse();
       expect(writtenHeaders(res)).toMatchObject({
         'Content-Type': type,
@@ -117,7 +117,7 @@ describe('NodeContext', () => {
     });
 
     it.each([null, undefined] as const)('send %j sends an empty response', (input) => {
-      ctx.send(input);
+      ctx.send(input as never);
       ctx.flushResponse();
       expect(res.writeHead).toHaveBeenCalledWith(200, {});
       expect(res.end).toHaveBeenCalledWith();

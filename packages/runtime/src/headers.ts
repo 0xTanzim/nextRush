@@ -2,8 +2,7 @@ import type { IncomingHeaders, ProxyTrust } from '@nextrush/types';
 import { createNullProtoBag, NULL_PROTO } from './null-proto';
 import {
   isTrustedPeer,
-  parseIpv4Int,
-  parseIpv6Groups,
+  isValidClientIp,
   resolveByHopCount,
   resolveByPeerList,
 } from './proxy-trust';
@@ -38,7 +37,7 @@ function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | 
   if (materialized !== undefined) return materialized;
   const h = target[PROXY_HEADERS_SYM];
   if (h === undefined) return target as unknown as Record<string, string | string[]>;
-  const record = h.toJSON();
+  const record: Record<string, string | string[]> = h.toJSON();
   const setCookie = record['set-cookie'];
   if (Array.isArray(setCookie) && setCookie.length === 1) {
     const firstCookie = setCookie[0];
@@ -158,12 +157,7 @@ export function headersToRecord(headers: Headers): IncomingHeaders {
   return record;
 }
 
-export function isValidClientIp(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed && (parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined)
-    ? trimmed
-    : undefined;
-}
+export { isValidClientIp };
 
 /**
  * A minimal case-insensitive header lookup, abstracting over Web `Headers`
@@ -244,6 +238,7 @@ export function resolveClientIp(get: HeaderLookup, options: ClientIpOptions): st
   if (forwarded) {
     const resolved = resolveByPeerList(forwarded, trust, peerIp);
     if (resolved) return resolved;
+    return directIp;
   }
 
   const realIp = isValidClientIp(get('x-real-ip'));
@@ -286,10 +281,14 @@ export function getClientIp(request: Request, directIp: string, trust: ProxyTrus
  * @param trust - Proxy trust specification (RFC-030)
  * @returns Client IP string (may be empty if unavailable)
  */
-export function getEdgeClientIp(request: Request, trust: ProxyTrust): string {
+export function getEdgeClientIp(
+  request: Request,
+  trust: ProxyTrust,
+  cloudflare = true
+): string {
   return resolveClientIp(webHeaderLookup(request), {
     trust,
     directIp: '',
-    cloudflare: true,
+    cloudflare,
   });
 }

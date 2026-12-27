@@ -231,4 +231,45 @@ describe('createBootGate — boot-reuse warning', () => {
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0]?.[0]).toMatch(/\[nextrush\/bun\]/);
   });
+
+  it('does not leak boot state from one label to a single app under another label', async () => {
+    const create = await freshCreateBootGate();
+
+    await create(makeApp().app, { label: 'edge' }).ensure();
+    await create(makeApp().app, { label: 'bun' }).ensure();
+
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not silence reuse warnings for one label after another label has warned', async () => {
+    const create = await freshCreateBootGate();
+
+    await create(makeApp().app, { label: 'edge' }).ensure();
+    await create(makeApp().app, { label: 'edge' }).ensure();
+
+    await create(makeApp().app, { label: 'bun' }).ensure();
+    await create(makeApp().app, { label: 'bun' }).ensure();
+
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(warnSpy.mock.calls[0]?.[0]).toMatch(/\[nextrush\/edge\]/);
+    expect(warnSpy.mock.calls[1]?.[0]).toMatch(/\[nextrush\/bun\]/);
+  });
+
+  it('resets tracked diagnostic state via resetBootGateDiagnostics without module reload', async () => {
+    vi.resetModules();
+    const mod = await import('../boot-gate');
+    const reset = (mod as { resetBootGateDiagnostics?: (label?: string) => void }).resetBootGateDiagnostics;
+    expect(typeof reset).toBe('function');
+
+    await mod.createBootGate(makeApp().app, { label: 'node' }).ensure();
+    await mod.createBootGate(makeApp().app, { label: 'node' }).ensure();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    reset?.('node');
+    await mod.createBootGate(makeApp().app, { label: 'node' }).ensure();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    await mod.createBootGate(makeApp().app, { label: 'node' }).ensure();
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+  });
 });

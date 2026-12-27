@@ -24,7 +24,7 @@ const config :Workerd.Config = (
     ( name = "main",
       worker = (
         modules = [ ( name = "worker", esModule = embed "${basename(outFile)}" ) ],
-        compatibilityDate = "2026-10-11"
+        compatibilityDate = "2026-01-01"
       )
     ),
   ],
@@ -48,7 +48,7 @@ async function waitForEdge(child) {
 export async function stageEdge(ctx) {
   const binary = workerdBinary(ctx);
   if (!binary) {
-    return ctx.row('WARN', 'edge', 'skipped', 'workerd not installed — run pnpm install');
+    return ctx.row('FAIL', 'edge', 'missing workerd', 'workerd not installed — run pnpm install');
   }
 
   const { out } = ctx.build('edge-worker', ctx.target);
@@ -65,7 +65,7 @@ export async function stageEdge(ctx) {
   try {
     if (!(await waitForEdge(child))) {
       const reason = stderr.trim().split('\n').pop() || `exited with code ${String(child.exitCode)}`;
-      return ctx.row('WARN', 'edge', 'skipped', `workerd did not start: ${reason}`);
+      return ctx.row('FAIL', 'edge', 'startup failed', `workerd did not start: ${reason}`);
     }
 
     const failingBugs = [];

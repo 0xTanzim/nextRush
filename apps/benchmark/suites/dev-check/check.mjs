@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builtContext, createHarness, printSummary, readJsonIfPresent } from './lib/harness.mjs';
-import { UsageError, USAGE_EXIT_CODE } from '../../src/core/args.js';
+import { UsageError } from '../../src/core/cli-error.js';
+import { EXIT } from '../../src/core/exit-codes.js';
 import { assertBuiltOutputs } from '../../src/exec/built-outputs.js';
 import { parseCheckArgv } from './lib/check-argv.mjs';
 import { stageBundle, stageCold, stageInproc, stageWire } from './lib/stages/measure.mjs';
@@ -22,7 +23,7 @@ try {
 } catch (error) {
   if (!(error instanceof UsageError)) throw error;
   console.error(`\u2716 ERROR: ${error.message}`);
-  process.exit(USAGE_EXIT_CODE);
+  process.exit(EXIT.USAGE);
 }
 const { stages, rt, built } = parsed;
 

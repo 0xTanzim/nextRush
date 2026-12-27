@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, rateLimit } from '../index';
 
-interface Headers {
-  [name: string]: string;
-}
+type Headers = Record<string, string>;
 
 interface ProbeContext {
   ip: string;
@@ -59,7 +57,7 @@ function limiterOver(store: MemoryStore, max = 2) {
     window: '1h',
     store,
     keyGenerator: (ctx) =>
-      (ctx as unknown as { headers: Headers }).headers['x-api-key'] as string,
+      (ctx as unknown as { headers: Headers }).headers['x-api-key']!,
   });
 }
 
@@ -68,7 +66,7 @@ async function hit(
   apiKey: string
 ): Promise<number> {
   const ctx = createProbeContext(apiKey);
-  await middleware(ctx as never);
+  await middleware(ctx as never, ctx.next);
   return ctx.status;
 }
 
@@ -223,14 +221,13 @@ describe('MemoryStore eviction property: a rejected key stays rejected under any
     ['token-bucket', tokenBucket],
     ['fixed-window', fixedWindow],
     ['sliding-window', slidingWindow],
-  ] as const)('holds for %s over 64 seeded insertion sequences', (name, algorithm) => {
+  ] as const)('holds for %s over 64 seeded insertion sequences', async (name, algorithm) => {
     for (let seed = 1; seed <= 64; seed++) {
       const random = mulberry32(seed);
       const maxEntries = 2 + Math.floor(random() * 6);
       const limit = 1 + Math.floor(random() * 4);
       const store = new MemoryStore({ maxEntries, disableCleanup: true });
       const windowMs = 3_600_000;
-      const now = Date.now();
 
       const exhaust = (key: string): boolean => {
         let allowed = true;
@@ -258,8 +255,7 @@ describe('MemoryStore eviction property: a rejected key stays rejected under any
         allowed: false,
       });
 
-      void now;
-      void store.shutdown();
+      await store.shutdown();
     }
   });
 });

@@ -44,6 +44,37 @@ function extractOwnKey(obj: unknown, key: string): unknown {
   return extractSafeOwnKey(obj, key);
 }
 
+function readOwnValue(obj: unknown, key: string): unknown {
+  if (typeof obj !== 'object' || obj === null || !Object.hasOwn(obj, key)) return undefined;
+  return (obj as Record<string, unknown>)[key];
+}
+
+export type ValidatedParamTarget = 'body' | 'query' | 'params' | 'headers';
+
+export function createValidatedFieldReader(
+  target: ValidatedParamTarget,
+  key: string,
+): (_data: unknown, ctx: RouteContext) => unknown {
+  if (isDeniedKey(key)) return () => undefined;
+  if (target === 'headers') {
+    const lowerKey = key.toLowerCase();
+    return (_data, ctx) => {
+      const bag = ctx.state.validated as { headers?: unknown } | undefined;
+      const obj = bag?.headers;
+      if (typeof obj !== 'object' || obj === null) return undefined;
+      if (Object.hasOwn(obj, key)) return (obj as Record<string, unknown>)[key];
+      if (lowerKey !== key && Object.hasOwn(obj, lowerKey)) {
+        return (obj as Record<string, unknown>)[lowerKey];
+      }
+      return undefined;
+    };
+  }
+  return (_data, ctx) => {
+    const bag = ctx.state.validated as Partial<Record<ValidatedParamTarget, unknown>> | undefined;
+    return bag !== undefined ? readOwnValue(bag[target], key) : undefined;
+  };
+}
+
 function extractBodyKey(raw: unknown, key: string): unknown {
   return extractOwnKey(raw, key);
 }

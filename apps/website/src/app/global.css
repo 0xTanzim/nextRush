@@ -523,7 +523,7 @@ kbd {
 }
 .mermaid-diagram svg {
   display: block;
-  margin-inline: auto;
+  margin: 1.5rem auto 0;
   max-width: min(42rem, 100%);
   height: auto;
 }
@@ -1069,6 +1069,17 @@ kbd {
 #nd-docs-layout {
   position: relative;
   isolation: isolate;
+  --fd-banner-height: var(--fd-nav-height);
+  grid-template-areas:
+    'header header header header header'
+    'sidebar sidebar toc-popover toc toc'
+    'sidebar sidebar tabs toc toc'
+    'sidebar sidebar main toc toc' !important;
+  grid-template-columns:
+    minmax(0, 1fr) var(--fd-sidebar-col)
+    minmax(0, calc(var(--fd-layout-width, 97rem) - var(--fd-sidebar-width) - var(--fd-toc-width)))
+    var(--fd-toc-width) minmax(0, 1fr) !important;
+  grid-template-rows: var(--fd-nav-height) auto auto 1fr !important;
 }
 
 @media (min-width: 1024px) {
@@ -3915,7 +3926,7 @@ a.doc-hero__cta--secondary:focus-visible {
 }
 .mermaid-diagram svg {
   display: block;
-  margin-inline: auto;
+  margin: 1.5rem auto 0;
   max-width: min(42rem, 100%);
   height: auto;
 }

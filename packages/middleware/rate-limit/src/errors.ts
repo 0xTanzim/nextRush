@@ -1,24 +1,8 @@
-import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
+import { NextRushError } from '@nextrush/errors';
 
-export class RateLimitConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
+export class RateLimitConfigError extends NextRushError {
   constructor(code: string, message: string, status = 500) {
-    super(message);
+    super(message, { status, code, expose: true });
     this.name = 'RateLimitConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
   }
 }

@@ -8,25 +8,54 @@ import { test } from 'node:test';
 import { allocFingerprint, diffFingerprints, throughputFingerprint } from '../../gates/regression-gate.js';
 import { resolveLatestHarnessFile } from '../../gates/alloc-regression.js';
 import { ROOT_DIR } from '../../core/paths.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 
 const SYSTEM = {
   platform: 'linux',
   arch: 'x64',
+  kernelVersion: '6.17.0',
   cpuModel: 'Intel(R) Core(TM) i5-8300H',
   cpuCores: 8,
   nodeVersion: 'v26.12.1',
   toolVersion: 'wrk 4.2.0',
+  physicalCoreGroups: [[0, 1], [2, 3]],
+  allowedCpuSet: [0, 1, 2, 3],
 };
 
 function throughputReport({ mean = 1000, framework = 'raw-node', scenario = 'hello-world', conn = 256, system = SYSTEM, tool = 'wrk' } = {}) {
   return {
+    schemaVersion: STORED_REPORT_SCHEMA,
+    runId: 'gate-test-run',
+    profile: 'standard',
     publishable: false,
     tool,
     system,
-    configuration: { runs: 3, connections: [64, 256], duration: '10s' },
+    configuration: {
+      runs: 3,
+      connections: [64, 256],
+      duration: '10s',
+      threads: 2,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+    },
     results: {
       [framework]: {
-        scenarios: { [scenario]: { concurrencyResults: { [conn]: { stats: { mean }, runs: [{ errors: {} }] } } } },
+        scenarios: {
+          [scenario]: {
+            concurrencyResults: {
+              [conn]: {
+                stats: { mean },
+                latency: { p99: '1.00ms' },
+                rssKb: 45000,
+                runs: [{ errors: { total: 0, nonOk: 0 }, requests: 1000 }],
+              },
+            },
+          },
+        },
       },
     },
   };
@@ -49,11 +78,12 @@ function checkRegression(args) {
   return spawnSync(process.execPath, [join(ROOT_DIR, 'scripts/check-regression.js'), ...args], { encoding: 'utf8' });
 }
 
-test('control: matching fingerprints and a real comparison pass with exit 0', () => {
+test('control: matching fingerprints and a real comparison return ADVISORY_NON_PUBLISHABLE (exit 3) for non-publishable fixtures', () => {
   withReports(throughputReport(), throughputReport({ mean: 990 }), ({ baselineDir, latestDir }) => {
     const result = checkRegression(['--baseline', baselineDir, '--latest', latestDir]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(result.status, 3, result.stderr + result.stdout);
     assert.match(result.stdout, /Compared 1 data point/);
+    assert.match(result.stderr, /ADVISORY_NON_PUBLISHABLE/);
   });
 });
 
@@ -92,8 +122,8 @@ test('M6: a bare --tolerance with no value is a usage error', () => {
 
 test('M6: tolerance 0 and tolerance 1 are valid boundaries', () => {
   withReports(throughputReport(), throughputReport(), ({ baselineDir, latestDir }) => {
-    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '0']).status, 0);
-    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '1']).status, 0);
+    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '0']).status, 3);
+    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '1']).status, 3);
   });
 });
 
@@ -133,8 +163,9 @@ test('G5: a report with no recorded environment cannot be compared and fails clo
 test('G5: --allow-mismatch downgrades a fingerprint mismatch to a warning for diagnostic comparisons', () => {
   withReports(throughputReport({ tool: 'wrk' }), throughputReport({ tool: 'oha' }), ({ baselineDir, latestDir }) => {
     const result = checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--allow-mismatch']);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.status, 3, result.stdout + result.stderr);
     assert.match(result.stderr, /mismatch/i);
+    assert.match(result.stderr, /ADVISORY_NON_PUBLISHABLE/);
   });
 });
 
@@ -237,14 +268,16 @@ test('M6: an invalid alloc tolerance is rejected with exit 2', () => {
   }
 });
 
-test('G5: an alloc baseline taken on another Node version is refused with exit 3, and --allow-mismatch overrides', () => {
+test('G5: an alloc baseline taken on another Node version is refused with exit 3, and --allow-mismatch stays diagnostic exit 3', () => {
   const dir = allocWorkspace({ ...ALLOC_BASE, node: 'v26.7.0' }, ALLOC_BASE);
   try {
     const refused = checkAlloc(dir);
     assert.equal(refused.status, 3, refused.stdout + refused.stderr);
     assert.match(refused.stderr, /node/);
     assert.match(refused.stderr, /v26\.7\.0/);
-    assert.equal(checkAlloc(dir, ['--allow-mismatch']).status, 0);
+    const advisory = checkAlloc(dir, ['--allow-mismatch']);
+    assert.equal(advisory.status, 3, advisory.stdout + advisory.stderr);
+    assert.match(advisory.stderr, /ADVISORY_ENV_MISMATCH/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

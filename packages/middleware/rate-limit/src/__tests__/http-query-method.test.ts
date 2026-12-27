@@ -1,8 +1,8 @@
-import type { Context } from '@nextrush/types';
+import type { Context, HttpMethod } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { rateLimit } from '../index';
 
-function createMockContext(method = 'QUERY'): {
+function createMockContext(method: HttpMethod = 'QUERY'): {
   ctx: Context;
   getStatus: () => number;
   getNextCalls: () => number;
@@ -45,7 +45,7 @@ function createMockContext(method = 'QUERY'): {
     async next() {
       nextCalls++;
     },
-  };
+  } as unknown as Context;
 
   return {
     ctx,

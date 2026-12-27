@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../router';
-import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier } from '@nextrush/types';
 
 function createMockContext(overrides: Partial<Context> = {}): Context & DispatchMarkerCarrier {
   const headers: Record<string, string> = {};
-  return {
+  const ctx: {
+    [k: string]: unknown;
+    responded: boolean;
+    responseBody?: unknown;
+  } = {
     method: 'GET',
     url: '/',
     path: '/',
@@ -17,11 +22,11 @@ function createMockContext(overrides: Partial<Context> = {}): Context & Dispatch
     state: {},
     responded: false,
     json: vi.fn((data: unknown) => {
-      (ctx as Context & { responseBody?: unknown }).responseBody = data;
+      ctx.responseBody = data;
       ctx.responded = true;
     }),
     send: vi.fn((data: unknown) => {
-      (ctx as Context & { responseBody?: unknown }).responseBody = data;
+      ctx.responseBody = data;
       ctx.responded = true;
     }),
     set: vi.fn((k: string, v: string) => {
@@ -30,8 +35,8 @@ function createMockContext(overrides: Partial<Context> = {}): Context & Dispatch
     get: vi.fn((k: string) => headers[k.toLowerCase()]),
     setNext: vi.fn(),
     ...overrides,
-  } as unknown as Context & DispatchMarkerCarrier;
-  var ctx: Context & DispatchMarkerCarrier; // eslint-disable-line no-var
+  };
+  return ctx as unknown as Context & DispatchMarkerCarrier;
 }
 
 describe('Adversarial Router & HTTP Edge-Case Suite', () => {
@@ -43,7 +48,7 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
       const ctx = createMockContext({ method: 'GET', path: '/submit' });
-      await dispatch(ctx);
+      await (dispatch as (ctx: Context) => void | Promise<void>)(ctx);
 
       expect(ctx.status).toBe(404);
       expect(ctx[DISPATCH_SETTLED_SYNC]).toBe(true);
@@ -59,7 +64,7 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
       const ctx = createMockContext({ method: 'DELETE', path: '/resource/99' });
-      const res = dispatch(ctx);
+      const res = (dispatch as (ctx: Context) => void | Promise<void>)(ctx);
 
       expect(res).toBe(RESOLVED_PROMISE);
       expect(ctx.status).toBe(204);
@@ -77,7 +82,7 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
       const ctx = createMockContext({ method: 'GET', path: '/cached' });
-      const res = dispatch(ctx);
+      const res = (dispatch as (ctx: Context) => void | Promise<void>)(ctx);
 
       expect(res).toBe(RESOLVED_PROMISE);
       expect(ctx.status).toBe(304);

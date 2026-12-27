@@ -1,10 +1,10 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseCookies } from '../parser';
 
 describe('parseCookies() — fuzz invariants (task 8.4)', () => {
-  it('never throws for arbitrary string input', () => {
-    fc.assert(
+  it('never throws for arbitrary string input', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (input) => {
         expect(() => parseCookies(input)).not.toThrow();
       }),
@@ -12,9 +12,9 @@ describe('parseCookies() — fuzz invariants (task 8.4)', () => {
     );
   });
 
-  it('never modifies Object.prototype for arbitrary input, including prototype-related names', () => {
+  it('never modifies Object.prototype for arbitrary input, including prototype-related names', async () => {
     const before = JSON.stringify(Object.getOwnPropertyNames(Object.prototype));
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.tuple(
@@ -49,8 +49,8 @@ describe('parseCookies() — fuzz invariants (task 8.4)', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
-  it('never returns more than maxCookies entries for an arbitrarily large header', () => {
-    fc.assert(
+  it('never returns more than maxCookies entries for an arbitrarily large header', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 500 }), (count) => {
         const header = Array.from({ length: count }, (_, i) => `c${String(i)}=v`).join('; ');
         const result = parseCookies(header, { maxCookies: 50 });

@@ -13,19 +13,23 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/types';
-import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import { OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
+import type { PlanObserver } from './compiler/plan-builder';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
-  bootResidueError,
+  assertNotPoisoned,
+  getActiveBootSetupScope,
   getOrCreateFetchRunner,
+  hasActiveBootSetupAls,
   runApplicationBoot,
   runApplicationShutdown,
   runExtensionTeardown,
   type ApplicationBootTarget,
+  type ExtensionSetupScope,
 } from './application-boot';
 import { handleApplicationError } from './application-pipeline';
 import type {
@@ -41,11 +45,16 @@ import {
   FLAG_RUNNING,
   FLAGS_FROZEN,
   NOOP_LOGGER,
+  TeardownBlockedError,
+  TeardownCycleError,
   TeardownTimeoutError,
+  snapshotExtensionNeeds,
   validateMaxBodySize,
   validateProxyTrust,
   type CloseOptions,
-  type TeardownUnit,
+  type TeardownBlockedReason,
+  type TeardownRegistration,
+  type TeardownRejectionPolicy,
 } from './lifecycle';
 import {
   claimRoutedRouter,
@@ -59,14 +68,49 @@ import {
 } from './route-mount';
 
 export {
+  TeardownBlockedError,
+  TeardownCycleError,
   TeardownTimeoutError,
   type ApplicationOptions,
   type CloseOptions,
   type ErrorHandler,
   type ListenCallback,
   type Routable,
+  type TeardownBlockedReason,
+  type TeardownRejectionPolicy,
   type TelemetryAttachment,
 };
+
+export interface CapabilityRegistry {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  get<T>(key: symbol | string): T | undefined;
+  set(key: symbol | string, value: unknown): void;
+  has(key: symbol | string): boolean;
+  delete(key: symbol | string): boolean;
+  clear(): void;
+}
+
+function createCapabilityRegistry(): CapabilityRegistry {
+  const store = new Map<symbol | string, unknown>();
+  return Object.freeze({
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+    get<T>(key: symbol | string): T | undefined {
+      return store.get(key) as T | undefined;
+    },
+    set(key: symbol | string, value: unknown): void {
+      store.set(key, value);
+    },
+    has(key: symbol | string): boolean {
+      return store.has(key);
+    },
+    delete(key: symbol | string): boolean {
+      return store.delete(key);
+    },
+    clear(): void {
+      store.clear();
+    },
+  });
+}
 
 export interface ApplicationMountRecord {
   readonly prefix: string;
@@ -89,19 +133,35 @@ export class Application {
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
-  private readonly teardownUnits: TeardownUnit[] = [];
+  private readonly teardownRegistrations: TeardownRegistration[] = [];
   private readonly decorations = new Set<string>();
   /** @internal */
   _errorHandler: ErrorHandler | null = null;
   /** @internal */
   _telemetryObserver: TelemetryObserver | undefined;
   /** @internal */
+  _detachObserveCapabilities?: () => void;
+  /** @internal */
+  readonly _planObservers: PlanObserver[] = [];
+  /** @internal */
   _runnerManagedErrors = false;
   private _inCompileRunner = false;
-  private _telemetryShutdownRegistered = false;
+  /** @internal */
+  _telemetryShutdownRegistered = false;
+  /** @internal */
+  readonly _bootSetupScopes: ExtensionSetupScope[] = [];
+  /** @internal */
+  readonly _extensionOwnedHooks = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
+
+  /** @internal */
+  get _activeBootExtensionName(): string | null {
+    const scopes = this._bootSetupScopes;
+    return scopes.length > 0 ? scopes[scopes.length - 1]!.extension.name : null;
+  }
 
   readonly logger: Logger;
   readonly options: ApplicationOptions;
+  readonly capabilities: CapabilityRegistry = createCapabilityRegistry();
 
   /** @internal */
   _flags = 0;
@@ -113,6 +173,7 @@ export class Application {
   _bootInProgress = false;
   /** @internal */
   _lifecycleEpoch = 0;
+  private readonly _activeBoots = new Set<{ aborted: boolean }>();
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
@@ -139,12 +200,6 @@ export class Application {
     }
     this.router = options.router;
     this.container = options.container;
-    Object.defineProperty(this, APP_PIPELINE_SEGMENTS_KEY, {
-      value: this._segments,
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
     if (options.telemetry !== undefined) {
       this._attachTelemetry(options.telemetry);
     }
@@ -165,6 +220,10 @@ export class Application {
     return (this._flags & FLAG_READY) !== 0;
   }
 
+  get lifecycleEpoch(): number {
+    return this._lifecycleEpoch;
+  }
+
   get middlewareCount(): number {
     let count = 0;
     for (const seg of this._segments) {
@@ -177,16 +236,63 @@ export class Application {
     return this._telemetryObserver;
   }
 
+  addPlanObserver(observer: PlanObserver): this {
+    this.assertConfigurable('addPlanObserver');
+    for (const existing of this._planObservers) {
+      if (existing.name === observer.name) {
+        throw new NextRushError(`Duplicate plan observer "${observer.name}" registered on application.`, {
+          status: 500,
+          code: 'NR_IR_PASS_FAILED',
+          fix: `Give each plan observer a unique name (e.g. "${observer.name}#<id>").`,
+        });
+      }
+    }
+    this._compiledApp = undefined;
+    this._planObservers.push(observer);
+    return this;
+  }
+
   setTelemetryObserver(observer: TelemetryObserver): this {
+    assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
-      const err = new Error(
-        'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).'
-      ) as Error & { code: string };
-      err.code = 'TELEMETRY_ALREADY_SEALED';
-      throw err;
+      throw new NextRushError(
+        'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).',
+        {
+          code: 'TELEMETRY_ALREADY_SEALED',
+          status: 500,
+          fix: 'Call app.setTelemetryObserver(), app.use(telemetry), or createApp({ telemetry }) before app.ready() or app.start().',
+        }
+      );
+    }
+    const rawObserver: unknown = observer;
+    if (rawObserver === null || typeof rawObserver !== 'object') {
+      throw new NextRushError(
+        'setTelemetryObserver() requires a non-null TelemetryObserver object.',
+        {
+          code: 'TELEMETRY_INVALID_OBSERVER',
+          status: 400,
+          fix: 'Pass a valid TelemetryObserver object (e.g. handle.observer or createTelemetry(...).observer).',
+        }
+      );
     }
     this._compiledApp = undefined;
     this._telemetryObserver = observer;
+    this._detachObserveCapabilities?.();
+    this._detachObserveCapabilities = undefined;
+    const obsRec = observer as unknown as Partial<Record<symbol, unknown>>;
+    const attachedHandle = obsRec[OBSERVE_HANDLE_KEY];
+    if (attachedHandle !== undefined) {
+      this.capabilities.set(OBSERVE_HANDLE_KEY, attachedHandle);
+      const attachCaps = obsRec[OBSERVE_ATTACH_CAPABILITIES_KEY];
+      if (typeof attachCaps === 'function') {
+        const detach = (attachCaps as (caps: CapabilityRegistry) => unknown)(this.capabilities);
+        if (typeof detach === 'function') {
+          this._detachObserveCapabilities = detach as () => void;
+        }
+      }
+    } else {
+      this.capabilities.delete(OBSERVE_HANDLE_KEY);
+    }
     if (typeof observer.mountEndpoints === 'function') {
       observer.mountEndpoints(this);
     }
@@ -220,7 +326,7 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
-    this._compiledApp = undefined;
+    assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
         `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
@@ -229,6 +335,7 @@ export class Application {
         }
       );
     }
+    this._compiledApp = undefined;
   }
 
   use(...middleware: Middleware[]): this {
@@ -480,12 +587,17 @@ export class Application {
     }
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
-    if (typeof extension.destroy === 'function') {
-      this.teardownUnits.push({
-        name: extension.name,
-        run: (opts) => runExtensionTeardown(this, extension, opts),
-      });
-    }
+    const ownedCloseHooks: (() => void | Promise<void>)[] = [];
+    this._extensionOwnedHooks.set(extension, ownedCloseHooks);
+    this.teardownRegistrations.push({
+      kind: 'extension',
+      name: extension.name,
+      needs: snapshotExtensionNeeds(extension.needs),
+      extension,
+      hasDestroy: typeof extension.destroy === 'function',
+      run: (ctx) => runExtensionTeardown(this, extension, ctx, ownedCloseHooks),
+      ownedCloseHooks,
+    });
     return this as this & TDecorated;
   }
 
@@ -494,14 +606,43 @@ export class Application {
    * registration order, awaiting async setups. Idempotent — safe to call twice.
    */
   async ready(): Promise<this> {
+    while (this._closePromise !== null) {
+      const pending = this._closePromise;
+      await pending.then(
+        () => undefined,
+        () => undefined
+      );
+      if (this._closePromise === pending) {
+        this._closePromise = null;
+        break;
+      }
+    }
     if ((this._flags & FLAG_READY) !== 0) return this;
-    if (this._bootResiduePoisoned) throw bootResidueError();
-    return (this._readyPromise ??= (
-      runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>
-    ).catch((err: unknown) => {
-      this._readyPromise = null;
-      throw err;
-    }));
+    assertNotPoisoned(this);
+    if (this._readyPromise !== null) return this._readyPromise;
+    let resolveReady!: (value: this) => void;
+    let rejectReady!: (reason: unknown) => void;
+    const p = new Promise<this>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    this._readyPromise = p;
+    const bootState = { aborted: false };
+    this._activeBoots.add(bootState);
+    (runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>).then(
+      (value) => {
+        this._activeBoots.delete(bootState);
+        resolveReady(value);
+      },
+      (err: unknown) => {
+        this._activeBoots.delete(bootState);
+        if (this._readyPromise === p) {
+          this._readyPromise = null;
+        }
+        rejectReady(err);
+      }
+    );
+    return p;
   }
 
   public readonly fetch: UniversalFetchHandler = (
@@ -603,7 +744,7 @@ export class Application {
    * router are included.
    */
   compile(): CompiledApp {
-    if (this._bootResiduePoisoned) throw bootResidueError();
+    assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0 && this.router) {
       throw new NextRushError(
         'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
@@ -643,6 +784,7 @@ export class Application {
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {
+    assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
         throw new NextRushError(
@@ -663,6 +805,7 @@ export class Application {
   }
 
   start(): void {
+    assertNotPoisoned(this);
     this._flags |= FLAG_RUNNING;
   }
 
@@ -670,19 +813,60 @@ export class Application {
     if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
     }
-    this.teardownUnits.push({ name: 'onClose hook', run: hook });
+    const alsScope = getActiveBootSetupScope();
+    if (alsScope?.target === (this as unknown as ApplicationBootTarget)) {
+      if (alsScope.epoch !== this._lifecycleEpoch) {
+        throw new NextRushError(
+          `Application was closed while extension "${alsScope.extension.name}" was booting`,
+          { code: 'APP_CLOSED_DURING_BOOT' }
+        );
+      }
+      alsScope.ownedCloseHooks.push(hook);
+      alsScope.hooks.push(hook);
+      return;
+    }
+    if (!hasActiveBootSetupAls()) {
+      const scopes = this._bootSetupScopes;
+      if (scopes.length > 0) {
+        const scope = scopes[scopes.length - 1]!;
+        scope.ownedCloseHooks.push(hook);
+        scope.hooks.push(hook);
+        return;
+      }
+      for (const boot of this._activeBoots) {
+        if (boot.aborted) {
+          throw new NextRushError(
+            'Application was closed while extension setup was running; cannot register onClose hook.',
+            { code: 'APP_CLOSED_DURING_BOOT' }
+          );
+        }
+      }
+    }
+    this.teardownRegistrations.push({ kind: 'barrier', name: 'onClose hook', run: hook });
   }
 
   /**
-   * Graceful shutdown. Destroys extensions and runs `onClose` hooks in reverse
-   * registration order, each isolated from the others' failures.
+   * Graceful shutdown. Destroys extensions in dependency order and runs
+   * top-level `onClose` hooks as reverse-registration barriers under one
+   * shared monotonic deadline, isolating each unit's failures.
    */
   async close(options?: CloseOptions): Promise<Error[]> {
-    this._closePromise ??= runApplicationShutdown(
+    if (this._closePromise !== null) return this._closePromise;
+    for (const boot of this._activeBoots) {
+      boot.aborted = true;
+    }
+    const pending = runApplicationShutdown(
       this as unknown as ApplicationBootTarget,
       options
     );
-    return this._closePromise;
+    this._closePromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this._closePromise === pending) {
+        this._closePromise = null;
+      }
+    }
   }
 }
 

@@ -29,7 +29,7 @@ async function listenAndGet(
 
 describe('no timer is armed when the handler responds synchronously', () => {
   const armedWithBound = (spy: ReturnType<typeof vi.spyOn>, bound: number): number =>
-    spy.mock.calls.filter((c) => c[1] === bound).length;
+    spy.mock.calls.filter((c: unknown[]) => c[1] === bound).length;
 
   it('arms zero timers for a synchronous JSON response', async () => {
     const app = createApp();
@@ -70,7 +70,7 @@ describe('no timer is armed when the handler responds synchronously', () => {
     const { status, body } = await listenAndGet(app, 30_000, '/unknown');
 
     expect(status).toBe(404);
-    expect(JSON.parse(body)).toEqual({ error: 'Not Found' });
+    expect(JSON.parse(body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Not Found', status: 404 });
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
@@ -99,7 +99,7 @@ describe('the ADR-0010 timeout contract is unchanged for handlers that have not 
 
     const { status, body } = await listenAndGet(app, 20);
     expect(status).toBe(504);
-    expect(JSON.parse(body)).toEqual({ error: 'Gateway Timeout' });
+    expect(JSON.parse(body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Gateway Timeout', status: 504 });
   });
 
   it('still returns a clean 504 when an unmatched 404 route is wrapped by middleware that exceeds the bound after awaiting next()', async () => {
@@ -111,7 +111,7 @@ describe('the ADR-0010 timeout contract is unchanged for handlers that have not 
 
     const { status, body } = await listenAndGet(app, 20, '/unmatched');
     expect(status).toBe(504);
-    expect(JSON.parse(body)).toEqual({ error: 'Gateway Timeout' });
+    expect(JSON.parse(body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Gateway Timeout', status: 504 });
   });
 
   it('still aborts ctx.signal cooperatively on timeout', async () => {

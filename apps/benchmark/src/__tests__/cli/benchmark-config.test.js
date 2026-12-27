@@ -17,7 +17,7 @@ import { resolveRunInvocation, buildRunPlan } from '../../cli/run-plan.js';
 
 test('resolveTimingOverrides applies CLI timing overrides deterministically', () => {
   const effective = resolveTimingOverrides(PROFILES.modern, {
-    time: 5,
+    duration: 5,
     warmup: '1s',
     'scenario-warmup': '0s',
     cooldown: '250',
@@ -39,14 +39,17 @@ test('resolvePerfConfig reads CLI --perf and --perf-events overrides', () => {
 });
 
 test('estimateRuntimeMinutes scales linearly with runs and frameworks', () => {
-  const mins = estimateRuntimeMinutes({
+  const base = {
     effectiveProfile: PROFILES.modern,
     scenarios: SCENARIOS.filter((s) => CORE_SCENARIOS.includes(s.id)),
     connections: [64, 256],
     frameworkCount: 3,
     runs: 3,
-  });
-  assert.ok(mins > 10 && mins < 40, `expected realistic minutes, got ${mins}`);
+  };
+  const mins = estimateRuntimeMinutes(base);
+  assert.ok(mins > 30 && mins < 120, `expected realistic minutes for 30s/15s modern profile, got ${mins}`);
+  const doubledRuns = estimateRuntimeMinutes({ ...base, runs: 6 });
+  assert.ok(doubledRuns > mins, `expected doubled runs (${doubledRuns}) > base (${mins})`);
 });
 
 test('describeBenchmarkSchema emits complete AX discovery JSON', () => {
@@ -60,7 +63,7 @@ test('describeBenchmarkSchema emits complete AX discovery JSON', () => {
     exitCodes: { 0: 'pass' },
     errorShape: ['code', 'message', 'fix', 'docs'],
   });
-  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v3');
+  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v4');
   assert.ok(schema.profiles.modern);
   assert.ok(schema.targets['nextrush-v4']);
   assert.ok(schema.targets['nextrush-bun']);

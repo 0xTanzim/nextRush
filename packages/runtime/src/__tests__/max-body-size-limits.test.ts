@@ -157,9 +157,12 @@ describe('maxBodySize is a ceiling for body-parser fast reads', () => {
       isReady: true,
       ready: async () => {},
       callback: () => async () => {},
+      logger: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} },
+      start: () => {},
+      isProduction: false,
     };
     for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
-      expect(() => createUniversalFetchHandler(app, { maxBodySize: bad })).toThrowError(
+      expect(() => createUniversalFetchHandler(app, { maxBodySize: bad })).toThrow(
         expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
       );
     }
@@ -225,5 +228,49 @@ describe('maxBodySize is a ceiling for body-parser fast reads', () => {
     const buffered = makeStreamedRequest({ 'content-length': '1' });
     const srcBuf = new WebBodySource(buffered.req, { limit: 64, hardLimit: 64 });
     await expect(srcBuf.buffer(DEFAULT_BODY_LIMIT)).rejects.toBeInstanceOf(BodyTooLargeError);
+  });
+
+  it('aborts spoofed Content-Length: 10 streaming 100 KB on _readTextFastWithin without draining', async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const chunkSize = 1024;
+    const limit = 2048;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulls >= 100) {
+          controller.close();
+          return;
+        }
+        pulls += 1;
+        controller.enqueue(new Uint8Array(chunkSize).fill(0x78));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const req = new Request('http://localhost/items', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': '10',
+      },
+      body,
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
+
+    const ctx = context(req, limit);
+    await expect(
+      ctx._readTextFastWithin(DEFAULT_BODY_LIMIT, (text) => text, (err) => {
+        throw err;
+      })
+    ).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      code: 'BODY_TOO_LARGE',
+      status: 413,
+      limit,
+      received: chunkSize * 3,
+    });
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThanOrEqual(4);
   });
 });

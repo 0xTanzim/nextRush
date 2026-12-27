@@ -1,3 +1,5 @@
+import type { ProxyTrust } from '@nextrush/types';
+
 /**
  * Connect/Express 3-arity middleware.
  *
@@ -16,3 +18,8 @@ export type ExpressMiddleware = (
  * `'route'` / `'router'` strings, which the bridge treats as unsupported).
  */
 export type ExpressNext = (err?: unknown) => void;
+
+export interface ExpressCompatOptions {
+  proxy?: ProxyTrust;
+  trustProxy?: ProxyTrust;
+}

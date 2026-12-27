@@ -155,13 +155,13 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
 
     try {
       const jsonObj = JSON.parse(DECODER.decode(js.bytes)) as {
-        resourceSpans: Array<{
+        resourceSpans: {
           schemaUrl: string;
-          resource: { attributes: Array<{ key: string; value: Record<string, unknown> }> };
-          scopeSpans: Array<{
+          resource: { attributes: { key: string; value: Record<string, unknown> }[] };
+          scopeSpans: {
             schemaUrl: string;
             scope: { name: string; version: string };
-            spans: Array<{
+            spans: {
               traceId: string;
               spanId: string;
               parentSpanId?: string;
@@ -169,11 +169,11 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
               kind: number;
               startTimeUnixNano: string;
               endTimeUnixNano: string;
-              attributes: Array<{ key: string; value: Record<string, unknown> }>;
+              attributes: { key: string; value: Record<string, unknown> }[];
               status: { code: number; message?: string };
-            }>;
-          }>;
-        }>;
+            }[];
+          }[];
+        }[];
       };
 
       const reqFields = decodeProtoFields(pb.bytes);
@@ -289,11 +289,11 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
 
     try {
       const jsonObj = JSON.parse(DECODER.decode(js.bytes)) as {
-        resourceMetrics: Array<{
-          scopeMetrics: Array<{
-            metrics: Array<{ name: string; unit?: string }>;
-          }>;
-        }>;
+        resourceMetrics: {
+          scopeMetrics: {
+            metrics: { name: string; unit?: string }[];
+          }[];
+        }[];
       };
       const metricNames = jsonObj.resourceMetrics[0]!.scopeMetrics[0]!.metrics.map((m) => m.name);
       expect(metricNames).toEqual([
@@ -389,15 +389,15 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
     const js = otlpJsonCodec.encodeTraces(customBatch);
     try {
       const jsonObj = JSON.parse(DECODER.decode(js.bytes)) as {
-        resourceSpans: Array<{
-          scopeSpans: Array<{
-            spans: Array<{
+        resourceSpans: {
+          scopeSpans: {
+            spans: {
               traceState: string;
               droppedAttributesCount: number;
-              events: Array<{ name: string }>;
-            }>;
-          }>;
-        }>;
+              events: { name: string }[];
+            }[];
+          }[];
+        }[];
       };
       const span = jsonObj.resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
       expect(span.traceState).toBe('congo=t61rcWkgMzE');
@@ -420,7 +420,7 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
     });
     expect(minRes.attributes.some((a) => a.key === 'bad')).toBe(false);
 
-    const span404 = mapSpanRecordToIR({
+    const span404Record: SpanExportRecord = {
       traceId: '0123456789ABCDEF0123456789ABCDEF',
       spanId: '1122334455667788',
       name: 'GET /missing',
@@ -428,7 +428,8 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
       startTimeMs: 1000,
       durationMs: 2,
       statusCode: 404,
-    });
+    };
+    const span404 = mapSpanRecordToIR(span404Record);
     expect(span404.status.code).toBe('UNSET');
 
     const spanZero = mapSpanRecordToIR({
@@ -531,7 +532,7 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
     smallPool.release(w2);
 
     const tinyCodec = createOtlpProtobufCodec(new ProtoSlabPool(1, { initialBytes: 16, maxBytes: 24 }));
-    expect(() => tinyCodec.encodeTraces(mapSpansToBatchIR([span404], minRes))).toThrow(RangeError);
+    expect(() => tinyCodec.encodeTraces(mapSpansToBatchIR([span404Record], minRes))).toThrow(RangeError);
     expect(() => tinyCodec.encodeMetrics(deltaBatch)).toThrow(RangeError);
   });
 });

@@ -449,7 +449,7 @@ People learn by correcting mistakes. If any of these feel true, unlearn them now
 **Wrong.** The adapter creates Context before any middleware runs. Middleware only *reads from* and *writes to* `ctx` — it never builds it. The sequence diagram in [Mental model](#mental-model) shows the adapter building `ctx` first, then passing it to the pipeline.
 </Callout>
 
-<Callout type="warn" title="Context is just req/res renamed">
+<Callout type="warn" title="Context is more than req/res renamed">
 **Wrong.** `ctx` unifies request input, response output, and shared state on *one* object with *one* consistent API across Node, Bun, Deno, and edge. `req` and `res` are two separate platform objects with different shapes per runtime. `ctx` is the abstraction that makes "one app, every runtime" true.
 </Callout>
 

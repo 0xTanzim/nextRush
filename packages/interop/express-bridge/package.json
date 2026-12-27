@@ -8,6 +8,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -21,7 +22,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "typecheck": "bun check --no-script",
@@ -52,19 +53,11 @@
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/interop/express-bridge#readme",
   "dependencies": {
     "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
-    "@nextrush/adapter-node": "workspace:^",
-    "@nextrush/core": "workspace:^",
-    "@types/morgan": "1.9.10",
-    "@types/on-headers": "1.0.4",
-    "@types/passport": "1.0.17",
-    "morgan": "1.12.1",
-    "on-headers": "catalog:",
-    "passport": "0.7.0",
-    "response-time": "catalog:",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

@@ -1,3 +1,4 @@
+import type { RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -11,9 +12,9 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
   describe('1. Deep Nesting with Multi-Prefixes Across Multiple Levels', () => {
     it('accurately compiles and dispatches a 3-level deep hierarchy where all levels use multi-prefixes', () => {
       const leafRouter = createRouter();
-      const pingHandler = vi.fn();
-      const userHandler = vi.fn();
-      const wildcardHandler = vi.fn();
+      const pingHandler = vi.fn<RouteHandler>();
+      const userHandler = vi.fn<RouteHandler>();
+      const wildcardHandler = vi.fn<RouteHandler>();
 
       leafRouter.get('/ping', pingHandler);
       leafRouter.get('/users/:userId', userHandler);
@@ -68,25 +69,25 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       topRouter.use(async (_ctx, next) => {
         sequence.push('top:enter');
-        if (next) await next();
+        await next();
         sequence.push('top:exit');
       });
 
       parentRouter.use(async (_ctx, next) => {
         sequence.push('parent:enter');
-        if (next) await next();
+        await next();
         sequence.push('parent:exit');
       });
 
       childRouter.use(async (_ctx, next) => {
         sequence.push('child:enter');
-        if (next) await next();
+        await next();
         sequence.push('child:exit');
       });
 
       leafRouter.use(async (_ctx, next) => {
         sequence.push('leaf:enter');
-        if (next) await next();
+        await next();
         sequence.push('leaf:exit');
       });
 
@@ -114,7 +115,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
           nextFn = fn;
         },
         next: () => nextFn(),
-        json: vi.fn(),
+        json: vi.fn<RouteHandler>(),
       } as any;
       await dispatch(dummyCtx, async () => undefined);
       expect(sequence).toEqual([
@@ -132,11 +133,11 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('supports multiple sibling branches in deep nesting without cross-contamination', () => {
       const authLeaf = createRouter();
-      const authHandler = vi.fn();
+      const authHandler = vi.fn<RouteHandler>();
       authLeaf.get('/token', authHandler);
 
       const billingLeaf = createRouter();
-      const billingHandler = vi.fn();
+      const billingHandler = vi.fn<RouteHandler>();
       billingLeaf.get('/invoice', billingHandler);
 
       const authSub = createRouter();
@@ -167,7 +168,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('handles root prefix ["/"] combined with other prefixes in deep hierarchy', () => {
       const leaf = createRouter();
-      const leafHandler = vi.fn();
+      const leafHandler = vi.fn<RouteHandler>();
       leaf.get('/ping', leafHandler);
 
       const child = createRouter();
@@ -192,7 +193,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
   describe('2. Parameter Extraction & Wildcards across Multi-Prefixes', () => {
     it('extracts multi-level parameters across all mounted prefixes', () => {
       const subRouter = createRouter();
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       subRouter.get('/orgs/:orgId/teams/:teamId/members/:memberId', handler);
 
       const prefixes = ['/api', '/v1', '/enterprise/v2'];
@@ -215,7 +216,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('matches and extracts wildcards across all mounted prefixes', () => {
       const subRouter = createRouter();
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       subRouter.get('/static/*', handler);
 
       const prefixes = ['/cdn', '/public', '/assets/cached'];
@@ -234,7 +235,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('combines parameters and wildcards in the same route across all mounted prefixes', () => {
       const subRouter = createRouter();
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       subRouter.get('/repos/:owner/:repo/blobs/*', handler);
 
       const prefixes = ['/git', '/v1/git'];
@@ -252,7 +253,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('preserves parameter extraction when mount prefixes contain parameters themselves', () => {
       const subRouter = createRouter();
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       subRouter.get('/settings', handler);
 
       router.mount(['/users/:userId', '/accounts/:userId'], subRouter);
@@ -270,7 +271,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
     it('decodes URI-encoded values in parameters identically across all mounted prefixes', () => {
       const subRouter = createRouter();
-      const handler = vi.fn();
+      const handler = vi.fn<RouteHandler>();
       subRouter.get('/search/:query', handler);
 
       const prefixes = ['/api', '/v1'];
@@ -293,10 +294,10 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
     describe('False Conflict Prevention (Must NOT throw)', () => {
       it('does NOT conflict when mounting distinct routes on identical multi-prefixes', () => {
         const subA = createRouter();
-        subA.get('/users', vi.fn());
+        subA.get('/users', vi.fn<RouteHandler>());
 
         const subB = createRouter();
-        subB.get('/posts', vi.fn());
+        subB.get('/posts', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', '/v1'], subA);
@@ -311,7 +312,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('does NOT conflict with sibling overlapping prefixes: ["/api", "/api/v1", "/api/v2"]', () => {
         const sub = createRouter();
-        sub.get('/data', vi.fn());
+        sub.get('/data', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', '/api/v1', '/api/v2'], sub);
@@ -324,13 +325,13 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('does NOT conflict when registering different HTTP methods on identical mounted paths', () => {
         const subA = createRouter();
-        subA.get('/items', vi.fn());
+        subA.get('/items', vi.fn<RouteHandler>());
 
         const subB = createRouter();
-        subB.post('/items', vi.fn());
+        subB.post('/items', vi.fn<RouteHandler>());
 
         const subC = createRouter();
-        subC.delete('/items', vi.fn());
+        subC.delete('/items', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', '/v1'], subA);
@@ -348,8 +349,8 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('does NOT conflict when explicit HEAD is mounted alongside GET autoHead', () => {
         const sub = createRouter();
-        sub.get('/status', vi.fn());
-        sub.head('/status', vi.fn());
+        sub.get('/status', vi.fn<RouteHandler>());
+        sub.head('/status', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', '/v1'], sub);
@@ -363,10 +364,10 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
     describe('True Conflict Detection (MUST throw Route conflict)', () => {
       it('throws Route conflict when two sub-routers register the exact same route on the same mounted prefix', () => {
         const subA = createRouter();
-        subA.get('/users', vi.fn());
+        subA.get('/users', vi.fn<RouteHandler>());
 
         const subB = createRouter();
-        subB.get('/users', vi.fn());
+        subB.get('/users', vi.fn<RouteHandler>());
 
         router.mount(['/api', '/v1'], subA);
 
@@ -377,10 +378,10 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('throws Route conflict when overlapping relative prefixes collide with mount prefixes', () => {
         const subA = createRouter();
-        subA.get('/v2/items', vi.fn());
+        subA.get('/v2/items', vi.fn<RouteHandler>());
 
         const subB = createRouter();
-        subB.get('/items', vi.fn());
+        subB.get('/items', vi.fn<RouteHandler>());
 
         router.mount(['/api'], subA);
 
@@ -390,10 +391,10 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
       });
 
       it('throws Route conflict when a directly registered route collides with a subsequently mounted route', () => {
-        router.get('/api/users', vi.fn());
+        router.get('/api/users', vi.fn<RouteHandler>());
 
         const sub = createRouter();
-        sub.get('/users', vi.fn());
+        sub.get('/users', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', '/v1'], sub);
@@ -402,21 +403,21 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('throws Route conflict when a mounted route collides with a subsequently registered direct route', () => {
         const sub = createRouter();
-        sub.get('/users', vi.fn());
+        sub.get('/users', vi.fn<RouteHandler>());
 
         router.mount(['/api', '/v1'], sub);
 
         expect(() => {
-          router.get('/v1/users', vi.fn());
+          router.get('/v1/users', vi.fn<RouteHandler>());
         }).toThrow(/Route conflict: GET \/v1\/users is already registered/);
       });
 
       it('throws Route param name conflict when mounted sub-routers have mismatched param names at the same position', () => {
         const subA = createRouter();
-        subA.get('/users/:userId', vi.fn());
+        subA.get('/users/:userId', vi.fn<RouteHandler>());
 
         const subB = createRouter();
-        subB.get('/users/:id', vi.fn());
+        subB.get('/users/:id', vi.fn<RouteHandler>());
 
         router.mount(['/api'], subA);
 
@@ -427,10 +428,10 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       it('throws Route conflict in deeply nested sub-router hierarchies when a collision occurs', () => {
         const leafA = createRouter();
-        leafA.get('/health', vi.fn());
+        leafA.get('/health', vi.fn<RouteHandler>());
 
         const leafB = createRouter();
-        leafB.get('/health', vi.fn());
+        leafB.get('/health', vi.fn<RouteHandler>());
 
         const midA = createRouter();
         midA.mount(['/svc1', '/svc2'], leafA);
@@ -449,7 +450,7 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
   describe('4. DOD staticMask, createParam2 Prototype-Pollution Safety, Non-GET Static Fast Path & >30 Segs Fallback', () => {
     it('handles createParam2 safely with prototype-pollution keys, non-GET static+param co-dispatch, and >30-segment deep routes', async () => {
-      const calls: Array<{ route: string; params: Record<string, string> }> = [];
+      const calls: { route: string; params: Record<string, string> }[] = [];
 
       router.get('/proto/:__proto__/box/:constructor', (ctx) => {
         calls.push({ route: 'proto2', params: ctx.params });

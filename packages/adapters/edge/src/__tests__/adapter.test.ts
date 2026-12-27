@@ -9,7 +9,7 @@ describe('edge adapter — F-03 Cloudflare env', () => {
     }
     const app = createApp();
     app.use(async (ctx) => {
-      const env = ctx.env as Env | undefined;
+      const env = (ctx as { env?: Env }).env;
       ctx.json({ secret: env?.MY_SECRET ?? null });
     });
 

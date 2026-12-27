@@ -27,13 +27,18 @@ function helloOnly(rps, p99, conns = [64]) {
   };
 }
 
-function run(runId, frameworks, { profile = 'standard', publishable = true, conns = [64], tool = 'wrk' } = {}) {
+function run(
+  runId,
+  frameworks,
+  { profile = 'standard', publishable = true, conns = [64], tool = 'wrk', fingerprintHash = 'test-env-hash' } = {}
+) {
   return {
     runId,
     timestamp: `${runId}Z`,
     profile,
     publishable,
     tool,
+    ...(fingerprintHash ? { environmentFingerprint: { staticHash: fingerprintHash } } : {}),
     system: {},
     configuration: { connections: conns, runs: 3, scenarios: ['hello-world'] },
     results: Object.fromEntries(

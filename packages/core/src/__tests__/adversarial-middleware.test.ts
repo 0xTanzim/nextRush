@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { compose } from '@nextrush/shared/executor';
-import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
-import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier, type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { compose } from '@nextrush/stage/exec';
+import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { createMockContext } from './_shared/create-mock-context';
 
 function nextAwareContext(overrides: Partial<Context> = {}): Context {
@@ -65,7 +66,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       const fn = compose([
         (_ctx, next) => next(),
         (_ctx, next) => {
-          next();
+          void next();
           return RESOLVED_PROMISE;
         },
         () => undefined,
@@ -125,7 +126,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
     it('converts synchronous throw after next() into rejected Promise', async () => {
       const fn = compose([
         (_ctx, next) => {
-          next();
+          void next();
           throw new Error('sync throw after next');
         },
         () => undefined,
@@ -276,7 +277,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       let restoredError: Error | undefined;
       const fn = compose([
         async (ctx, next) => {
-          next();
+          void next();
           try {
             await ctx.next();
           } catch (err: unknown) {

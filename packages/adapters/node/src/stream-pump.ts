@@ -1,11 +1,19 @@
 import { toError } from '@nextrush/errors';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { createStreamAbortedError } from '@nextrush/runtime';
 import type { ServerResponse } from 'node:http';
 
-function createStreamAbortedError(): Error {
-  const err = new Error('Cannot write to stream: client has disconnected.');
-  err.name = 'StreamAbortedError';
-  return err;
+const streamProgressMs = new WeakMap<ServerResponse, number>();
+
+/** @internal */
+export function recordStreamProgress(res: ServerResponse): void {
+  streamProgressMs.set(res, monotonicNowMs());
+}
+
+/** @internal */
+export function getStreamProgressMs(res: ServerResponse): number {
+  return streamProgressMs.get(res) ?? 0;
 }
 
 function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
@@ -64,6 +72,7 @@ export function createNodeStreamSink(
       return Promise.reject(createStreamAbortedError());
     }
     ensureHead();
+    recordStreamProgress(res);
     return res.write(chunk) ? RESOLVED_PROMISE : waitForDrainOrDisconnect(res);
   };
 
@@ -105,21 +114,30 @@ export async function pumpWebStreamToRes(
   res: ServerResponse,
   reader: ReadableStreamDefaultReader<Uint8Array>
 ): Promise<void> {
-  if (res.destroyed || res.writableEnded) {
-    await reader.cancel().catch((): undefined => undefined);
-    return;
-  }
+  const state = { disconnected: false };
+  const isClosed = (): boolean => state.disconnected || res.destroyed || res.writableEnded;
   const onClose = (): void => {
+    state.disconnected = true;
     void reader.cancel().catch((): undefined => undefined);
   };
   res.on('close', onClose);
+  res.on('error', onClose);
   try {
+    if (isClosed()) {
+      await reader.cancel().catch((): undefined => undefined);
+      return;
+    }
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) {
-        res.end();
+      if (isClosed()) {
+        await reader.cancel().catch((): undefined => undefined);
         return;
       }
+      if (done) {
+        if (!isClosed()) res.end();
+        return;
+      }
+      recordStreamProgress(res);
       if (!res.write(value)) {
         await waitForDrainOrDisconnect(res);
       }
@@ -129,5 +147,7 @@ export async function pumpWebStreamToRes(
     throw err;
   } finally {
     res.off('close', onClose);
+    res.off('error', onClose);
+    reader.releaseLock();
   }
 }

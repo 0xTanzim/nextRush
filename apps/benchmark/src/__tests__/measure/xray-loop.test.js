@@ -5,14 +5,16 @@ import {
   computeDifferentialHotspots,
   parseCpuProfileMarkdown,
   parseDeoptLog,
+  parseFoldedStacks,
+  parseHwlocSummary,
   parsePidstatWait,
   parseSmapsRollup,
   parseStraceSummary,
   parseTraceGcOutput,
 } from '../../measure/xray-parsers.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from '../../../scripts/xray-diff.mjs';
-import { buildBunPass3Args, classifyWireClientSaturation } from '../../../scripts/xray.mjs';
-import { decideVerdict, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
+import { buildBunPass3Args, classifyWireClientSaturation, parseRateSweepFactors, resolvePass5Timings } from '../../../scripts/xray.mjs';
+import { decideVerdict, evaluateEnvironmentHealth, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
 
 test('parseTraceGcOutput parses Node 26 --trace-gc-nvp JSON lines accurately', () => {
   const stderr = [
@@ -40,7 +42,9 @@ Swap:                  0 kB
   assert.deepEqual(parseSmapsRollup(sample), {
     rssKb: 68400,
     pssKb: 45210,
+    privateCleanKb: null,
     privateDirtyKb: 41000,
+    ussKb: null,
     anonymousKb: 41200,
     swapKb: 0,
   });
@@ -133,7 +137,7 @@ test('decideVerdict enforces oracle, >=30s duration floor, and statistical noise
   );
   assert.equal(
     decideVerdict({ oraclePassed: true, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: -1.5, ciHighPct: 3.2, medianDiffPct: 1.1 }),
-    'REJECT_NOISE'
+    'NO_DETECTED_EFFECT'
   );
   assert.equal(
     decideVerdict({ oraclePassed: false, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: 5, ciHighPct: 12, medianDiffPct: 8 }),
@@ -184,4 +188,135 @@ test('classifyWireClientSaturation flags clientCpuPct >= 70 across wrk and oha',
     status: 'INVALID_CLIENT_SATURATED',
     saturatedTools: ['wrk(70%)'],
   });
+});
+
+test('parseFoldedStacks aggregates leaf self% and inclusive total% from inferno folded output', () => {
+  const folded = [
+    'node;JS:dispatchRaw;JS:handleGet 50',
+    'node;JS:dispatchRaw;uv__io_poll 30',
+    'node;JS:handleGet 20',
+    'bad line without count',
+    '',
+  ].join('\n');
+
+  const out = parseFoldedStacks(folded, 10);
+  assert.equal(out.length, 4);
+  assert.deepEqual(out[0], { name: 'JS:handleGet', selfPct: 70, totalPct: 70, location: 'folded' });
+  assert.deepEqual(out[1], { name: 'uv__io_poll', selfPct: 30, totalPct: 30, location: 'folded' });
+  assert.deepEqual(out[2], { name: 'node', selfPct: 0, totalPct: 100, location: 'folded' });
+  assert.deepEqual(out[3], { name: 'JS:dispatchRaw', selfPct: 0, totalPct: 80, location: 'folded' });
+});
+
+test('parseHwlocSummary extracts core, PU, and cache sizes from lstopo-no-graphics console output', () => {
+  const consoleOut = [
+    'Machine (15GB total)',
+    '  Package L#0',
+    '    NUMANode L#0 (P#0 15GB)',
+    '    L3 L#0 (8192KB)',
+    '      L2 L#0 (256KB) + L1d L#0 (32KB) + L1i L#0 (32KB) + Core L#0',
+    '        PU L#0 (P#0)',
+    '        PU L#1 (P#4)',
+    '      L2 L#1 (256KB) + L1d L#1 (32KB) + L1i L#1 (32KB) + Core L#1',
+    '        PU L#2 (P#1)',
+    '        PU L#3 (P#5)',
+  ].join('\n');
+
+  assert.deepEqual(parseHwlocSummary(consoleOut), {
+    cores: 2,
+    pus: 4,
+    l1dKb: 32,
+    l1iKb: 32,
+    l2Kb: 256,
+    l3Kb: 8192,
+  });
+});
+
+test('evaluateEnvironmentHealth normalizes load cap by CPU count and distinguishes dev warnings from ci rejections', () => {
+  const devLaptop = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: [],
+    noisyTrials: ['before#1(sib=22%)'],
+    staleCount: 0,
+    loadNow: 1.85,
+    logicalCpus: 8,
+  });
+  assert.equal(devLaptop.envInvalid, false);
+  assert.equal(devLaptop.loadCap, 2.8);
+  assert.equal(devLaptop.loadOverCap, false);
+  assert.equal(devLaptop.warnings.length, 1);
+  assert.match(devLaptop.warnings[0], /sibling/i);
+
+  const devHighLoad = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: [],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 3.4,
+    logicalCpus: 8,
+  });
+  assert.equal(devHighLoad.envInvalid, false);
+  assert.equal(devHighLoad.loadOverCap, true);
+  assert.match(devHighLoad.warnings.join(' '), /3\.4.*2\.8/);
+
+  const devSaturated = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: ['after#2(client=74%)'],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 1.2,
+    logicalCpus: 8,
+  });
+  assert.equal(devSaturated.envInvalid, true);
+  assert.match(devSaturated.reason, /saturated/i);
+
+  const ciNoisy = evaluateEnvironmentHealth({
+    mode: 'ci',
+    saturatedTrials: [],
+    noisyTrials: ['before#1(sib=22%)'],
+    staleCount: 0,
+    loadNow: 1.2,
+    logicalCpus: 8,
+  });
+  assert.equal(ciNoisy.envInvalid, true);
+  assert.match(ciNoisy.reason, /sibling/i);
+
+  const ciLoadOver = evaluateEnvironmentHealth({
+    mode: 'ci',
+    saturatedTrials: [],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 3.2,
+    logicalCpus: 8,
+  });
+  assert.equal(ciLoadOver.envInvalid, true);
+  assert.match(ciLoadOver.reason, /load/i);
+});
+
+test('resolvePass5Timings derives bounded strace and pidstat windows from diagDuration', () => {
+  assert.deepEqual(resolvePass5Timings(15), {
+    straceWarmup: '3s',
+    straceDuration: '15s',
+    pidstatSamples: 14,
+    pidstatWrkDuration: '15s',
+  });
+  assert.deepEqual(resolvePass5Timings(3), {
+    straceWarmup: '3s',
+    straceDuration: '5s',
+    pidstatSamples: 4,
+    pidstatWrkDuration: '5s',
+  });
+  assert.deepEqual(resolvePass5Timings(40), {
+    straceWarmup: '3s',
+    straceDuration: '15s',
+    pidstatSamples: 14,
+    pidstatWrkDuration: '15s',
+  });
+});
+
+test('parseRateSweepFactors handles disabled, boolean default, and explicit bounded CSV ratios', () => {
+  assert.deepEqual(parseRateSweepFactors(undefined), []);
+  assert.deepEqual(parseRateSweepFactors(false), []);
+  assert.deepEqual(parseRateSweepFactors(true), [0.25, 0.4, 0.55, 0.7, 0.85]);
+  assert.deepEqual(parseRateSweepFactors('0.3, 0.5, 0.7'), [0.3, 0.5, 0.7]);
+  assert.deepEqual(parseRateSweepFactors('0, 0.4, 1.5, bad, 0.6'), [0.4, 0.6]);
 });

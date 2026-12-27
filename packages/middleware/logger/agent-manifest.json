@@ -10,7 +10,7 @@
   "dependencies": {
     "@nextrush/errors": "workspace:^",
     "@nextrush/log": "^1.0.0",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

@@ -30,7 +30,9 @@
 import { createApp } from '@nextrush/core';
 import { serve } from '@nextrush/adapter-node';
 
-const SLOW_REQUEST_DELAY_MS = Number(process.env.SLOW_REQUEST_DELAY_MS ?? '500');
+const SLOW_REQUEST_DELAY_MS = Number(
+  /** @type {{ process?: { env?: Record<string, string | undefined> } }} */ (globalThis).process?.env?.SLOW_REQUEST_DELAY_MS ?? '500'
+);
 
 const app = createApp();
 

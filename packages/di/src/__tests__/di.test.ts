@@ -1243,7 +1243,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.deepEqual(events, ['req-fail', 'transient:1']);
   });
 
-  it('throws CircularDependencyError for eager singleton delay() access, caches method bindings, and guards post-disposal proxies (H-1 / H-3)', () => {
+  it('throws CircularDependencyError for eager singleton delay() access, caches method bindings, and guards post-disposal proxies (H-1 / H-3)', async () => {
     class EagerSingleA {
       static readonly inject = [delay(() => EagerSingleB)] as const;
       constructor(readonly b: EagerSingleB) {
@@ -1297,7 +1297,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(a.b.ping(), 'ok');
 
     const leaked = compiled2.resolveInRequest<Container>(LEAKED_CONTAINER, scope);
-    compiled2.disposeRequestScope(scope);
+    await compiled2.disposeRequestScope(scope);
 
     assert.throws(
       () => leaked.resolve(ReqNodeA),

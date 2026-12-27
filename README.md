@@ -4,8 +4,8 @@
 
 [![npm version](https://badge.fury.io/js/nextrush.svg)](https://www.npmjs.com/package/nextrush)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-≥22-339933?logo=node.js)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript)](https://www.typescriptlang.org)
+[![Node.js](https://img.shields.io/badge/Node.js-≥24-339933?logo=node.js)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?logo=typescript)](https://www.typescriptlang.org)
 [![ESM only](https://img.shields.io/badge/module-ESM--only-blue.svg)](https://nodejs.org/api/esm.html)
 
 <details>
@@ -53,7 +53,7 @@ condition.
 
 <br>
 
-Node ≥22 already gives CommonJS consumers native `require(esm)` for synchronous import graphs on
+Node ≥24 already gives CommonJS consumers native `require(esm)` for synchronous import graphs on
 current LTS (22.12+) — the strongest historical reason to dual-publish is covered by the engine
 floor NextRush requires. Dual-publishing would double the build/test/publish matrix across all
 workspace packages and risk ESM/CJS dual-package singleton splits.
@@ -419,7 +419,10 @@ ctx.state; // Share data between middleware
 | `@nextrush/adapter-node` | Node.js HTTP adapter                 |
 | `@nextrush/types`        | Shared TypeScript types              |
 | `@nextrush/errors`       | HTTP error classes                   |
-| `@nextrush/shared`       | Shared helpers (text, schema, executor leaf) |
+| `@nextrush/http-codec`   | Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs |
+| `@nextrush/stage-meta`   | Stage metadata, security capabilities, auth-policy helpers, and `defineMiddleware` |
+| `@nextrush/schema`       | Portable Standard Schema v1 runtime validation helpers |
+| `@nextrush/stage`        | Middleware composition, unrolled fastpaths, stage executor, and handler settlement |
 | `@nextrush/runtime`      | Runtime detection & cross-runtime abstractions (ships with `@nextrush/adapter-node`) |
 | `@nextrush/stream`       | Response streaming — SSE, NDJSON, built for AI/agentic apps (ships with `@nextrush/adapter-node`; add as a direct dependency only to import its API yourself) |
 

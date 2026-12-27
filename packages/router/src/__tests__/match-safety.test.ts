@@ -42,7 +42,9 @@ describe('HP-11 — params expose no Object.prototype (D8)', () => {
   it('behaves identically to a plain object under every enumeration path', () => {
     const router = createRouter();
     router.get('/u/:id/:tab', noop);
-    const params = router.match('GET', '/u/42/profile')?.params as Record<string, string>;
+    const match = router.match('GET', '/u/42/profile');
+    if (match === null) throw new Error('expected match');
+    const params = match.params as Record<string, string>;
 
     expect(JSON.stringify(params)).toBe('{"id":"42","tab":"profile"}');
     expect({ ...params }).toEqual({ id: '42', tab: 'profile' });
@@ -70,9 +72,10 @@ describe('HP-11 — params expose no Object.prototype (D8)', () => {
     const router = createRouter();
     router.get('/:__proto__', noop);
     const match = router.match('GET', '/danger');
-    expect(match).not.toBeNull();
-    expect(Object.prototype.hasOwnProperty.call(match?.params, '__proto__')).toBe(true);
-    expect((match?.params as Record<string, string>)['__proto__']).toBe('danger');
+    if (match === null) throw new Error('expected match');
+    const params = match.params as Record<string, string>;
+    expect(Object.prototype.hasOwnProperty.call(params, '__proto__')).toBe(true);
+    expect(params['__proto__']).toBe('danger');
     expect(({} as Record<string, unknown>)['danger']).toBeUndefined();
     expect((Object.prototype as Record<string, unknown>)['danger']).toBeUndefined();
   });
@@ -81,8 +84,10 @@ describe('HP-11 — params expose no Object.prototype (D8)', () => {
     const router = createRouter();
     router.get('/:constructor', noop);
     const match = router.match('GET', '/boom');
-    expect(Object.prototype.hasOwnProperty.call(match?.params, 'constructor')).toBe(true);
-    expect((match?.params as Record<string, string>)['constructor']).toBe('boom');
+    if (match === null) throw new Error('expected match');
+    const params = match.params as Record<string, string>;
+    expect(Object.prototype.hasOwnProperty.call(params, 'constructor')).toBe(true);
+    expect(params['constructor']).toBe('boom');
   });
 });
 

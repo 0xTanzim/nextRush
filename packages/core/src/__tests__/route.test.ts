@@ -21,7 +21,7 @@ function createMockRouter(): Routable & {
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
-        } else if (next) {
+        } else {
           await next();
         }
       };

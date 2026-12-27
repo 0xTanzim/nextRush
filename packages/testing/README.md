@@ -18,14 +18,14 @@
 | **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (test runner) -- exercises the same `@nextrush/core`/`@nextrush/class` code path apps run on any adapter |
-| **Requires** | Node `>=22` * ESM-only * TypeScript `>=5.x` |
+| **Requires** | Node `>=24` * ESM-only * TypeScript `>=7.x` |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
 
 - Zero runtime dependencies (`vitest` and `reflect-metadata` are NOT required; works in any ESM test runner)
 - Supports flat `ModuleProviderInput` (`{ provide, useValue | useClass | useFactory, inject?, scope? }`) and typed `createToken<T>()` tokens
-- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
+- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`; depends on `@nextrush/body-parser` for opt-in `bodyParser: true | BodyParserOptions` (off by default to match production `createApp()`, per RFC-062)
 - ESM-only, fully typed, zero `any`
 - Each `.compile()` call produces a brand-new container and router -- no shared singletons across tests
 
@@ -229,23 +229,23 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | Yes | Test runner only -- `TestModuleRef.request()` never opens a socket, so the runtime running the test suite (Vitest, on Node) is the only runtime involved |
+| Node.js `>=24` | Yes | Test runner only -- `TestModuleRef.request()` never opens a socket, so the runtime running the test suite (Vitest, on Node) is the only runtime involved |
 | Bun / Deno / Edge | Not applicable | This package is a test harness, not an app runtime target; test the code your app runs on those runtimes through the normal cross-adapter conformance suite instead |
 
 **Integration**
-- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
+- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`
 - **Works with:** any test runner that can `await` a Promise (Vitest, in this repo's own test suite)
 - **Incompatible with:** none
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node `>=22`, CJS consumers can `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node `>=24`, CJS consumers can `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 ---
 

@@ -117,7 +117,7 @@ test('M8: a success scenario is still invalid on any non-2xx, with or without a 
   assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: {}, statusCodes: { 200: 10 } }), false);
 });
 
-import { median } from '../../core/stats.js';
+import { median, mad, trimmedMean } from '../../core/stats.js';
 import { median as harnessMedian } from '../../../suites/dev-check/lib/harness.mjs';
 import { summarizeWire } from '../../../suites/dev-check/lib/wire-summary.mjs';
 
@@ -138,4 +138,20 @@ test('FA6: median does not reorder its input', () => {
 test('FA6: dev-check and the report use the same median as the harness', () => {
   assert.equal(harnessMedian, median);
   assert.equal(summarizeWire([4, 1, 3, 2]).median, median([4, 1, 3, 2]));
+});
+
+test('trimmedMean drops extreme outliers symmetrically without mutating input', () => {
+  assert.equal(trimmedMean([]), null);
+  assert.equal(trimmedMean([10, 20]), 15);
+  const noisy = [10, 11, 10, 12, 100];
+  assert.equal(trimmedMean(noisy, 0.2), 11);
+  assert.deepEqual(noisy, [10, 11, 10, 12, 100]);
+  assert.equal(trimmedMean([1, 2, 3, 4, 5, 6, 7, 8, 9, 100], 0.2), 5.5);
+});
+
+test('mad computes median absolute deviation accurately and resists single spikes', () => {
+  assert.equal(mad([]), null);
+  assert.equal(mad([5]), 0);
+  assert.equal(mad([10, 10, 11, 12, 100]), 1);
+  assert.equal(mad([1, 2, 3, 4]), 1);
 });

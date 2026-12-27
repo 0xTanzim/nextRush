@@ -10,10 +10,12 @@
   },
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./prepare": {
+      "nextrush-source": "./src/packaging.ts",
       "types": "./dist/packaging.d.ts",
       "import": "./dist/packaging.js"
     }
@@ -28,7 +30,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
@@ -39,11 +41,13 @@
     "@nextrush/adapter-edge": "workspace:^",
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "@nextrush/class": "workspace:^",
+    "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

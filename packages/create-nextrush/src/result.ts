@@ -12,6 +12,18 @@ export interface ScaffoldErrorResult {
   readonly error: CliErrorPayload;
 }
 
+export interface ScaffoldStepOutcome {
+  readonly requested: boolean;
+  readonly ok: boolean;
+  readonly skipped?: boolean;
+  readonly error?: string;
+}
+
+export interface ScaffoldPostOutcome {
+  readonly git: ScaffoldStepOutcome;
+  readonly install: ScaffoldStepOutcome;
+}
+
 export interface ScaffoldSuccessResult {
   readonly schemaVersion: typeof RESULT_SCHEMA_VERSION;
   readonly ok: true;
@@ -30,6 +42,7 @@ export interface ScaffoldSuccessResult {
     readonly verificationUrl: string;
   };
   readonly files: readonly { readonly path: string; readonly action: 'create' | 'replace' }[];
+  readonly postScaffold?: ScaffoldPostOutcome;
 }
 
 export function createErrorResult(error: CliErrorPayload): ScaffoldErrorResult {

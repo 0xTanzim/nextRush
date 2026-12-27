@@ -18,6 +18,7 @@ export interface DeadlineRegistration {
 
 export interface DeadlineSchedulerOptions {
   now?: () => number;
+  onError?: (error: unknown) => void;
 }
 
 type TimerHandle = ReturnType<typeof setTimeout>;
@@ -36,6 +37,7 @@ function unrefTimer(h: TimerHandle): void {
 
 export class DeadlineScheduler {
   private readonly _nw: () => number;
+  private readonly _onError: ((error: unknown) => void) | undefined;
   private _bh: Int32Array | undefined = undefined;
   private _cap = INIT_CAP;
   private _w32: Int32Array | undefined = undefined;
@@ -50,12 +52,15 @@ export class DeadlineScheduler {
   private _ct = 0;
   private _tm: TimerHandle | undefined = undefined;
   private _au = 0;
+  private _minDueMs = Infinity;
+  private _retiring = false;
   private readonly _ot = (): void => {
     this._tick();
   };
 
   constructor(options: DeadlineSchedulerOptions = {}) {
     this._nw = options.now ?? defaultClock;
+    this._onError = options.onError;
   }
 
   private _ensureWheel(): void {
@@ -99,6 +104,12 @@ export class DeadlineScheduler {
     w32[bOff + W_NEXT] = this._freeHead;
     this._freeHead = slot;
     this._ac -= 1;
+    if (this._ac === 0) {
+      this._minDueMs = Infinity;
+      if (this._retiring) this.dispose();
+    } else if (this._d !== undefined && this._d[slot] === this._minDueMs) {
+      this._minDueMs = Number.NaN;
+    }
   }
 
   private _maybeArm(targetMs: number, delayMs: number, nowMs: number): void {
@@ -133,52 +144,94 @@ export class DeadlineScheduler {
     const start = span >= WHEEL_SIZE ? 0 : this._ct;
     fireQ.length = 0;
 
-    for (let k = 0; k < steps; k++) {
-      let s = bh[(start + k) & WHEEL_MASK]!;
-      while (s !== -1) {
-        const nx = w32[(s << 2) + W_NEXT]!;
-        if (dueMs[s]! <= nowMs) {
-          fireQ.push(cbs[s], args[s]);
-          this._releaseSlot(s);
+    if (!(this._minDueMs > nowMs)) {
+      for (let k = 0; k < steps; k++) {
+        let s = bh[(start + k) & WHEEL_MASK]!;
+        while (s !== -1) {
+          const nx = w32[(s << 2) + W_NEXT]!;
+          if (dueMs[s]! <= nowMs) {
+            fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
+          }
+          s = nx;
         }
-        s = nx;
       }
     }
     this._ct = targetTick;
 
     let firstErr: unknown;
     let hasErr = false;
+    let extraErrs: unknown[] | undefined;
     const qLen = fireQ.length;
     try {
       for (let i = 0; i < qLen; i += 2) {
+        const slot = fireQ[i] as number;
+        const handle = fireQ[i + 1] as number;
+        const cb = cbs[slot];
+        const arg = args[slot];
+        if (w32[(slot << 2) + W_HANDLE] !== handle || cb === undefined) continue;
         try {
-          (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
+          cb(arg);
         } catch (err) {
           if (!hasErr) {
             firstErr = err;
             hasErr = true;
+          } else {
+            (extraErrs ??= [firstErr]).push(err);
           }
+        } finally {
+          if (w32[(slot << 2) + W_HANDLE] === handle) this._releaseSlot(slot);
         }
       }
     } finally {
       fireQ.length = 0;
       if (this._ac > 0) {
         const endNow = nw();
+        const endTick = Math.floor((endNow - this._ep) / TICK_MS);
+        const scanTick = this._ct;
         let nextWake = endNow + IDLE_WINDOW_MS;
-        for (let off = 0; off <= 10; off++) {
-          let s = bh[(targetTick + off) & WHEEL_MASK]!;
-          while (s !== -1) {
-            const d = dueMs[s]!;
-            if (d < nextWake) nextWake = d;
-            s = w32[(s << 2) + W_NEXT]!;
+        const fullScan = Number.isNaN(this._minDueMs);
+        if (fullScan || !(this._minDueMs > nextWake)) {
+          let minDue = Infinity;
+          const spanLimit = Math.min(WHEEL_SIZE, Math.max(0, endTick - scanTick) + 11);
+          for (let off = 0, limit = fullScan ? WHEEL_SIZE : spanLimit; off < limit; off++) {
+            let s = bh[fullScan ? off : (scanTick + off) & WHEEL_MASK]!;
+            while (s !== -1) {
+              const d = dueMs[s]!;
+              if (d < minDue) minDue = d;
+              if (d < nextWake) nextWake = d;
+              s = w32[(s << 2) + W_NEXT]!;
+            }
           }
+          if (fullScan) this._minDueMs = minDue;
         }
         this._maybeArm(nextWake, nextWake - endNow, endNow);
       } else {
         this._au = 0;
       }
     }
-    if (hasErr) throw firstErr;
+    if (hasErr) {
+      const onError = this._onError;
+      const count = extraErrs !== undefined ? extraErrs.length : 1;
+      for (let i = 0; i < count; i++) {
+        const err = extraErrs !== undefined ? extraErrs[i] : firstErr;
+        if (onError !== undefined) {
+          try {
+            onError(err);
+          } catch (sinkErr) {
+            console.error('[nextrush] DeadlineScheduler onError handler threw:', sinkErr);
+          }
+        } else {
+          console.error('[nextrush] DeadlineScheduler callback threw:', err);
+        }
+      }
+    }
+  }
+
+  tryRegisterArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
+    if (this._freeHead === -1 && this._ns >= this._cap && this._cap >= MAX_SLOTS) {
+      return -1;
+    }
+    return this.registerArg(delayMs, onDeadline, arg);
   }
 
   registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
@@ -216,6 +269,7 @@ export class DeadlineScheduler {
     w32After[bOff + W_PREV] = -1;
     w32After[bOff + W_NEXT] = prevHead;
     this._d![slot] = due;
+    if (due < this._minDueMs) this._minDueMs = due;
     this._c[slot] = onDeadline as DeadlineCallback;
     this._a[slot] = arg;
     this._ac += 1;
@@ -234,6 +288,32 @@ export class DeadlineScheduler {
     this._releaseSlot(slot);
   }
 
+  retire(): boolean {
+    if (this._ac === 0) {
+      this.dispose();
+      return true;
+    }
+    this._retiring = true;
+    return false;
+  }
+
+  dispose(): void {
+    this._retiring = false;
+    if (this._tm !== undefined) {
+      clearTimeout(this._tm);
+      this._tm = undefined;
+    }
+    this._au = 0;
+    this._ac = 0;
+    this._minDueMs = Infinity;
+    if (this._bh !== undefined) this._bh.fill(-1);
+    if (this._w32 !== undefined) this._w32.fill(0);
+    this._c.length = 0;
+    this._a.length = 0;
+    this._ns = 0;
+    this._freeHead = -1;
+  }
+
   registerId(delayMs: number, onDeadline: () => void): number {
     return this.registerArg(delayMs, onDeadline, undefined);
   }
@@ -250,4 +330,28 @@ export class DeadlineScheduler {
       },
     };
   }
+}
+
+export const DEADLINE_CAPACITY_EXCEEDED_MESSAGE =
+  'Deadline scheduler capacity exceeded; returning 503.';
+
+export function deferMicrotasks(
+  turns: number,
+  isDone: () => boolean,
+  run: () => void
+): void {
+  if (turns <= 0) {
+    if (!isDone()) run();
+    return;
+  }
+  let remaining = turns;
+  const step = (): void => {
+    if (isDone()) return;
+    if (--remaining > 0) {
+      queueMicrotask(step);
+      return;
+    }
+    run();
+  };
+  queueMicrotask(step);
 }

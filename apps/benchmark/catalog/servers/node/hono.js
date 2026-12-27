@@ -1,9 +1,10 @@
 import { createAdaptorServer } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { fileURLToPath } from 'node:url';
 
-import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../constants.js';
+import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST, MAX_BODY_BYTES } from '../../constants.js';
 
 import {
   ERROR_BODY,
@@ -41,7 +42,11 @@ app.get('/headers', (c) => jsonRes(c, headersResponse(c.req.header('x-request-id
 
 app.get('/search', (c) => jsonRes(c, searchResponse(c.req.query('q'), c.req.query('limit'))));
 
-app.post('/users', async (c) => jsonRes(c, postUserResponse(await c.req.json())));
+const usersBodyLimit = bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  onError: (c) => jsonRes(c, { error: 'Payload Too Large' }, 413),
+});
+app.post('/users', usersBodyLimit, async (c) => jsonRes(c, postUserResponse(await c.req.json())));
 
 for (const header of REALISTIC_MW_HEADERS) {
   app.use('/api/v1/tenants/:tenantId/orders/:orderId', (c, next) => {

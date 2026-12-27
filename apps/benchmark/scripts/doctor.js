@@ -13,7 +13,7 @@ const HELP = `Usage: node scripts/doctor.js [--json] [--publish]
 Read-only check of this host and the harness setup. It changes nothing and never runs sudo;
 where a setting needs changing it prints the command for you to run.
 
-  --json      stdout carries exactly one JSON document (schema nextrush-benchmark-doctor/v1)
+  --json      stdout carries exactly one JSON document (schema nextrush-benchmark-doctor/v2)
   --publish   exit non-zero unless the host could back a publishable run (3 environment, 4 missing tool)
   --help      print this help
 

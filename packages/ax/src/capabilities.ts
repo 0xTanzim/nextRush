@@ -1,4 +1,5 @@
-import type { CapabilityContract, Runtime } from '@nextrush/types';
+import type { Runtime } from '@nextrush/types';
+import type { CapabilityContract } from './types';
 
 const ALL_RUNTIMES: readonly Runtime[] = Object.freeze(['node', 'bun', 'deno', 'edge']);
 

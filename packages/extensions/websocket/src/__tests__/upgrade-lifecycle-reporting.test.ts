@@ -115,7 +115,7 @@ describe('upgrade failure reporting carries identifiable context', () => {
   });
 
   it('keeps live-connection failures attached to the connection that produced them', async () => {
-    const received: Array<{ connection: WSConnection | undefined; error: Error }> = [];
+    const received: { connection: WSConnection | undefined; error: Error }[] = [];
     const server = track(
       new WebSocketServer({
         heartbeatInterval: 0,
@@ -150,7 +150,7 @@ describe('upgrade failure reporting carries identifiable context', () => {
 
 describe('upgrade slot ownership during the handshake window', () => {
   it('reports a raw socket error during the handshake and releases the reserved slot exactly once', async () => {
-    const pendingVerify = deferred<boolean>();
+    const pendingVerify = deferred();
     const onError = vi.fn();
     const server = track(
       new WebSocketServer({
@@ -184,7 +184,7 @@ describe('upgrade slot ownership during the handshake window', () => {
   });
 
   it('keeps the reserved slot until a client that disconnects mid-verification settles', async () => {
-    const pendingVerify = deferred<boolean>();
+    const pendingVerify = deferred();
     const verifyClient = vi.fn(() => pendingVerify.promise);
     const server = track(
       new WebSocketServer({

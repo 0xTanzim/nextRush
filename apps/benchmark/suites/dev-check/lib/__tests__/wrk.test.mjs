@@ -38,7 +38,7 @@ test('the POST script sets the method, body, and content type wrk needs', () => 
   const script = wrkPostScript();
   assert.match(script, /wrk\.method = "POST"/);
   assert.match(script, /wrk\.headers\["Content-Type"\] = "application\/json"/);
-  const bodyLiteral = /wrk\.body = (".*")\n/.exec(script);
+  const bodyLiteral = /wrk\.body\s+=\s+(".*")\n/.exec(script);
   assert.ok(bodyLiteral, 'script has no wrk.body assignment');
   assert.equal(JSON.parse(bodyLiteral[1]), WIRE_POST_BODY);
 });

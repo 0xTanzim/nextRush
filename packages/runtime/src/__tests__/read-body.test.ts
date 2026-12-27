@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier, DeferredBodyReader } from '@nextrush/types';
 import { WebContextBase } from '../web-context-base';
 import type { WebStreamRunners } from '../web-context-base';
 
@@ -73,8 +74,8 @@ describe('WebContextBase.readBody — no reader installed (eager parsing)', () =
 describe('WebContextBase.readBody — reader installed (lazy parsing)', () => {
   it('delegates to the installed reader and resolves its value', async () => {
     const ctx = makeContext({ method: 'POST' });
-    const read = vi.fn(async () => ({ parsed: 'lazily' }));
-    installReader(ctx, { read });
+    const read = vi.fn(async <T>(): Promise<T> => ({ parsed: 'lazily' }) as T);
+    installReader(ctx, { read: read as <T = unknown>() => Promise<T> });
 
     await expect(ctx.readBody<{ parsed: string }>()).resolves.toEqual({ parsed: 'lazily' });
     expect(read).toHaveBeenCalledTimes(1);

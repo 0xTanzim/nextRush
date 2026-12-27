@@ -9,13 +9,16 @@
   "exports": {
     ".": {
       "workerd": {
+        "nextrush-source": "./src/edge.ts",
         "types": "./dist/edge.d.ts",
         "import": "./dist/edge.js"
       },
       "edge-light": {
+        "nextrush-source": "./src/edge.ts",
         "types": "./dist/edge.d.ts",
         "import": "./dist/edge.js"
       },
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -30,11 +33,12 @@
     "dev": "tsdown --watch",
     "typecheck": "bun check --no-script",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

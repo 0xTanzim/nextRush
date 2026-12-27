@@ -507,7 +507,7 @@ runs but has no automated regression guard yet.
 | Generate      | Yes - Stable      | `generators/*.test.ts` - all 5 generator types                             |
 
 Bun/Deno `build` and `dev` regression tests run in CI on their real binaries via the
-`dev-tooling-cross-runtime` job in `runtime-conformance.yml` (pinned Deno 2.6.3 / Bun 1.3.14).
+CI in `.github/workflows/ci.yml` (pinned Bun 1.5.0 / Deno 2.9.9).
 
 ### All Runtimes Support Decorator Metadata
 

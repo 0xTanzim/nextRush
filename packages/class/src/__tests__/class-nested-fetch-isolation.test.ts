@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { CONTAINER, Service, type Container } from '@nextrush/di';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { Controller, Get, Module, registerModule } from '../index.js';
 
 describe('@nextrush/class — nested app.fetch resolution isolation', () => {
   it('allows a transient controller constructor to start an independent nested app.fetch when CONTAINER is enabled elsewhere', async () => {
-    let app!: ReturnType<typeof createApp>;
+    const app = createApp({ router: createRouter() });
     let nestedStarted = false;
     let nestedResponse: Promise<Response> | undefined;
 
@@ -23,7 +23,7 @@ describe('@nextrush/class — nested app.fetch resolution isolation', () => {
       constructor(readonly ctr: Container) {
         if (!nestedStarted) {
           nestedStarted = true;
-          nestedResponse = app.fetch(new Request('http://localhost/nested-fetch/inner'));
+          nestedResponse = Promise.resolve(app.fetch(new Request('http://localhost/nested-fetch/inner')));
         }
       }
 
@@ -42,8 +42,7 @@ describe('@nextrush/class — nested app.fetch resolution isolation', () => {
     @Module({ controllers: [NestedFetchController], providers: [UnrelatedContainerConsumer] })
     class AppModule {}
 
-    app = createApp({ router: createRouter() });
-    await registerModule(app, AppModule);
+    registerModule(app, AppModule);
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/nested-fetch/outer'));
     expect(res.status).toBe(200);

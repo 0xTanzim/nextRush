@@ -27,12 +27,16 @@ export class BodyParserError extends Error {
   }
 
   toJSON(): {
+    schema: 'nextrush.error.v1';
+    error: BodyParserErrorCode;
     name: string;
     message: string;
     status: number;
     code: BodyParserErrorCode;
   } {
     return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
       name: this.name,
       message: this.message,
       status: this.status,

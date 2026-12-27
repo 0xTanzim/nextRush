@@ -34,7 +34,7 @@ function createMockContext(headers: Record<string, string> = {}): TestContext {
     responseHeaders[name] = value;
   };
   mockRes.removeHeader = (name: string) => {
-    delete responseHeaders[name];
+    Reflect.deleteProperty(responseHeaders, name);
   };
   mockRes.end = (data?: unknown) => {
     passThrough.end(data);
@@ -159,12 +159,12 @@ describe('serveStatic() end-to-end with the metadata cache', () => {
     const next = vi.fn();
 
     const ctx1 = createMockContext();
-    ctx1.path = '/a.txt';
+    (ctx1 as { path: string }).path = '/a.txt';
     await middleware(ctx1, next);
     const headers1 = { ...ctx1._test.responseHeaders };
 
     const ctx2 = createMockContext();
-    ctx2.path = '/a.txt';
+    (ctx2 as { path: string }).path = '/a.txt';
     await middleware(ctx2, next);
     const headers2 = { ...ctx2._test.responseHeaders };
 
@@ -179,12 +179,12 @@ describe('serveStatic() end-to-end with the metadata cache', () => {
     const next = vi.fn();
 
     const warm = createMockContext();
-    warm.path = '/a.txt';
+    (warm as { path: string }).path = '/a.txt';
     await middleware(warm, next);
     const etag = warm._test.responseHeaders['ETag'] as string;
 
     const conditional = createMockContext({ 'if-none-match': etag });
-    conditional.path = '/a.txt';
+    (conditional as { path: string }).path = '/a.txt';
     await middleware(conditional, next);
     expect(conditional.status).toBe(304);
   });
@@ -197,7 +197,7 @@ describe('serveStatic() end-to-end with the metadata cache', () => {
     const next = vi.fn();
 
     const before = createMockContext();
-    before.path = '/editable.txt';
+    (before as { path: string }).path = '/editable.txt';
     await middleware(before, next);
     const etagBefore = before._test.responseHeaders['ETag'];
 
@@ -209,7 +209,7 @@ describe('serveStatic() end-to-end with the metadata cache', () => {
     }
 
     const after = createMockContext();
-    after.path = '/editable.txt';
+    (after as { path: string }).path = '/editable.txt';
     await middleware(after, next);
     const etagAfter = after._test.responseHeaders['ETag'];
 

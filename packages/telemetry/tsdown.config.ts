@@ -7,7 +7,6 @@ export default defineConfig({
     index: 'src/index.ts',
     'cls/index': 'src/cls/index.ts',
     'diagnostics/index': 'src/diagnostics/index.ts',
-    'worker/index': 'src/worker/index.ts',
   },
   format: ['esm'],
   dts: true,

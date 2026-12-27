@@ -1,19 +1,18 @@
 import type {
   Middleware,
-  ReplayabilityLevel,
-  ReproStub,
   RouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { OTEL_SINK_FACTORY_KEY } from '@nextrush/otel';
 import {
+  OBSERVE_ATTACH_CAPABILITIES_KEY,
   OBSERVE_HANDLE_KEY,
   OBSERVE_RUN_SYNC_SPAN_KEY,
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
   OBSERVE_TRACER_CLASS_KEY,
-  OTEL_SINK_FACTORY_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
 
 import {
   computeErrorFingerprint,
@@ -55,8 +54,20 @@ import {
   type TraceTimelineFrame,
 } from '@nextrush/telemetry';
 
+import { getActiveObserveHandle, runWithObserveHandle } from './observe-als';
 import { isEphemeralIsolate, validateObserveConfig } from './observe-lifecycle';
 import { attachObserveEndpoints } from './observe-endpoints';
+import { readEnv } from './otel-env';
+import {
+  buildAgentReport,
+  buildDoctorReport,
+  type AgentReport,
+  type AgentReportErrorGroup,
+  type AgentReportOptions,
+  type AgentReportRouteSummary,
+  type DoctorCheck,
+  type DoctorReport,
+} from './observe-report';
 import { wrapObjectMethods } from './observe-wrap-object';
 
 export type SpanAttributeKey =
@@ -85,7 +96,7 @@ export type TraceServicesConfig =
     };
 
 export interface ProfilerLike {
-  handler?: (opts?: EndpointAuthOptions) => RouteHandler;
+  handler?: (opts?: EndpointAuthOptions & { readonly allowInProduction?: boolean }) => RouteHandler;
   shutdown?: () => Promise<void> | void;
 }
 
@@ -108,6 +119,7 @@ export interface ObserveOptions {
   readonly tracesUrl?: string;
   readonly metricsUrl?: string;
   readonly logsUrl?: string;
+  readonly allowPrivateTargets?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
   readonly protocol?: 'auto' | 'http/protobuf' | 'http/json';
   readonly sample?: number;
@@ -130,118 +142,21 @@ export interface ObserveOptions {
   readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly onError?: (error: unknown) => void;
   readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
+  readonly defaultHandle?: boolean;
   readonly advanced?: Partial<TelemetryOptions>;
 }
 
-export interface ParsedOtelEnv {
-  readonly serviceName?: string;
-  readonly endpoint?: string;
-  readonly tracesUrl?: string;
-  readonly metricsUrl?: string;
-  readonly logsUrl?: string;
-  readonly headers?: Record<string, string>;
-  readonly protocol?: 'http/protobuf' | 'http/json';
-  readonly compression?: 'gzip' | 'none';
-  readonly timeoutMs?: number;
-  readonly propagators?: readonly string[];
-  readonly bspScheduleDelayMs?: number;
-  readonly bspMaxExportBatchSize?: number;
-  readonly bspMaxQueueSize?: number;
-  readonly metricExportIntervalMs?: number;
-  readonly semconvStabilityOptIn?: string;
-  readonly resourceAttributes?: Record<string, string>;
-  readonly sampleRatio?: number;
-  readonly disabled?: boolean;
-  readonly denoNativeOtel?: boolean;
-}
-
-export interface DoctorCheck {
-  readonly id: string;
-  readonly code: string;
-  readonly severity: 'error' | 'warning' | 'info';
-  readonly target: string;
-  readonly message: string;
-  readonly fix: string;
-  readonly retryable: boolean;
-}
-
-export interface DoctorReport {
-  readonly schema: 'nextrush.doctor.v1';
-  readonly status: 'healthy' | 'degraded' | 'unhealthy';
-  readonly service: string;
-  readonly environment: string;
-  readonly runtime: 'ephemeral' | 'long-lived';
-  readonly checks: readonly DoctorCheck[];
-}
-
-export interface AgentReportOptions {
-  readonly limit?: number;
-  readonly maxBytes?: number;
-  readonly topRoutes?: number;
-  readonly includeSpans?: boolean;
-}
-
-export interface AgentReportRouteSummary {
-  readonly routePattern: string;
-  readonly statusClass: string;
-  readonly count: number;
-  readonly p50Ms: number;
-  readonly p95Ms: number;
-  readonly p99Ms: number;
-  readonly p999Ms: number;
-  readonly maxMs: number;
-}
-
-export interface AgentReportErrorGroup {
-  readonly fingerprint: string;
-  readonly count: number;
-  readonly route: string;
-  readonly rootCauseChain: readonly string[];
-  readonly sampleTraceId: string;
-  readonly code?: string;
-  readonly fix?: string;
-  readonly docs?: string;
-  readonly retryable?: boolean;
-  readonly repro?: string;
-  readonly reproStub?: ReproStub;
-}
-
-export interface AgentReport {
-  readonly schema: 'nextrush.agent-report.v2';
-  readonly service: TelemetrySnapshot['service'];
-  readonly capturedAt: string;
-  readonly summary: {
-    readonly inFlight: number;
-    readonly activeRoutes: number;
-    readonly droppedSpans: number;
-    readonly droppedLogs: number;
-    readonly sinkErrors: number;
-    readonly errorStormThrottled: number;
-    readonly cardinalityOverflows: number;
-  };
-  readonly topRoutes: readonly AgentReportRouteSummary[];
-  readonly routes: TelemetrySnapshot['routes'];
-  readonly errors: readonly AgentReportErrorGroup[];
-  readonly causalBreakdown: {
-    readonly selfMs: number;
-    readonly dbMs: number;
-    readonly httpMs: number;
-    readonly middlewareMs: number;
-  };
-  readonly genAi: {
-    readonly ttftP50Ms: number;
-    readonly ttftP99Ms: number;
-    readonly streamAbortCount: number;
-    readonly totalStreamTokens: number;
-  };
-  readonly subsystemHealth: {
-    readonly clsAvailable: boolean;
-    readonly otelCircuitState: string;
-    readonly lastOtelInitError?: string;
-  };
-  readonly recentTraces: readonly TraceTimelineFrame[];
-  readonly hints: readonly string[];
-}
+import { parseOtelEnv, type ParsedOtelEnv } from './otel-env';
+export {
+  parseOtelEnv,
+  type AgentReport,
+  type AgentReportErrorGroup,
+  type AgentReportOptions,
+  type AgentReportRouteSummary,
+  type DoctorCheck,
+  type DoctorReport,
+  type ParsedOtelEnv,
+};
 
 export const DEFAULT_IGNORE_ROUTES: readonly IgnoreRule[] = Object.freeze([
   '/_nextrush/*',
@@ -251,143 +166,6 @@ export const DEFAULT_IGNORE_ROUTES: readonly IgnoreRule[] = Object.freeze([
   '/readyz',
   '/favicon.ico',
 ]);
-
-function readEnv(key: string): string | undefined {
-  const g = globalThis as unknown as {
-    process?: { env?: Record<string, string | undefined> };
-    Deno?: { env?: { get?: (k: string) => string | undefined } };
-  };
-  if (g.process?.env !== undefined) {
-    return g.process.env[key];
-  }
-  try {
-    return g.Deno?.env?.get?.(key);
-  } catch {
-    return undefined;
-  }
-}
-
-function parseKeyValuePairs(
-  raw: string | undefined,
-  decodeValues: boolean,
-  strictDecode = false,
-): Record<string, string> | undefined {
-  if (!raw || raw.trim().length === 0) return undefined;
-  const out = Object.create(null) as Record<string, string>;
-  let count = 0;
-  for (const part of raw.split(',')) {
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const k = part.slice(0, eq).trim();
-    const rawVal = part.slice(eq + 1).trim();
-    if (!k) continue;
-    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-    let v = rawVal;
-    if (decodeValues) {
-      try {
-        v = decodeURIComponent(rawVal);
-      } catch (err: unknown) {
-        if (strictDecode) {
-          throw new TelemetryConfigError(
-            'TELEMETRY_INVALID_CONFIG',
-            `Invalid percent-encoding in OTLP header/attribute value for key "${k}".`,
-            'Ensure values in OTEL_EXPORTER_OTLP_HEADERS / OTEL_RESOURCE_ATTRIBUTES are valid URI-encoded strings.',
-            { cause: err },
-          );
-        }
-        v = rawVal;
-      }
-    }
-    Object.defineProperty(out, k, {
-      value: v,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-    count += 1;
-  }
-  return count > 0 ? out : undefined;
-}
-
-function nonEmpty(val: string | undefined): string | undefined {
-  return val !== undefined && val.length > 0 ? val : undefined;
-}
-
-function parsePositiveIntEnv(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.trim().length === 0) return undefined;
-  const n = Number.parseInt(raw.trim(), 10);
-  return Number.isFinite(n) && n >= 0 ? n : undefined;
-}
-
-export function parseOtelEnv(envReader: (key: string) => string | undefined = readEnv): ParsedOtelEnv {
-  const serviceName = nonEmpty(envReader('OTEL_SERVICE_NAME'));
-  const endpoint = nonEmpty(envReader('OTEL_EXPORTER_OTLP_ENDPOINT'));
-  const tracesUrl = nonEmpty(envReader('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT'));
-  const metricsUrl = nonEmpty(envReader('OTEL_EXPORTER_OTLP_METRICS_ENDPOINT'));
-  const logsUrl = nonEmpty(envReader('OTEL_EXPORTER_OTLP_LOGS_ENDPOINT'));
-  const headers = parseKeyValuePairs(envReader('OTEL_EXPORTER_OTLP_HEADERS'), true, true);
-  const resourceAttributes = parseKeyValuePairs(envReader('OTEL_RESOURCE_ATTRIBUTES'), true, true);
-  const rawProto = envReader('OTEL_EXPORTER_OTLP_PROTOCOL')?.trim().toLowerCase();
-  const protocol: 'http/protobuf' | 'http/json' | undefined =
-    rawProto === 'http/json' ? 'http/json' : rawProto === 'http/protobuf' ? 'http/protobuf' : undefined;
-  const rawComp = envReader('OTEL_EXPORTER_OTLP_COMPRESSION')?.trim().toLowerCase();
-  const compression: 'gzip' | 'none' | undefined =
-    rawComp === 'gzip' ? 'gzip' : rawComp === 'none' ? 'none' : undefined;
-  const timeoutMs = parsePositiveIntEnv(envReader('OTEL_EXPORTER_OTLP_TIMEOUT'));
-  const rawProps = nonEmpty(envReader('OTEL_PROPAGATORS'));
-  const propagators =
-    rawProps !== undefined
-      ? rawProps
-          .split(',')
-          .map((p) => p.trim().toLowerCase())
-          .filter((p) => p.length > 0)
-      : undefined;
-  const bspScheduleDelayMs = parsePositiveIntEnv(envReader('OTEL_BSP_SCHEDULE_DELAY'));
-  const bspMaxExportBatchSize = parsePositiveIntEnv(envReader('OTEL_BSP_MAX_EXPORT_BATCH_SIZE'));
-  const bspMaxQueueSize = parsePositiveIntEnv(envReader('OTEL_BSP_MAX_QUEUE_SIZE'));
-  const metricExportIntervalMs = parsePositiveIntEnv(envReader('OTEL_METRIC_EXPORT_INTERVAL'));
-  const semconvStabilityOptIn = nonEmpty(envReader('OTEL_SEMCONV_STABILITY_OPT_IN'));
-
-  const samplerName = envReader('OTEL_TRACES_SAMPLER')?.trim().toLowerCase();
-  const samplerArg = envReader('OTEL_TRACES_SAMPLER_ARG')?.trim();
-  let sampleRatio: number | undefined;
-  if (samplerName === 'always_on' || samplerName === 'parentbased_always_on') {
-    sampleRatio = 1;
-  } else if (samplerName === 'always_off' || samplerName === 'parentbased_always_off') {
-    sampleRatio = 0;
-  } else if (
-    (samplerName === 'traceidratio' || samplerName === 'parentbased_traceidratio') &&
-    samplerArg !== undefined
-  ) {
-    const parsed = Number.parseFloat(samplerArg);
-    if (Number.isFinite(parsed)) sampleRatio = parsed;
-  }
-
-  const disabled = envReader('OTEL_SDK_DISABLED')?.trim().toLowerCase() === 'true';
-  const denoNativeOtel = envReader('OTEL_DENO')?.trim().toLowerCase() === 'true';
-
-  return {
-    ...(serviceName !== undefined ? { serviceName } : {}),
-    ...(endpoint !== undefined ? { endpoint } : {}),
-    ...(tracesUrl !== undefined ? { tracesUrl } : {}),
-    ...(metricsUrl !== undefined ? { metricsUrl } : {}),
-    ...(logsUrl !== undefined ? { logsUrl } : {}),
-    ...(headers !== undefined ? { headers } : {}),
-    ...(protocol !== undefined ? { protocol } : {}),
-    ...(compression !== undefined ? { compression } : {}),
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(propagators !== undefined && propagators.length > 0 ? { propagators } : {}),
-    ...(bspScheduleDelayMs !== undefined ? { bspScheduleDelayMs } : {}),
-    ...(bspMaxExportBatchSize !== undefined ? { bspMaxExportBatchSize } : {}),
-    ...(bspMaxQueueSize !== undefined ? { bspMaxQueueSize } : {}),
-    ...(metricExportIntervalMs !== undefined ? { metricExportIntervalMs } : {}),
-    ...(semconvStabilityOptIn !== undefined ? { semconvStabilityOptIn } : {}),
-    ...(resourceAttributes !== undefined ? { resourceAttributes } : {}),
-    ...(sampleRatio !== undefined ? { sampleRatio } : {}),
-    ...(disabled ? { disabled } : {}),
-    ...(denoNativeOtel ? { denoNativeOtel } : {}),
-  };
-}
 
 function generateInstanceId(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
@@ -541,6 +319,13 @@ const SEVERITY_NUMBERS: Readonly<Record<CorrelatedLogRecord['severityText'], num
 };
 
 let defaultObserveHandle: ObserveHandle | undefined;
+const liveObserveHandles: ObserveHandle[] = [];
+
+interface CapabilityRegistryLike {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  get<T>(key: symbol | string): T | undefined;
+  delete(key: symbol | string): boolean;
+}
 
 export function getDefaultObserveHandle(): ObserveHandle | undefined {
   return defaultObserveHandle;
@@ -771,6 +556,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
           tracesUrl: opts.tracesUrl ?? env.tracesUrl,
           metricsUrl: opts.metricsUrl ?? env.metricsUrl,
           logsUrl: opts.logsUrl ?? env.logsUrl,
+          allowPrivateTargets: opts.allowPrivateTargets === true,
           headers: Object.keys(mergedHeaders).length > 0 ? mergedHeaders : undefined,
           protocol: opts.protocol ?? env.protocol ?? 'auto',
           compression: env.compression,
@@ -860,7 +646,15 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     fetch: tracedFetchFn,
 
     middleware(): Middleware {
-      return tel.middleware();
+      const base = tel.middleware();
+      const wrapped = ((ctx: Parameters<Middleware>[0], next: Parameters<Middleware>[1]) =>
+        runWithObserveHandle(handle, () => base(ctx, next))) as Middleware;
+      Object.defineProperty(wrapped, 'telemetryObserver', {
+        value: tel.observer,
+        enumerable: false,
+        configurable: true,
+      });
+      return wrapped;
     },
 
     snapshot(): TelemetrySnapshot {
@@ -888,84 +682,13 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
 
     doctor(): DoctorReport {
-      const snap = handle.snapshot();
-      const checks: DoctorCheck[] = [];
-      if (!internal.isClsAvailable()) {
-        checks.push({
-          id: 'NR_TEL_CLS_UNAVAILABLE',
-          code: 'CLS_UNAVAILABLE',
-          severity: 'warning',
-          target: '@nextrush/cls',
-          message: 'Ambient async context propagation (AsyncLocalStorage) is not active in this runtime.',
-          fix: 'Pass explicit `ctx` to observe.trace(..., { ctx }) or enable nodejs_compat on Workers.',
-          retryable: false,
-        });
-      }
-      if (lastOtelInitError !== undefined) {
-        checks.push({
-          id: 'NR_TEL_OTEL_INIT_FAILED',
-          code: 'OTEL_INIT_FAILED',
-          severity: 'error',
-          target: '@nextrush/otel',
-          message: `OTLP exporter initialization failed: ${lastOtelInitError}`,
-          fix: 'Install `@nextrush/otel` (`pnpm add @nextrush/otel`) and verify OTLP endpoint configuration.',
-          retryable: true,
-        });
-      }
-      if (snap.selfTelemetry.otelStats?.circuitState === 'open') {
-        checks.push({
-          id: 'NR_TEL_OTEL_CIRCUIT_OPEN',
-          code: 'OTEL_CIRCUIT_OPEN',
-          severity: 'error',
-          target: 'otel-sink',
-          message: `OTLP exporter circuit breaker is open (${snap.selfTelemetry.otelStats.lastError ?? 'collector unreachable'}).`,
-          fix: 'Verify collector availability and network connectivity; circuit will half-open automatically.',
-          retryable: true,
-        });
-      }
-      if (snap.selfTelemetry.droppedSpans > 0 || (snap.selfTelemetry.droppedLogs ?? 0) > 0) {
-        checks.push({
-          id: 'NR_TEL_DROPPED_TELEMETRY',
-          code: 'DROPPED_TELEMETRY',
-          severity: 'warning',
-          target: 'telemetry-sinks',
-          message: `Dropped ${String(snap.selfTelemetry.droppedSpans)} spans and ${String(snap.selfTelemetry.droppedLogs ?? 0)} logs.`,
-          fix: 'Increase maxSpansPerTrace or inspect failing sinks.',
-          retryable: false,
-        });
-      }
-      if (snap.selfTelemetry.cardinalityOverflows > 0) {
-        checks.push({
-          id: 'NR_TEL_CARDINALITY_OVERFLOW',
-          code: 'CARDINALITY_OVERFLOW',
-          severity: 'warning',
-          target: 'cardinality-guard',
-          message: `Cardinality series cap (${String(snap.selfTelemetry.maxSeries)}) reached.`,
-          fix: 'Avoid unbounded IDs in custom metric labels.',
-          retryable: false,
-        });
-      }
-      if (snap.service.clockClamped) {
-        checks.push({
-          id: 'NR_TEL_CLOCK_CLAMPED',
-          code: 'CLOCK_CLAMPED',
-          severity: 'info',
-          target: 'performance.now',
-          message: 'High-resolution monotonic clock appears clamped or coarse.',
-          fix: 'Sub-millisecond durations may quantize to 0ms in this isolate.',
-          retryable: false,
-        });
-      }
-      const hasErrors = checks.some((c) => c.severity === 'error');
-      const hasWarnings = checks.some((c) => c.severity === 'warning');
-      return {
-        schema: 'nextrush.doctor.v1',
-        status: hasErrors ? 'unhealthy' : hasWarnings ? 'degraded' : 'healthy',
-        service: serviceName,
+      return buildDoctorReport({
+        snap: handle.snapshot(),
+        clsAvailable: internal.isClsAvailable(),
+        lastOtelInitError,
+        serviceName,
         environment,
-        runtime: isEphemeralIsolate() ? 'ephemeral' : 'long-lived',
-        checks,
-      };
+      });
     },
 
     trace<T>(
@@ -974,9 +697,13 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       attrsOrOpts?: SpanAttributes | SpanOptions,
     ): T {
       if (!isSampledTraceActive() && !isSpanOptionsObj(attrsOrOpts)) {
-        return fn(NOOP_SPAN);
+        return getActiveObserveHandle() === handle
+          ? fn(NOOP_SPAN)
+          : runWithObserveHandle(handle, () => fn(NOOP_SPAN));
       }
-      return internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts));
+      return getActiveObserveHandle() === handle
+        ? internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts))
+        : runWithObserveHandle(handle, () => internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts)));
     },
 
     wrap: wrapTarget,
@@ -1057,9 +784,11 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       };
 
       try {
-        const res = runInAmbientSpanContext(
-          { traceId: bgTraceId, spanId: bgSpanId, sampled: true, activeSpanIds: [], observeHandle: handle },
-          () => internal.withSpanSync(name, fn, { kind: 'INTERNAL', links }),
+        const res = runWithObserveHandle(handle, () =>
+          runInAmbientSpanContext(
+            { traceId: bgTraceId, spanId: bgSpanId, sampled: true, activeSpanIds: [], observeHandle: handle },
+            () => internal.withSpanSync(name, fn, { kind: 'INTERNAL', links }),
+          ),
         );
         if (isThenable(res)) {
           return Promise.resolve(res).finally(done) as unknown as T;
@@ -1077,203 +806,14 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
 
     toAgentReport(limitOrOptions: number | AgentReportOptions = 20): AgentReport {
-      const reportOpts: AgentReportOptions =
-        typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions;
-      const traceLimit = Math.max(0, Math.min(200, reportOpts.limit ?? 20));
-      const maxBytes = Math.max(512, reportOpts.maxBytes ?? 16_384);
-      const topRouteCount = Math.max(1, Math.min(100, reportOpts.topRoutes ?? 10));
-      const includeSpans = reportOpts.includeSpans !== false;
-
-      const snap = handle.snapshot();
-      const recentTraces = includeSpans ? internal.getRecentTraces(traceLimit) : [];
-      const hints: string[] = [];
-      if (snap.selfTelemetry.droppedSpans > 0) {
-        hints.push(`Dropped ${String(snap.selfTelemetry.droppedSpans)} spans; check maxSpansPerTrace or sink throughput.`);
-      }
-      if (snap.selfTelemetry.cardinalityOverflows > 0) {
-        hints.push(`Cardinality cap reached (${String(snap.selfTelemetry.maxSeries)}); avoid user/order IDs in metric labels.`);
-      }
-
-      const bounds = snap.bucketBoundsMs;
-      const estimateQuantile = (buckets: readonly number[], count: number, maxMs: number, q: number): number => {
-        if (count <= 0) return 0;
-        const target = count * q;
-        let cum = 0;
-        for (let i = 0; i < buckets.length; i++) {
-          cum += buckets[i] ?? 0;
-          if (cum >= target) {
-            return i < bounds.length ? (bounds[i] ?? maxMs) : maxMs;
-          }
-        }
-        return maxMs;
-      };
-
-      const topRoutes: AgentReportRouteSummary[] = [...snap.routes]
-        .sort((a, b) => b.count - a.count || b.maxMs - a.maxMs)
-        .slice(0, topRouteCount)
-        .map((r) => ({
-          routePattern: r.routePattern,
-          statusClass: r.statusClass,
-          count: r.count,
-          p50Ms: estimateQuantile(r.buckets, r.count, r.maxMs, 0.5),
-          p95Ms: estimateQuantile(r.buckets, r.count, r.maxMs, 0.95),
-          p99Ms: estimateQuantile(r.buckets, r.count, r.maxMs, 0.99),
-          p999Ms: estimateQuantile(r.buckets, r.count, r.maxMs, 0.999),
-          maxMs: r.maxMs,
-        }));
-
-      const errorGroupsMap = new Map<
-        string,
-        {
-          fingerprint: string;
-          count: number;
-          route: string;
-          rootCauseChain: string[];
-          sampleTraceId: string;
-          code?: string;
-          fix?: string;
-          docs?: string;
-          retryable?: boolean;
-          repro?: string;
-          reproStub?: ReproStub;
-        }
-      >();
-      let selfMs = 0;
-      let dbMs = 0;
-      let httpMs = 0;
-      let middlewareMs = 0;
-      const ttftValues: number[] = [];
-      let streamAbortCount = 0;
-      let totalStreamTokens = 0;
-
-      for (const t of recentTraces) {
-        let traceNPlusOne = false;
-        for (const s of t.spans) {
-          const attrs = s.attributes;
-          if (attrs?.['nextrush.diag.n_plus_one'] === true && !traceNPlusOne) {
-            traceNPlusOne = true;
-            hints.push(`N+1 query pattern detected in trace ${t.traceId} (${t.rootSpanName ?? s.name}).`);
-          }
-          if (typeof attrs?.['nextrush.diag.self_time_ms'] === 'number') {
-            selfMs += attrs['nextrush.diag.self_time_ms'];
-          }
-          if (typeof attrs?.['nextrush.stream.ttft_ms'] === 'number') {
-            ttftValues.push(attrs['nextrush.stream.ttft_ms']);
-          }
-          if (typeof attrs?.['nextrush.stream.tokens'] === 'number') {
-            totalStreamTokens += attrs['nextrush.stream.tokens'];
-          }
-          if (s.statusCode === 499 && attrs?.['nextrush.stream.ttft_ms'] !== undefined) {
-            streamAbortCount += 1;
-          }
-          if (s.name.startsWith('middleware:')) {
-            middlewareMs += s.durationMs;
-          } else if (s.name.startsWith('db.') || attrs?.['db.system'] !== undefined) {
-            dbMs += s.durationMs;
-          } else if (s.kind === 'CLIENT') {
-            httpMs += s.durationMs;
-          }
-          if (s.error && attrs?.['nextrush.error.fingerprint'] !== undefined) {
-            const fp = String(attrs['nextrush.error.fingerprint']);
-            let grp = errorGroupsMap.get(fp);
-            if (!grp) {
-              const chain: string[] = [];
-              if (s.events) {
-                for (const ev of s.events) {
-                  if (ev.name === 'exception') {
-                    chain.push(`${String(ev.attributes?.['exception.type'] ?? 'Error')}: ${String(ev.attributes?.['exception.message'] ?? '')}`);
-                  }
-                }
-              }
-              const method = typeof attrs['http.request.method'] === 'string' ? attrs['http.request.method'].toUpperCase() : 'GET';
-              const route = typeof attrs['http.route'] === 'string' ? attrs['http.route'] : (t.rootSpanName ?? s.name);
-              const replayability: ReplayabilityLevel = 'metadata-only';
-              const code = typeof attrs['nextrush.error.code'] === 'string' ? attrs['nextrush.error.code'] : undefined;
-              const fix = typeof attrs['nextrush.error.fix'] === 'string' ? attrs['nextrush.error.fix'] : undefined;
-              const docs = typeof attrs['nextrush.error.docs'] === 'string' ? attrs['nextrush.error.docs'] : undefined;
-              const retryable = typeof attrs['nextrush.error.retryable'] === 'boolean' ? attrs['nextrush.error.retryable'] : undefined;
-              grp = {
-                fingerprint: fp,
-                count: 0,
-                route,
-                rootCauseChain: chain,
-                sampleTraceId: t.traceId,
-                ...(code !== undefined ? { code } : {}),
-                ...(fix !== undefined ? { fix } : {}),
-                ...(docs !== undefined ? { docs } : {}),
-                ...(retryable !== undefined ? { retryable } : {}),
-                repro: `${method} ${route}`,
-                reproStub: {
-                  method,
-                  path: route,
-                  headerKeys: [],
-                  queryKeys: [],
-                  replayability,
-                },
-              };
-              errorGroupsMap.set(fp, grp);
-            }
-            grp.count += 1;
-          }
-        }
-      }
-
-      ttftValues.sort((a, b) => a - b);
-      const ttftP50Ms = ttftValues.length > 0 ? (ttftValues[Math.floor(ttftValues.length * 0.5)] ?? 0) : 0;
-      const ttftP99Ms = ttftValues.length > 0 ? (ttftValues[Math.min(ttftValues.length - 1, Math.floor(ttftValues.length * 0.99))] ?? 0) : 0;
-
-      let report: AgentReport = {
-        schema: 'nextrush.agent-report.v2',
-        service: snap.service,
-        capturedAt: snap.capturedAt,
-        summary: {
-          inFlight: snap.inFlight,
-          activeRoutes: snap.selfTelemetry.activeRoutes,
-          droppedSpans: snap.selfTelemetry.droppedSpans,
-          droppedLogs: snap.selfTelemetry.droppedLogs ?? 0,
-          sinkErrors: snap.selfTelemetry.sinkErrors ?? 0,
-          errorStormThrottled: snap.selfTelemetry.errorStormThrottled,
-          cardinalityOverflows: snap.selfTelemetry.cardinalityOverflows,
-        },
-        topRoutes,
-        routes: snap.routes,
-        errors: Array.from(errorGroupsMap.values()),
-        causalBreakdown: {
-          selfMs: Math.round(selfMs * 100) / 100,
-          dbMs: Math.round(dbMs * 100) / 100,
-          httpMs: Math.round(httpMs * 100) / 100,
-          middlewareMs: Math.round(middlewareMs * 100) / 100,
-        },
-        genAi: {
-          ttftP50Ms,
-          ttftP99Ms,
-          streamAbortCount,
-          totalStreamTokens,
-        },
-        subsystemHealth: {
-          clsAvailable: internal.isClsAvailable(),
-          otelCircuitState: snap.selfTelemetry.otelStats?.circuitState ?? (hasOtlpTarget ? 'closed' : 'disabled'),
-          ...(lastOtelInitError !== undefined ? { lastOtelInitError } : {}),
-        },
-        recentTraces,
-        hints,
-      };
-
-      const encoder = new TextEncoder();
-      const byteLen = (val: unknown): number => encoder.encode(JSON.stringify(val)).byteLength;
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, recentTraces: report.recentTraces.slice(0, 5) };
-      }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, recentTraces: [] };
-      }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, routes: [] };
-      }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, errors: report.errors.slice(0, 3), topRoutes: report.topRoutes.slice(0, 3) };
-      }
-      return report;
+      return buildAgentReport({
+        limitOrOptions,
+        snap: handle.snapshot(),
+        getRecentTraces: (limit) => internal.getRecentTraces(limit),
+        clsAvailable: internal.isClsAvailable(),
+        hasOtlpTarget,
+        lastOtelInitError,
+      });
     },
 
     async flush(timeoutMs?: number): Promise<FlushResult> {
@@ -1297,30 +837,40 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
 
     async shutdown(): Promise<void> {
-      const globalRec = globalThis as Record<symbol, unknown>;
-      if (globalRec[OBSERVE_HANDLE_KEY] === handle) {
-        if (prevGlobalObserveHandle === undefined) {
-          Reflect.deleteProperty(globalRec, OBSERVE_HANDLE_KEY);
-        } else {
-          globalRec[OBSERVE_HANDLE_KEY] = prevGlobalObserveHandle;
+      const idx = liveObserveHandles.indexOf(handle);
+      if (idx !== -1) {
+        liveObserveHandles.splice(idx, 1);
+      }
+      const nextLive = liveObserveHandles[liveObserveHandles.length - 1];
+      for (const caps of attachedCapabilities) {
+        if (caps.get(OBSERVE_HANDLE_KEY) === handle) {
+          caps.delete(OBSERVE_HANDLE_KEY);
         }
       }
+      attachedCapabilities.clear();
       if (getDefaultObserveHandle() === handle) {
-        setDefaultObserveHandle(undefined);
+        setDefaultObserveHandle(nextLive);
       }
       await cleanupObserveLifecycle();
       await tel.shutdown();
     },
   };
 
+  const attachedCapabilities = new Set<CapabilityRegistryLike>();
+  const registerAsDefault = opts.defaultHandle !== false;
   internal.setObserveHandle(handle);
-
-  const globalRec = globalThis as Record<symbol, unknown>;
-  const prevGlobalObserveHandle = globalRec[OBSERVE_HANDLE_KEY];
-  globalRec[OBSERVE_HANDLE_KEY] = handle;
+  if (registerAsDefault) {
+    liveObserveHandles.push(handle);
+  }
 
   const obsRec = tel.observer as unknown as Record<symbol, unknown>;
   obsRec[OBSERVE_HANDLE_KEY] = handle;
+  obsRec[OBSERVE_ATTACH_CAPABILITIES_KEY] = (caps: CapabilityRegistryLike): (() => void) => {
+    attachedCapabilities.add(caps);
+    return () => {
+      attachedCapabilities.delete(caps);
+    };
+  };
   obsRec[OBSERVE_TRACER_CLASS_KEY] = Tracer;
   obsRec[OBSERVE_TRACE_SERVICES_KEY] = traceServices;
   obsRec[OBSERVE_SAMPLED_CHECK_KEY] = isSampledTraceActive;
@@ -1352,6 +902,8 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     });
   }
 
-  setDefaultObserveHandle(handle);
+  if (registerAsDefault) {
+    setDefaultObserveHandle(handle);
+  }
   return handle;
 }

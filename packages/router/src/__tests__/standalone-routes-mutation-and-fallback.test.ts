@@ -1,6 +1,6 @@
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { createRouter, type Router } from '../index';
+import { createRouter } from '../index';
 import { MAX_DENSE_ROUTE_ID } from '../route-id';
 
 function createCtx(overrides: Partial<Context> = {}): Context {
@@ -35,7 +35,7 @@ function createCtx(overrides: Partial<Context> = {}): Context {
 function guard(calls: string[]): Middleware {
   return async (_ctx, next) => {
     calls.push('guard');
-    await next?.();
+    await next();
   };
 }
 

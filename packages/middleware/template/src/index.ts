@@ -1,4 +1,4 @@
-import { MIDDLEWARE_META } from '@nextrush/types';
+import { MIDDLEWARE_META } from '@nextrush/stage-meta';
 import type { Context, Middleware } from '@nextrush/types';
 import { createAdapter, type EngineName } from './adapters';
 import type { AdapterConfig, AdapterRenderOptions } from './adapters/types';

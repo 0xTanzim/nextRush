@@ -1,13 +1,14 @@
 {
   "name": "@nextrush/validation",
   "version": "1.1.2",
-  "description": "Standard Schema request validation middleware for NextRush \u2014 works with Zod, Valibot, ArkType, and any Standard Schema library",
+  "description": "Standard Schema request validation middleware for NextRush — works with Zod, Valibot, ArkType, and any Standard Schema library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -21,16 +22,18 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
-    "typecheck": "bun check --no-script -p tsconfig.build.json",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/schema": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

@@ -1,5 +1,16 @@
 export { HttpError, NextRushError, getHttpStatusMessage, type ErrorSeverity } from './base';
 
+export {
+  CAUGHT_ERROR_KEY,
+  NEXTRUSH_ERROR_BRAND,
+  StructuredError,
+  UNTRACEABLE_TRACE_ID,
+  safeReadNumber,
+  safeReadString,
+  type StructuredErrorJSON,
+  type StructuredErrorOptions,
+} from './structured';
+
 export { describeThrown, toError, unwrapErrorChain, type ErrorChainEntry } from './coerce';
 
 export {

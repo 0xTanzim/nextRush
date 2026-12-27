@@ -191,8 +191,8 @@ describe('@nextrush/cls production hardening', () => {
 
     const withSetupAndSkip = clsMiddleware(
       store,
-      (ctx: { tenant: string }) => ({ tenant: ctx.tenant }),
-      { skip: (ctx: { skip?: boolean }) => ctx.skip === true },
+      (ctx: { tenant: string; skip?: boolean }) => ({ tenant: ctx.tenant }),
+      { skip: (ctx: { tenant: string; skip?: boolean }) => ctx.skip === true },
     );
     expect(withSetupAndSkip({ tenant: 'y', skip: true }, () => store.isActive())).toBe(false);
     expect(withSetupAndSkip({ tenant: 'y', skip: false }, () => store.get('tenant'))).toBe('y');
@@ -230,10 +230,10 @@ describe('@nextrush/cls production hardening', () => {
 
     const slottedSkip = clsMiddleware.slotted(
       store,
-      (ctx: { tenant: string }, scope) => {
+      (ctx: { tenant: string; skip?: boolean }, scope) => {
         scope.set('tenant', ctx.tenant);
       },
-      { skip: (ctx: { skip?: boolean }) => ctx.skip === true },
+      { skip: (ctx: { tenant: string; skip?: boolean }) => ctx.skip === true },
     );
     expect(slottedSkip({ tenant: 'z', skip: true }, () => store.isActive())).toBe(false);
     expect(slottedSkip({ tenant: 'z', skip: false }, () => store.get('tenant'))).toBe('z');
@@ -251,7 +251,7 @@ describe('@nextrush/cls production hardening', () => {
     foreignSlotted({}, () => undefined);
     const foreignSkip = clsMiddleware.slotted(
       foreign,
-      (_ctx: unknown, scope) => {
+      (_ctx: { skip?: boolean }, scope) => {
         scope.set('tenant', 'foreign');
       },
       { skip: (ctx: { skip?: boolean }) => ctx.skip === true },

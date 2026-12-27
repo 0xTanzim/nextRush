@@ -1,4 +1,4 @@
-import { CONTAINER, OnRequestEnd, Service } from '@nextrush/di';
+import { CONTAINER, Service, type OnRequestEnd } from '@nextrush/di';
 import { describe, expect, it } from 'vitest';
 import {
   All,
@@ -65,11 +65,13 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
   sentHeaders: Record<string, string>;
 } {
   const sentHeaders: Record<string, string> = {};
-  const ctx: RouteContext & {
+  type MutableCtx = Omit<RouteContext, 'responded'> & {
+    responded: boolean;
     sentStatus: number;
     sentBody: unknown;
     sentHeaders: Record<string, string>;
-  } = {
+  };
+  const ctx: MutableCtx = {
     method: 'GET',
     path: '/',
     url: 'http://localhost/',
@@ -113,7 +115,7 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
 }
 
 function makeSchema<T>(
-  fn: (v: unknown) => { value: T } | { issues: Array<{ message: string; path?: unknown[] }> },
+  fn: (v: unknown) => { value: T } | { issues: { message: string; path?: unknown[] }[] },
   asyncMode = false,
 ): StandardSchemaV1<unknown, T> {
   return {
@@ -347,7 +349,8 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
   it('covers parameter invoker (all arities 0..5+, whole objects, custom param, lazy readBody + body keys)', async () => {
     const { app, routes } = createRouterHarness();
     const UserDecor = createParamDecorator<{ prefix: string } | undefined>((data, ctx) => {
-      return `${data?.prefix ?? ''}${String(ctx.state.user ?? 'anon')}`;
+      const user = typeof ctx.state.user === 'string' ? ctx.state.user : 'anon';
+      return `${data?.prefix ?? ''}${user}`;
     });
 
     @Controller('/params')
@@ -534,14 +537,14 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
     @Controller('/full')
     @Tags('t1')
-    @Deprecated()
-    @Summary('full summary')
-    @Endpoint({ description: 'full desc' })
     class FullController {
       static readonly inject = [CONTAINER, ROUTE_CONTEXT] as const;
       constructor(public ctr: unknown, public rctx: RouteContext) {}
 
       @Get('/1-ic')
+      @Deprecated()
+      @Summary('full summary')
+      @Endpoint({ description: 'full desc' })
       @UseInterceptor(fnIc)
       @HttpCode(201)
       @SetHeader('x-h1', 'v1')
@@ -612,7 +615,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     })
     class FullModule {}
 
-    registerModule(app, FullModule, { shortCircuitErrors: false });
+    registerModule(app, FullModule);
 
     const c1 = makeCtx();
     await routes.get('GET /full/1-ic')!(c1);
@@ -1345,7 +1348,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
   it('covers buildMethodInvoker all single/multi param branches, pipeline-stages 2+ guards/validators, response-settler edge values, and remaining route-compiler branches', async () => {
     const { app, routes } = createRouterHarness();
     const { vi } = await import('vitest');
-    const CustomP = createParamDecorator((d, ctx) => `${String(d ?? '')}:${ctx.method}`);
+    const CustomP = createParamDecorator((d, ctx) => `${typeof d === 'string' ? d : ''}:${ctx.method}`);
 
     @Service()
     class SNode {
@@ -1424,7 +1427,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
       @Get('/responded-obj')
       respondedObj(@Ctx() c: RouteContext) {
-        c.responded = true;
+        (c as { responded: boolean }).responded = true;
         return { x: 1 };
       }
 
@@ -1441,7 +1444,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       @UseFilter(ThrowFilter)
       errFnThen(@Query('resp') r?: string, @Ctx() c?: RouteContext) {
         if (r === '1' && c) {
-          c.responded = true;
+          (c as { responded: boolean }).responded = true;
           return { x: 1 };
         }
         return Object.assign(() => {}, {
@@ -1455,7 +1458,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       @HttpCode(201)
       stCold(@Query('mode') mode?: string, @Ctx() c?: RouteContext) {
         if (mode === 'responded' && c) {
-          c.responded = true;
+          (c as { responded: boolean }).responded = true;
           return { x: 1 };
         }
         if (mode === 'async-resp') return Promise.resolve(new Response('async-r', { status: 201 }));
@@ -1832,7 +1835,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     );
 
     const mountedPaths: string[] = [];
-    const registeredExtensions: Array<{ setup(): unknown; destroy?: () => Promise<void> }> = [];
+    const registeredExtensions: { setup(): void | Promise<void>; destroy?: () => void | Promise<void> }[] = [];
     const customApp: AppLike = {
       router: {
         options(p) {
@@ -1867,7 +1870,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     expect(mountedPaths).toEqual(['GET /mb/g', 'OPTIONS /mb/o']);
     await expect(registeredExtensions[0]!.destroy!()).rejects.toThrow('shut-1');
 
-    const closeHooks: Array<() => Promise<void>> = [];
+    const closeHooks: (() => Promise<void>)[] = [];
     const onCloseApp: AppLike = {
       route() {},
       onClose(hook) {
@@ -1878,7 +1881,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     expect(closeHooks).toHaveLength(1);
     await closeHooks[0]!();
 
-    const aggExtensions: Array<{ destroy?: () => Promise<void> }> = [];
+    const aggExtensions: { destroy?: () => void | Promise<void> }[] = [];
     const aggApp: AppLike = {
       route() {},
       extend(ext) {
@@ -1894,7 +1897,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
   it('covers all buildSyncParamExtractor, multi-param async body, unvalidated single-param @Validated, and remaining validation/pipeline branches', async () => {
     const { app, routes } = createRouterHarness();
-    const CustomTag = createParamDecorator((d, ctx) => `${String(d ?? '')}:${ctx.method}`);
+    const CustomTag = createParamDecorator((d, ctx) => `${typeof d === 'string' ? d : ''}:${ctx.method}`);
 
     @Controller('/mi2')
     @UseInterceptor((_c, n) => n())
@@ -2113,7 +2116,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       @Get('/ctx-only-nonfn')
       @HttpCode(201)
       ctxOnlyResponded(@Ctx() c: RouteContext) {
-        c.responded = true;
+        (c as { responded: boolean }).responded = true;
         return Object.assign(() => {}, { then: 123 });
       }
     }

@@ -1,4 +1,9 @@
-import type { ResponseHeaders, ResponseOptions } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type {
+  BodyReaderCarrier,
+  ResponseHeaders,
+  ResponseOptions,
+} from '@nextrush/types';
 import { isHeaderField } from './outgoing-headers';
 
 const MIN_STATUS = 200;
@@ -6,6 +11,11 @@ const MAX_STATUS = 599;
 
 export interface HeaderWriter {
   set(field: string, value: string | number | string[]): void;
+}
+
+export interface StatusResponseTarget extends HeaderWriter {
+  readonly responded: boolean;
+  status: number;
 }
 
 /** The resolved status and headers for one response call. */
@@ -81,4 +91,30 @@ export function resolveResponseArgs(
   if (status === undefined) return { status: fallback, headers };
   assertResponseStatus(status, helper);
   return { status, headers };
+}
+
+export function applyStatusOrOptions(
+  target: StatusResponseTarget,
+  statusOrOptions: number | ResponseOptions | undefined,
+  method: 'json' | 'send' | 'html'
+): boolean {
+  if (target.responded) return false;
+  if (statusOrOptions === undefined) return true;
+  if (typeof statusOrOptions === 'number') {
+    assertResponseStatus(statusOrOptions, method);
+    target.status = statusOrOptions;
+    return true;
+  }
+  const resolved = resolveResponseArgs(statusOrOptions, target.status, method);
+  applyResponseHeaders(target, resolved.headers);
+  target.status = resolved.status;
+  return true;
+}
+
+export function readContextBody<T = unknown>(
+  ctx: BodyReaderCarrier & { readonly body: unknown }
+): Promise<T> {
+  const reader = ctx[BODY_READER];
+  if (reader === undefined) return Promise.resolve(ctx.body as T);
+  return reader.read<T>();
 }

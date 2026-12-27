@@ -79,9 +79,6 @@ app.get('/middleware', { beforeHandle: middlewareHooks }, () => MIDDLEWARE_BODY)
 app.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
-if (process.env.ENABLE_ELU_SAMPLE === '1') {
-  app.get('/__elu-sample', () => performance.eventLoopUtilization());
-}
 
 app.listen({ port: PORT, hostname: LISTEN_HOST, node: { backlog: LISTEN_BACKLOG } }, (server) => {
   const nodeServer = server?.node?.server ?? server;

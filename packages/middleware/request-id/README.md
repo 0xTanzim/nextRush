@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Cloudflare Workers, Vercel Edge, Netlify Edge (any runtime exposing the global `crypto.randomUUID`) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -251,14 +251,14 @@ The sealed public surface (ADR-0005).
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | Uses the global `crypto.randomUUID()`, available on Node >=19 |
+| Node.js >=24 | Yes | Uses the global `crypto.randomUUID()`, available on Node >=19 |
 | Bun / Deno | Yes / Yes | Same global `crypto.randomUUID()` API |
 | Cloudflare Workers / Vercel Edge / Netlify Edge | Yes | The global is available on these runtimes; no adapter or Node-specific module is used |
 
@@ -269,7 +269,7 @@ The sealed public surface (ADR-0005).
 - **Incompatible with:** none directly -- if both this package and `@nextrush/logger`'s built-in correlation-ID handling are mounted with the same header name, whichever runs first determines the ID that survives; both packages read before they write, so neither silently overwrites an ID the other already set for that request.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

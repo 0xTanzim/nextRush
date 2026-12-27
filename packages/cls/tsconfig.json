@@ -6,8 +6,15 @@
     "experimentalDecorators": true,
     "erasableSyntaxOnly": false,
     "ignoreDeprecations": "6.0",
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+  "include": [
+    "src/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

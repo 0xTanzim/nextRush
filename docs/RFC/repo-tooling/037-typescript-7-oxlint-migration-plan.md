@@ -45,7 +45,7 @@ without the mapping table.
   - [ ] Confirm open question §18: does tsgolint ship `typescript/require-await` and `typescript/no-misused-promises`? Which 2 of the 61 typed rules are missing — and do we use them?
   - [ ] Every unmapped rule gets an explicit waiver row with rationale (G2: **zero silent drops**)
 - [ ] **P0.5 Custom rule → JS Plugin**
-  - [ ] Add `tools/eslint-rules/oxlint-plugin.mjs` — ESLint-plugin-shaped wrapper: `export default { rules: { 'no-runtime-identity-capability': noRuntimeIdentityCapability } }`
+  - [ ] Add tools/eslint-rules/oxlint-plugin.mjs (planned) — ESLint-plugin-shaped wrapper: `export default { rules: { 'no-runtime-identity-capability': noRuntimeIdentityCapability } }`
   - [ ] Reference it from config `overrides[].jsPlugins` (per oxc docs: local plugin paths are added manually, not by `@oxlint/migrate`)
   - [ ] Run fixtures: `node --test tools/eslint-rules/no-runtime-identity-capability.test.mjs` must stay green (G3) — decide §18 harness question here (keep `eslint` devDep vs port harness to direct `rule.create()`)
   - [ ] Smoke-test detection: temporary file with `if (runtime === 'node')` in `packages/**/src` → oxlint must flag it; `// capability-exempt: test` must silence it → remove temp file
@@ -135,7 +135,7 @@ without the mapping table.
   - [ ] Generated-project smoke: `pnpm create` a project → `npm install && npm run lint && npm run build` green (the installable-output CI test must pass)
 - [ ] **P3.2 `apps/website` decision**
   - [ ] Audit Oxlint `nextjs` plugin coverage vs `eslint-config-next/core-web-vitals` rules actually firing on the site
-  - [ ] Covered → swap `"lint": "eslint"` → oxlint, delete `apps/website/eslint.config.mjs` (fold ignores into root config), remove website eslint deps
+  - [ ] Covered → swap `"lint": "eslint"` → oxlint, delete apps/website/eslint.config.mjs (removed; fold ignores into root config), remove website eslint deps
   - [ ] Not covered → keep ESLint scoped to `apps/website` only, document the exception in the mapping table + website README (§8.6 fallback)
 - [ ] **P3.3 Docs sweep** (AGENTS.md §13/§17 — docs sync with the change)
   - [ ] `grep -rn 'eslint' --include='*.md' docs CONTRIBUTING.md AGENTS.md README.md` → update instructions to oxlint (skip `docs/RFC/037-*` historical references and `openspec/changes/archive/**` — history is not rewritten)

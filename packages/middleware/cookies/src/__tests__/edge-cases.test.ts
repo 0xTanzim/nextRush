@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { MAX_COOKIES_PER_DOMAIN } from '../constants.js';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware.js';
 import { parseCookies } from '../parser.js';
@@ -7,7 +7,6 @@ import {
   clearKeyCache,
   signCookie,
   unsignCookie,
-  unsignCookieWithRotation,
 } from '../signing.js';
 import type { CookieContext, SignedCookieContext } from '../middleware-types.js';
 
@@ -51,7 +50,7 @@ function createMockContext(cookieHeader?: string) {
         } else if (Array.isArray(existing)) {
           existing.push(String(value));
         } else {
-          responseHeaders[key] = [String(existing), String(value)];
+          responseHeaders[key] = [existing, String(value)];
         }
         return;
       }
@@ -97,7 +96,7 @@ function createMockContextWithoutRaw(cookieHeader?: string) {
         } else if (Array.isArray(existing)) {
           existing.push(String(value));
         } else {
-          responseHeaders[key] = [String(existing), String(value)];
+          responseHeaders[key] = [existing, String(value)];
         }
         return;
       }
@@ -277,7 +276,7 @@ describe('Set-Cookie header accumulation (COOKIES-002)', () => {
 
     await middleware(ctx as never, next);
 
-    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    const setCookie = ctx._responseHeaders['set-cookie'] as unknown as string[];
     expect(setCookie).toHaveLength(2);
     expect(setCookie[0]).toBe('existing=cookie');
     expect(setCookie[1]).toContain('new=value');
@@ -295,7 +294,7 @@ describe('Set-Cookie header accumulation (COOKIES-002)', () => {
 
     await middleware(ctx as never, next);
 
-    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    const setCookie = ctx._responseHeaders['set-cookie'] as unknown as string[];
     expect(setCookie).toHaveLength(2);
     expect(setCookie[0]).toBe('legacy=single');
     expect(setCookie[1]).toContain('added=value');
@@ -424,7 +423,7 @@ describe('middleware set/delete interaction', () => {
 
     await middleware(ctx as never, next);
 
-    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    const setCookie = ctx._responseHeaders['set-cookie'] as unknown as string[];
     expect(setCookie).toHaveLength(2);
     expect(setCookie[1]).toContain('Max-Age=0');
   });
@@ -513,7 +512,7 @@ describe('signed cookie middleware full flow', () => {
     await cookies()(ctx as never, createNext());
     await middleware(ctx as never, next);
 
-    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    const setCookie = ctx._responseHeaders['set-cookie'] as unknown as string[];
     expect(setCookie).toHaveLength(1);
     expect(setCookie[0]).toContain('Max-Age=0');
   });

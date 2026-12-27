@@ -114,7 +114,7 @@ export function validateModuleVisibility(
     if (visible.has(targetToken)) return;
     const owners = tokenOwners.get(targetToken);
     if (!owners || owners.size === 0) return;
-    const providerModName = Array.from(owners)[0]!;
+    const providerModName = owners.values().next().value!;
     const isExportedByOwner = Boolean(exportedByModule.get(providerModName)?.has(targetToken));
     const isOwnerImported = importedNames.has(providerModName);
     const reason = isOwnerImported || !isExportedByOwner ? 'not-exported' : 'not-imported';
@@ -228,43 +228,47 @@ export function analyzeDependencyGraph(
     dfs(token);
   }
 
-  // Fixed-point bubbling separating `effectiveScope` from `usesRequestScope` so
-  // `transient -> request` stays transient while `singleton -> transient -> request` bubbles.
-  const effectiveScopes = new Map<Token, Scope>();
-  const usesRequestScope = new Map<Token, boolean>();
-  for (const [token, record] of records) {
-    effectiveScopes.set(token, record.declaredScope);
-    usesRequestScope.set(token, record.declaredScope === 'request');
+  const dependents = new Map<Token, Token[]>();
+  for (const [token, deps] of depsByToken) {
+    for (const dep of deps) {
+      const targetToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+      if (targetToken === CONTAINER || !records.has(targetToken)) continue;
+      let list = dependents.get(targetToken);
+      if (list === undefined) {
+        list = [];
+        dependents.set(targetToken, list);
+      }
+      list.push(token);
+    }
   }
 
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const token of topoOrder) {
-      const record = records.get(token)!;
+  const effectiveScopes = new Map<Token, Scope>();
+  const usesRequestScope = new Map<Token, boolean>();
+  const queue: Token[] = [];
+  for (const [token, record] of records) {
+    effectiveScopes.set(token, record.declaredScope);
+    const isReq = record.declaredScope === 'request';
+    usesRequestScope.set(token, isReq);
+    if (isReq) queue.push(token);
+  }
+
+  for (const targetToken of queue) {
+    const parents = dependents.get(targetToken);
+    if (parents === undefined) continue;
+    for (const token of parents) {
       if (usesRequestScope.get(token)) continue;
-
-      const deps = depsByToken.get(token) ?? [];
-      for (const dep of deps) {
-        const targetToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
-        if (targetToken === CONTAINER) continue;
-        if (!records.has(targetToken)) continue;
-
-        if (usesRequestScope.get(targetToken)) {
-          if (record.declaredScope === 'singleton') {
-            if (strictScopes === 'error') {
-              throw new InvalidProviderError(
-                token,
-                `singleton cannot depend on request-scoped token ${formatToken(targetToken)} when strictScopes='error'`,
-              );
-            }
-            effectiveScopes.set(token, 'request');
-          }
-          usesRequestScope.set(token, true);
-          changed = true;
-          break;
+      const record = records.get(token)!;
+      if (record.declaredScope === 'singleton') {
+        if (strictScopes === 'error') {
+          throw new InvalidProviderError(
+            token,
+            `singleton cannot depend on request-scoped token ${formatToken(targetToken)} when strictScopes='error'`,
+          );
         }
+        effectiveScopes.set(token, 'request');
       }
+      usesRequestScope.set(token, true);
+      queue.push(token);
     }
   }
 

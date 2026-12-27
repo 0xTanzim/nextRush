@@ -22,8 +22,8 @@ async function startMockCollector(
       handler(
         {
           url: req.url ?? '/',
-          contentType: String(req.headers['content-type'] ?? ''),
-          contentEncoding: String(req.headers['content-encoding'] ?? ''),
+          contentType: req.headers['content-type'] ?? '',
+          contentEncoding: req.headers['content-encoding'] ?? '',
           body,
         },
         res,
@@ -40,7 +40,7 @@ async function startMockCollector(
 }
 
 describe('OTLP E2E collector, retry & sticky downgrade', () => {
-  const cleanups: Array<() => Promise<void>> = [];
+  const cleanups: (() => Promise<void>)[] = [];
 
   afterEach(async () => {
     while (cleanups.length > 0) {
@@ -107,8 +107,8 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
     });
 
     const tel = createTelemetry({ serviceName: 'service-b', environment: 'production' });
-    await sinkA.flush();
-    await sinkB.flush();
+    await sinkA.flush!();
+    await sinkB.flush!();
     await sinkB.exportMetrics(tel.snapshot());
 
     expect(received.length).toBe(3);
@@ -120,9 +120,9 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
     }
 
     const bodyB = JSON.parse(gunzipSync(received[1]!.body).toString('utf8')) as {
-      resourceSpans: Array<{
-        scopeSpans: Array<{ spans: Array<{ traceId: string; parentSpanId: string }> }>;
-      }>;
+      resourceSpans: {
+        scopeSpans: { spans: { traceId: string; parentSpanId: string }[] }[];
+      }[];
     };
     const spanB = bodyB.resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
     expect(spanB.traceId).toBe(parentTraceId);
@@ -160,7 +160,7 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 3,
       statusCode: 200,
     });
-    await sink.flush();
+    await sink.flush!();
 
     sink.onSpan?.({
       traceId: '0123456789abcdef0123456789abcdef',
@@ -171,16 +171,16 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 4,
       statusCode: 200,
     });
-    await sink.flush();
+    await sink.flush!();
 
     expect(contentTypes).toEqual([
       'application/x-protobuf',
       'application/json',
       'application/json',
     ]);
-    expect(sink.stats().downgradedToJson).toBe(true);
-    expect(sink.stats().codecFallbacks).toBe(1);
-    expect(sink.stats().exportedSpans).toBe(2);
+    expect(sink.stats!().downgradedToJson).toBe(true);
+    expect(sink.stats!().codecFallbacks).toBe(1);
+    expect(sink.stats!().exportedSpans).toBe(2);
   });
 
   it('retries 429 Retry-After, refuses retry on 400, bounds blackhole timeout, and tracks drops', async () => {
@@ -229,11 +229,11 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 2,
       statusCode: 200,
     });
-    await sink.flush();
+    await sink.flush!();
 
     expect(attempts).toBe(2);
-    expect(sink.stats().droppedSpans).toBe(1);
-    expect(sink.stats().exportedSpans).toBe(1);
+    expect(sink.stats!().droppedSpans).toBe(1);
+    expect(sink.stats!().exportedSpans).toBe(1);
 
     sink.onSpan?.({
       traceId: '0123456789abcdef0123456789abcdef',
@@ -244,9 +244,9 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 2,
       statusCode: 200,
     });
-    await sink.flush();
+    await sink.flush!();
     expect(attempts).toBe(3);
-    expect(sink.stats().failedBatches).toBe(1);
+    expect(sink.stats!().failedBatches).toBe(1);
 
     const blackhole = await startMockCollector(() => {
       // Never respond.
@@ -270,7 +270,7 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 1,
       statusCode: 200,
     });
-    await blackholeSink.shutdown(100);
+    await blackholeSink.shutdown!(100);
     expect(blackholeSink.stats().failedBatches).toBe(1);
   });
 
@@ -299,7 +299,7 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       statusCode: 500,
       error: true,
     });
-    await sink.shutdown(100);
+    await sink.shutdown!(100);
     sink.onSpan?.({
       traceId: '0123456789abcdef0123456789abcdef',
       spanId: '1122334455667788',
@@ -311,8 +311,8 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
     });
 
     expect(errors.length).toBeGreaterThanOrEqual(1);
-    expect(sink.stats().failedBatches).toBe(1);
-    expect(sink.stats().droppedSpans).toBe(2);
+    expect(sink.stats!().failedBatches).toBe(1);
+    expect(sink.stats!().droppedSpans).toBe(2);
 
     const prevEnv = process.env.OTEL_DENO;
     process.env.OTEL_DENO = 'true';
@@ -335,7 +335,7 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       protocol: 'http/json',
       compression: 'none',
       fetch: async (input) => {
-        seenUrls.push(String(input));
+        seenUrls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
         return new Response('{}', { status: 200 });
       },
     });
@@ -348,9 +348,9 @@ describe('OTLP E2E collector, retry & sticky downgrade', () => {
       durationMs: 1,
       statusCode: 200,
     });
-    await customTx.flush();
+    await customTx.flush!();
     const tel = createTelemetry({ serviceName: 'url-override' });
-    await customTx.exportMetrics(tel.snapshot());
+    await customTx.exportMetrics!(tel.snapshot());
     expect(seenUrls).toEqual([
       'http://127.0.0.1:4318/custom/traces',
       'http://127.0.0.1:4318/custom/metrics',

@@ -31,37 +31,37 @@ describe('signCookie', () => {
   });
 
   it('should throw on empty name', async () => {
-    await expect(signCookie('', 'value', 'secret')).rejects.toThrowError(
+    await expect(signCookie('', 'value', 'secret')).rejects.toThrow(
       new TypeError('Cookie name must be a non-empty string')
     );
   });
 
   it('should throw on empty value', async () => {
-    await expect(signCookie('name', '', 'secret')).rejects.toThrowError(
+    await expect(signCookie('name', '', 'secret')).rejects.toThrow(
       new TypeError('Cookie value must be a non-empty string')
     );
   });
 
   it('should throw on empty secret', async () => {
-    await expect(signCookie('name', 'value', '')).rejects.toThrowError(
+    await expect(signCookie('name', 'value', '')).rejects.toThrow(
       new TypeError('Secret must be a non-empty string')
     );
   });
 
   it('should throw on non-string value', async () => {
-    await expect(signCookie('name', null as unknown as string, 'secret')).rejects.toThrowError(
+    await expect(signCookie('name', null as unknown as string, 'secret')).rejects.toThrow(
       new TypeError('Cookie value must be a non-empty string')
     );
-    await expect(signCookie('name', 123 as unknown as string, 'secret')).rejects.toThrowError(
+    await expect(signCookie('name', 123 as unknown as string, 'secret')).rejects.toThrow(
       new TypeError('Cookie value must be a non-empty string')
     );
   });
 
   it('should throw on non-string secret', async () => {
-    await expect(signCookie('name', 'value', null as unknown as string)).rejects.toThrowError(
+    await expect(signCookie('name', 'value', null as unknown as string)).rejects.toThrow(
       new TypeError('Secret must be a non-empty string')
     );
-    await expect(signCookie('name', 'value', 123 as unknown as string)).rejects.toThrowError(
+    await expect(signCookie('name', 'value', 123 as unknown as string)).rejects.toThrow(
       new TypeError('Secret must be a non-empty string')
     );
   });

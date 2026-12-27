@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Primary group:** `runtime-adapters`
 - **Date:** 2026-07
-- **Addresses:** OpenSpec change `harden-runtime-edge-serverless`; runtime audit `docs/audits/07-runtime-architecture.md` (Adapter model `[CURRENT/FORMALIZED]`, Serverless Runtime)
+- **Addresses:** OpenSpec change `harden-runtime-edge-serverless`; runtime audit docs/audits/07-runtime-architecture.md (removed; Adapter model `[CURRENT/FORMALIZED]`, Serverless Runtime)
 - **RFCs:** `docs/RFC/runtime-adapters/013-adapter-contract.md`, `docs/RFC/runtime-adapters/014-adapter-serverless.md`
 
 ## Context
@@ -68,7 +68,7 @@ ADR-0005, `@nextrush/adapter-serverless` is a **public opt-in adapter** — like
   a third-party runtime is certifiable from day one via the Adapter Development Kit
   (`nextrush generate adapter`) and the testing-tier conformance entrypoint.
 - **Breaking (adapter authors only):** the exported contract types must be satisfied. Batched into
-  the next major with `docs/migrations/adapter-contract.md`. Application developers are unaffected —
+  the next major with docs/migrations/adapter-contract.md (removed). Application developers are unaffected —
   the change is additive at the app level.
 - **Deferred / out of scope:** the runtime hook bus, `AsyncLocalStorage` ambient context, validated
   config, DI-container ownership, splitting `adapter-edge` into per-platform packages, and framework

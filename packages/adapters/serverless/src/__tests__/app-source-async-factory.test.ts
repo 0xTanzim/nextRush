@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createLambdaHandler } from '../lambda';
 import { createVercelHandler } from '../vercel';
@@ -105,7 +105,7 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
     let backgroundFinished = false;
     const app = createApp();
     app.use(async (ctx) => {
-      ctx.waitUntil(
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(
         new Promise<void>((resolve) => {
           setTimeout(() => {
             backgroundFinished = true;

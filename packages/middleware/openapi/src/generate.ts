@@ -1,10 +1,6 @@
-import {
-  INSPECT_PROVIDER,
-  NEXTRUSH_ERROR_BRAND,
-  type CompiledRouteIR,
-  type ParamConstraintIR,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, ParamConstraintIR, StandardSchemaV1 } from '@nextrush/types';
 import { resolveConverter, stripNestedDollarSchema } from './json-schema.js';
 import type {
   OpenApiAppInspectionMount,
@@ -94,32 +90,28 @@ function parsePathForOpenApi(rawPath: string): ParsedPathSegments {
     return { template: '/', params: [] };
   }
   const leadingSlash = rawPath.startsWith('/');
-  const parts = rawPath.split('/');
   const outParts: string[] = [];
   const params: string[] = [];
+  const len = rawPath.length;
+  let pos = 0;
+  let idx = 0;
 
-  for (let i = 0; i < parts.length; i++) {
-    const seg = parts[i]!;
-    if (i === 0 && leadingSlash && seg === '') {
+  while (pos <= len) {
+    const slash = rawPath.indexOf('/', pos);
+    const end = slash === -1 ? len : slash;
+    const seg = rawPath.slice(pos, end);
+    if (idx === 0 && leadingSlash && seg === '') {
       outParts.push('');
-      continue;
-    }
-    if (seg === '') {
+    } else if (seg === '') {
       outParts.push('');
-      continue;
-    }
-    if (seg === '*') {
+    } else if (seg === '*') {
       params.push('wildcard');
       outParts.push('{wildcard}');
-      continue;
-    }
-    if (seg.startsWith('*') && seg.length > 1) {
+    } else if (seg.startsWith('*') && seg.length > 1) {
       const name = seg.slice(1);
       params.push(name);
       outParts.push(`{${name}}`);
-      continue;
-    }
-    if (seg.startsWith(':')) {
+    } else if (seg.startsWith(':')) {
       const rest = seg.slice(1);
       if (rest.endsWith('?') && !rest.includes('<') && !rest.includes('(')) {
         throw new OpenApiConfigError(
@@ -156,9 +148,12 @@ function parsePathForOpenApi(rawPath: string): ParsedPathSegments {
       }
       params.push(name);
       outParts.push(`{${name}}`);
-      continue;
+    } else {
+      outParts.push(seg);
     }
-    outParts.push(seg);
+    if (slash === -1) break;
+    pos = slash + 1;
+    idx++;
   }
 
   return {

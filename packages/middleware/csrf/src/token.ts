@@ -1,4 +1,4 @@
-import { createHmacKeyCache } from '@nextrush/shared/encoding';
+import { constantTimeEqual as sharedConstantTimeEqual, createHmacKeyCache } from '@nextrush/http-codec/encoding';
 import {
   DEFAULT_TOKEN_SIZE,
   HASH_ALGORITHM,
@@ -40,13 +40,19 @@ function getBlindingKey(): Promise<CryptoKey> {
   if (!blindingKeyPromise) {
     const keyBytes = new Uint8Array(32);
     crypto.getRandomValues(keyBytes);
-    blindingKeyPromise = crypto.subtle.importKey(
-      'raw',
-      keyBytes as ArrayBufferView<ArrayBuffer>,
-      { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
-      false,
-      ['sign', 'verify']
-    );
+    const current = crypto.subtle
+      .importKey(
+        'raw',
+        keyBytes as ArrayBufferView<ArrayBuffer>,
+        { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
+        false,
+        ['sign', 'verify']
+      )
+      .catch((err: unknown) => {
+        if (blindingKeyPromise === current) blindingKeyPromise = undefined;
+        throw err;
+      });
+    blindingKeyPromise = current;
   }
   return blindingKeyPromise;
 }
@@ -99,16 +105,7 @@ function fromHexChecked(hex: string): Uint8Array | null {
 }
 
 export function constantTimeTokenEqual(a: string, b: string): boolean {
-  const aLen = a.length;
-  const bLen = b.length;
-  let diff = aLen ^ bLen;
-  const maxLen = aLen > bLen ? aLen : bLen;
-  for (let i = 0; i < maxLen; i++) {
-    const ca = i < aLen ? a.charCodeAt(i) : 0;
-    const cb = i < bLen ? b.charCodeAt(i) : 0;
-    diff |= ca ^ cb;
-  }
-  return diff === 0;
+  return sharedConstantTimeEqual(a, b);
 }
 
 

@@ -1,5 +1,13 @@
-import { StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteHandler,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import type { Routable } from '../application-types';
@@ -102,7 +110,7 @@ function createBakedMountRouter(includeOrdinals = true): Routable & {
         };
         const out = hit.handler(ctx, () => RESOLVED_PROMISE);
         if (out instanceof Promise) {
-          return out.then(restore, (err) => {
+          return out.then(restore, (err: unknown) => {
             restore();
             throw err;
           });
@@ -339,7 +347,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
 
   it('assigns an explicit HEAD replacement to the later mount after intervening auth (with and without mountOrdinal)', async () => {
     for (const useOrdinals of [true, false]) {
-      const routes: Array<{
+      const routes: {
         id: number;
         method: HttpMethod;
         pattern: string;
@@ -347,7 +355,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
         mountOrdinal?: number;
         autoHead: boolean;
         handler: RouteHandler;
-      }> = [];
+      }[] = [];
       let ordinalSeq = 0;
       let idSeq = 2;
 
@@ -355,12 +363,12 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
         mount: (
           prefix: string,
           subRouter: {
-            _subRoutes: Array<{
+            _subRoutes: {
               method: HttpMethod;
               pattern: string;
               handler: (ctx: Context) => void | Promise<void>;
               autoHead?: boolean;
-            }>;
+            }[];
           }
         ) => {
           const ordinal = useOrdinals ? ordinalSeq++ : undefined;

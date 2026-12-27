@@ -1,7 +1,7 @@
 # RFC — `@nextrush/adapter-serverless` (generic, adapter-scoped EventMapper registry)
 
 > Status: Accepted · Change: `harden-runtime-edge-serverless` (Task group 5)
-> Realizes the serverless design in `docs/audits/07-runtime-architecture.md` (Serverless Runtime).
+> Realizes the serverless design in docs/audits/07-runtime-architecture.md (removed; Serverless Runtime).
 
 ## Summary
 

@@ -16,11 +16,11 @@ describe('HTTP QUERY validation in @nextrush/validation', () => {
     const paramsSchema = fake<{ tenantId: string }>((v) => ({ value: v as { tenantId: string } }));
 
     const ctx = mockCtx({
-      method: 'QUERY',
       params: { tenantId: 'acme' },
       query: { cursor: 'c_1' },
       body: { term: 'query', limit: '25' },
     });
+    (ctx as { method: string }).method = 'QUERY';
     const t = tracker();
 
     await validate({ body: bodySchema, query: querySchema, params: paramsSchema })(ctx, t.next);
@@ -30,7 +30,8 @@ describe('HTTP QUERY validation in @nextrush/validation', () => {
     expect(validated(ctx).query).toEqual({ cursor: 'c_1' });
     expect(validated(ctx).params).toEqual({ tenantId: 'acme' });
 
-    const badCtx = mockCtx({ method: 'QUERY', body: {} });
+    const badCtx = mockCtx({ body: {} });
+    (badCtx as { method: string }).method = 'QUERY';
     const err = await catchErr(validate({ body: bodySchema })(badCtx, tracker().next));
     expect(err).toBeInstanceOf(ValidationError);
     expect(err.issues.map((i) => i.path)).toEqual(['body.term']);

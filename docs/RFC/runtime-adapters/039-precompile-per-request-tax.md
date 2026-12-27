@@ -281,7 +281,7 @@ P0 asked for the shapes that were missing, not for an optimization. They now exi
   allocates. No builder change was made. The Node figure is a lead, not a task: the Node `inproc`
   ratio is ungated by design, and whether that allocation delta reaches Node request time is a
   separate question this RFC does not answer. Harness:
-  `apps/benchmark/scripts/alloc/response-construction-alloc.js`.
+  apps/benchmark/scripts/alloc/response-construction-alloc.js (removed).
 
 ### 3.11 P1–P4 verdicts (2026-10-19)
 

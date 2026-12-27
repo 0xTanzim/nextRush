@@ -98,7 +98,7 @@ mechanism ("SHALL be a null-prototype object"); it now mandates the invariant
 
 ## Compliance / enforcement
 
-`apps/benchmark/scripts/alloc/params-shape-gate.mjs` — asserts `%HasFastProperties` **and**
+`apps/benchmark/suites/alloc/params-shape-gate.mjs` — asserts `%HasFastProperties` **and**
 `Object.prototype` unreachability on real `ctx.params`, `ctx.query`, `EMPTY_PARAMS` and
 `EMPTY_QUERY`, and exits non-zero on violation. This is the gate whose absence allowed the original
 choice: `%HasFastProperties` requires `--allow-natives-syntax`, which vitest's `threads` pool cannot

@@ -18,7 +18,7 @@
 | **Support tier** | Public -- extensions (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js, verified. Bun/Deno/edge are expected to work (no `node:` imports; core logic uses only `Map`, `Set`, `Promise`, `AggregateError`) but are not covered by a conformance test in this package -- see [Compatibility](#compatibility) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -267,14 +267,14 @@ Every default below is read directly from `src/types.ts` and `src/index.ts`.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only; the package's test suite runs on Node |
+| Node.js >=24 | Yes | ESM-only; the package's test suite runs on Node |
 | Bun / Deno / Edge | Expected, not conformance-tested | No `node:` imports and no `@nextrush/core` hard dependency, so nothing in the emitter's public API is Node-specific. One defensive check inside `executeHandler()`'s error-logging path reads the bare global `process` (`typeof process === 'undefined' || process.env.NODE_ENV !== 'test'`) to suppress `console.error` noise during this package's own Node-based test run -- it degrades safely (falls through to logging) if `process` is absent, but it means the emitter is not built from *only* `Map`/`Set`/`Promise`/`AggregateError` as earlier drafts of this doc claimed. No conformance suite in this package exercises Bun/Deno/edge; treat "supported" here as "no known blocker," not a tested guarantee. |
 
 **Integration**
@@ -283,7 +283,7 @@ Every default below is read directly from `src/types.ts` and `src/index.ts`.
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

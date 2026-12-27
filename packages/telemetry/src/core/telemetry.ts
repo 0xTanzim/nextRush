@@ -1,26 +1,45 @@
-import { CAUGHT_ERROR_KEY, TELEMETRY_CARRIER_KEY, type Context, type GlobalStackStages, type Middleware, type RouteHandler } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { ROUTE_PREFIX_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs } from '@nextrush/shared/time';
+import { CAUGHT_ERROR_KEY } from '@nextrush/errors/structured';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { ROUTE_PREFIX_KEY, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { Context, GlobalStackStages, Middleware, RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { applyTelemetryIRPass } from './ir-pass';
+import { applyTelemetryIRPass, applyTelemetryPlanObserver, type TelemetryPlanBuilderLike } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
 import { HdrHistogram } from './hdr-histogram';
-import { DEFAULT_HISTOGRAM_BOUNDS_MS, HistogramBank, type ExemplarRecord } from './histogram-bank';
+import { HistogramBank, type ExemplarRecord } from './histogram-bank';
 import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
+import {
+  buildTelemetrySnapshot,
+  createBoundedCounter,
+  createBoundedGauge,
+  createBoundedHistogram,
+  TELEMETRY_STATUS_CLASSES as STATUS_CLASSES,
+  type CounterEntry,
+  type GaugeEntry,
+  type HistogramEntry,
+} from './telemetry-snapshot';
+import {
+  buildExceptionEvents,
+  compileIgnoreMatcher,
+  computeErrorFingerprint,
+  detectClockClamped,
+  hashUserIdSync,
+  statusClassIndex,
+} from './telemetry-utils';
 import {
   buildSpanRecord,
   describeThrownRecord,
   executeWithSpan,
   executeWithSpanSync,
   toSpanError,
-  unwrapErrorChain,
   type ActiveSpanContextRef,
 } from './span-record';
+export { computeErrorFingerprint };
 import { appendServerTimingHeader, formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
@@ -35,13 +54,10 @@ import {
   type CustomMetricOptions,
   type EndpointAuthOptions,
   type FlushResult,
-  type IgnoreRule,
-  type MetricLabels,
   type ObserveRuntimePatch,
   type PipelineStage,
   type PrometheusFormatOptions,
   type RequestUserContext,
-  type RouteMetricSnapshot,
   type RouteTelemetryMeta,
   type SpanEventRecord,
   type SpanExportRecord,
@@ -73,178 +89,30 @@ const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
 });
 const DROPPED_TAIL_DECISION = { sampled: false, reason: 'dropped' } as const;
 
-interface ActiveClsStore {
-  get(): ActiveSpanContextRef | undefined;
-  run<R>(value: ActiveSpanContextRef, fn: () => R): R;
-}
+import {
+  decrementSampledTraceCount,
+  getActiveSpanRef,
+  getAmbientObserveHandle,
+  incrementSampledTraceCount,
+  isClsAvailable,
+  isSampledTraceActive,
+  runInAmbientSpanContext,
+} from './cls-loader';
 
-let sampledClsStore: ActiveClsStore | undefined;
-let clsLoadAttempted = false;
-
-function canAttemptClsLoad(): boolean {
-  const g = globalThis as {
-    readonly process?: { readonly versions?: { readonly node?: unknown; readonly bun?: unknown } };
-    readonly Deno?: unknown;
-    readonly AsyncLocalStorage?: unknown;
-  };
-  return (
-    typeof g.AsyncLocalStorage === 'function' ||
-    g.process?.versions?.node !== undefined ||
-    g.process?.versions?.bun !== undefined ||
-    g.Deno !== undefined
-  );
-}
-
-function ensureClsStoreLoaded(): void {
-  if (clsLoadAttempted) return;
-  clsLoadAttempted = true;
-  const g = globalThis as {
-    readonly AsyncLocalStorage?: new <T>() => { getStore(): T | undefined; run<R>(store: T, fn: () => R): R };
-    readonly process?: {
-      readonly getBuiltinModule?: (id: string) =>
-        | { readonly AsyncLocalStorage?: new <T>() => { getStore(): T | undefined; run<R>(store: T, fn: () => R): R } }
-        | undefined;
-    };
-  };
-  const AlsCtor = g.AsyncLocalStorage ?? g.process?.getBuiltinModule?.('node:async_hooks')?.AsyncLocalStorage;
-  if (typeof AlsCtor === 'function') {
-    const als = new AlsCtor<{ activeSpan: ActiveSpanContextRef }>();
-    sampledClsStore = {
-      get: () => als.getStore()?.activeSpan,
-      run: (value, fn) => als.run({ activeSpan: value }, fn),
-    };
-    return;
-  }
-  if (!canAttemptClsLoad()) return;
-  const clsPkgName = '@nextrush/cls';
-  void import(clsPkgName)
-    .then((mod: { createClsStore?: (opts?: { keys?: readonly string[] }) => { get(k: 'activeSpan'): ActiveSpanContextRef | undefined; run<R>(v: { activeSpan: ActiveSpanContextRef }, fn: () => R): R } }) => {
-      if (typeof mod.createClsStore === 'function') {
-        const store = mod.createClsStore({ keys: ['activeSpan'] });
-        sampledClsStore = {
-          get: () => store.get('activeSpan'),
-          run: (value, fn) => store.run({ activeSpan: value }, fn),
-        };
-      }
-    })
-    .catch(() => {
-      sampledClsStore = undefined;
-    });
-}
-
-ensureClsStoreLoaded();
-
-export function isClsAvailable(): boolean {
-  return sampledClsStore !== undefined;
-}
+export {
+  decrementSampledTraceCount,
+  getActiveSpanRef,
+  getAmbientObserveHandle,
+  incrementSampledTraceCount,
+  isClsAvailable,
+  isSampledTraceActive,
+  runInAmbientSpanContext,
+};
 
 const TELEMETRY_INTERNAL_MAP = new WeakMap<object, TelemetryInternalApi>();
 
 export function getTelemetryInternal(tel: TelemetryInstance): TelemetryInternalApi | undefined {
   return TELEMETRY_INTERNAL_MAP.get(tel);
-}
-
-let activeSampledTraceCount = 0;
-
-export function isSampledTraceActive(): boolean {
-  if (activeSampledTraceCount === 0) return false;
-  return sampledClsStore?.get()?.sampled === true;
-}
-
-export function getActiveSpanRef(): ActiveSpanContextRef | undefined {
-  if (activeSampledTraceCount === 0) return undefined;
-  return sampledClsStore?.get();
-}
-
-export function getAmbientObserveHandle(): unknown {
-  if (activeSampledTraceCount === 0) return undefined;
-  return sampledClsStore?.get()?.observeHandle;
-}
-
-export function incrementSampledTraceCount(): void {
-  activeSampledTraceCount += 1;
-}
-
-export function decrementSampledTraceCount(): void {
-  if (activeSampledTraceCount > 0) {
-    activeSampledTraceCount -= 1;
-  }
-}
-
-export function runInAmbientSpanContext<R>(ref: ActiveSpanContextRef, fn: () => R): R {
-  if (sampledClsStore === undefined) return fn();
-  return sampledClsStore.run(ref, fn);
-}
-
-export function computeErrorFingerprint(error: unknown, routePattern = ''): string {
-  const described = describeThrownRecord(error);
-  const firstFrame =
-    typeof described.stack === 'string'
-      ? (described.stack.split('\n')[1]?.trim() ?? '')
-      : '';
-  const input = `${described.name}|${routePattern}|${described.message.slice(0, 120)}|${firstFrame.slice(0, 120)}`;
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `err_${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function hashUserIdSync(userId: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < userId.length; i++) {
-    const ch = userId.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193);
-    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
-  }
-  return `usr_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function compileIgnoreMatcher(
-  rules: readonly IgnoreRule[] | undefined,
-  onPredicateError?: (err: unknown) => void,
-): ((ctx: Context) => boolean) | undefined {
-  if (!rules || rules.length === 0) return undefined;
-  const exactPaths = new Set<string>();
-  const prefixes: string[] = [];
-  const regexes: RegExp[] = [];
-  const predicates: ((ctx: Context) => boolean)[] = [];
-
-  for (const rule of rules) {
-    if (typeof rule === 'string') {
-      if (rule.endsWith('*')) {
-        prefixes.push(rule.slice(0, -1));
-      } else {
-        exactPaths.add(rule);
-      }
-    } else if (rule instanceof RegExp) {
-      regexes.push(rule);
-    } else if (typeof rule === 'function') {
-      predicates.push(rule);
-    }
-  }
-
-  return (ctx: Context): boolean => {
-    const p = ctx.path;
-    if (exactPaths.has(p)) return true;
-    for (const prefix of prefixes) {
-      if (p.startsWith(prefix)) return true;
-    }
-    for (const re of regexes) {
-      if (re.test(p)) return true;
-    }
-    for (const pred of predicates) {
-      try {
-        if (pred(ctx)) return true;
-      } catch (err: unknown) {
-        onPredicateError?.(err);
-        continue;
-      }
-    }
-    return false;
-  };
 }
 
 export interface TelemetryInternalApi {
@@ -286,9 +154,19 @@ const TOK_SAMPLED_TRACKED = 1 << 2;
 const TOK_HAS_MIDDLEWARE = 1 << 3;
 const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
+const MAX_ROUTE_PREFIX_LENGTH = 256;
 
-const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
-type StatusClass = (typeof STATUS_CLASSES)[number];
+function isValidRoutePrefix(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_ROUTE_PREFIX_LENGTH) {
+    return false;
+  }
+  if (value.charCodeAt(0) !== 0x2f) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
 
 interface StageToken {
   readonly stage: PipelineStage;
@@ -327,40 +205,6 @@ interface RequestToken {
   pendingStages: number;
   activeSpanIds: string[];
   clsRef: (ActiveSpanContextRef & { requestSeqId?: number }) | undefined;
-}
-
-interface CounterEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  value: number;
-}
-
-interface GaugeEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  value: number;
-}
-
-interface HistogramEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  count: number;
-  sum: number;
-  max: number;
-}
-
-function detectClockClamped(): boolean {
-  if (typeof globalThis.performance === 'undefined' || typeof globalThis.performance.now !== 'function') {
-    return false;
-  }
-  const t0 = globalThis.performance.now();
-  const t1 = globalThis.performance.now();
-  return t0 === t1 && t0 === 0;
-}
-
-function statusClassIndex(statusCode: number, aborted: boolean): number {
-  if (aborted) return 4;
-  if (statusCode >= 500) return 3;
-  if (statusCode >= 400) return 2;
-  if (statusCode >= 300) return 1;
-  return 0;
 }
 
 export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
@@ -403,6 +247,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const prefixedRouteIds = new Map<string, number>();
   const prefixedAllocatedIds = new Set<number>();
   const directRemapIds = new Map<number, number>();
+  const maxPrefixedRoutes = Math.max(0, Math.floor((maxRoutes - 2) / 2));
   let nextSubRouteId = maxRoutes - 1;
   routePatterns.set(UNMATCHED_ROUTE_ID, UNMATCHED_ROUTE_PATTERN);
   routePatterns.set(DYNAMIC_OVERFLOW_ROUTE_ID, 'DYNAMIC_OVERFLOW');
@@ -539,16 +384,31 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if (!token) return;
     token.spanCount += 1;
     token.childDurationMs += durationMs;
-    if (
-      kind === 'CLIENT' ||
+    const isDbSpan =
+      spanName.startsWith('db.') ||
+      spanName.includes('Repository.') ||
+      spanName.includes('Repo.');
+    const isHttpSpanName =
       spanName.startsWith('GET ') ||
       spanName.startsWith('POST ') ||
       spanName.startsWith('PUT ') ||
-      spanName.startsWith('DELETE ')
-    ) {
+      spanName.startsWith('PATCH ') ||
+      spanName.startsWith('DELETE ') ||
+      spanName.startsWith('HEAD ') ||
+      spanName.startsWith('OPTIONS ') ||
+      spanName.startsWith('http.');
+    const isNonHttpClient =
+      isDbSpan ||
+      spanName.startsWith('redis.') ||
+      spanName.startsWith('cache.') ||
+      spanName.startsWith('grpc.') ||
+      spanName.startsWith('rpc.') ||
+      spanName.startsWith('amqp.') ||
+      spanName.startsWith('kafka.');
+    if (isHttpSpanName || (kind === 'CLIENT' && !isNonHttpClient)) {
       token.httpSpanCount += 1;
     }
-    if (spanName.startsWith('db.') || spanName.includes('Repository.') || spanName.includes('Repo.')) {
+    if (isDbSpan) {
       token.dbSpanCount += 1;
     }
     if (durationMs > token.slowestSpanMs) {
@@ -567,24 +427,6 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if (nextCount >= 5) {
       token.flags |= TOK_N_PLUS_ONE;
     }
-  };
-
-  const buildExceptionEvents = (error: unknown, timeMs: number): SpanEventRecord[] => {
-    const chain = unwrapErrorChain(error, 5);
-    const events: SpanEventRecord[] = [];
-    for (const node of chain) {
-      const described = describeThrownRecord(node);
-      events.push({
-        name: 'exception',
-        timeMs,
-        attributes: {
-          'exception.type': described.name,
-          'exception.message': described.message,
-          ...(described.stack ? { 'exception.stacktrace': described.stack } : {}),
-        },
-      });
-    }
-    return events;
   };
 
   const recycleToken = (token: RequestToken): void => {
@@ -980,8 +822,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         rawState = undefined;
       }
       const prefix = rawState !== undefined ? rawState[ROUTE_PREFIX_KEY] : undefined;
-      const hasPrefix =
-        typeof prefix === 'string' && prefix.length > 0 && rawPattern !== UNMATCHED_ROUTE_PATTERN;
+      const hasPrefix = isValidRoutePrefix(prefix) && rawPattern !== UNMATCHED_ROUTE_PATTERN;
       const routePattern = hasPrefix
         ? rawPattern === '/'
           ? prefix
@@ -993,13 +834,17 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         const cacheKey = `${String(methodId)}:${routePattern}`;
         let mapped = prefixedRouteIds.get(cacheKey);
         if (mapped === undefined) {
-          while (nextSubRouteId >= 2 && routePatterns.has(nextSubRouteId)) {
-            nextSubRouteId--;
-          }
-          if (nextSubRouteId >= 2) {
-            mapped = nextSubRouteId--;
-            prefixedAllocatedIds.add(mapped);
-            prefixedRouteIds.set(cacheKey, mapped);
+          if (prefixedRouteIds.size < maxPrefixedRoutes) {
+            while (nextSubRouteId >= 2 && routePatterns.has(nextSubRouteId)) {
+              nextSubRouteId--;
+            }
+            if (nextSubRouteId >= 2) {
+              mapped = nextSubRouteId--;
+              prefixedAllocatedIds.add(mapped);
+              prefixedRouteIds.set(cacheKey, mapped);
+            } else {
+              mapped = DYNAMIC_OVERFLOW_ROUTE_ID;
+            }
           } else {
             mapped = DYNAMIC_OVERFLOW_ROUTE_ID;
           }
@@ -1160,7 +1005,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
     runInContext<T>(rawToken: unknown, run: () => T): T {
       const token = rawToken as RequestToken | undefined;
-      if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
+      if (!isClsAvailable() || !token?.traceCtx.sampled) {
         return run();
       }
       const ref = (token.clsRef ??= {
@@ -1172,7 +1017,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
         requestSeqId: token.requestSeqId,
       });
-      return sampledClsStore.run(ref, run);
+      return runInAmbientSpanContext(ref, run);
     },
   };
 
@@ -1183,6 +1028,16 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     serverTiming: options.serverTiming === true,
     runInContext: runInContextHook,
   });
+  const irPassEnvelopeHooks = {
+    ...(typeof irPassConfig.runInContext === 'function'
+      ? { runInContext: irPassConfig.runInContext }
+      : {}),
+    isSampled: (token: unknown): boolean => {
+      const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
+        ?.traceCtx?.sampled;
+      return sampled === true;
+    },
+  };
   const optionsClosedIrPass = (
     ir: Parameters<typeof applyTelemetryIRPass>[0],
     obs: Parameters<typeof applyTelemetryIRPass>[1],
@@ -1192,16 +1047,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       childStageSpansMode: irPassConfig.childStageSpansMode,
       serverTiming: irPassConfig.serverTiming,
       ...(stackStages !== undefined ? { stackStages } : {}),
-      envelopeHooks: {
-        ...(typeof irPassConfig.runInContext === 'function'
-          ? { runInContext: irPassConfig.runInContext }
-          : {}),
-        isSampled: (token: unknown): boolean => {
-          const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
-            ?.traceCtx?.sampled;
-          return sampled === true;
-        },
-      },
+      envelopeHooks: irPassEnvelopeHooks,
     });
 
   const instance: TelemetryInstance = {
@@ -1273,102 +1119,55 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
 
     snapshot(): TelemetrySnapshot {
-      const routes: RouteMetricSnapshot[] = [];
-      for (const routeId of activeRouteIds) {
-        const pattern = routePatterns.get(routeId) ?? `route_${String(routeId)}`;
-        for (let t = 0; t < tierNames.length; t++) {
-          const tier = tierNames[t] ?? 'default';
-          for (let s = 0; s < STATUS_CLASSES.length; s++) {
-            const statusClass: StatusClass = STATUS_CLASSES[s] ?? '2xx';
-            const slot = slotIndexFor(routeId, s, t);
-            const data = bank.readSlot(slot);
-            if (data.count === 0) continue;
-            routes.push({
-              routeId,
-              routePattern: pattern,
-              statusClass,
-              tier,
-              count: data.count,
-              sumMs: data.sumMs,
-              maxMs: data.maxMs,
-              reqBytes: data.reqBytes,
-              resBytes: data.resBytes,
-              buckets: Array.from(data.buckets),
-            });
-          }
-        }
-      }
-
-      const counterOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly value: number }[]> = {};
-      for (const [name, map] of counters) {
-        counterOut[name] = Array.from(map.values());
-      }
-
-      const gaugeOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly value: number }[]> = {};
-      for (const [name, map] of gauges) {
-        gaugeOut[name] = Array.from(map.values());
-      }
-
-      const histOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly count: number; readonly sum: number; readonly max: number }[]> = {};
-      for (const [name, map] of customHistograms) {
-        histOut[name] = Array.from(map.values());
-      }
-
-      return {
-        schemaVersion: '1.0',
-        service: {
-          name: options.serviceName,
-          version: options.serviceVersion ?? '0.0.0',
-          environment: options.environment ?? 'development',
-          clockClamped: getClockClamped(),
-        },
-        capturedAt: new Date().toISOString(),
-        uptimeSeconds: Math.max(0, (monotonicNowMs() - startMonoMs) / 1000 || (Date.now() - startWallMs) / 1000),
+      return buildTelemetrySnapshot({
+        options,
+        activeRouteIds,
+        routePatterns,
+        tierNames,
+        slotIndexFor,
+        bank,
+        hdr,
+        counters,
+        gauges,
+        customHistograms,
+        clockClamped: getClockClamped(),
+        startMonoMs,
+        startWallMs,
         inFlight,
-        bucketBoundsMs: options.bucketsMs ?? DEFAULT_HISTOGRAM_BOUNDS_MS,
-        routes,
-        ...(hdr
-          ? {
-              hdr: {
-                significantDigits: hdr.significantDigits,
-                count: hdr.totalCount(),
-                minMs: hdr.minUs() / 1000,
-                p50Ms: hdr.percentileMs(50),
-                p95Ms: hdr.percentileMs(95),
-                p99Ms: hdr.percentileMs(99),
-                maxMs: hdr.maxUs() / 1000,
-                meanMs: hdr.meanUs() / 1000,
-              },
-            }
-          : {}),
-        customMetrics: {
-          counters: counterOut,
-          gauges: gaugeOut,
-          histograms: histOut,
-        },
-        selfTelemetry: {
-          droppedSpans,
-          droppedLogs,
-          sinkErrors,
-          errorStormThrottled: sampler.errorStormThrottled,
-          cardinalityOverflows: cardinalityGuard.overflowCount,
-          activeSeries: cardinalityGuard.size,
-          maxSeries: cardinalityGuard.maxSeries,
-          activeRoutes: activeRouteIds.size,
-        },
-      };
+        droppedSpans,
+        droppedLogs,
+        sinkErrors,
+        errorStormThrottled: sampler.errorStormThrottled,
+        cardinalityGuard,
+      });
     },
 
     toPrometheus(promOptions?: PrometheusFormatOptions): string {
       const snap = instance.snapshot();
+      const allExemplars = bank.getAllExemplars();
+      let exemplarsBySlot: Map<number, typeof allExemplars> | undefined;
+      if (allExemplars.length > 0) {
+        exemplarsBySlot = new Map();
+        for (const ex of allExemplars) {
+          let bucket = exemplarsBySlot.get(ex.slotIndex);
+          if (bucket === undefined) {
+            bucket = [];
+            exemplarsBySlot.set(ex.slotIndex, bucket);
+          }
+          bucket.push(ex);
+        }
+      }
       return formatPrometheusText({
         snapshot: snap,
         options: promOptions,
         getExemplars: (route) => {
+          if (exemplarsBySlot === undefined) return [];
           const tIdx = tierIndexMap.get(route.tier) ?? 0;
-          const sIdx = STATUS_CLASSES.indexOf(route.statusClass);
-          const slot = slotIndexFor(route.routeId, sIdx === -1 ? 0 : sIdx, tIdx);
-          return bank.getExemplarsForSlot(slot);
+          const sc = route.statusClass;
+          const sIdx =
+            sc === '2xx' ? 0 : sc === '3xx' ? 1 : sc === '4xx' ? 2 : sc === '5xx' ? 3 : 0;
+          const slot = slotIndexFor(route.routeId, sIdx, tIdx);
+          return exemplarsBySlot.get(slot) ?? [];
         },
       });
     },
@@ -1396,79 +1195,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
 
     counter(name: string, _opts?: CustomMetricOptions): BoundedCounter {
-      let map = counters.get(name);
-      if (!map) {
-        map = new Map<string, CounterEntry>();
-        counters.set(name, map);
-      }
-      const targetMap = map;
-      return {
-        inc(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value) || value < 0) return;
-          const resolved = cardinalityGuard.resolve(name, labels);
-          let entry = targetMap.get(resolved.key);
-          if (!entry) {
-            entry = { labels: resolved.labels, value: 0 };
-            targetMap.set(resolved.key, entry);
-          }
-          entry.value += value;
-        },
-      };
+      return createBoundedCounter(counters, cardinalityGuard, name);
     },
 
     histogram(name: string, _opts?: CustomMetricOptions): BoundedHistogram {
-      let map = customHistograms.get(name);
-      if (!map) {
-        map = new Map<string, HistogramEntry>();
-        customHistograms.set(name, map);
-      }
-      const targetMap = map;
-      return {
-        observe(value: number, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          const resolved = cardinalityGuard.resolve(name, labels);
-          let entry = targetMap.get(resolved.key);
-          if (!entry) {
-            entry = { labels: resolved.labels, count: 0, sum: 0, max: Number.NEGATIVE_INFINITY };
-            targetMap.set(resolved.key, entry);
-          }
-          entry.count += 1;
-          entry.sum += value;
-          if (value > entry.max) entry.max = value;
-        },
-      };
+      return createBoundedHistogram(customHistograms, cardinalityGuard, name);
     },
 
     gauge(name: string, _opts?: CustomMetricOptions): BoundedGauge {
-      let map = gauges.get(name);
-      if (!map) {
-        map = new Map<string, GaugeEntry>();
-        gauges.set(name, map);
-      }
-      const targetMap = map;
-      const getEntry = (labels?: MetricLabels): GaugeEntry => {
-        const resolved = cardinalityGuard.resolve(name, labels);
-        let entry = targetMap.get(resolved.key);
-        if (!entry) {
-          entry = { labels: resolved.labels, value: 0 };
-          targetMap.set(resolved.key, entry);
-        }
-        return entry;
-      };
-      return {
-        set(value: number, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value = value;
-        },
-        inc(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value += value;
-        },
-        dec(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value -= value;
-        },
-      };
+      return createBoundedGauge(gauges, cardinalityGuard, name);
     },
 
     async flush(timeoutMs = 2500): Promise<FlushResult> {
@@ -1538,7 +1273,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   const resolveActiveToken = (traceId?: string): RequestToken | undefined => {
-    const active = sampledClsStore?.get();
+    const active = getActiveSpanRef();
     if (active?.requestSeqId !== undefined) {
       return activeTokensBySeq.get(active.requestSeqId);
     }
@@ -1573,9 +1308,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     onDrop: () => {
       droppedSpans += 1;
     },
-    getActiveContext: () => sampledClsStore?.get(),
+    getActiveContext: () => getActiveSpanRef(),
     runWithActiveSpan: <R>(ref: ActiveSpanContextRef, run: () => R): R =>
-      sampledClsStore !== undefined ? sampledClsStore.run(ref, run) : run(),
+      runInAmbientSpanContext(ref, run),
   });
 
   const internalApi: TelemetryInternalApi = {
@@ -1613,7 +1348,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       error: unknown,
       tags?: Readonly<Record<string, string | number | boolean>>,
     ): string {
-      const active = sampledClsStore?.get();
+      const active = getActiveSpanRef();
       const tok = resolveActiveToken(active?.traceId);
       const route = tok?.routePattern ?? '';
       const fp = computeErrorFingerprint(error, route);
@@ -1678,25 +1413,25 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       });
     },
     getExemplars(): readonly ExemplarRecord[] {
-      const out: ExemplarRecord[] = [];
-      for (const routeId of activeRouteIds) {
-        for (let t = 0; t < tierNames.length; t++) {
-          for (let s = 0; s < STATUS_CLASSES.length; s++) {
-            const slot = slotIndexFor(routeId, s, t);
-            const list = bank.getExemplarsForSlot(slot);
-            for (const item of list) {
-              out.push(item);
-            }
-          }
-        }
-      }
-      return out;
+      return bank.getAllExemplars();
     },
     isClsAvailable(): boolean {
-      return sampledClsStore !== undefined;
+      return isClsAvailable();
     },
   };
 
+  (observer as unknown as {
+    observePlan?: (builder: TelemetryPlanBuilderLike, context: { readonly app: unknown }) => void;
+  }).observePlan = (builder, context) => {
+    const activeObserver =
+      (context.app as { readonly _telemetryObserver?: TelemetryObserver })._telemetryObserver ??
+      observer;
+    applyTelemetryPlanObserver(builder, activeObserver, {
+      childStageSpansMode: irPassConfig.childStageSpansMode,
+      serverTiming: irPassConfig.serverTiming,
+      envelopeHooks: irPassEnvelopeHooks,
+    });
+  };
   observer.irPass = (inputIr, obs, stack) =>
     optionsClosedIrPass(inputIr, obs, stack);
   observer.shutdown = () => instance.shutdown();

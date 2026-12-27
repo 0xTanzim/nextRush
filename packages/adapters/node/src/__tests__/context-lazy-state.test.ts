@@ -36,7 +36,7 @@ describe('NF-2 §4.1: state is lazy — no object on a state-unread request', ()
   it('does not materialize `state` as an own property until it is read', () => {
     const ctx = newCtx();
     ctx.status = 201;
-    void ctx.params;
+    expect(ctx.params).toEqual({});
     expect(Object.prototype.hasOwnProperty.call(ctx, 'state')).toBe(false);
   });
 });

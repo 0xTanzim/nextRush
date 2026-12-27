@@ -29,7 +29,7 @@ describe('observe wrap preserves original receiver', () => {
       }
     }
     const repo = new Repo();
-    const wrappedRepo = handle.wrap('repo', repo);
+    const wrappedRepo = handle.wrap('repo', repo as unknown as Record<string, unknown>) as unknown as Repo;
     expect(typeof wrappedRepo.inc).toBe('function');
     expect(wrappedRepo.inc()).toBe(1);
     expect(repo.count).toBe(1);

@@ -2,6 +2,7 @@ import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS } from '../../catalog/scenarios.js';
 import { UsageError } from '../core/cli-error.js';
 import { logHeader, logResult, logStep } from '../core/logging.js';
+import { METRIC_STATUS } from '../core/metric-status.js';
 import { parseDuration } from '../core/time.js';
 import { ohaDriver } from '../drivers/oha.js';
 import { runtimeOf } from '../exec/runtimes.js';
@@ -62,7 +63,7 @@ export async function runRateSweepPass({
   }
 
   logHeader('Optional Pass: Open-Loop Latency vs RPS (--rate-sweep)');
-  const sweepScenarios = scenarios.slice(0, 3);
+  const sweepScenarios = scenarios;
   const rows = [];
   const primaryConn = connections[connections.length - 1] ?? 64;
   const stepSec = Math.max(5, parseDuration(duration));
@@ -95,17 +96,39 @@ export async function runRateSweepPass({
               runId,
               rate: offeredRps,
             });
+            const isValid = res.distributionIntegrity?.valid === true && (res.errors?.total ?? null) === 0;
+            const invalidReason = isValid
+              ? null
+              : res.distributionIntegrity?.valid !== true
+                ? 'invalid_distribution'
+                : (res.errors?.total ?? null) === null
+                  ? 'missing_error_counts'
+                  : `transport_errors(${res.errors.total})`;
             rows.push({
               frameworkId,
               framework: fw.name,
               scenarioId: scenario.id,
               offeredRps,
-              achievedRps: Math.round(res.rps || 0),
+              achievedRps: typeof res.rps === 'number' && Number.isFinite(res.rps) ? Math.round(res.rps) : null,
+              goodputRps: res.rates?.goodputRps?.value ?? null,
+              goodputStatus: res.rates?.goodputRps?.status ?? METRIC_STATUS.UNAVAILABLE,
+              goodputError: res.rates?.goodputRps?.error ?? null,
+              latencyBasis: res.latencyBasis ?? 'scheduled_start_corrected',
+              actualObservedLatency: res.actualObservedLatency ?? null,
+              scheduledStartToCompletionLatency: res.scheduledStartToCompletionLatency ?? null,
+              scheduleShortfallPct: res.rates?.scheduleShortfallPct ?? null,
+              completionGapPct: res.rates?.completionGapPct ?? null,
+              rateDropPct: res.rates?.rateDropPct ?? null,
               p50: res.latency?.p50 || 'N/A',
               p95: res.latency?.p95 || 'N/A',
               p99: res.latency?.p99 || 'N/A',
               p999: res.latency?.p999 || 'N/A',
-              nonOk: res.errors?.nonOk || 0,
+              nonOk: typeof res.errors?.nonOk === 'number' ? res.errors.nonOk : null,
+              timeout: typeof res.errors?.timeout === 'number' ? res.errors.timeout : null,
+              errorsTotal: typeof res.errors?.total === 'number' ? res.errors.total : null,
+              distributionIntegrity: res.distributionIntegrity ?? null,
+              valid: isValid,
+              invalidReason,
             });
             logResult('  p99', res.latency?.p99 || 'N/A', `(p99.9 ${res.latency?.p999 || 'N/A'})`);
           }
@@ -115,6 +138,50 @@ export async function runRateSweepPass({
     );
   }
   return rows;
+}
+
+export function normalizeGcPassRow({
+  frameworkId,
+  framework,
+  runtime,
+  scenarioId,
+  connections,
+  gc,
+  rssPeak,
+}) {
+  if (runtime !== 'node') {
+    return {
+      frameworkId,
+      framework,
+      runtime,
+      scenarioId,
+      connections,
+      gcStatus: METRIC_STATUS.UNSUPPORTED,
+      count: null,
+      scavenges: null,
+      markCompacts: null,
+      totalPauseMs: null,
+      avgPauseMs: null,
+      maxPauseMs: null,
+      rssPeak: rssPeak || null,
+    };
+  }
+  const hasGc = gc !== null && gc !== undefined && typeof gc.count === 'number' && Number.isFinite(gc.count);
+  return {
+    frameworkId,
+    framework,
+    runtime,
+    scenarioId,
+    connections,
+    gcStatus: hasGc ? METRIC_STATUS.MEASURED : METRIC_STATUS.UNAVAILABLE,
+    count: hasGc ? (gc.count ?? 0) : null,
+    scavenges: hasGc ? (gc.scavenges ?? 0) : null,
+    markCompacts: hasGc ? (gc.markCompacts ?? 0) : null,
+    totalPauseMs: hasGc ? (gc.totalPauseMs ?? 0) : null,
+    avgPauseMs: hasGc ? (gc.avgPauseMs ?? null) : null,
+    maxPauseMs: hasGc ? (gc.maxPauseMs ?? 0) : null,
+    rssPeak: rssPeak || null,
+  };
 }
 
 export async function runGcSaturationPass({
@@ -165,25 +232,24 @@ export async function runGcSaturationPass({
       { warnOnStarved: false, cleanupScripts: true }
     );
 
-    const gc = holder.gc ?? { count: 0, scavenges: 0, markCompacts: 0, totalPauseMs: 0, maxPauseMs: 0, avgPauseMs: null };
-    rows.push({
+    const row = normalizeGcPassRow({
       frameworkId,
       framework: fw.name,
       runtime: rt,
       scenarioId: primaryScenario.id,
       connections: conn,
-      count: gc.count || 0,
-      scavenges: gc.scavenges || 0,
-      markCompacts: gc.markCompacts || 0,
-      totalPauseMs: gc.totalPauseMs || 0,
-      avgPauseMs: gc.avgPauseMs ?? null,
-      maxPauseMs: gc.maxPauseMs || 0,
-      rssPeak: holder.memory?.rssPeak || '—',
+      gc: rt === 'node' ? holder.gc ?? null : null,
+      rssPeak: holder.memory?.rssPeak ?? null,
     });
+    rows.push(row);
     logResult(
       `  ${fw.name}`,
-      rt === 'node' ? `${gc.count || 0} GC events` : `RSS peak ${holder.memory?.rssPeak || '—'}`,
-      rt === 'node' ? `${gc.totalPauseMs || 0}ms total / ${gc.maxPauseMs || 0}ms max` : '(JSC runtime)'
+      rt === 'node'
+        ? `${row.count ?? 'n/a'} GC events`
+        : `RSS peak ${row.rssPeak ?? '—'} (GC unsupported on ${rt})`,
+      rt === 'node'
+        ? `${row.totalPauseMs ?? 'n/a'}ms total / ${row.maxPauseMs ?? 'n/a'}ms max`
+        : '(JSC runtime)'
     );
   }
   return rows;

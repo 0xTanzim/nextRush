@@ -160,15 +160,13 @@ app.get('/static/*', async (ctx) => {
   }
 });
 
-if (process.env.ENABLE_ELU_SAMPLE === '1') {
-  app.get('/__elu-sample', (ctx) => ctx.json(performance.eventLoopUtilization()));
-}
 
 registerControllers(app, [BenchController]);
 
-app.setErrorHandler((_err, ctx) => {
-  ctx.status = 500;
-  ctx.json(ERROR_BODY);
+app.setErrorHandler((err, ctx) => {
+  const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+  ctx.status = status;
+  ctx.json(status === 413 ? { error: 'Payload Too Large' } : ERROR_BODY);
 });
 
 const serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST, keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS });

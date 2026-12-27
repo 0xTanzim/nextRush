@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
-import { BODY_READER, ROUTE_METADATA } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import { validate, validated, createValidate } from '../validate.js';
 import { catchErr, fake, mockCtx, tracker } from './_helpers.js';
 
@@ -153,7 +154,7 @@ describe('#70 — errorStatus overrides the failure status', () => {
     const query = fake(() => ({ value: coerced }));
     const ctx = mockCtx({ query: {} });
     await validate({ query })(ctx, tracker().next);
-    expect(Object.hasOwn(validated(ctx).query, '__proto__')).toBe(true);
+    expect(Object.hasOwn(validated(ctx).query as object, '__proto__')).toBe(true);
     expect(JSON.stringify(validated(ctx).query)).toBe('{"__proto__":{"polluted":true},"x":1}');
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
@@ -162,7 +163,8 @@ describe('#70 — errorStatus overrides the failure status', () => {
 describe('#70 — errorStatus is validated at construction', () => {
   const rejected = [0, -1, 200, 204, 302, 399, 400.5, 500, 999, NaN, Infinity, '422', {}, []];
   for (const value of rejected) {
-    it(`rejects errorStatus=${String(value)}`, () => {
+    const label = typeof value === 'number' || typeof value === 'string' ? String(value) : JSON.stringify(value);
+    it(`rejects errorStatus=${label}`, () => {
       expect(() => validate({ query: fake(() => ({ value: {} })) }, { errorStatus: value as number }))
         .toThrow(RangeError);
     });

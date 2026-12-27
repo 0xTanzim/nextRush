@@ -1,18 +1,20 @@
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  HTTP_METHODS,
   INSPECT_PROVIDER,
+  ROUTER_SEAL_CONTROL_KEY,
   ROUTES_OWNER_KEY,
-  type AXFragment,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteMatch,
-  type RouterOptions,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  AXFragment,
+  CompiledMatcher,
+  CompiledRouteIR,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteMatch,
+  RouterOptions,
+  SourceOrigin,
 } from '@nextrush/types';
-import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
@@ -35,6 +37,30 @@ import {
   type PrefixMountMemo,
 } from './mount-prefix';
 import { resetRouteIdTable } from './route-id';
+
+function countTrieRoutes(node: TrieNode): number {
+  let total = node.handlers.size;
+  if (node.children.size > 0) {
+    const visited = new Set<TrieNode>();
+    for (const child of node.children.values()) {
+      if (visited.has(child)) continue;
+      visited.add(child);
+      total += countTrieRoutes(child);
+    }
+  }
+  if (node.constrainedParamChildren !== undefined) {
+    for (const child of node.constrainedParamChildren) {
+      total += countTrieRoutes(child);
+    }
+  }
+  if (node.paramChild !== undefined) {
+    total += countTrieRoutes(node.paramChild);
+  }
+  if (node.wildcardChild !== undefined) {
+    total += countTrieRoutes(node.wildcardChild);
+  }
+  return total;
+}
 
 export interface RouterMountRecord {
   readonly prefix: string;
@@ -285,6 +311,11 @@ export class Router extends RoutableBase {
       this.mount(pathOrMiddleware, routerOrUndefined);
     } else if (pathOrMiddleware instanceof Router) {
       this.mountRouter('', pathOrMiddleware);
+    } else {
+      throw new RouterError('router.use() requires a middleware or Router', {
+        code: 'NR_RTR_INVALID_MIDDLEWARE',
+        fix: 'Pass a middleware, Router, or (prefix, Router).',
+      });
     }
     return this;
   }
@@ -361,7 +392,7 @@ export class Router extends RoutableBase {
     let pushedMount = false;
     let copiedCount = 0;
     try {
-      const childrenCount = router.compileRoutes().length;
+      const childrenCount = countTrieRoutes(router.root);
       this.mounts.push({
         prefix: displayPrefix,
         middlewareCount: router.routerMiddleware.length,
@@ -429,13 +460,14 @@ export class Router extends RoutableBase {
   ): this {
     this.assertMutable('router.group()');
     const mwCount = Array.isArray(middlewareOrCallback) ? middlewareOrCallback.length : 0;
+    const normalizedPrefix = normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict);
     this.groups.push({
-      prefix: normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict),
+      prefix: normalizedPrefix,
       middlewareCount: mwCount,
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
     const prevGroupPrefix = this.activeGroupPrefix;
-    this.activeGroupPrefix = normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict);
+    this.activeGroupPrefix = normalizedPrefix;
     try {
       runRouteGroup(this, prefix, middlewareOrCallback, callback);
     } finally {

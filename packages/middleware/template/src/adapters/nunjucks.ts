@@ -1,5 +1,10 @@
-import { extname } from 'node:path';
-import { TemplateError } from '../errors';
+import {
+  assertEngineLoaded,
+  createEngineLoader,
+  resolveEngineDefaults,
+  resolveLayoutName,
+  resolveRelativeAdapterPath,
+} from './engine';
 import { assertRealTemplatePath, resolveSafeTemplatePath } from './safe-path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
@@ -28,37 +33,22 @@ interface NunjucksModule {
 }
 
 const DEFAULT_EXT = '.njk';
-const DEFAULT_ROOT = './views';
 
-let nunjucksModule: NunjucksModule | null = null;
-
-async function loadNunjucks(): Promise<NunjucksModule> {
-  if (nunjucksModule) return nunjucksModule;
-
-  try {
-    // @ts-expect-error - Nunjucks is an optional peer dependency
-    nunjucksModule = (await import('nunjucks')) as unknown as NunjucksModule;
-    return nunjucksModule;
-  } catch {
-    throw new TemplateError(
-      'TEMPLATE_ADAPTER_NOT_INSTALLED',
-      'Nunjucks is not installed. Please install it with: npm install nunjucks'
-    );
-  }
-}
+const loadNunjucks = createEngineLoader<NunjucksModule>(
+  'Nunjucks',
+  // @ts-expect-error - Nunjucks is an optional peer dependency
+  () => import('nunjucks')
+);
 
 export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdapter {
-  const root = config.root ?? DEFAULT_ROOT;
-  const ext = config.ext ?? DEFAULT_EXT;
-  const proc = typeof process !== 'undefined' ? process : undefined;
-  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
+  const { root, ext, cacheEnabled } = resolveEngineDefaults(config, DEFAULT_EXT);
 
   let env: NunjucksEnvironment | null = null;
   const customFilters: Record<string, (...args: unknown[]) => unknown> = {
     ...config.helpers,
   };
 
-  async function getEnvironment(): Promise<NunjucksEnvironment> {
+  const getEnvironment = async (): Promise<NunjucksEnvironment> => {
     if (env) return env;
 
     const nunjucks = await loadNunjucks();
@@ -74,35 +64,31 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
     }
 
     return env;
-  }
+  };
 
-  function resolvePath(filename: string): string {
-    resolveSafeTemplatePath(root, ext, filename);
-    const hasExt = extname(filename).length > 0;
-    return hasExt ? filename : `${filename}${ext}`;
-  }
+  const resolvePath = (filename: string): string => resolveRelativeAdapterPath(root, ext, filename);
 
-  async function applyLayout(
+  const applyLayout = async (
     content: string,
     layoutName: string,
     data: TemplateData
-  ): Promise<string> {
-    const environment = await getEnvironment();
+  ): Promise<string> => {
+    const safeFullPath = resolveSafeTemplatePath(root, ext, layoutName);
     const layoutPath = resolvePath(layoutName);
+    const environment = await getEnvironment();
+    await assertRealTemplatePath(root, safeFullPath, layoutName);
     return environment.render(layoutPath, { ...data, body: content });
-  }
+  };
 
   const adapter: TemplateAdapter = {
     name: 'nunjucks',
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
-      if (!env) {
-        throw new TemplateError(
-          'TEMPLATE_ADAPTER_NOT_LOADED',
-          'Nunjucks not configured. Call renderAsync first to initialize.'
-        );
-      }
-      return env.renderString(source, data);
+      const environment = assertEngineLoaded(
+        env,
+        'Nunjucks not configured. Call renderAsync first to initialize.'
+      );
+      return environment.renderString(source, data);
     },
 
     async renderAsync(
@@ -124,14 +110,10 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
       const environment = await getEnvironment();
       await assertRealTemplatePath(root, safeFullPath, filename);
 
-      let html = environment.render(templatePath, data);
+      const html = environment.render(templatePath, data);
+      const layoutName = resolveLayoutName(options, config);
 
-      const layoutName = options.layout ?? config.layout;
-      if (layoutName) {
-        html = await applyLayout(html, layoutName, data);
-      }
-
-      return html;
+      return layoutName ? applyLayout(html, layoutName, data) : html;
     },
 
     registerHelper(name: string, fn: (...args: unknown[]) => unknown): void {

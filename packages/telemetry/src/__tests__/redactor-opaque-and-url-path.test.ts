@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { REDACTED_VALUE, createRedactor } from '../index';
 import { scrubSecretString } from '../core/redactor';
 import { createTracedFetch } from '../core/endpoints';
@@ -200,8 +200,8 @@ describe('benign value pass-through controls', () => {
 });
 
 describe('opaque credential scrubbing properties', () => {
-  it('never emits an opaque hex credential (lower, upper, or mixed case) verbatim', () => {
-    fc.assert(
+  it('never emits an opaque hex credential (lower, upper, or mixed case) verbatim', async () => {
+    await fc.assert(
       fc.property(fc.stringMatching(/^[0-9a-fA-F]{16,64}$/), (credential) => {
         const out = scrubSecretString(credential);
         return out === REDACTED_VALUE;
@@ -210,9 +210,9 @@ describe('opaque credential scrubbing properties', () => {
     );
   });
 
-  it('never emits a base64url or base32 opaque token containing A, -, or _ verbatim', () => {
+  it('never emits a base64url or base32 opaque token containing A, -, or _ verbatim', async () => {
     const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[A-Za-z0-9_-]{16,40}$/)
@@ -231,10 +231,10 @@ describe('opaque credential scrubbing properties', () => {
     );
   });
 
-  it('never emits a credential-shaped path segment verbatim in redactUrl', () => {
+  it('never emits a credential-shaped path segment verbatim in redactUrl', async () => {
     const r = createRedactor();
     const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[A-Za-z0-9_-]{20,40}$/)
@@ -356,9 +356,9 @@ describe('opaque credential scrubbing properties', () => {
     expect(r.redactAttributeValue('custom.attr', 'release-2024-02-32')).toBe(REDACTED_VALUE);
   });
 
-  it('preserves benign prefix+number REST IDs in URL paths', () => {
+  it('preserves benign prefix+number REST IDs in URL paths', async () => {
     const r = createRedactor();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.tuple(
           fc.constantFrom('order', 'user', 'tenant', 'invoice', 'item'),
@@ -386,5 +386,60 @@ describe('opaque credential scrubbing properties', () => {
       REDACTED_VALUE
     );
     expect(withHook.redactAttributeValue('http.request.header.traceparent', HEX32)).toBe(HEX32);
+  });
+
+  it('scrubs dot-delimited opaque tokens while preserving benign dotted identifiers', () => {
+    expect(scrubSecretString(`id.${HEX32}`)).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('usr_1.tok3n12')).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('pk_123.aB3cD4eF5gH6iJ7k')).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('foo.bar.aB3-cD4_eF5gH6iJ7kL8')).toBe(REDACTED_VALUE);
+
+    expect(scrubSecretString('api.example.com')).toBe('api.example.com');
+    expect(scrubSecretString('1.2.3')).toBe('1.2.3');
+    expect(scrubSecretString('1.2.3-rc.1')).toBe('1.2.3-rc.1');
+    expect(scrubSecretString('v1.2.3')).toBe('v1.2.3');
+    expect(scrubSecretString('server1.prod.internal')).toBe('server1.prod.internal');
+    expect(scrubSecretString('orders.controller.ts')).toBe('orders.controller.ts');
+    expect(scrubSecretString('release-2024-03-01.tar.gz')).toBe('release-2024-03-01.tar.gz');
+  });
+
+  it('scrubs query-string secrets when captureQueryString is true while preserving non-sensitive params and fragments', () => {
+    const r = createRedactor({ captureQueryString: true });
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/users?token=supersecret&page=2&sort=asc#results')
+    ).toBe(`https://api.example.com/v1/users?token=${REDACTED_VALUE}&page=2&sort=asc#results`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/items?api_key=abc&access_token=xyz&q=shoes')
+    ).toBe(`https://api.example.com/v1/items?api_key=${REDACTED_VALUE}&access_token=${REDACTED_VALUE}&q=shoes`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/callback?data=${HEX32}&state=ok`)
+    ).toBe(`https://api.example.com/callback?data=${REDACTED_VALUE}&state=ok`);
+
+    expect(
+      r.redactUrl('https://api.example.com/callback?data=sk_live_abcdef123456&lang=en-US')
+    ).toBe(`https://api.example.com/callback?data=${REDACTED_VALUE}&lang=en-US`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/callback?t=id.${HEX32}&page=1`)
+    ).toBe(`https://api.example.com/callback?t=${REDACTED_VALUE}&page=1`);
+
+    expect(
+      r.redactUrl('/v1/users?password=pw123&filter=active#top')
+    ).toBe(`/v1/users?password=${REDACTED_VALUE}&filter=active#top`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/users?data=Bearer%20secret123&q=shoes')
+    ).toBe(`https://api.example.com/v1/users?data=${REDACTED_VALUE}&q=shoes`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/v1/users?${HEX32}#section`)
+    ).toBe(`https://api.example.com/v1/users?${REDACTED_VALUE}#section`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/search?q=shoes&page=2&debug#list')
+    ).toBe('https://api.example.com/v1/search?q=shoes&page=2&debug#list');
   });
 });

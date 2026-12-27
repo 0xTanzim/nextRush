@@ -19,7 +19,7 @@
 | **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
 | **Maintenance** | Active |
 | **Runtime** | Edge -- any runtime implementing the Fetch API (Cloudflare Workers, Vercel Edge, Netlify Edge) |
-| **Requires** | Node `>=22` for local tooling/build -- ESM-only -- TypeScript `>=5.x` |
+| **Requires** | Node `>=24` for local tooling/build -- ESM-only -- TypeScript `>=7.x` |
 | **Introduced** | `v1.0.0` |
 
 ## Highlights
@@ -352,6 +352,20 @@ See `createApp`'s `proxy` option in [`@nextrush/core`'s README](https://github.c
 for what setting it does elsewhere in the framework; this warning exists only on this adapter,
 since Node/Bun/Deno have a real socket to fall back to and never hit an unconditionally-empty `ip`.
 
+### Proxy IP options and platform peer trust
+
+`createCloudflareHandler`, `createVercelHandler`, and `createNetlifyHandler` accept a
+`cloudflare` option. It defaults on for Cloudflare Workers and off for Vercel and Netlify; set it
+to `true` only when another edge platform guarantees that `cf-connecting-ip` is platform-authored.
+Client-supplied Cloudflare headers are otherwise ignored.
+
+Set `requirePlatformPeerIp: true` when the adapter must use a validated peer IP supplied by the
+platform. Requests without a valid platform peer then resolve `ctx.ip` to an empty string instead
+of trusting forwarding headers.
+
+Edge runtimes do not expose a socket peer for CIDR proxy trust. Passing an array of trusted CIDRs
+as `proxy` throws `EDGE_PROXY_CIDR_UNSUPPORTED`; use a numeric hop count instead.
+
 ## Runtime detection
 
 `detectEdgeRuntime()` (re-exported from `@nextrush/runtime`) answers "which edge platform am I
@@ -392,8 +406,8 @@ Result is cached after the first call within a given isolate.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` (`@nextrush/core`) |
-| Node.js (local build/test only) | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js (local build/test only) | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 

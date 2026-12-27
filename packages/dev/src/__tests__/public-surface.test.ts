@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as devApi from '../index';
 import { GENERATOR_TYPES } from '../index';
-import type { BuildOptions, DevOptions, GeneratorType, NextRushConfig, Runtime, RuntimeInfo } from '../index';
+import type { AxCaptureFn, BuildOptions, DevOptions, GeneratorType, NextRushConfig, Runtime, RuntimeInfo } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -31,6 +31,7 @@ describe('Public API surface (runtime exports)', () => {
       'generateHelp',
       'detectTopLevelAwait',
       'formatTopLevelAwaitWarning',
+      'getActiveAxCapture',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -40,7 +41,7 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [BuildOptions, DevOptions, Runtime, RuntimeInfo, NextRushConfig, GeneratorType];
+    type Surface = [AxCaptureFn, BuildOptions, DevOptions, Runtime, RuntimeInfo, NextRushConfig, GeneratorType];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

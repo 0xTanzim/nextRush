@@ -21,10 +21,10 @@ describe('serve() — TCP accept-queue backlog', () => {
     instance = await serve(app, { port: 0 });
 
     expect(listenSpy).toHaveBeenCalledTimes(1);
-    const args = listenSpy.mock.calls[0];
+    const args = listenSpy.mock.calls[0] as unknown[] | undefined;
     expect(args).toBeDefined();
     const backlogArg = args?.[2];
     expect(typeof backlogArg).toBe('number');
-    expect(backlogArg as number).toBeGreaterThan(511);
+    expect(backlogArg).toBeGreaterThan(511);
   });
 });

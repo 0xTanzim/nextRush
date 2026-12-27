@@ -1,16 +1,10 @@
-import {
-  DISPATCH_SETTLED_SYNC,
-  ROUTE_METADATA,
-  StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, Middleware, StandardSchemaV1 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { isInlineRouteContract } from '../compiler/inline-contract';
-import { compileStageExecutor, tagStage } from '@nextrush/shared/executor';
+import { compileStageExecutor } from '@nextrush/stage/exec';
+import { tagStage } from '@nextrush/stage-meta';
 
 function schemaOf<T>(
   check: (value: unknown) => value is T,
@@ -169,7 +163,7 @@ describe('compileApp with a compiled-route router double', () => {
   }
 
   it('compiles routes with global stages, matcher, and bodyless executor selection', async () => {
-    const { SKIP_ON_BODYLESS } = await import('@nextrush/types');
+    const { SKIP_ON_BODYLESS } = await import('@nextrush/stage-meta');
     const trace: string[] = [];
     const skipMw = Object.assign(
       (_ctx: Context, next: () => Promise<void>) => {

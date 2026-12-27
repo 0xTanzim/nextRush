@@ -1,6 +1,6 @@
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { logger, type LogEntry, type LoggerContext } from '../index';
+import { logger, type LogEntry } from '../index';
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   const headers: Record<string, string | string[] | undefined> = {};

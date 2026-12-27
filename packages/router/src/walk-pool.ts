@@ -7,6 +7,7 @@ import {
   type TrieNode,
 } from './segment-trie';
 import { decodeParam, foldSegment } from './matching';
+import { scanConstrainedChildren, shouldReplaceBestMatch } from './walk-pool-ambiguity';
 
 export type { PrecedenceKey };
 
@@ -15,7 +16,10 @@ export interface WalkFrame {
   pos: number;
   stage: 0 | 1 | 2 | 3;
   constrainedIdx: number;
+  constrainedValidMask: number;
+  constrainedScannedTo: number;
   seg: string;
+  decodedSeg: string | undefined;
   next: number;
   bound: boolean;
 }
@@ -27,7 +31,18 @@ export interface WalkPool {
 }
 
 function makeFrame(node: TrieNode, pos: number): WalkFrame {
-  return { node, pos, stage: 0, constrainedIdx: 0, seg: '', next: 0, bound: false };
+  return {
+    node,
+    pos,
+    stage: 0,
+    constrainedIdx: 0,
+    constrainedValidMask: 0,
+    constrainedScannedTo: -1,
+    seg: '',
+    decodedSeg: undefined,
+    next: 0,
+    bound: false,
+  };
 }
 
 function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
@@ -35,7 +50,10 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.pos = pos;
   f.stage = 0;
   f.constrainedIdx = 0;
+  f.constrainedValidMask = 0;
+  f.constrainedScannedTo = -1;
   f.seg = '';
+  f.decodedSeg = undefined;
   f.next = 0;
   f.bound = false;
 }
@@ -161,7 +179,7 @@ export function matchNodeIndexedPooled(
           if (handler !== undefined && !isTrailingMismatch(strictTrailing, pathTrailing, handler)) {
             if (!collectBest) return handler;
             const key = precedenceOf(handler);
-            if (bestEntry === null || comparePrecedenceKeys(key, bestKey!) < 0) {
+            if (shouldReplaceBestMatch(bestEntry, bestKey, key, comparePrecedenceKeys)) {
               bestEntry = handler;
               bestKey = key;
               bestNames = bindNames.slice();
@@ -193,24 +211,11 @@ export function matchNodeIndexedPooled(
         }
         const constrained = node.constrainedParamChildren;
         if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
-          const decoded = decodeParam(frame.seg, decode);
+          const decoded = frame.decodedSeg ?? (frame.decodedSeg = decodeParam(frame.seg, decode));
           if (frame.constrainedIdx === 0 && constrained.length > 1 && !collectBest) {
-            let firstValidIdx = -1;
-            for (let i = 0; i < constrained.length; i++) {
-              const childNode = constrained[i]!;
-              if (
-                ((childNode.depthMask ?? -1) & remMask) !== 0 &&
-                (childNode.constraintValidator === undefined ||
-                  childNode.constraintValidator(decoded))
-              ) {
-                if (firstValidIdx === -1) {
-                  firstValidIdx = i;
-                } else {
-                  collectBest = true;
-                  break;
-                }
-              }
-            }
+            const scanIdx = scanConstrainedChildren(frame, constrained, remMask, decoded);
+            const firstValidIdx = scanIdx <= -2 ? -scanIdx - 2 : scanIdx;
+            if (scanIdx <= -2) collectBest = true;
             if (firstValidIdx === -1) {
               frame.constrainedIdx = constrained.length;
             } else {
@@ -228,10 +233,15 @@ export function matchNodeIndexedPooled(
           } else {
             let stepped = false;
             while (frame.constrainedIdx < constrained.length) {
-              const child = constrained[frame.constrainedIdx++]!;
-              if (((child.depthMask ?? -1) & remMask) === 0) continue;
-              if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
-                continue;
+              const idx = frame.constrainedIdx++;
+              const child = constrained[idx]!;
+              if (idx <= frame.constrainedScannedTo && idx < 31) {
+                if ((frame.constrainedValidMask & (1 << idx)) === 0) continue;
+              } else {
+                if (((child.depthMask ?? -1) & remMask) === 0) continue;
+                if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
+                  continue;
+                }
               }
               const paramName = child.paramName;
               if (paramName === undefined) continue;
@@ -266,7 +276,7 @@ export function matchNodeIndexedPooled(
             if (!collectBest) return null;
           } else {
             bindNames.push(paramName);
-            bindValues.push(decodeParam(frame.seg, decode));
+            bindValues.push(frame.decodedSeg ?? (frame.decodedSeg = decodeParam(frame.seg, decode)));
             if (stepFrame(frames, depth + 1, paramChild, frame.next, allowGrow)) {
               frame.bound = true;
               depth++;

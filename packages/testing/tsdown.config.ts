@@ -25,7 +25,6 @@ export default defineConfig({
     '@nextrush/core',
     '@nextrush/di',
     '@nextrush/router',
-    '@nextrush/types',
   ],
   },
 });

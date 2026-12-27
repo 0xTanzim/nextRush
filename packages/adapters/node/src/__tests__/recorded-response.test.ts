@@ -38,7 +38,7 @@ describe('a response method records instead of writing', () => {
 
     app.use(async (ctx, next) => {
       await next();
-      headersSentAfterHandler = ctx.raw.res.headersSent;
+      headersSentAfterHandler = (ctx.raw.res as { headersSent: boolean }).headersSent;
     });
 
     app.use((ctx) => {

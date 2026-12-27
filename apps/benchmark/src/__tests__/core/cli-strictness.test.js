@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { UsageError, parseArgs, suggestClosest } from '../../core/args.js';
+import { parseArgs, suggestClosest } from '../../core/args.js';
+import { UsageError } from '../../core/cli-error.js';
 import { ROOT_DIR } from '../../core/paths.js';
 
 const SPEC = { values: ['profile', 'time', 'runs'], booleans: ['rotate', 'json'] };
@@ -13,7 +14,7 @@ function run(script, args) {
 }
 
 test('strict parseArgs accepts declared value and boolean flags, in both spellings', () => {
-  assert.deepEqual(parseArgs(['--profile', 'full', '--time=5s', '--rotate'], SPEC), {
+  assert.deepEqual({ ...parseArgs(['--profile', 'full', '--time=5s', '--rotate'], SPEC) }, {
     profile: 'full',
     time: '5s',
     rotate: true,
@@ -48,8 +49,8 @@ test('strict parseArgs rejects a stray positional argument', () => {
   assert.throws(() => parseArgs(['full'], SPEC), (error) => error instanceof UsageError && /full/.test(error.message));
 });
 
-test('lenient parseArgs (no spec) keeps its legacy behaviour for scripts that have not declared flags', () => {
-  assert.deepEqual(parseArgs(['--anything', 'goes', '--flag']), { anything: 'goes', flag: true });
+test('parseArgs without a spec throws TypeError (no lenient legacy mode)', () => {
+  assert.throws(() => parseArgs(['--anything', 'goes', '--flag']), TypeError);
 });
 
 test('suggestClosest returns the nearest candidate within two edits, else null', () => {
@@ -67,7 +68,7 @@ test('G7: run.js exits 2 on a misspelled flag instead of silently running the de
 });
 
 test('G7: run.js exits 2 on a value flag with no value and on a stray argument', () => {
-  assert.equal(run('scripts/run.js', ['--time']).status, 2);
+  assert.equal(run('scripts/run.js', ['--duration']).status, 2);
   assert.equal(run('scripts/run.js', ['--rotate', 'extra']).status, 2);
 });
 
@@ -92,7 +93,7 @@ test('G7: dev-check exits 2 on an unknown flag, a bad runtime, and a flag missin
 });
 
 test('G2: run.js exits 2 on a duration wrk cannot run, before any server starts', () => {
-  for (const args of [['--time', '1.5s'], ['--warmup', '500ms'], ['--scenario-warmup', 'abc']]) {
+  for (const args of [['--duration', '1.5s'], ['--warmup', '500ms'], ['--scenario-warmup', 'abc']]) {
     const result = run('scripts/run.js', args);
     assert.equal(result.status, 2, `${args.join(' ')}\n${result.stdout}${result.stderr}`);
     assert.match(result.stderr, new RegExp(args[0]));
@@ -108,7 +109,7 @@ test('G7: run.js reports every bad value as a usage error (exit 2), never as a g
     ['--tool', 'wrk', '--connections', '64,abc'],
     ['--tool', 'wkr'],
     ['--tool', 'wrk', '--frameworks', 'not-a-framework'],
-    ['--tool', 'wrk', '--time', 'abc'],
+    ['--tool', 'wrk', '--duration', 'abc'],
   ];
   for (const args of cases) {
     const result = run('scripts/run.js', args);

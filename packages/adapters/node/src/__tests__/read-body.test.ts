@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier, DeferredBodyReader } from '@nextrush/types';
 import { NodeContext } from '../context';
 import { NodeBodySource } from '../body-source';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';
@@ -17,7 +18,7 @@ function installReader(ctx: NodeContext, reader: DeferredBodyReader): void {
 }
 
 function backingSource(ctx: NodeContext): unknown {
-  return (ctx as unknown as { _bodySource?: unknown })._bodySource;
+  return (ctx as unknown as { _cold?: { bodySource?: unknown } })._cold?.bodySource;
 }
 
 describe('NodeContext.readBody — no reader installed (eager parsing)', () => {
@@ -64,7 +65,7 @@ describe('NodeContext.readBody — reader installed (lazy parsing)', () => {
   it('delegates to the installed reader and resolves its value', async () => {
     const ctx = makeContext();
     const read = vi.fn(async () => ({ parsed: 'lazily' }));
-    installReader(ctx, { read });
+    installReader(ctx, { read: read as unknown as <T = unknown>() => Promise<T> });
 
     await expect(ctx.readBody<{ parsed: string }>()).resolves.toEqual({ parsed: 'lazily' });
     expect(read).toHaveBeenCalledTimes(1);

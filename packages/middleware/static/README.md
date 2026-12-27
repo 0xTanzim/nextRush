@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js only -- imports `node:fs`, `node:path`, `node:http` directly; no Bun/Deno/Edge claim is made by this package |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -307,14 +307,14 @@ decides which of two paths a request takes:
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | :---: | ----- |
-| Node.js >=22 | Yes | ESM-only; imports `node:fs`, `node:path`, `node:http` directly |
+| Node.js >=24 | Yes | ESM-only; imports `node:fs`, `node:path`, `node:http` directly |
 | Bun / Deno / Edge | Not claimed | This package makes no Edge/Bun/Deno-specific guarantee -- it is written against Node's `node:fs`/`node:http` APIs, with no adapter abstraction or conformance-suite coverage |
 
 **Integration**
@@ -323,7 +323,7 @@ decides which of two paths a request takes:
 - **Incompatible with:** none directly, but a route registered at the same path as a static file will only be reached if `fallthrough: true` and the file isn't found (or the request method isn't `GET`/`HEAD`).
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

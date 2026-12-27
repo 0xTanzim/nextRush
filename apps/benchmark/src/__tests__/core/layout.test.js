@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -69,9 +69,9 @@ function freshRoot(name) {
   return root;
 }
 
-test('src holds only the nine domain folders and the tests folder, with no loose source files', () => {
+test('src holds only the ten domain folders and the tests folder, with no loose source files', () => {
   assert.deepEqual(findMisplacedSources(SRC_DIR), []);
-  assert.deepEqual(Object.keys(LAYERS).sort(), ['cli', 'cloud', 'core', 'doctor', 'drivers', 'exec', 'gates', 'measure', 'report']);
+  assert.deepEqual(Object.keys(LAYERS).sort(), ['cli', 'cloud', 'core', 'doctor', 'drivers', 'exec', 'gates', 'ledger', 'measure', 'report']);
 });
 
 test('the placement scanner reports a loose source file, an unknown folder, and a loose test file', () => {
@@ -177,4 +177,71 @@ test('the layer scanner follows dynamic imports and re-exports, and skips the te
 
 test('the layer scanner inspects real source files, so an empty scan cannot pass', () => {
   assert.ok(findLayerViolations.scanned(ROOT_DIR) > 60);
+});
+
+const BANNED_LEGACY_SYMBOLS = [
+  'parseLenient',
+  'eluP99Ms',
+  'errors.timeouts',
+  'clientCpuAvgPct',
+  'ENABLE_ELU_SAMPLE',
+  'DEFAULT_PERF_EVENTS',
+  'EXTENDED_PERF_EVENTS',
+  'CACHE_PERF_EVENTS',
+  'FRONTEND_PERF_EVENTS',
+  'TMA_L1_PERF_EVENTS',
+  'getRequestedTool',
+  'cpuReservation',
+  'environmentStart.governor',
+];
+
+function collectCodeFiles(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '__tests__' || entry.name === 'results' || entry.name === 'node_modules') continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectCodeFiles(full));
+    else if (/\.(m?js|ts)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+test('zero-legacy guardrail: banned legacy symbols do not reappear in src, scripts, catalog, or suites', () => {
+  const files = ['src', 'scripts', 'catalog', 'suites'].flatMap((d) => collectCodeFiles(join(ROOT_DIR, d)));
+  assert.ok(files.length > 50, 'guardrail must scan real source files');
+  const violations = [];
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    for (const sym of BANNED_LEGACY_SYMBOLS) {
+      if (text.includes(sym)) violations.push(`${file.slice(ROOT_DIR.length + 1)}: ${sym}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('strict-cli guardrail: no parseArgs calls without an explicit second spec argument', () => {
+  const files = ['src', 'scripts', 'suites'].flatMap((d) => collectCodeFiles(join(ROOT_DIR, d)));
+  const bareCalls = [];
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    const re = /(?<!function\s)\bparseArgs\(/g;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      let depth = 1;
+      let i = match.index + match[0].length;
+      let hasTopLevelComma = false;
+      while (i < text.length && depth > 0) {
+        const ch = text[i++];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        else if (ch === ',' && depth === 1) hasTopLevelComma = true;
+      }
+      if (!hasTopLevelComma) {
+        bareCalls.push(file.slice(ROOT_DIR.length + 1));
+        break;
+      }
+    }
+  }
+  assert.deepEqual(bareCalls, []);
 });

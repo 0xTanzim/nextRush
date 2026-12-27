@@ -2,7 +2,7 @@
 
 > **Single source of truth for implementation.** Converts every open finding from the audits in `docs/audits/` into an executable task. Not a summary — a backlog.
 > **Source audits:** `01-production-readiness-audit.md`, `02-production-roadmap.md`, `class-based-master-audit.md`, `class-based-production-readiness-review.md`, `class-based-v3-strategic-audit.md`, `dev-package-production-readiness-review.md`.
-> **⚠️ Missing inputs:** `04-performance-engineering-audit.md`, `05-security-architecture-audit.md`, `06-api-design-maintainability-audit.md` were referenced but **do not exist in the repo**. Performance/Security/API-design tasks below are extracted from the audits that *do* exist (01/02 + class-based ×3 + dev) and verified source evidence. Producing those three dedicated audits is itself tracked as **T063–T065**.
+> **⚠️ Missing inputs:** `04-performance-engineering-audit.md` (**T063**) and `06-api-design-maintainability-audit.md` (**T065**) were referenced but **do not exist in the repo**. `05-security-architecture-audit.md` (**T064**) is now published (2026-12-25) at `docs/audits/05-security-architecture-audit.md`. Performance and API-design tasks below are extracted from the audits that *do* exist (01/02 + class-based ×3 + dev) and verified source evidence. Producing the remaining two dedicated audits is tracked as **T063** and **T065**.
 > **De-duplication:** findings resolved in class Waves 6–8 and dev remediation waves are **excluded**. Only genuinely-open work is listed. Overlapping findings across audits are merged (cross-refs noted).
 > **Status legend:** □ Not Started · ◐ In Progress · ☑ Completed. All tasks open at creation.
 > **Priority:** P0 (blocks a truthful production/stable claim) · P1 (required before stable v1.0) · P2 (important) · P3 (ecosystem/nice-to-have).
@@ -49,7 +49,7 @@ NextRush has a **genuinely strong core** (runtime-agnostic, strict TS, 145+ test
 | **Production readiness (Node)** | **Closed.** Accuracy debt corrected (T001 ☑, T002 ☑), coverage gate live (T006 ☑), Windows/macOS toolchain CI real (T004 ☑), multi-runtime CI matrix real (T003 ☑), signal-wired graceful shutdown shipped (T010 ☑), `@nextrush/health` liveness/readiness endpoints shipped (T011 ☑) | — |
 | **Edge Runtime** | **Largely closed.** Now executed on real `workerd`/Deno in CI (T019 ☑); bundle size measured (T012 ◐, edge-scoped); deploy examples + edge-safe middleware docs shipped (T021 ☑, T022 ☑) | T024 (edge WebSocket, P3 — RFC 016 authored, not built) |
 | **Serverless** | **Closed.** `@nextrush/adapter-serverless` ships (Lambda/GCF/Azure), cold-start measured, container-reuse documented | T038 ☑ — no remaining blocker at P1/P2 scope |
-| **Enterprise adoption** | No OTel/metrics/health; no auth/session; module `exports` confirmed still not enforced; DI still global-by-default; thin config — **not re-verified this pass, carried forward** | T025–T035 |
+| **Enterprise adoption** | Observability shipped (`@nextrush/otel` T025 ☑, context seam T026 ☑, `@nextrush/telemetry` T027 ☑, pipeline hooks T028 ☑, `@nextrush/health` T011 ☑); per-app DI isolation is default (T033 ☑); remaining gaps: no auth/jwt/session (`T029`–`T031`), `@Module.exports` not enforced (`T032`), thin config (`T035`) | T029–T035 |
 | **Developer Experience** | "TypeInfo not known" metadata footgun now closed at build time (T008 ☑ — `nextrush build` fails fast on a decorator-metadata tsconfig mismatch instead of shipping a broken artifact); docs depth now closed (T058 ☑); leaked/namespaced APIs; four-package install friction — **remainder not re-verified this pass, carried forward** | T015, T037 |
 | **v1.0 stable tag** | Public surface frozen across all 35 published packages (T005 ☑); version/compatibility policy published (T007 ☑); deprecated shims removed (T053 ☑); single maintainer | T059, T060 |
 
@@ -118,21 +118,17 @@ gated on all P0 + Phase 0-2 P1 items, not a chained dependency anymore.
 
 | Phase | Theme | Tasks | □ Not Started | ◐ In Progress | ☑ Completed | % |
 |---|---|---|---|---|---|---|
-| Phase 0 | Foundation | 8 | 0 | 0 | 8 | 100% |
-| Phase 1 | Production Ready (Node) | 9 | 0 | 0 | 9 | 100% (T014–T018 all verified ☑ 2026-07-17; T017/T018 closed by `add-class-path-perf-benchmark-and-ci-gate`) |
-| Phase 2 | Edge Runtime | 6 | 1 | 0 | 5 | 83% |
-| Phase 3 | Enterprise | 13 | 13 | 0 | 0 | 0% (not re-verified — spot-checks: T032, T033 confirmed still open) |
-| Phase 4 | Ecosystem | 15 | 12 | 0 | 3 | 20% (T038 confirmed ☑; T043/T044 ☑ this pass — see their Verified notes; remainder not re-verified) |
-| Phase 5 | v1 Stable | 13 | 11 | 0 | 2 | 15.4% (T053 verified ☑; T051 ratified ☑ this pass (ESM-only, permanent — see its Verified note); T054 is □ per its own glyph — the earlier "spot-checked plausible ☑" was never reflected in the task entry, corrected here; remainder not re-verified) |
-| **Total** | | **64** | **37** | **0** | **27** | **42.2%** |
+| Phase 0 | Foundation | 8 | 0 | 0 | 8 | 100.0% |
+| Phase 1 | Production Ready (Node) | 9 | 0 | 0 | 9 | 100.0% (T014–T018 all verified ☑ 2026-07-17; T017/T018 closed by `add-class-path-perf-benchmark-and-ci-gate`) |
+| Phase 2 | Edge Runtime | 6 | 1 | 0 | 5 | 83.3% |
+| Phase 3 | Enterprise | 13 | 8 | 0 | 5 | 38.5% (T025–T028 and T033 ☑; T029–T032, T034–T037 open) |
+| Phase 4 | Ecosystem | 15 | 11 | 0 | 4 | 26.7% (T038, T043, T044, and T051 ☑ — T051 sits under Phase 4 in the task body; remainder open) |
+| Phase 5 | v1 Stable | 13 | 7 | 0 | 6 | 46.2% (T053, T054, T055, T057, T058, and T064 ☑; T056, T059–T063, T065 open) |
+| **Total** | | **64** | **27** | **0** | **37** | **57.8%** |
 
-*Phase 2: 5/6 = 83% by strict ☑ count — T019/T020/T021/T022/T023 done (T020 flipped ◐→☑ on
-2026-07-17, see its Verified note). The sole remaining task is T024 (edge-native WebSocket, P3),
-now designed in `docs/RFC/runtime-adapters/016-websocket-edge.md` but not built — and not a v1.0
-blocker (Phase 2's only P1 tasks, T019 + T021, are both ☑).
+*Reconciled 2026-12-25 via mechanical parse of all 64 task headings (`T001`–`T065`; `T009` unused). Previous dashboard totals (`□ 32 / ☑ 32 / 50.0%`) undercounted Phase 4 (`T051` misattributed to Phase 5) and Phase 5 (`T054`, `T055`, `T057`, `T058` already `☑`), and `T064` is now `☑` (`05-security-architecture-audit.md`). Phase 2: 5/6 = 83.3% — sole remaining task is T024 (edge-native WebSocket, P3; RFC 016 authored, not built).*
 
-**By priority (unchanged from original — this pass corrected status, not the priority/effort
-estimates themselves):** P0 = 6 · P1 = 19 · P2 = 24 · P3 = 15.
+**By priority (reconciled 2026-12-25 from actual task entries; previously misreported as P2 = 24, P3 = 15):** P0 = 6 (□ 1, ☑ 5) · P1 = 19 (□ 3, ☑ 16) · P2 = 26 (□ 14, ☑ 12) · P3 = 13 (□ 9, ☑ 4).
 
 ---
 
@@ -143,8 +139,8 @@ estimates themselves):** P0 = 6 · P1 = 19 · P2 = 24 · P3 = 15.
 | Total tasks | **64** |
 | P0 count | **6** |
 | P1 count | **19** |
-| P2 count | **24** |
-| P3 count | **15** |
+| P2 count | **26** |
+| P3 count | **13** |
 | Estimated engineering-months (to v1.0 = Phase 0–2 + release) | **≈ 4–6** remaining (revised down from 6–8: Phase 2 + T038 are largely closed, T005/T053 are now closed; the bulk of remaining critical-path work is T060's own gate + Phase 0/1 P0 items) |
 | Estimated engineering-months (full backlog incl. Phase 3–4) | **≈ 14–20** remaining (revised down proportionally; Phase 3–4 estimates not independently re-verified this pass) |
 | Breaking changes | **4** primary (T032, T033, T050, T053) + 2 conditional (T055, T002) — unchanged, not re-verified |
@@ -498,7 +494,7 @@ required for T060's own acceptance criteria.
 
 ### ☑ T027 · New package `@nextrush/telemetry` (replaces `@nextrush/metrics`)
 - **Domain:** Observability · **Packages:** **NEW** `@nextrush/telemetry`, **NEW** `@nextrush/profiler` · **Priority:** P1 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** ☑ Completed (`RFC-055`, `ADR-0041`)
-- **Verified (2026-12-06):** Delivered as `@nextrush/telemetry` (pure-Web L1 `HistogramBank` + optional `HdrHistogram`, `CardinalityGuard` with `maxSeries: 1000` default and `UNMATCHED` 404 normalization, Prometheus/OpenMetrics/JSON `/_nextrush/metrics`, plus L2 `./worker` SPSC `SharedArrayBuffer` ring and `N:1` shared worker hub) and `@nextrush/profiler` (capability-negotiated multi-runtime CPU/heap profiler & leak watchdog). Verified by `@nextrush/telemetry` unit/adversarial suites, `@nextrush/profiler` suites, and conformance scenario `#54` and `#59`.
+- **Verified (2026-12-06; updated 2026-12-22):** Delivered as `@nextrush/telemetry` (pure-Web L1 inline `HistogramBank` + optional `HdrHistogram`, `CardinalityGuard` with `maxSeries: 1000` default and `UNMATCHED` 404 normalization, Prometheus/OpenMetrics/JSON `/_nextrush/metrics`; *(Superseded: earlier `./worker` SPSC `SharedArrayBuffer` ring was purged in `telemetry-worker-surface-purge` — see `ADR-0043`)*) and `@nextrush/profiler` (capability-negotiated multi-runtime CPU/heap profiler & leak watchdog). Verified by `@nextrush/telemetry` unit/adversarial suites, `@nextrush/profiler` suites, and conformance scenario `#54` and `#59`.
 - **Dependencies:** T026
 - **Description:** Prometheus/OpenMetrics endpoint + RED metrics (rate/errors/duration) with low-cardinality route labels from route metadata (01/R-4).
 - **Why it matters:** Standard ops signal; none ships.
@@ -553,15 +549,9 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** A non-exported provider is not resolvable outside its module; enforced (opt-in flag first, default flip a major).
 - **Validation Steps:** Import a module without an internal provider's export → resolution fails; with export → succeeds.
 
-### ☐ T033 · Per-app DI isolation by default
-- **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** Yes · **Status:** □ Not Started
-- **Verified (2026-07-15, spot-check):** `packages/class/src/__tests__/isolation.test.ts` doc comment confirms "the default (`isolate: false`) preserves the [global container]" — opt-in isolation exists but is not the default. Confirmed still open.
-- **Dependencies:** T005
-- **Description:** Flip `registerControllers({ isolate })` default from opt-in to on — each app gets its own container graph. Opt-in isolation shipped in Wave 8; global remains the default (master CRITICAL-2 core).
-- **Why it matters:** Global container blocks multi-tenant/multi-app-per-process correctness.
-- **Risk if ignored:** Cross-app service bleed in tests/serverless-warm-reuse/embedding.
-- **Acceptance Criteria:** Two apps in one process have independent singleton graphs by default; migration guide for the flip.
-- **Validation Steps:** Register the same service in two apps → distinct instances; existing isolation test passes with default on.
+### ☑ T033 · Per-app DI isolation by default
+- **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** Yes · **Status:** ☑ Done (per ADR-0044 Call 2)
+- **Verified (2026-12-25):** Per-app DI isolation is already the default in `packages/class/src/module-bootstrap.ts` (`483-489`), and the earlier `isolation.test.ts` file cited in the 2026-07-15 note no longer exists. Multi-tenancy remains application-level per ADR-0044 Call 2 (no core tenant-scope primitive).
 
 ### ☐ T034 · Request-context injection into request-scoped services
 - **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** □ Not Started
@@ -826,7 +816,7 @@ required for T060's own acceptance criteria.
 
 ### ☐ T060 · Final v1.0 API-freeze sign-off + Definition-of-Done verification — **GATE**
 - **Domain:** Release Engineering · **Packages:** all · **Priority:** P0 · **Effort:** S · **Difficulty:** Hard · **Runtime Impact:** None · **Breaking:** No · **Status:** □ Not Started
-- **Verified (2026-07-17):** T058 (user-facing documentation) is now ☑ complete. This gate still requires **T064** (security architecture audit) before it can close — T058 alone does not unblock the tag; both are required per the Definition-of-Done below.
+- **Verified (2026-12-25):** T058 (user-facing documentation) and T064 (`docs/audits/05-security-architecture-audit.md`) are both ☑ complete. Remaining v1.0 blockers: resolve any open Critical/High findings and run the final API-freeze sign-off and Definition-of-Done checklist below before tagging `1.0.0`.
 - **Dependencies:** T003, T005, T007, T053, and all P0/P1 tasks in Phases 0–2
 - **Description:** Verify every Definition-of-Done item (below) is met, freeze the public surface across all packages, and tag `1.0.0`.
 - **Why it matters:** The single stability promise; must be a checklist, not a vibe.
@@ -861,8 +851,8 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** `docs/audits/04-performance-engineering-audit.md` with reproducible, multi-run numbers.
 - **Validation Steps:** Numbers reproduce on the pinned harness within stated CV.
 
-### ☐ T064 · Produce `05-security-architecture-audit.md`
-- **Domain:** Security · **Packages:** repo · **Priority:** P1 · **Difficulty:** Hard · **Effort:** M · **Runtime Impact:** None · **Breaking:** No · **Status:** □ Not Started
+### ☑ T064 · Produce `05-security-architecture-audit.md`
+- **Domain:** Security · **Packages:** repo · **Priority:** P1 · **Difficulty:** Hard · **Effort:** M · **Runtime Impact:** None · **Breaking:** No · **Status:** ☑ Completed
 - **Dependencies:** —
 - **Description:** Produce the missing dedicated security audit: threat model, injection/ReDoS/prototype-pollution review, proxy/IP-trust, header injection, secret handling, dependency CVEs, auth surface (once T029 lands), edge/isolation boundaries.
 - **Why it matters:** No standalone security audit exists despite security-sensitive claims; enterprise gate.
@@ -901,6 +891,7 @@ required for T060's own acceptance criteria.
   pollution is NOT present in `@nextrush/body-parser`'s JSON path (native `JSON.parse` never writes
   through the prototype chain) — two small, real data points for T064's own ReDoS/pollution
   columns whenever that pass runs, saving it from re-deriving them from scratch.
+- **Verified (2026-12-25):** Authored [`docs/audits/05-security-architecture-audit.md`](05-security-architecture-audit.md) grounded at `HEAD 6574f4ef` (plus working-tree hardening in `@nextrush/dev` `cleanDirectory`, `@nextrush/core` epoch-guarded `ctx.app.onClose()`, and `@nextrush/form-data/disk` portability split). Covers the threat model and trust boundaries (with Mermaid topology), the closed `#129–#141` red-team ledger and Wave 2 hardening commits, executed session evidence versus prior recorded milestone evidence, and a 12-item residual risk register (`SEC-RES-01`..`SEC-RES-12`). Link integrity verified via `pnpm run validate:doc-links`.
 
 ### ☐ T065 · Produce `06-api-design-maintainability-audit.md`
 - **Domain:** API Design / Developer Experience · **Packages:** repo · **Priority:** P2 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** None · **Breaking:** No · **Status:** □ Not Started
@@ -980,7 +971,7 @@ Legend: 🟢 proven · 🟡 implemented, unproven-in-CI · 🟠 works via caveat
 | Task | Change | Semver | Mitigation |
 |---|---|---|---|
 | T032 | `@Module.exports` enforced (module encapsulation) | Major (if default) | Ship opt-in first; flip default in a major; migration guide |
-| T033 | Per-app DI isolation on by default | Major | Opt-in exists (Wave 8); flip in a major; migration guide |
+| T033 | Per-app DI isolation on by default | Major | Shipped as default (`packages/class/src/module-bootstrap.ts`, ADR-0044 Call 2) |
 | T050 | Replace tsyringe internals | Major (for tsyringe-coupled consumers) | Preserve public DI surface (T005 snapshot); codemod if needed |
 | T053 | Remove `@nextrush/controllers` / `@nextrush/decorators` shims | Major (of those packages) | ADR-0005 window; `consolidate-imports` codemod; migration guide |
 | *Conditional* T055 | Reclassify leaked symbols as internal | Minor–Major | Guard behind surface snapshot (T005); deprecate first |
@@ -994,14 +985,14 @@ Legend: 🟢 proven · 🟡 implemented, unproven-in-CI · 🟠 works via caveat
 
 | Package | Domain | Priority | Depends on | Task |
 |---|---|---|---|---|
-| `@nextrush/health` | Observability | P1 | — | T011 |
-| `@nextrush/otel` | Observability | P1 | T026 | T025 |
-| `@nextrush/metrics` | Observability | P1 | T026 | T027 |
+| `@nextrush/health` | Observability | P1 | — | T011 ☑ |
+| `@nextrush/otel` | Observability | P1 | T026 | T025 ☑ |
+| `@nextrush/telemetry` (replaced `@nextrush/metrics`) | Observability | P1 | T026 | T027 ☑ |
 | `@nextrush/jwt` | Security | P1 | — | T030 |
 | `@nextrush/auth` | Security | P1 | T030 | T029 |
 | `@nextrush/session` | Security | P1 | T030, T040 | T031 |
 | `@nextrush/config` | Configuration | P2 | — | T035 |
-| `@nextrush/adapter-serverless` | Serverless | P2 | T019 | T038 |
+| `@nextrush/adapter-serverless` | Serverless | P2 | T019 | T038 ☑ |
 | `@nextrush/cache` | Data | P2 | — | T039 |
 | `@nextrush/redis` | Data | P2 | T039 | T040 |
 | `@nextrush/websocket-edge` | Edge | P3 | T019 | T024 |

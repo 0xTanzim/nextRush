@@ -27,7 +27,7 @@ function resolveMapper<Event, Result, Ctx>(
   );
 }
 
-class ServerlessWaitTracker implements EdgeExecutionContext {
+export class ServerlessWaitTracker implements EdgeExecutionContext {
   tracked: Promise<unknown>[] | undefined = undefined;
 
   waitUntil(promise: Promise<unknown>): void {
@@ -38,10 +38,13 @@ class ServerlessWaitTracker implements EdgeExecutionContext {
   }
 }
 
-async function drainTrackedWaitUntils<Result>(
+const MAX_WAIT_UNTIL_TIMEOUT_MS = 2_147_483_647;
+
+export async function drainTrackedWaitUntils<Result>(
   result: Result,
   trackedTasks: Promise<unknown>[],
-  platformCtx: unknown
+  platformCtx: unknown,
+  waitUntilTimeoutMs = 5000
 ): Promise<Result> {
   const lambdaRemainingMs =
     typeof (platformCtx as { getRemainingTimeInMillis?: () => number } | null | undefined)
@@ -49,10 +52,17 @@ async function drainTrackedWaitUntils<Result>(
       ? (platformCtx as { getRemainingTimeInMillis: () => number }).getRemainingTimeInMillis() - 500
       : undefined;
 
+  const boundedWaitMs =
+    waitUntilTimeoutMs === Infinity
+      ? MAX_WAIT_UNTIL_TIMEOUT_MS
+      : Number.isFinite(waitUntilTimeoutMs)
+        ? Math.min(Math.max(0, waitUntilTimeoutMs), MAX_WAIT_UNTIL_TIMEOUT_MS)
+        : 0;
+
   const maxWaitMs =
     lambdaRemainingMs !== undefined
-      ? Math.max(0, Math.min(lambdaRemainingMs, 5000))
-      : 5000;
+      ? Math.max(0, Math.min(lambdaRemainingMs, boundedWaitMs))
+      : boundedWaitMs;
 
   if (maxWaitMs > 0) {
     let timerId: ReturnType<typeof setTimeout> | undefined;
@@ -77,25 +87,28 @@ function finishServerlessResult<Event, Result, Ctx>(
   mapper: EventMapper<Event, Result, Ctx>,
   event: Event,
   tracker: ServerlessWaitTracker,
-  platformCtx: Ctx | undefined
+  platformCtx: Ctx | undefined,
+  waitUntilTimeout?: number
 ): Result | Promise<Result> {
   const out = mapper.fromResponse(response, event);
   const tasks = tracker.tracked;
   if (tasks === undefined || tasks.length === 0) return out;
   return out instanceof Promise
-    ? out.then((resolved) => drainTrackedWaitUntils(resolved, tasks, platformCtx))
-    : drainTrackedWaitUntils(out, tasks, platformCtx);
+    ? out.then((resolved) => drainTrackedWaitUntils(resolved, tasks, platformCtx, waitUntilTimeout))
+    : drainTrackedWaitUntils(out, tasks, platformCtx, waitUntilTimeout);
 }
 
 export function createServerlessAdapter<Event, Result, Ctx = unknown>(
   options: ServerlessAdapterOptions<Event, Result, Ctx>
 ): { createHandler(appSource: AppSource<Application>): ServerlessHandler<Event, Result, Ctx> } {
-  const { mappers, provider, timeout, platform } = options;
+  const { mappers, provider, timeout, waitUntilTimeout, platform } = options;
   return {
     createHandler(appSource: AppSource<Application>): ServerlessHandler<Event, Result, Ctx> {
       const engine = createEdgeFetchHandler(appSource, {
         ...(timeout !== undefined ? { timeout } : {}),
         ...(platform !== undefined ? { platform } : {}),
+        cloudflare: false,
+        requirePlatformPeerIp: true,
       });
       const fixedMapper =
         provider !== undefined ? mappers.find((m) => m.name === provider) : undefined;
@@ -120,10 +133,17 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
         const res = engine(request, tracker, platformPeerIp);
         if (res instanceof Promise) {
           return res.then((response) =>
-            finishServerlessResult(response, mapper, event, tracker, platformCtx)
+            finishServerlessResult(response, mapper, event, tracker, platformCtx, waitUntilTimeout)
           );
         }
-        const out = finishServerlessResult(res, mapper, event, tracker, platformCtx);
+        const out = finishServerlessResult(
+          res,
+          mapper,
+          event,
+          tracker,
+          platformCtx,
+          waitUntilTimeout
+        );
         return out instanceof Promise ? out : Promise.resolve(out);
       };
     },

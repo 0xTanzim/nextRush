@@ -1,30 +1,8 @@
-/**
- * Serverless-adapter conformance driver (task group 8).
- *
- * Drives the SAME cross-adapter assertions through `createLambdaHandler` — the
- * real Tier-1 public handler — by converting the suite's `DispatchInit` into an
- * API Gateway v2 / Lambda Function URL event, running it, and normalizing the
- * platform result back into a `DispatchResult`. This proves the serverless
- * adapter behaves identically to node/bun/deno/edge for request/response
- * semantics (it reuses the edge execution engine underneath).
- *
- * Two behaviors are legitimately different and encoded as capability flags
- * (never skipped), matching how Node's socket-level timeout is handled:
- *  - `teardownOnShutdown: false` — like edge, a serverless invocation has no
- *    server lifetime, so extension `destroy()` never runs (F-14).
- *  - `transportAbortFiresSignal: false` — the platform delivers a fully-buffered
- *    event, so there is no mid-request transport abort; cancellation is
- *    timeout-driven (#13), where `ctx.signal` still fires (proven below).
- *
- * @packageDocumentation
- */
-
 import { createLambdaHandler, type LambdaEvent, type LambdaResult } from '@nextrush/adapter-serverless';
 import { createApp } from '@nextrush/core';
 import { buildConformanceApp } from './app-shape';
 import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from './types';
 
-/** Build an API Gateway v2 event from the dispatch spec. */
 function toEvent(init?: DispatchInit): LambdaEvent {
   const [rawPath = '/', rawQueryString = ''] = (init?.path ?? '/').split('?');
   const headers: Record<string, string> = {};
@@ -43,11 +21,9 @@ function toEvent(init?: DispatchInit): LambdaEvent {
   return event;
 }
 
-/** Normalize a Lambda v2 result into a runtime-agnostic result. */
 function toResult(result: LambdaResult): DispatchResult {
   // v2FromResponse lower-cases header names; the v2 result carries Set-Cookie
-  // via `cookies`. (apigwV1 would use multiValueHeaders, but Tier-1 dispatch
-  // always produces a v2 event → the lambda-function-url mapper.)
+  // via `cookies`.
   const headers = result.headers;
   const cookies = 'cookies' in result && Array.isArray(result.cookies) ? result.cookies : [];
   return {
@@ -60,26 +36,23 @@ function toResult(result: LambdaResult): DispatchResult {
 
 export const serverlessDriver: ConformanceDriver = {
   name: 'serverless',
-  transport: 'in-process', // an API Gateway event is constructed, not received
-  runtimeFidelity: 'simulated', // its real deployment runtime is Node (see certification.ts)
-  handlerTimeout504: true, // reuses the edge engine's timeout→504 race (F-08)
-  teardownOnShutdown: false, // no server lifetime, like edge (F-14)
-  transportAbortFiresSignal: false, // buffered event model — no mid-request transport abort
+  transport: 'in-process',
+  runtimeFidelity: 'simulated',
+  handlerTimeout504: true,
+  teardownOnShutdown: false,
+  transportAbortFiresSignal: false,
   honorsCloudflareIp: false,
   honorsPostHandlerHeaderWrite: true,
   platformCountsAsProxyHop: true,
-  // `false`: the mapper builds the Request from `rawPath` through `URL`, so a dot
-  // segment in the event is resolved by that construction and the handler never sees
-  // the raw target. Enabling this for a real platform needs the event's target carried
-  // to the context unparsed, which is a separate change — the socket-required scenario
-  // is refused on this in-process driver regardless.
+  // `toEvent` builds the Request from `rawPath` through `URL`, so a dot segment
+  // is resolved there and the handler never sees the raw target.
   rawRequestTarget: false,
 
   async dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult> {
     const app = buildConformanceApp(init);
     configure(app);
-    // Idempotent when the caller already booted; skipped for a `beforeBoot`
-    // dispatch, where the handler must boot the application itself.
+    // Idempotent when the caller already booted, and skipped for a `beforeBoot`
+    // dispatch where the handler must boot the application itself.
     if (init?.beforeBoot !== true) await app.ready();
     const handler = createLambdaHandler(
       app,
@@ -90,8 +63,8 @@ export const serverlessDriver: ConformanceDriver = {
   },
 
   abortFiresSignal(): Promise<boolean> {
-    // No mid-request transport to abort in the buffered event model. Cancellation
-    // is timeout-driven and proven by timeoutResult() (#13). Encoded, not skipped.
+    // A buffered event has no mid-request transport to abort; cancellation is
+    // proven by timeoutResult().
     return Promise.resolve(false);
   },
 

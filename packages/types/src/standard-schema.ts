@@ -7,8 +7,27 @@ export interface StandardSchemaProps<Input = unknown, Output = Input> {
   readonly vendor: string;
   readonly validate: (
     value: unknown
-  ) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
+  ) => StandardSchemaResult<Output> | PromiseLike<StandardSchemaResult<Output>>;
   readonly types?: { readonly input: Input; readonly output: Output } | undefined;
+}
+
+export interface StandardJSONSchemaOptions {
+  readonly target: 'draft-2020-12' | 'draft-07' | 'openapi-3.0' | ({} & string);
+  readonly libraryOptions?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface StandardJSONSchemaConverter {
+  readonly input: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+  readonly output: (options: StandardJSONSchemaOptions) => Record<string, unknown>;
+}
+
+export interface StandardJSONSchemaProps<Input = unknown, Output = Input>
+  extends StandardSchemaProps<Input, Output> {
+  readonly jsonSchema: StandardJSONSchemaConverter;
+}
+
+export interface StandardJSONSchemaV1<Input = unknown, Output = Input> {
+  readonly '~standard': StandardJSONSchemaProps<Input, Output>;
 }
 
 export type StandardSchemaResult<Output> =
@@ -23,6 +42,10 @@ export interface StandardSchemaIssue {
 export interface StandardSchemaPathSegment {
   readonly key: PropertyKey;
 }
+
+export type InferInput<S extends StandardSchemaV1> = NonNullable<
+  S['~standard']['types']
+>['input'];
 
 export type InferOutput<S extends StandardSchemaV1> = NonNullable<
   S['~standard']['types']

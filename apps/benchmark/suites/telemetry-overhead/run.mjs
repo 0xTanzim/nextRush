@@ -6,6 +6,7 @@ import { observe } from '@nextrush/observe';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_HOST } from '../../catalog/constants.js';
 import { HELLO_WORLD, REALISTIC_MW_HEADERS, mwHeaderValue, realisticApiResponse } from '../../catalog/servers/_shared/payloads.js';
 import { getFreePort } from '../../src/exec/process-supervisor.js';
+import { acquireRunLease } from '../../src/exec/run-lease.js';
 import { wrkDriver } from '../../src/drivers/wrk.js';
 
 const duration = process.argv.includes('--duration')
@@ -66,21 +67,30 @@ async function runMode(label, attachTelemetry) {
   }
 }
 
-const baseline = await runMode('off', false);
-const withTelemetry = await runMode('telemetry', true);
-const overheadPct = baseline.rps > 0 ? (((baseline.rps - withTelemetry.rps) / baseline.rps) * 100).toFixed(2) : 'N/A';
+const lease = acquireRunLease({ runId: `telemetry-overhead-${process.pid}-${Date.now()}` });
+try {
+  const baseline = await runMode('off', false);
+  const withTelemetry = await runMode('telemetry', true);
+  const rawOverhead =
+    baseline.rps > 0 && Number.isFinite(withTelemetry.rps)
+      ? Math.round(((baseline.rps - withTelemetry.rps) / baseline.rps) * 10000) / 100
+      : null;
 
-console.log(
-  JSON.stringify(
-    {
-      schema: 'nextrush-telemetry-overhead/v1',
-      duration,
-      connections,
-      baseline,
-      withTelemetry,
-      overheadPct: Number(overheadPct),
-    },
-    null,
-    2
-  )
-);
+  console.log(
+    JSON.stringify(
+      {
+        schema: 'nextrush-telemetry-overhead/v1',
+        method: 'single_unpaired_diagnostic',
+        duration,
+        connections,
+        baseline,
+        withTelemetry,
+        overheadPct: rawOverhead,
+      },
+      null,
+      2
+    )
+  );
+} finally {
+  lease.release();
+}

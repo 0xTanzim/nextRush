@@ -1,7 +1,7 @@
 # RFC — Enforced Adapter Contract (`ServerAdapter` / `FetchAdapter` + `AdapterContextFactory`)
 
 > Status: Accepted · Change: `harden-runtime-edge-serverless` (Task group 1)
-> Supersedes the informal `[FORMALIZED]` state in `docs/audits/07-runtime-architecture.md`.
+> Supersedes the informal `[FORMALIZED]` state in docs/audits/07-runtime-architecture.md (removed).
 
 ## Summary
 

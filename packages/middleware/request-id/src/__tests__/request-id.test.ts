@@ -29,7 +29,7 @@ const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 function mockCtx(headers: Record<string, string> = {}) {
   const req = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
   const resp = new Map<string, string>();
-  const headerCalls: Array<{ name: string; value: string }> = [];
+  const headerCalls: { name: string; value: string }[] = [];
   let nextCalls = 0;
   const ctx: RequestIdContext & {
     _resp: Map<string, string>;
@@ -190,14 +190,14 @@ describe('@nextrush/request-id', () => {
 
   describe('trust matrix', () => {
     const CUSTOM = 'my-custom-non-uuid-id';
-    const cases: Array<{
+    const cases: {
       label: string;
       options: RequestIdOptions;
       headers?: Record<string, string>;
       generated?: string;
       expected: string;
       genCalls: number;
-    }> = [
+    }[] = [
       { label: 'default ignores valid uuid', options: {}, headers: { 'X-Request-Id': INCOMING }, expected: GENERATED, genCalls: 1 },
       { label: 'trustIncoming false ignores valid uuid', options: { trustIncoming: false }, headers: { 'X-Request-Id': INCOMING }, expected: GENERATED, genCalls: 1 },
       { label: 'trusted valid uuid preserved', options: { trustIncoming: true }, headers: { 'X-Request-Id': INCOMING }, expected: INCOMING, genCalls: 0 },
@@ -231,7 +231,7 @@ describe('@nextrush/request-id', () => {
   });
 
   describe('options matrix', () => {
-    const cases: Array<{
+    const cases: {
       label: string;
       options: RequestIdOptions;
       headers?: Record<string, string>;
@@ -239,7 +239,7 @@ describe('@nextrush/request-id', () => {
       header: string;
       expected: string;
       expose: boolean;
-    }> = [
+    }[] = [
       { label: 'custom header trusted', options: { header: 'X-Custom-Id', trustIncoming: true }, headers: { 'X-Custom-Id': INCOMING }, stateKey: 'requestId', header: 'X-Custom-Id', expected: INCOMING, expose: true },
       { label: 'custom header case-insensitive read', options: { header: 'X-CuStOm', trustIncoming: true }, headers: { 'x-custom': INCOMING }, stateKey: 'requestId', header: 'X-CuStOm', expected: INCOMING, expose: true },
       { label: 'custom state key', options: { stateKey: 'myRequestId' }, stateKey: 'myRequestId', header: 'X-Request-Id', expected: GENERATED, expose: true },
@@ -422,7 +422,19 @@ describe('@nextrush/request-id', () => {
   });
 
   describe('portability', () => {
-    it('source files are exactly the five portable modules with no node imports or process refs', async () => {
+    it('reports the missing crypto capability without a ReferenceError', async () => {
+      vi.stubGlobal('crypto', undefined);
+      vi.resetModules();
+
+      const isolated = await import('../middleware');
+      const error = captureError(() => isolated.requestId());
+
+      expect(error.name).toBe('RequestIdConfigError');
+      expect(error.code).toBe('REQUEST_ID_MISSING_GENERATOR');
+      expect(error.status).toBe(500);
+    });
+
+    it('source files are exactly the six portable modules with no node imports or process refs', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const srcDir = path.join(import.meta.dirname, '..');
@@ -433,6 +445,7 @@ describe('@nextrush/request-id', () => {
         .sort();
       expect(files.map((f) => path.basename(f))).toEqual([
         'constants.ts',
+        'errors.ts',
         'index.ts',
         'middleware.ts',
         'types.ts',

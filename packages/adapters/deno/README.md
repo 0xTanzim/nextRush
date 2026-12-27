@@ -18,7 +18,7 @@
 | **Support tier** | Public -- stable, semver-guarded. See [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Deno only |
-| **Requires** | Deno >= 2.0, NextRush core >= 3.0.0, ESM-only |
+| **Requires** | Deno >= 2.9, NextRush core >= 3.0.0, ESM-only |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -223,14 +223,14 @@ settled is still raced exactly as before.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush core | `>=3.0.0` |
-| Deno | `>=2.0` |
-| TypeScript | `>=5.x` |
+| Deno | `>=2.9` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Deno `>=2.0` | Yes | Calls `Deno.serve()` directly; verified against Deno 1.46/2.x per the adapter's own ambient type declarations |
+| Deno `>=2.9` | Yes | Calls `Deno.serve()` directly; verified against Deno 2.9 per the adapter's own ambient type declarations |
 | Node.js / Bun / Edge | No | Use `@nextrush/adapter-node` / `@nextrush/adapter-bun` / `@nextrush/adapter-edge` |
 
 **Integration**

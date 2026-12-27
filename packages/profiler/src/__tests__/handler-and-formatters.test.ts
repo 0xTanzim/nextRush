@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   ProfilerConfigError,
@@ -16,6 +16,7 @@ import {
 function createMockContext(opts: {
   query?: Record<string, string>;
   body?: unknown;
+  method?: string;
 } = {}): {
   ctx: Context;
   status: () => number;
@@ -27,7 +28,7 @@ function createMockContext(opts: {
   const headers: Record<string, string> = {};
 
   const ctx = {
-    method: 'POST',
+    method: opts.method ?? 'POST',
     url: '/_nextrush/profile',
     path: '/_nextrush/profile',
     query: opts.query ?? {},
@@ -96,7 +97,28 @@ function createMockDriver(delayMs = 20): ProfilerDriver {
   };
 }
 
+function expectErrorEnvelope(value: unknown, status: number, code: string): void {
+  expect(value).toMatchObject({
+    schema: 'nextrush.error.v1',
+    error: expect.any(String),
+    message: expect.any(String),
+    code,
+    status,
+  });
+}
+
 describe('createProfileHandler (security, single-flight, cooldown)', () => {
+  it('returns a complete envelope when the request method is not POST', async () => {
+    const profiler = createProfiler({ driver: createMockDriver(0) });
+    const handler = profiler.handler({ environment: 'test' });
+    const mock = createMockContext({ method: 'GET' });
+
+    await handler(mock.ctx, async () => {});
+
+    expect(mock.status()).toBe(405);
+    expectErrorEnvelope(mock.body(), 405, 'METHOD_NOT_ALLOWED');
+  });
+
   it('throws TELEMETRY_ENDPOINT_UNPROTECTED in production when allowInProduction=true without authorize', () => {
     const profiler = createProfiler({ driver: createMockDriver(0) });
     expect(() =>
@@ -104,7 +126,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
         environment: 'production',
         allowInProduction: true,
       }),
-    ).toThrowError(ProfilerConfigError);
+    ).toThrow(ProfilerConfigError);
 
     try {
       createProfileHandler(profiler, {
@@ -124,6 +146,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
     await handler(mock.ctx, async () => {});
     expect(mock.status()).toBe(403);
     expect((mock.body() as { code: string }).code).toBe('DISABLED_IN_PRODUCTION');
+    expectErrorEnvelope(mock.body(), 403, 'DISABLED_IN_PRODUCTION');
   });
 
   it('enforces authorize guard in production and returns 403 when rejected', async () => {
@@ -138,6 +161,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
     await handler(mock.ctx, async () => {});
     expect(mock.status()).toBe(403);
     expect((mock.body() as { code: string }).code).toBe('FORBIDDEN');
+    expectErrorEnvelope(mock.body(), 403, 'FORBIDDEN');
   });
 
   it('enforces single-flight mutex (409) and cooldown (429 Retry-After)', async () => {
@@ -163,6 +187,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
 
     expect(req2.status()).toBe(409);
     expect((req2.body() as { code: string }).code).toBe('PROFILER_BUSY');
+    expectErrorEnvelope(req2.body(), 409, 'PROFILER_BUSY');
 
     // Immediate repeat -> 429 Retry-After
     fakeNow += 10_000;
@@ -171,6 +196,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
     expect(req3.status()).toBe(429);
     expect(req3.headers['Retry-After']).toBe('50');
     expect((req3.body() as { code: string }).code).toBe('PROFILER_COOLDOWN');
+    expectErrorEnvelope(req3.body(), 429, 'PROFILER_COOLDOWN');
 
     // After cooldown expires -> 200
     fakeNow += 60_000;

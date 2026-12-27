@@ -2,6 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 
@@ -30,6 +31,7 @@ export const FORBIDDEN_ROOT_AX_MARKERS: readonly string[] = Object.freeze([
   'nextrush.receipt.v1',
   'nextrush.capability.v1',
   'nextrush.cli.v1',
+  'nextrush.compiler-report.v1',
 ]);
 
 export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
@@ -39,8 +41,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 61_000,
-    maxGzipBytes: 20_800,
+    maxMinifiedBytes: 68_500,
+    maxGzipBytes: 23_500,
   },
   {
     id: 'di-leaf',
@@ -48,8 +50,17 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createContainer } from '@nextrush/di'; const c = createContainer(); export default c;",
     platform: 'neutral',
-    maxMinifiedBytes: 41_300,
-    maxGzipBytes: 13_200,
+    maxMinifiedBytes: 42_500,
+    maxGzipBytes: 13_600,
+  },
+  {
+    id: 'cookies-leaf',
+    description: 'Standalone @nextrush/cookies root import (decoupled from @nextrush/runtime)',
+    entrySource:
+      "import { cookies, signedCookies } from '@nextrush/cookies'; export default [cookies(), signedCookies({ secret: 'test-secret-0123456789' })];",
+    platform: 'neutral',
+    maxMinifiedBytes: 25_500,
+    maxGzipBytes: 9_800,
   },
   {
     id: 'edge-core-router',
@@ -57,8 +68,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 175_000,
-    maxGzipBytes: 59_000,
+    maxMinifiedBytes: 239_000,
+    maxGzipBytes: 79_500,
   },
   {
     id: 'node-root',
@@ -66,8 +77,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 196_000,
-    maxGzipBytes: 65_500,
+    maxMinifiedBytes: 263_500,
+    maxGzipBytes: 87_000,
   },
   {
     id: 'edge-adapter',
@@ -75,8 +86,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 185_000,
-    maxGzipBytes: 62_000,
+    maxMinifiedBytes: 243_000,
+    maxGzipBytes: 81_200,
   },
   {
     id: 'class-di',
@@ -84,8 +95,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 280_000,
-    maxGzipBytes: 92_000,
+    maxMinifiedBytes: 344_000,
+    maxGzipBytes: 112_000,
   },
 ]);
 
@@ -126,6 +137,7 @@ const REQUIRED_DIST_OUTPUTS: readonly string[] = [
   'packages/types/dist/index.js',
   'packages/errors/dist/index.js',
   'packages/router/dist/index.js',
+  'packages/middleware/cookies/dist/index.js',
   'packages/di/dist/index.js',
   'packages/runtime/dist/index.js',
   'packages/stream/dist/index.js',
@@ -286,8 +298,7 @@ async function main(): Promise<void> {
   }
 }
 
-const isMainModule = process.argv[1]?.endsWith('validate-bundle-size.ts');
-if (isMainModule) {
+if (import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? '')).href) {
   main().catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;

@@ -1,9 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import {
-  MIDDLEWARE_META,
-  type Middleware,
-} from '@nextrush/types';
+import { MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Context } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as loggerApi from '../index';
 import {
@@ -163,11 +161,11 @@ describe('public surface', () => {
   });
 
   it('derived loggers carry exact context/correlation into entries', () => {
-    const rows: Array<{
+    const rows: {
       make: (l: ILogger) => ILogger;
       context: string;
       corr: string | undefined;
-    }> = [
+    }[] = [
       { make: (l) => l, context: 'parent', corr: undefined },
       { make: (l) => l.child('child'), context: 'parent:child', corr: undefined },
       { make: (l) => l.withCorrelationId('test-123'), context: 'parent', corr: 'test-123' },
@@ -193,7 +191,7 @@ describe('public surface', () => {
 });
 
 describe('logger() basics table', () => {
-  const rows: Array<{
+  const rows: {
     name: string;
     over?: Partial<Context>;
     mutate?: (ctx: Context) => void;
@@ -205,7 +203,7 @@ describe('logger() basics table', () => {
     status: number;
     context?: string;
     query?: Record<string, unknown>;
-  }> = [
+  }[] = [
     { name: 'default 200 info', level: 'info', message: 'GET /test', status: 200 },
     {
       name: '404 default warn',
@@ -320,7 +318,7 @@ describe('logger() basics table', () => {
 
 describe('correlation-id table', () => {
   const headersOf = (v: unknown) => ({ 'x-request-id': v }) as Record<string, unknown>;
-  const rows: Array<{
+  const rows: {
     name: string;
     headers?: Record<string, unknown>;
     mutate?: (ctx: Context) => void;
@@ -328,7 +326,7 @@ describe('correlation-id table', () => {
     expected: string;
     header?: string;
     forgedEcho?: boolean;
-  }> = [
+  }[] = [
     { name: 'existing exact', headers: headersOf('existing-id-123'), expected: 'existing-id-123' },
     { name: 'array first wins', headers: headersOf(['id-1', 'id-2']), expected: 'id-1' },
     { name: 'uppercase key', headers: headersOf('uppercase-id'), expected: 'uppercase-id' },
@@ -439,7 +437,7 @@ describe('seeded property: status x levels x minLevel (300 combos)', () => {
         ctx.status = status;
         (ctx as LoggerContext).log[handlerLevel]('inside');
       });
-      const expected: Array<[string, string]> = [];
+      const expected: [string, string][] = [];
       if (enabled(handlerLevel)) expected.push([handlerLevel, 'inside']);
       if (enabled(mapped)) expected.push([mapped, 'GET /test']);
       expect(entries.map((e) => [e.level, e.message])).toEqual(expected);
@@ -494,13 +492,13 @@ describe('skip and error propagation', () => {
 
   it('thrown values propagate identity with exact serialized completion entries', async () => {
     const errStatus = new Error('Invalid email format');
-    const rows: Array<{
+    const rows: {
       thrown: unknown;
       ctxOver?: Partial<Context>;
       statusInCtx?: number;
       serMessage: string;
       status: number;
-    }> = [
+    }[] = [
       { thrown: new Error('Test error'), serMessage: 'Test error', status: 500 },
       { thrown: 'string error', serMessage: 'string error', status: 500 },
       {
@@ -555,12 +553,12 @@ describe('ctx.log handler entries', () => {
   });
 
   it('handler data/error payloads serialize exactly (table)', async () => {
-    const rows: Array<{
+    const rows: {
       level: LogLevel;
       run: (log: ILogger) => void;
       data: unknown;
       errorMessage?: string;
-    }> = [
+    }[] = [
       { level: 'info', run: (l) => l.info('plain'), data: undefined },
       {
         level: 'info',
@@ -721,7 +719,7 @@ describe('attachLogger / hasLogger / getLogger', () => {
 
 describe('formatMessage', () => {
   it('return values map exactly, duration arg equals entry duration', async () => {
-    const rows: Array<{ ret: string; message: string }> = [
+    const rows: { ret: string; message: string }[] = [
       { ret: 'Custom message', message: 'Custom message' },
       { ret: '', message: 'Empty log' },
     ];
@@ -916,7 +914,7 @@ describe('transport lifecycle: custom, batch, flush, dispose', () => {
     direct.info('before dispose');
     await expect(direct.flush()).resolves.toBeUndefined();
     expect(entries).toHaveLength(1);
-    expect(direct.dispose()).toBeUndefined();
+    expect((direct as unknown as { dispose: () => void }).dispose()).toBeUndefined();
     direct.info('after dispose');
     expect(entries.map((e) => e.message)).toEqual(['before dispose', 'after dispose']);
     await expect(direct.flush()).resolves.toBeUndefined();
@@ -950,7 +948,7 @@ describe('environment and console sink', () => {
   });
 
   it('production: no start by default, explicit start emits exact pair', async () => {
-    const rows: Array<{ options: LoggerMiddlewareOptions; messages: string[] }> = [
+    const rows: { options: LoggerMiddlewareOptions; messages: string[] }[] = [
       { options: { environment: 'production' }, messages: ['GET /test'] },
       {
         options: { environment: 'production', logRequestStart: true },
@@ -1072,7 +1070,7 @@ describe('real app.fetch concurrency scenario', () => {
         status: 500,
       };
       const kinds = ['ok', 'slow', 'boom'] as const;
-      const pending: Array<Promise<Response> | Response> = [];
+      const pending: (Promise<Response> | Response)[] = [];
       for (let i = 0; i < 60; i++) {
         pending.push(
           app.fetch(
@@ -1095,7 +1093,7 @@ describe('real app.fetch concurrency scenario', () => {
         return ac;
       });
       setTimeout(() => controllers.forEach((ac, j) => ac.abort(new Error(`client-gone-${j}`))), 30);
-      const responses = await Promise.all(pending);
+      const responses = await Promise.all(pending.map((p) => Promise.resolve(p)));
       expect(responses).toHaveLength(63);
       for (let i = 0; i < 60; i++) {
         const res = responses[i]!;

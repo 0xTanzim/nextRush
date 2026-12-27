@@ -20,17 +20,19 @@ export function parseConnectionsOverride(raw) {
       return n;
     });
 
+  if (values.length === 0) {
+    throw new UsageError(`invalid --connections value: "${raw}" (expected at least one positive integer)`, {
+      code: 'E_INVALID_CONNECTIONS',
+      fix: 'Pass a comma-separated list of positive integers, e.g. --connections 64,256.',
+    });
+  }
+
   return [...new Set(values)].sort((a, b) => a - b);
 }
 
-export function getRequestedTool({ tool, tools } = {}) {
-  return tool ?? tools;
-}
-
-export function parseDurationOverride({ duration, time } = {}) {
-  const raw = time ?? duration;
-  if (raw === undefined || raw === null || raw === '') return null;
-  return validateDriverDuration(normalizeDurationArg(raw), { flag: 'duration', shown: String(raw) });
+export function parseDurationOverride({ duration } = {}) {
+  if (duration === undefined || duration === null || duration === '') return null;
+  return validateDriverDuration(normalizeDurationArg(duration), { flag: 'duration', shown: String(duration) });
 }
 
 export function parseRateOverride(raw) {

@@ -37,7 +37,7 @@ function makeCtx(init: {
 function capturingLogger(): { entries: LogEntry[]; mw: ReturnType<typeof logger> } {
   const entries: LogEntry[] = [];
   const mw = logger({
-    environment: 'test',
+    environment: 'development',
     minLevel: 'debug',
     transports: [
       (entry) => {
@@ -101,7 +101,7 @@ describe('correlation ids', () => {
 describe('completion paths', () => {
   it('propagates a throwing skip predicate', async () => {
     const mw = logger({
-      environment: 'test',
+      environment: 'development',
       skip: () => {
         throw new Error('skip failed');
       },
@@ -132,7 +132,7 @@ describe('completion paths', () => {
   it('emits trace-level completions when configured', async () => {
     const { entries, mw } = capturingLogger();
     const traceMw = logger({
-      environment: 'test',
+      environment: 'development',
       minLevel: 'trace',
       successLevel: 'trace',
       transports: [

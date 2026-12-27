@@ -13,7 +13,6 @@ import {
   type RuntimeCapabilities,
 } from './types.js';
 
-declare const Deno: { version?: { deno?: string } } | undefined;
 declare const EdgeRuntime: string | undefined;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -22,7 +21,6 @@ const DEFAULT_ZLIB_OPTS = { level: DEFAULT_COMPRESSION_LEVEL };
 
 interface BunCompressionApi {
   gzipSync?: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
-  deflateSync?: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
 }
 
 interface CachedNodeZlib {
@@ -48,11 +46,12 @@ function getBunCompression(): BunCompressionApi | undefined {
 function loadNodeZlib(): Promise<CachedNodeZlib> {
   if (cachedZlib !== undefined) return Promise.resolve(cachedZlib);
   if (zlibPromise !== undefined) return zlibPromise;
-  zlibPromise = (async () => {
+  const current = (async () => {
     const zlib = await import('node:zlib');
     const { promisify } = await import('node:util');
     const qParam = zlib.constants.BROTLI_PARAM_QUALITY;
-    const hasBrotli = typeof zlib.brotliCompressSync === 'function';
+    const hasBrotli =
+      typeof zlib.brotliCompressSync === 'function' && typeof zlib.brotliCompress === 'function';
     resolvedHasBrotli = hasBrotli;
     if (cachedCapabilities !== null) {
       cachedCapabilities = {
@@ -69,13 +68,16 @@ function loadNodeZlib(): Promise<CachedNodeZlib> {
       brotliCompressSync: hasBrotli ? zlib.brotliCompressSync : undefined,
       gzipAsync: promisify(zlib.gzip),
       deflateAsync: promisify(zlib.deflate),
-      brotliAsync:
-        typeof zlib.brotliCompress === 'function' ? promisify(zlib.brotliCompress) : undefined,
+      brotliAsync: hasBrotli ? promisify(zlib.brotliCompress) : undefined,
       brotliQualityParam: qParam,
     };
     return cachedZlib;
-  })();
-  return zlibPromise;
+  })().catch((err: unknown) => {
+    if (zlibPromise === current) zlibPromise = undefined;
+    throw err;
+  });
+  zlibPromise = current;
+  return current;
 }
 
 function hasGlobal(name: string): boolean {
@@ -113,7 +115,7 @@ export function detectCapabilities(): RuntimeCapabilities {
     runtime = 'node';
     hasNodeZlib = true;
     hasBrotli = resolvedHasBrotli ?? true;
-  } else if (typeof Deno !== 'undefined' && Deno.version?.deno) {
+  } else if ((globalThis as { Deno?: { version?: { deno?: string } } }).Deno?.version?.deno) {
     runtime = 'deno';
     hasBrotli = false;
   } else if (typeof EdgeRuntime !== 'undefined' || hasGlobal('caches')) {
@@ -136,6 +138,15 @@ export function detectCapabilities(): RuntimeCapabilities {
   };
 
   return cachedCapabilities;
+}
+
+export async function ensureCapabilitiesLoaded(): Promise<RuntimeCapabilities> {
+  const caps = detectCapabilities();
+  if (caps.hasNodeZlib && cachedZlib === undefined) {
+    await loadNodeZlib();
+    return detectCapabilities();
+  }
+  return caps;
 }
 
 /**
@@ -169,10 +180,19 @@ async function compressWithWebStreams(
     data.buffer instanceof ArrayBuffer
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       : new Uint8Array(data);
-  void writer.write(buf);
-  void writer.close();
+  const writePromise = (async () => {
+    try {
+      await writer.write(buf);
+      await writer.close();
+    } catch (err) {
+      await writer.abort(err).catch(() => undefined);
+      throw err;
+    } finally {
+      writer.releaseLock();
+    }
+  })();
 
-  const ab = await new Response(stream.readable).arrayBuffer();
+  const [ab] = await Promise.all([new Response(stream.readable).arrayBuffer(), writePromise]);
   return new Uint8Array(ab);
 }
 
@@ -193,12 +213,8 @@ export function compressBufferSyncIfFast(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-    } else if (encoding === 'deflate' && bun.deflateSync !== undefined) {
-      compressed = bun.deflateSync(
-        data,
-        zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
-      );
     }
+    // Bun.deflateSync emits raw DEFLATE (RFC 1951); HTTP deflate requires zlib-wrapped RFC 1950.
   }
 
   if (compressed === undefined && cachedZlib !== undefined) {
@@ -240,6 +256,10 @@ export function compressBufferSyncIfFast(
   return compressed;
 }
 
+export function computeCompressionRatio(originalSize: number, compressedSize: number): number {
+  return originalSize > 0 ? compressedSize / originalSize : 1;
+}
+
 export function compressSyncIfAvailable(
   data: Uint8Array,
   encoding: CompressionEncoding,
@@ -256,7 +276,7 @@ export function compressSyncIfAvailable(
       encoding,
       originalSize,
       compressedSize,
-      ratio: originalSize > 0 ? compressedSize / originalSize : 1,
+      ratio: computeCompressionRatio(originalSize, compressedSize),
       duration: performance.now() - startTime,
     },
   };
@@ -266,7 +286,7 @@ async function compressWithNodeZlib(
   data: Uint8Array,
   encoding: CompressionEncoding,
   level: number
-): Promise<Uint8Array> {
+): Promise<{ data: Uint8Array; encoding: CompressionEncoding }> {
   const zlib = await loadNodeZlib();
 
   if (data.length <= ASYNC_ZLIB_THRESHOLD) {
@@ -278,27 +298,36 @@ async function compressWithNodeZlib(
             bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
               ? cachedDefaultBrotliOpts
               : { params: { [zlib.brotliQualityParam]: bLevel } };
-          return zlib.brotliCompressSync(data, opts);
+          return { data: zlib.brotliCompressSync(data, opts), encoding: 'br' };
         }
         const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
-        return zlib.gzipSync(
-          data,
-          zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
-        );
+        return {
+          data: zlib.gzipSync(
+            data,
+            zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+          ),
+          encoding: 'gzip',
+        };
       }
       case 'gzip': {
         const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
-        return zlib.gzipSync(
-          data,
-          zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
-        );
+        return {
+          data: zlib.gzipSync(
+            data,
+            zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+          ),
+          encoding: 'gzip',
+        };
       }
       case 'deflate': {
         const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
-        return zlib.deflateSync(
-          data,
-          zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
-        );
+        return {
+          data: zlib.deflateSync(
+            data,
+            zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+          ),
+          encoding: 'deflate',
+        };
       }
     }
   }
@@ -312,14 +341,14 @@ async function compressWithNodeZlib(
             ? cachedDefaultBrotliOpts
             : { params: { [zlib.brotliQualityParam]: bLevel } };
         const out = await zlib.brotliAsync(data, opts);
-        return out instanceof Uint8Array ? out : new Uint8Array(out);
+        return { data: out instanceof Uint8Array ? out : new Uint8Array(out), encoding: 'br' };
       }
       const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
       const out = await zlib.gzipAsync(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-      return out instanceof Uint8Array ? out : new Uint8Array(out);
+      return { data: out instanceof Uint8Array ? out : new Uint8Array(out), encoding: 'gzip' };
     }
 
     case 'gzip': {
@@ -328,7 +357,7 @@ async function compressWithNodeZlib(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-      return out instanceof Uint8Array ? out : new Uint8Array(out);
+      return { data: out instanceof Uint8Array ? out : new Uint8Array(out), encoding: 'gzip' };
     }
 
     case 'deflate': {
@@ -337,7 +366,7 @@ async function compressWithNodeZlib(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-      return out instanceof Uint8Array ? out : new Uint8Array(out);
+      return { data: out instanceof Uint8Array ? out : new Uint8Array(out), encoding: 'deflate' };
     }
 
     default:
@@ -393,10 +422,13 @@ export async function compress(
 
   const caps = detectCapabilities();
   let compressed: Uint8Array;
+  let actualEncoding: CompressionEncoding = encoding;
 
   try {
     if (caps.hasNodeZlib) {
-      compressed = await compressWithNodeZlib(inputData, encoding, level);
+      const result = await compressWithNodeZlib(inputData, encoding, level);
+      compressed = result.data;
+      actualEncoding = result.encoding;
     } else if ((encoding === 'gzip' || encoding === 'deflate') && caps.hasCompressionStreams) {
       compressed = await compressWithWebStreams(inputData, encoding);
     } else {
@@ -418,20 +450,20 @@ export async function compress(
   }
 
   const compressedSize = compressed.length;
-  const ratio = compressedSize > 0 ? originalSize / compressedSize : 0;
+  const bombRatio = compressedSize > 0 ? originalSize / compressedSize : 0;
+  const ratio = computeCompressionRatio(originalSize, compressedSize);
   const duration = performance.now() - startTime;
 
-  // Check for suspicious compression ratio (decompression bomb prevention)
-  if (ratio > MAX_COMPRESSION_RATIO) {
+  if (bombRatio > MAX_COMPRESSION_RATIO) {
     throw new CompressionError(
-      `Suspicious compression ratio: ${String(ratio)}. This might indicate a decompression bomb.`,
+      `Suspicious compression ratio: ${String(bombRatio)}. This might indicate a decompression bomb.`,
       CompressionErrorCode.SUSPICIOUS_RATIO,
-      encoding
+      actualEncoding
     );
   }
 
   const info: CompressionInfo = {
-    encoding,
+    encoding: actualEncoding,
     originalSize,
     compressedSize,
     ratio,
@@ -454,7 +486,24 @@ export async function compressData(
   encoding: CompressionEncoding,
   options: { level?: number } = {}
 ): Promise<Uint8Array> {
+  if (encoding === 'br') {
+    await ensureCapabilitiesLoaded();
+    if (!isEncodingSupported('br')) {
+      throw new CompressionError(
+        `Encoding "${encoding}" is not supported in the current runtime`,
+        CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+        encoding
+      );
+    }
+  }
   const result = await compress(data, encoding, options);
+  if (result.info.encoding !== encoding) {
+    throw new CompressionError(
+      `Encoding "${encoding}" is not supported in the current runtime (fell back to "${result.info.encoding}"). Use compress() to inspect the negotiated encoding.`,
+      CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+      encoding
+    );
+  }
   return result.data;
 }
 
@@ -471,6 +520,16 @@ export async function compressToBuffer(
   encoding: CompressionEncoding,
   options: { level?: number } = {}
 ): Promise<Buffer> {
+  if (encoding === 'br') {
+    await ensureCapabilitiesLoaded();
+    if (!isEncodingSupported('br')) {
+      throw new CompressionError(
+        `Encoding "${encoding}" is not supported in the current runtime`,
+        CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+        encoding
+      );
+    }
+  }
   const inputData =
     typeof Buffer !== 'undefined' && Buffer.isBuffer(data)
       ? new Uint8Array(data)
@@ -479,6 +538,13 @@ export async function compressToBuffer(
         : data;
 
   const result = await compress(inputData, encoding, options);
+  if (result.info.encoding !== encoding) {
+    throw new CompressionError(
+      `Encoding "${encoding}" is not supported in the current runtime (fell back to "${result.info.encoding}"). Use compress() to inspect the negotiated encoding.`,
+      CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+      encoding
+    );
+  }
   return (typeof Buffer !== 'undefined' ? Buffer.from(result.data) : result.data) as Buffer;
 }
 

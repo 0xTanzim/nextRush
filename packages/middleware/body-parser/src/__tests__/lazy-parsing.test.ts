@@ -1,4 +1,5 @@
-import { BODY_READER, type BodyReaderCarrier } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import { bodyParser, BodyParserError, json, text } from '../index';
@@ -70,14 +71,6 @@ function createContext(
     },
   };
   return ctx;
-}
-
-function readBodyProperty(ctx: TestContext): { value?: unknown; error?: unknown } {
-  try {
-    return { value: ctx.body };
-  } catch (error) {
-    return { error };
-  }
 }
 
 const JSON_TYPE = 'application/json';

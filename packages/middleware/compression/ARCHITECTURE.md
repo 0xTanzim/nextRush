@@ -293,7 +293,7 @@ interface RuntimeCapabilities {
 
 - **Shared, immutable after first computation:** `cachedCapabilities` — read by every concurrent request in the process; written exactly once (or again after an explicit `resetCapabilities()` call, which is not expected to race against production traffic).
 - **Per-request, never shared:** the buffered `Uint8Array` body, the `CompressionResult`, and everything written to `ctx.state`.
-- **Idempotency:** compressing the same input bytes with the same encoding and level produces the same output bytes — there is no per-request randomness in the compression path itself. `breachMitigation`'s `X-Pad` header is the one intentionally non-deterministic output (a random length between 1 and 256), and it is a header, not part of the compressed body.
+- **Idempotency:** compressing the same input bytes with the same encoding and level produces the same output bytes — there is no per-request randomness in the compression path itself unless `breachMitigation` is enabled. When `breachMitigation` is enabled, negotiation restricts to `gzip`, appends a randomized trailing RFC 1952 gzip member to the body, and sets a random-length `X-Pad` header (1-256 bytes).
 - **Client disconnect / abort:** not handled specially by this package — if the underlying request is aborted while `compress()` is awaiting a Web Compression Streams read or a `node:zlib` promisified call, that awaited operation still runs to completion (or failure) inside this middleware; there is no cancellation wiring between `Context`'s abort signal (if the adapter provides one) and the in-flight compression call.
 
 > [!WARNING]

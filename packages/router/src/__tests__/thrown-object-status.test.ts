@@ -21,7 +21,7 @@ function createCtx(): Context {
   } as unknown as Context;
 }
 
-const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) => e);
+const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e: unknown) => e);
 
 function throwing(thrown: unknown): RouteHandler {
   return (() => {

@@ -23,8 +23,8 @@ afterEach(() => {
   while (added.length > 0) unregisterRuntime(added.pop());
 });
 
-test('node, bun, deno and binary are registered, and node is the default', () => {
-  assert.deepEqual(runtimeIds(), ['node', 'bun', 'deno', 'binary']);
+test('node, bun and deno are registered, and node is the default', () => {
+  assert.deepEqual(runtimeIds(), ['node', 'bun', 'deno']);
   assert.equal(DEFAULT_RUNTIME, 'node');
   assert.equal(runtimeOf({}), 'node');
   assert.equal(runtimeOf({ runtime: 'bun' }), 'bun');
@@ -36,16 +36,14 @@ test('every registered framework names a registered runtime', () => {
   }
 });
 
-test('node builds the V8 flags and the optional diagnostics flags; bun and binary ignore them', () => {
-  const node = getRuntime('node').launch('/s/app.js', { traceGc: true, inspectPort: 9229, cpuProfDir: '/tmp/p' });
+test('node builds the V8 flags and traceGc; bun and deno ignore traceGc', () => {
+  const node = getRuntime('node').launch('/s/app.js', { traceGc: true });
   assert.equal(node.command, 'node');
   assert.ok(node.args.includes('--expose-gc'));
   assert.ok(node.args.includes('--trace-gc'));
-  assert.ok(node.args.includes('--inspect=9229'));
-  assert.deepEqual(node.args.slice(-3), ['--cpu-prof', '--cpu-prof-dir=/tmp/p', '/s/app.js']);
+  assert.equal(node.args.at(-1), '/s/app.js');
 
   assert.deepEqual(getRuntime('bun').launch('/s/app.js', { traceGc: true }), { command: 'bun', args: ['run', '/s/app.js'] });
-  assert.deepEqual(getRuntime('binary').launch('/s/app'), { command: '/s/app', args: [] });
   assert.deepEqual(getRuntime('deno').launch('/s/app.ts'), {
     command: 'deno',
     args: ['run', '--allow-all', '--quiet', '/s/app.ts'],
@@ -66,7 +64,7 @@ test('a server file is attributed to the runtime of its folder, and to node othe
 });
 
 test('an unknown runtime fails loudly instead of silently running under node', async () => {
-  assert.throws(() => getRuntime('python'), /Unknown runtime "python"\. Available: node, bun, deno, binary/);
+  assert.throws(() => getRuntime('python'), /Unknown runtime "python"\. Available: node, bun, deno/);
   await assert.rejects(
     () => startServer('node/raw-node.js', 18999, { runtime: 'python' }),
     /Unknown runtime "python"/
@@ -83,7 +81,7 @@ test('a runtime registered at runtime is selectable by --rt, shown in --help, an
   const frameworks = { ...FRAMEWORKS, edge: { name: 'Edge', file: 'workerd/edge.js', runtime: 'workerd' } };
 
   assert.deepEqual(selectFrameworkIds({ args: { rt: 'workerd' }, frameworks }), ['edge']);
-  assert.match(renderHelp(), /--rt <node\|bun\|deno\|binary\|workerd>/);
+  assert.match(renderHelp(), /--rt <node\|bun\|deno\|workerd>/);
   assert.ok(doctorRuntimeSpecs().some((spec) => spec.id === 'workerd' && spec.binary === 'workerd'));
 });
 

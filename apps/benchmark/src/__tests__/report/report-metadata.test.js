@@ -27,7 +27,7 @@ function framework(name, rps, resources = true) {
       },
     },
     memory: resources
-      ? { rssMin: '30.0 MB', rssMax: '50.0 MB', rssAvg: '40.0 MB', rssPeak: '50.0 MB', samples: 290 }
+      ? { rssMin: '30.0 MB', rssAvg: '40.0 MB', rssPeak: '50.0 MB', samples: 290 }
       : undefined,
     cpu: resources ? { cpuAvgPct: 21.6, cpuMaxPct: 86.3, samples: 290 } : undefined,
     sampleCoverage: resources ? { samples: 290, coveragePct: 98.3, starved: false } : undefined,

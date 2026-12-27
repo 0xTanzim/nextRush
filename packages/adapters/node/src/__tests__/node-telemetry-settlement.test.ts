@@ -1,7 +1,10 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
+import { TIMED_OUT_KEY } from '@nextrush/stage-meta';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { serve, type ServerInstance } from '../adapter';
+import { NodeContext } from '../context';
 
 describe('Node adapter telemetry settlement', () => {
   let instance: ServerInstance | undefined;
@@ -176,5 +179,37 @@ describe('Node adapter telemetry settlement', () => {
         await srv.close();
       }
     }
+  });
+
+  it('marks TIMED_OUT_KEY on NodeContext when triggerTimeout runs', () => {
+    const req = {
+      method: 'GET',
+      url: '/slow',
+      headers: {},
+      socket: {},
+      on: () => req,
+      once: () => req,
+      off: () => req,
+      removeListener: () => req,
+    } as unknown as IncomingMessage;
+    const res = {
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      writeHead: () => res,
+      setHeader: () => res,
+      getHeader: () => undefined,
+      removeHeader: () => res,
+      end: () => res,
+      on: () => res,
+      once: () => res,
+      off: () => res,
+      removeListener: () => res,
+    } as unknown as ServerResponse;
+
+    const ctx = new NodeContext(req, res);
+    expect((ctx as unknown as Record<symbol, unknown>)[TIMED_OUT_KEY]).toBeUndefined();
+    ctx.triggerTimeout();
+    expect((ctx as unknown as Record<symbol, unknown>)[TIMED_OUT_KEY]).toBe(true);
   });
 });

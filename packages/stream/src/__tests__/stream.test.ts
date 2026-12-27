@@ -363,6 +363,24 @@ describe('StreamController lifecycle', () => {
     );
   });
 
+  it('re-attaches the client abort listener after discard for a replacement stream', async () => {
+    const ac = new AbortController();
+    const sc = new StreamController(ac.signal);
+    expect(sc.signal).toBeInstanceOf(AbortSignal);
+    sc.discard();
+    const sink = {
+      writeBytes: vi.fn().mockResolvedValue(undefined),
+      writeText: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn(),
+      error: vi.fn(),
+      drive: async () => {},
+    };
+    sc.attachSink(sink);
+    await sc.enqueueText('replacement');
+    ac.abort();
+    await expect(sc.enqueueText('after disconnect')).rejects.toThrow(/disconnected/);
+  });
+
   it('normalize() reader adapter cancels the source on return()', async () => {
     const sc = new StreamController(new AbortController().signal);
     let cancelled = false;
@@ -624,7 +642,9 @@ describe('RFC-053: Edge DX & Stream v2 semantics', () => {
   it('calls sendStream immediately when flushHeaders is true', async () => {
     const sendStream = vi.fn(async (rs: ReadableStream<Uint8Array>) => {
       const reader = rs.getReader();
-      while (!(await reader.read()).done) {
+      let chunk = await reader.read();
+      while (!chunk.done) {
+        chunk = await reader.read();
       }
     });
     const ctx: StreamCapableContext = {

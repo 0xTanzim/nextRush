@@ -259,7 +259,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     const keysB = Object.keys(b);
     if (keysA.length !== keysB.length) return false;
     for (const k of keysA) {
-      if (!Object.prototype.hasOwnProperty.call(b, k) || !deepEqual(a[k], b[k])) return false;
+      if (!Object.hasOwn(b, k) || !deepEqual(a[k], b[k])) return false;
     }
     return true;
   }
@@ -330,16 +330,29 @@ function extractRouteKeys(model: Record<string, unknown>): string[] {
 }
 
 function extractHashes(model: Record<string, unknown>): Record<string, string> {
+  const empty = {
+    hashAlgorithm: '',
+    apiHash: '',
+    topologyHash: '',
+    securityHash: '',
+    modelHash: '',
+    semanticHash: '',
+    planHash: '',
+  };
   if (isRecord(model.hashes)) {
     const h = model.hashes;
+    const read = (key: string): string => (typeof h[key] === 'string' ? h[key] : '');
     return {
-      apiHash: typeof h.apiHash === 'string' ? h.apiHash : '',
-      topologyHash: typeof h.topologyHash === 'string' ? h.topologyHash : '',
-      securityHash: typeof h.securityHash === 'string' ? h.securityHash : '',
-      modelHash: typeof h.modelHash === 'string' ? h.modelHash : '',
+      hashAlgorithm: read('hashAlgorithm'),
+      apiHash: read('apiHash'),
+      topologyHash: read('topologyHash'),
+      securityHash: read('securityHash'),
+      modelHash: read('modelHash'),
+      semanticHash: read('semanticHash'),
+      planHash: read('planHash'),
     };
   }
-  return { apiHash: '', topologyHash: '', securityHash: '', modelHash: '' };
+  return empty;
 }
 
 function compareProbeResponses(
@@ -525,6 +538,8 @@ export async function runDiff(args: AxArgs, cwd: string): Promise<AxOutcome> {
     topologyHash: baseHashes.topologyHash !== currHashes.topologyHash,
     securityHash: baseHashes.securityHash !== currHashes.securityHash,
     modelHash: baseHashes.modelHash !== currHashes.modelHash,
+    semanticHash: baseHashes.semanticHash !== currHashes.semanticHash,
+    planHash: baseHashes.planHash !== currHashes.planHash,
   };
   const hasResponseDiff = responseDiffs.some(
     (d) => d.statusChanged === true || d.bodyChanged === true || d.headersChanged === true,
@@ -606,13 +621,19 @@ async function checkTarget(
   let hasFailed = false;
 
   const docStart = performance.now();
-  const doctorReport: unknown = target.ax.doctor(target.app);
-  const doctorIssues = isDoctorLike(doctorReport)
-    ? doctorReport.checks.filter((check) =>
-        args.strict ? check.severity !== 'info' : check.severity === 'error' || check.severity === 'warning',
-      )
-    : [];
+  const doctorOpts = {
+    ...(args.profile !== undefined ? { profile: args.profile } : {}),
+    ...(args.strict ? { strict: true } : {}),
+  };
+  const doctorReport: unknown =
+    Object.keys(doctorOpts).length > 0 ? target.ax.doctor(target.app, doctorOpts) : target.ax.doctor(target.app);
+  const doctorChecks = isDoctorLike(doctorReport) ? doctorReport.checks : [];
+  const doctorErrors = doctorChecks.filter((check) => check.severity === 'error');
+  const doctorWarnings = doctorChecks.filter((check) => check.severity === 'warning');
+  const doctorIssues = args.strict ? [...doctorErrors, ...doctorWarnings] : doctorErrors;
   const doctorPass = doctorIssues.length === 0;
+  const advisoryWarnings = doctorPass ? doctorWarnings.map((check) => `${check.code}: ${check.message}`) : [];
+  for (const warning of advisoryWarnings) warnings.push(warning);
   checks.push({
     id: 'doctor',
     status: doctorPass ? 'PASS' : 'FAIL',
@@ -622,7 +643,10 @@ async function checkTarget(
   stageDetails.doctor = {
     status: doctorPass ? 'PASS' : 'FAIL',
     issueCount: doctorIssues.length,
-    ...(doctorPass ? {} : { issues: doctorIssues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })) }),
+    ...(advisoryWarnings.length > 0 ? { warnings: advisoryWarnings } : {}),
+    ...(doctorPass
+      ? {}
+      : { issues: doctorIssues.map((i) => ({ code: i.code, severity: i.severity, message: i.message })) }),
   };
   if (!doctorPass) {
     hasFailed = true;

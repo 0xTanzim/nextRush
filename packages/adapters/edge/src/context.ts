@@ -20,40 +20,53 @@ export interface EdgeExecutionContext {
 }
 
 let cachedEdgeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedEdgeStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedEdgeStreams = m as unknown as WebStreamRunners)
-  ));
+const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedEdgeStreams !== undefined) return cachedEdgeStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedEdgeStreams === current) cachedEdgeStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedEdgeStreams === current) cachedEdgeStreams = undefined;
+      throw err;
+    }
+  );
+  cachedEdgeStreams = current;
+  return current;
+};
 const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
 const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 
-const EDGE_PROD = 1 << 0;
-const EDGE_WAIT_WARNED = 1 << 1;
-const EDGE_IP_WARNED = 1 << 2;
+let edgeWaitWarned = false;
+let edgeIpWarned = false;
 
-function selectEdgeIp(
-  request: Request,
-  proxy: ProxyTrust,
-  platformPeerIp: string | undefined
-): string | (() => string) {
-  const peer = isValidClientIp(platformPeerIp);
-  if (peer === undefined) {
-    return proxy !== false ? () => getEdgeClientIp(request, proxy) : '';
+/** @internal */
+export function _resetEdgeWarningsForTesting(): void {
+  edgeWaitWarned = false;
+  edgeIpWarned = false;
+}
+
+/** @internal */
+export function assertEdgeProxySupported(proxy: ProxyTrust): void {
+  if (Array.isArray(proxy)) {
+    throw new NextRushError(
+      "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
+        'address to validate the trusted-peer list against. Use `proxy: <hopCount>` instead ' +
+        '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).',
+      { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
+    );
   }
-  if (proxy === false) return peer;
-  return () =>
-    resolveClientIp((name) => request.headers.get(name) ?? undefined, {
-      trust: proxy,
-      directIp: peer,
-      cloudflare: false,
-    });
 }
 
 export class EdgeContext<Env = unknown> extends WebContextBase {
   declare readonly executionContext?: EdgeExecutionContext;
   declare readonly env?: Env;
-  declare private _edgeFlags: number;
+  declare private readonly _isProduction: boolean;
   declare private readonly _proxy: ProxyTrust;
+  declare private readonly _cloudflare: boolean;
+  declare private readonly _requirePlatformPeerIp: boolean;
   declare private _trackedPromises?: Promise<unknown>[];
 
   constructor(
@@ -64,42 +77,68 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     isProduction = true,
     platform?: PlatformId,
     platformPeerIp?: string,
-    maxBodySize?: number
+    maxBodySize?: number,
+    cloudflare?: boolean,
+    requirePlatformPeerIp?: boolean
   ) {
-    if (Array.isArray(proxy)) {
-      throw new NextRushError(
-        "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
-          'address to validate the trusted-peer list against. Use `proxy: <hopCount>` instead ' +
-          '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).',
-        { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
-      );
-    }
-    const ip: string | (() => string) = selectEdgeIp(request, proxy, platformPeerIp);
+    assertEdgeProxySupported(proxy);
+    const resolvedPlatform = platform ?? CACHED_EDGE_PLATFORM;
 
     super(
       request,
-      ip,
+      platformPeerIp,
       CACHED_EDGE_RUNTIME,
       EDGE_STREAMS,
-      platform ?? CACHED_EDGE_PLATFORM,
+      resolvedPlatform,
       maxBodySize
     );
 
     this.executionContext = executionContext;
     this.env = env;
-    this._edgeFlags = isProduction ? EDGE_PROD : 0;
+    this._isProduction = isProduction;
     this._proxy = proxy;
+    this._cloudflare =
+      // capability-exempt: cf-connecting-ip header is authoritative only on Cloudflare Workers
+      cloudflare ?? resolvedPlatform === 'cloudflare-workers';
+    this._requirePlatformPeerIp = requirePlatformPeerIp === true;
     this._trackedPromises = undefined;
   }
 
   override get ip(): string {
-    const value = super.ip;
-    if (
-      value === '' &&
-      this._proxy === false &&
-      (this._edgeFlags & (EDGE_PROD | EDGE_IP_WARNED)) === 0
-    ) {
-      this._edgeFlags |= EDGE_IP_WARNED;
+    const cached = this._getCachedIp();
+    if (cached !== undefined) return cached;
+
+    const rawPeer = this._ipSource as string | undefined;
+    const peer =
+      rawPeer !== undefined && rawPeer !== '' ? isValidClientIp(rawPeer) : undefined;
+    const proxy = this._proxy;
+    let value: string;
+    if (peer === undefined) {
+      if (proxy === false || this._requirePlatformPeerIp) {
+        value = '';
+      } else if (this._cloudflare) {
+        value = getEdgeClientIp(this._req, proxy);
+      } else {
+        const headers = this._req.headers;
+        value = resolveClientIp((name) => headers.get(name) ?? undefined, {
+          trust: proxy,
+          directIp: '',
+          cloudflare: false,
+        });
+      }
+    } else if (proxy === false) {
+      value = peer;
+    } else {
+      const headers = this._req.headers;
+      value = resolveClientIp((name) => headers.get(name) ?? undefined, {
+        trust: proxy,
+        directIp: peer,
+        cloudflare: false,
+      });
+    }
+
+    if (value === '' && proxy === false && !this._isProduction && !edgeIpWarned) {
+      edgeIpWarned = true;
       console.warn(
         '[nextrush/edge] ctx.ip is an empty string because proxy is false (the default) — ' +
           'Edge has no socket to fall back to, so no proxy headers means no IP. If this app runs ' +
@@ -108,7 +147,7 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
           'development only.)'
       );
     }
-    return value;
+    return this._setCachedIp(value);
   }
 
   waitUntil(promise: Promise<unknown>): void {
@@ -123,9 +162,9 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
       return;
     }
 
-    const isProd = (this._edgeFlags & EDGE_PROD) !== 0;
-    if (!isProd && (this._edgeFlags & EDGE_WAIT_WARNED) === 0) {
-      this._edgeFlags |= EDGE_WAIT_WARNED;
+    const isProd = this._isProduction;
+    if (!isProd && !edgeWaitWarned) {
+      edgeWaitWarned = true;
       console.warn(
         '[nextrush/edge] ctx.waitUntil() was called, but the host environment provided no execution context. ' +
           'On Cloudflare Workers ensure `ctx` was passed to fetch(); on Vercel Edge ensure the context parameter was received. ' +
@@ -158,7 +197,9 @@ export function createEdgeContext<Env = unknown>(
   isProduction = true,
   platform?: PlatformId,
   platformPeerIp?: string,
-  maxBodySize?: number
+  maxBodySize?: number,
+  cloudflare?: boolean,
+  requirePlatformPeerIp?: boolean
 ): EdgeContext<Env> {
   return new EdgeContext<Env>(
     request,
@@ -168,6 +209,8 @@ export function createEdgeContext<Env = unknown>(
     isProduction,
     platform,
     platformPeerIp,
-    maxBodySize
+    maxBodySize,
+    cloudflare,
+    requirePlatformPeerIp
   );
 }

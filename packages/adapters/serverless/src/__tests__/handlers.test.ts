@@ -53,7 +53,7 @@ describe('createGoogleHandler (Tier 1, zero-config, RFC-027 drop-in)', () => {
         calls.push(`status:${code}`);
         return this;
       },
-      setHeader(name: string, value: string | readonly string[]) {
+      setHeader(name: string, _value: string | readonly string[]) {
         calls.push(`setHeader:${name}`);
         return this;
       },

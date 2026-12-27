@@ -20,7 +20,7 @@ import {
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
 
-import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../constants.js';
+import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST, MAX_BODY_BYTES } from '../../constants.js';
 import {
   ERROR_BODY,
   ERROR_MESSAGE,
@@ -67,9 +67,11 @@ const headerInterceptors = MIDDLEWARE_HEADERS.map(makeHeaderInterceptor);
 const realisticInterceptors = REALISTIC_MW_HEADERS.map(makeHeaderInterceptor);
 
 class BenchExceptionFilter {
-  catch(_exception, host) {
+  catch(exception, host) {
     const res = host.switchToHttp().getResponse();
-    res.status(500).json(ERROR_BODY);
+    const rawStatus = typeof exception?.getStatus === 'function' ? exception.getStatus() : exception?.status;
+    const status = typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    res.status(status).json(status === 413 ? { error: 'Payload Too Large' } : ERROR_BODY);
   }
 }
 Catch()(BenchExceptionFilter);
@@ -150,9 +152,6 @@ applyMethod(Get('/middleware'), BenchController, 'middlewareStack');
 applyMethod(UseInterceptors(...headerInterceptors), BenchController, 'middlewareStack');
 applyMethod(Get('/error'), BenchController, 'errorRoute');
 applyMethod(Get('/static/bench.txt'), BenchController, 'staticFile');
-if (process.env.ENABLE_ELU_SAMPLE === '1') {
-  applyMethod(Get('/__elu-sample'), BenchController, 'eluSample');
-}
 
 applyParam(Param('id'), BenchController, 'getUserById', 0);
 applyParam(Param('p0'), BenchController, 'highParams', 0);
@@ -176,7 +175,7 @@ Controller()(BenchController);
 class BenchModule {}
 Module({ controllers: [BenchController] })(BenchModule);
 
-const app = await NestFactory.create(BenchModule, new NodeAdapter(), { logger: false });
+const app = await NestFactory.create(BenchModule, new NodeAdapter({ bodyLimit: MAX_BODY_BYTES }), { logger: false });
 app.useGlobalFilters(new BenchExceptionFilter());
 await app.init();
 

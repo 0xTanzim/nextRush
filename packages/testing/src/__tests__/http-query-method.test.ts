@@ -48,6 +48,7 @@ describe('HTTP QUERY composition in @nextrush/testing', () => {
 
     const ref = await createTestModule({
       controllers: [TenantSearchController],
+      bodyParser: true,
     }).compile();
 
     const ok = await ref.request('QUERY', '/tenants/acme/search', { q: '  hello  ' }, {

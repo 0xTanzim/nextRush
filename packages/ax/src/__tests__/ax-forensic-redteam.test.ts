@@ -4,10 +4,8 @@ import {
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
-  type Context,
-  type Middleware,
-  type Router,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Router } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 import {
@@ -138,35 +136,35 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
           ],
         }),
       },
-      () => [
-        {
-          id: 2,
-          method: 'POST',
-          pattern: '/tasks',
-          staticSegments: ['tasks'],
-          params: [],
-          isWildcard: false,
-          allowHeader: 'POST',
-          caps: 0,
-          executionTier: 'route-first-lean',
-          stages: [
-            {
-              kind: 5,
-              name: 'tasks',
-              fn: async (ctx: Context) => {
-                ctx.status = 400;
-                ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
+      () => {
+        const tasksHandler = async (ctx: Context) => {
+          ctx.status = 400;
+          ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
+        };
+        return [
+          {
+            id: 2,
+            method: 'POST',
+            pattern: '/tasks',
+            staticSegments: ['tasks'],
+            params: [],
+            isWildcard: false,
+            allowHeader: 'POST',
+            caps: 0,
+            executionTier: 'route-first-lean',
+            stages: [
+              {
+                kind: 5,
+                name: 'tasks',
+                fn: tasksHandler,
               },
-            },
-          ],
-          handler: async (ctx: Context) => {
-            ctx.status = 400;
-            ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
+            ],
+            handler: tasksHandler,
+            autoHead: false,
+            metadata: { request: { body: bodySchema } },
           },
-          autoHead: false,
-          metadata: { request: { body: bodySchema } },
-        },
-      ]
+        ];
+      }
     ) as unknown as Router;
 
     const app = createApp({ router });
@@ -554,32 +552,33 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
           },
           [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/ok', state: 'declared' as const }] }),
         },
-        () => [
-          {
-            id: 2,
-            method: 'GET',
-            pattern: '/ok',
-            staticSegments: ['ok'],
-            params: [],
-            isWildcard: false,
-            allowHeader: 'GET',
-            caps: 0,
-            executionTier: 'route-first-lean',
-            stages: [
-              {
-                kind: 5,
-                name: 'ok',
-                fn: async (ctx: Context) => {
-                  ctx.json({ ok: true });
+        () => {
+          const okHandler = async (ctx: Context) => {
+            ctx.json({ ok: true });
+          };
+          return [
+            {
+              id: 2,
+              method: 'GET',
+              pattern: '/ok',
+              staticSegments: ['ok'],
+              params: [],
+              isWildcard: false,
+              allowHeader: 'GET',
+              caps: 0,
+              executionTier: 'route-first-lean',
+              stages: [
+                {
+                  kind: 5,
+                  name: 'ok',
+                  fn: okHandler,
                 },
-              },
-            ],
-            handler: async (ctx: Context) => {
-              ctx.json({ ok: true });
+              ],
+              handler: okHandler,
+              autoHead: false,
             },
-            autoHead: false,
-          },
-        ]
+          ];
+        }
       ) as unknown as Router,
     });
     const batchRes = await batch(batchApp, [

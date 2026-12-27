@@ -1,3 +1,4 @@
+import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import type { QueryParams } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
 
@@ -6,15 +7,6 @@ const MAX_QUERY_PARAMS = 256;
 const MAX_QUERY_LENGTH = 2048;
 
 export const EMPTY_QUERY: QueryParams = Object.freeze(createNullProtoBag());
-
-function safeDecodeURIComponent(str: string): string {
-  if (!str.includes('%') && !str.includes('+')) return str;
-  try {
-    return decodeURIComponent(str.replaceAll('+', ' '));
-  } catch {
-    return str;
-  }
-}
 
 function appendQueryParam(result: QueryParams, key: string, value: string): boolean {
   if (key === '__proto__' || key === 'constructor' || key === 'prototype') return false;

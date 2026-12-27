@@ -27,7 +27,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn(),
     get: vi.fn(),
@@ -39,8 +41,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 describe('continuation remaining branches', () => {
@@ -99,7 +102,7 @@ describe('compat markResponded duck-call', () => {
     const markResponded = vi.fn();
     const c = ctx();
     (c as unknown as { markResponded?: () => void }).markResponded = markResponded;
-    (c.raw as { res?: { headersSent?: boolean } }).res = {
+    (c.raw as { res?: Record<string, unknown> }).res = {
       setHeader() {},
       end() {},
       headersSent: true,
@@ -117,7 +120,7 @@ describe('compat markResponded duck-call', () => {
     const markResponded = vi.fn();
     const c = ctx({ responded: true });
     (c as unknown as { markResponded?: () => void }).markResponded = markResponded;
-    (c.raw as { res?: { headersSent?: boolean } }).res = {
+    (c.raw as { res?: Record<string, unknown> }).res = {
       setHeader() {},
       end() {},
       headersSent: true,

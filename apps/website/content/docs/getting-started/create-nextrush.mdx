@@ -533,7 +533,7 @@ Deno's `dev`/`build` scripts route through `nextrush dev` and `nextrush build` (
   <Mistake
     severity="warn"
   title="Old scaffold despite publishing a new version"
-    symptom="The generated project has a flat src/routes/ layout with no services/, repositories/, or config/ — even though the scaffolder was just updated"
+    symptom="The generated project has a flat src/routes/ layout with no services/, repositories/, or config/ — even though the scaffolder was recently updated"
     cause="pnpm 11.x (and Deno's npm: compatibility) can resolve @latest to an old cached version for packages with a version gap — a known resolution bug (pnpm#8659), not a problem with create-nextrush"
     fix="Use npm create nextrush or bun create nextrush, which resolve @latest correctly — or use pnpm@10"
   />

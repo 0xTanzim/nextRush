@@ -76,13 +76,16 @@
       "dependsOn": ["^build", "build"],
       "outputs": ["coverage/**"]
     },
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "typecheck": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^transit"],
       "outputs": [],
       "inputs": ["src/**/*.ts", "src/**/*.tsx", "tsconfig.json", "tsconfig.*.json", "package.json"]
     },
     "lint": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^transit"],
       "outputs": [],
       "inputs": [
         "src/**/*.ts",

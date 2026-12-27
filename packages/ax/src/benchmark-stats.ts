@@ -1,4 +1,4 @@
-import type { LatencyPercentiles, LatencyQuality } from '@nextrush/types';
+import type { LatencyPercentiles, LatencyQuality } from './types';
 
 const P50_MIN_OBSERVATIONS = 50;
 const P75_MIN_OBSERVATIONS = 100;

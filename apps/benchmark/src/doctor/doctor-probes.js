@@ -7,8 +7,25 @@ import { DRIVER_REGISTRY, doctorDriverSpecs } from '../drivers/index.js';
 import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
+import { listStaleBenchmarkScopes, probeCgroupCapabilities } from '../exec/cgroup-v2.js';
+import { readBoottimeMs, readPowerSupplyState, readPsiSnapshot } from '../exec/host-telemetry.js';
+import { probePerfCapabilities } from '../exec/perf-capabilities.js';
 
-const HOST_BINARIES = ['perf', 'taskset', 'hyperfine', 'strace', 'pidstat', 'samply'];
+const HOST_BINARIES = [
+  'perf',
+  'taskset',
+  'hyperfine',
+  'strace',
+  'pidstat',
+  'samply',
+  'inferno-collapse-perf',
+  'lstopo-no-graphics',
+  'bpftool',
+  'hotspot',
+  'trace-cmd',
+  'vegeta',
+  'h2load',
+];
 
 function readRuntimeVersion(binary) {
   const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 3000 });
@@ -32,6 +49,7 @@ export function readLiveProbes() {
   const { governors, turboDisabled } = checkCpuGovernorAndTurbo();
   const pinning = resolvePinning({});
   const reservedPin = pinning.pinCores ? (allocateDisjointPins().reservedPin ?? null) : null;
+  const perfCapabilities = probePerfCapabilities();
 
   return {
     platform: process.platform,
@@ -44,5 +62,13 @@ export function readLiveProbes() {
     buildFreshness: collectBuildFreshness(REPO_ROOT),
     pinning: { ...pinning, reservedPin },
     physicalCores: readPhysicalCoreGroups().length,
+    perfEventParanoid: perfCapabilities.perfEventParanoid,
+    unprivilegedBpfDisabled: perfCapabilities.unprivilegedBpfDisabled,
+    perfCapabilities,
+    cgroupCapabilities: probeCgroupCapabilities(),
+    psiIoAvailable: Boolean(readPsiSnapshot().io),
+    boottimeAvailable: readBoottimeMs() !== null,
+    powerSupply: readPowerSupplyState(),
+    staleScopes: listStaleBenchmarkScopes(),
   };
 }

@@ -102,4 +102,46 @@ describe('boot/close race: extension destroy runs exactly once per completed set
     await app.close();
     expect(calls.filter((c) => c === 'destroy:a')).toHaveLength(1);
   });
+
+  it('ready() called while close() is in flight waits for shutdown to settle before booting', async () => {
+    const destroyGate = deferred();
+    const events: string[] = [];
+    const app = createApp();
+    app.extend({
+      name: 'slow-destroy',
+      setup: () => {
+        events.push('setup:1');
+      },
+      destroy: async () => {
+        events.push('destroy:1:start');
+        await destroyGate.promise;
+        events.push('destroy:1:done');
+      },
+    });
+
+    await app.ready();
+    expect(events).toEqual(['setup:1']);
+
+    const closing = app.close();
+    await new Promise((r) => setImmediate(r));
+    expect(events).toEqual(['setup:1', 'destroy:1:start']);
+
+    let rebootResolved = false;
+    const reboot = app.ready().then((res) => {
+      rebootResolved = true;
+      events.push('reboot:done');
+      return res;
+    });
+
+    await new Promise((r) => setImmediate(r));
+    expect(rebootResolved).toBe(false);
+    expect(events).toEqual(['setup:1', 'destroy:1:start']);
+
+    destroyGate.resolve();
+    await closing;
+    await reboot;
+
+    expect(app.isReady).toBe(true);
+    expect(events.indexOf('reboot:done')).toBeGreaterThan(events.indexOf('destroy:1:done'));
+  });
 });

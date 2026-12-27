@@ -87,7 +87,7 @@ describe('OTLP HTTP transport', () => {
   });
 
   it('allows loopback and explicitly allowed private targets without following redirects', async () => {
-    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
     const loopback = createOtlpHttpTransport({ endpoint: 'http://127.0.0.1:4318', fetch: fetchFn });
     expect((await loopback.send('traces', PAYLOAD, {}, new AbortController().signal)).status).toBe(204);
     expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'manual' });

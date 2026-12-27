@@ -10,6 +10,7 @@ function ctx(): Context {
     query: {},
     headers: {},
     ip: '127.0.0.1',
+    readBody: vi.fn(),
     body: undefined,
     params: {},
     status: 200,
@@ -22,7 +23,9 @@ function ctx(): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn(),
     get: vi.fn(),

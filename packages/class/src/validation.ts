@@ -1,19 +1,75 @@
 import {
   ValidationError as CoreValidationError,
 } from '@nextrush/errors';
-import { formatStandardIssues } from '@nextrush/shared/schema';
-import { isThenable } from '@nextrush/shared/thenable';
+import { formatStandardIssues, isStandardSchema, readStandardSchema } from '@nextrush/schema';
+import type { StandardSchemaSnapshot } from '@nextrush/schema';
+export { isStandardSchema };
+import { isThenable } from '@nextrush/http-codec/thenable';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,
   type RouteContext,
   type StandardSchemaIssue,
   type StandardSchemaResult,
-  type StandardSchemaV1,
   type ValidateOptions,
   type ValidationInput,
   type ValidationTargetSpec,
 } from './types.js';
+
+interface CachedTargetSnapshots {
+  readonly body?: StandardSchemaSnapshot;
+  readonly query?: StandardSchemaSnapshot;
+  readonly params?: StandardSchemaSnapshot;
+  readonly headers?: StandardSchemaSnapshot;
+}
+
+const VALIDATED_SPEC_SNAPSHOTS = new WeakMap<ValidationTargetSpec, CachedTargetSnapshots>();
+
+const MALFORMED_SCHEMA_ISSUES: readonly StandardSchemaIssue[] = Object.freeze([
+  { message: 'Schema validator returned a malformed result' },
+]);
+
+function invokeSnapshot(snap: StandardSchemaSnapshot, input: unknown): unknown {
+  return snap.validate.call(snap.std, input);
+}
+
+function readResultIssues(res: unknown): readonly StandardSchemaIssue[] | undefined {
+  if (res === null || typeof res !== 'object' || Array.isArray(res)) {
+    return MALFORMED_SCHEMA_ISSUES;
+  }
+  const issues = (res as { issues?: unknown }).issues;
+  if (issues === undefined) return undefined;
+  return Array.isArray(issues) ? (issues as readonly StandardSchemaIssue[]) : MALFORMED_SCHEMA_ISSUES;
+}
+
+function hasLazyBodyReader(ctx: RouteContext): boolean {
+  if (typeof ctx.readBody === 'function') return true;
+  const reader: unknown = ctx[BODY_READER];
+  if (typeof reader === 'function') return true;
+  return (
+    reader !== null &&
+    typeof reader === 'object' &&
+    typeof (reader as { read?: unknown }).read === 'function'
+  );
+}
+
+function readLazyBody(ctx: RouteContext): Promise<unknown> {
+  if (typeof ctx.readBody === 'function') {
+    return ctx.readBody();
+  }
+  const reader: unknown = ctx[BODY_READER];
+  if (typeof reader === 'function') {
+    return Promise.resolve((reader as () => unknown)());
+  }
+  if (
+    reader !== null &&
+    typeof reader === 'object' &&
+    typeof (reader as { read?: unknown }).read === 'function'
+  ) {
+    return Promise.resolve((reader as { read: () => unknown }).read());
+  }
+  return Promise.resolve(ctx.body);
+}
 
 const EMPTY_VALIDATED_BAG: Readonly<ValidatedBag> = Object.freeze({
   body: undefined,
@@ -45,20 +101,41 @@ export class ValidationError extends CoreValidationError {
   }
 }
 
-export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    '~standard' in value &&
-    typeof (value as { '~standard'?: { validate?: unknown } })['~standard']?.validate === 'function'
-  );
-}
-
 export function normalizeValidationSpec(input: ValidationInput): ValidationTargetSpec {
-  if (isStandardSchema(input)) {
-    return { body: input };
+  const rootSnap = readStandardSchema(input);
+  if (rootSnap !== undefined) {
+    const spec: ValidationTargetSpec = { body: rootSnap.schema };
+    VALIDATED_SPEC_SNAPSHOTS.set(spec, { body: rootSnap });
+    return spec;
   }
-  const hasAny = Boolean(input.body ?? input.query ?? input.params ?? input.headers);
+  const targetSpec = input as ValidationTargetSpec;
+  const targets = [
+    ['body', targetSpec.body],
+    ['query', targetSpec.query],
+    ['params', targetSpec.params],
+    ['headers', targetSpec.headers],
+  ] as const;
+  let hasAny = false;
+  let bodySnap: StandardSchemaSnapshot | undefined;
+  let querySnap: StandardSchemaSnapshot | undefined;
+  let paramsSnap: StandardSchemaSnapshot | undefined;
+  let headersSnap: StandardSchemaSnapshot | undefined;
+  for (const [name, schema] of targets) {
+    if (schema === undefined) continue;
+    hasAny = true;
+    const snap = readStandardSchema(schema);
+    if (snap === undefined) {
+      throw new ClassError(
+        `@Validate({ ${name} }) requires a valid Standard Schema V1 implementation.`,
+        'CLASS_INVALID_VALIDATION_SPEC',
+        { fix: `Pass a Standard Schema V1 implementation for "${name}".` },
+      );
+    }
+    if (name === 'body') bodySnap = snap;
+    else if (name === 'query') querySnap = snap;
+    else if (name === 'params') paramsSnap = snap;
+    else headersSnap = snap;
+  }
   if (!hasAny) {
     throw new ClassError(
       '@Validate(...) requires a Standard Schema or at least one of { body, query, params, headers }.',
@@ -66,7 +143,13 @@ export function normalizeValidationSpec(input: ValidationInput): ValidationTarge
       { fix: 'Pass a Standard Schema or an object with at least one of body, query, params, or headers.' },
     );
   }
-  return input;
+  VALIDATED_SPEC_SNAPSHOTS.set(targetSpec, {
+    ...(bodySnap !== undefined ? { body: bodySnap } : {}),
+    ...(querySnap !== undefined ? { query: querySnap } : {}),
+    ...(paramsSnap !== undefined ? { params: paramsSnap } : {}),
+    ...(headersSnap !== undefined ? { headers: headersSnap } : {}),
+  });
+  return targetSpec;
 }
 
 export interface ValidatedBag {
@@ -185,7 +268,7 @@ function readHeadersObject(ctx: RouteContext): Record<string, string | string[] 
   }
   const rec = raw as Record<string, string | string[] | undefined>;
   for (const key in rec) {
-    if (Object.prototype.hasOwnProperty.call(rec, key)) {
+    if (Object.hasOwn(rec, key)) {
       out[key.toLowerCase()] = rec[key];
     }
   }
@@ -201,7 +284,7 @@ function commitHeaders(ctx: RouteContext, value: unknown): void {
   }
 }
 
-type StandardInterface = StandardSchemaV1['~standard'];
+type StandardInterface = StandardSchemaSnapshot;
 
 export type ValidationOutcome = undefined | typeof VALIDATION_ABORTED;
 export type CompiledValidatorFn = (
@@ -215,9 +298,10 @@ async function finishBodyAsync(
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-  commitBody(ctx, res.value, rawBody);
+  const res: unknown = await pending;
+  const issues = readResultIssues(res);
+  if (issues !== undefined) return failValidation(ctx, 'body', issues, errorStatus, shortCircuit);
+  commitBody(ctx, (res as { value: unknown }).value, rawBody);
   return undefined;
 }
 
@@ -228,12 +312,13 @@ function validateRawBody(
   errorStatus: number,
   shortCircuit: boolean,
 ): ValidationOutcome | Promise<ValidationOutcome> {
-  const res = bodyStd.validate(rawBody);
+  const res = invokeSnapshot(bodyStd, rawBody);
   if (isThenableResult(res)) {
     return finishBodyAsync(ctx, res, rawBody, errorStatus, shortCircuit);
   }
-  if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-  commitBody(ctx, res.value, rawBody);
+  const issues = readResultIssues(res);
+  if (issues !== undefined) return failValidation(ctx, 'body', issues, errorStatus, shortCircuit);
+  commitBody(ctx, (res as { value: unknown }).value, rawBody);
   return undefined;
 }
 
@@ -243,45 +328,51 @@ function readAndValidateBodyAsync(
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  return ctx
-    .readBody!()
-    .then((rawBody) => validateRawBody(rawBody, ctx, bodyStd, errorStatus, shortCircuit));
+  return readLazyBody(ctx).then((rawBody) =>
+    validateRawBody(rawBody, ctx, bodyStd, errorStatus, shortCircuit),
+  );
 }
 
-async function finishQueryAsync(
+async function finishFieldAsync(
+  ctx: RouteContext,
+  pending: PromiseLike<StandardSchemaResult<unknown>>,
+  target: 'query' | 'params' | 'headers',
+  commit: (ctx: RouteContext, value: unknown) => void,
+  errorStatus: number,
+  shortCircuit: boolean,
+): Promise<ValidationOutcome> {
+  const res: unknown = await pending;
+  const issues = readResultIssues(res);
+  if (issues !== undefined) return failValidation(ctx, target, issues, errorStatus, shortCircuit);
+  commit(ctx, (res as { value: unknown }).value);
+  return undefined;
+}
+
+function finishQueryAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
-  commitQuery(ctx, res.value);
-  return undefined;
+  return finishFieldAsync(ctx, pending, 'query', commitQuery, errorStatus, shortCircuit);
 }
 
-async function finishParamsAsync(
+function finishParamsAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
-  commitParams(ctx, res.value);
-  return undefined;
+  return finishFieldAsync(ctx, pending, 'params', commitParams, errorStatus, shortCircuit);
 }
 
-async function finishHeadersAsync(
+function finishHeadersAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'headers', res.issues, errorStatus, shortCircuit);
-  commitHeaders(ctx, res.value);
-  return undefined;
+  return finishFieldAsync(ctx, pending, 'headers', commitHeaders, errorStatus, shortCircuit);
 }
 
 async function resumeMultiAsync(
@@ -304,47 +395,55 @@ async function resumeMultiAsync(
   let finalHeaders: unknown;
 
   if (stage === 'readBody') {
-    const rawBody = await ctx.readBody!();
-    const res = await bodyStd!.validate(rawBody);
-    if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-    finalBody = res.value;
+    const rawBody = await readLazyBody(ctx);
+    const res: unknown = await invokeSnapshot(bodyStd!, rawBody);
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'body', issues, errorStatus, shortCircuit);
+    finalBody = (res as { value: unknown }).value;
   } else if (stage === 'body') {
-    const res = (await pending) as StandardSchemaResult<unknown>;
-    if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-    finalBody = res.value;
+    const res: unknown = await pending;
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'body', issues, errorStatus, shortCircuit);
+    finalBody = (res as { value: unknown }).value;
   }
 
   if (stage === 'query') {
-    const res = (await pending) as StandardSchemaResult<unknown>;
-    if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
-    finalQuery = res.value;
+    const res: unknown = await pending;
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'query', issues, errorStatus, shortCircuit);
+    finalQuery = (res as { value: unknown }).value;
   } else if ((stage === 'readBody' || stage === 'body') && queryStd !== undefined) {
-    const res = await queryStd.validate(ctx.query);
-    if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
-    finalQuery = res.value;
+    const res: unknown = await invokeSnapshot(queryStd, ctx.query);
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'query', issues, errorStatus, shortCircuit);
+    finalQuery = (res as { value: unknown }).value;
   }
 
   if (stage === 'params') {
-    const res = (await pending) as StandardSchemaResult<unknown>;
-    if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
-    finalParams = res.value;
+    const res: unknown = await pending;
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'params', issues, errorStatus, shortCircuit);
+    finalParams = (res as { value: unknown }).value;
   } else if (
     (stage === 'readBody' || stage === 'body' || stage === 'query') &&
     paramsStd !== undefined
   ) {
-    const res = await paramsStd.validate(ctx.params);
-    if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
-    finalParams = res.value;
+    const res: unknown = await invokeSnapshot(paramsStd, ctx.params);
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'params', issues, errorStatus, shortCircuit);
+    finalParams = (res as { value: unknown }).value;
   }
 
   if (stage === 'headers') {
-    const res = (await pending) as StandardSchemaResult<unknown>;
-    if (res.issues) return failValidation(ctx, 'headers', res.issues, errorStatus, shortCircuit);
-    finalHeaders = res.value;
+    const res: unknown = await pending;
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'headers', issues, errorStatus, shortCircuit);
+    finalHeaders = (res as { value: unknown }).value;
   } else if (headersStd !== undefined) {
-    const res = await headersStd.validate(readHeadersObject(ctx));
-    if (res.issues) return failValidation(ctx, 'headers', res.issues, errorStatus, shortCircuit);
-    finalHeaders = res.value;
+    const res: unknown = await invokeSnapshot(headersStd, readHeadersObject(ctx));
+    const issues = readResultIssues(res);
+    if (issues !== undefined) return failValidation(ctx, 'headers', issues, errorStatus, shortCircuit);
+    finalHeaders = (res as { value: unknown }).value;
   }
 
   const bag = ensureValidatedBag(ctx);
@@ -378,10 +477,11 @@ export function compileValidator(
     );
   }
 
-  const bodyStd = spec.body ? spec.body['~standard'] : undefined;
-  const queryStd = spec.query ? spec.query['~standard'] : undefined;
-  const paramsStd = spec.params ? spec.params['~standard'] : undefined;
-  const headersStd = spec.headers ? spec.headers['~standard'] : undefined;
+  const cached = VALIDATED_SPEC_SNAPSHOTS.get(spec);
+  const bodyStd = cached?.body ?? (spec.body ? readStandardSchema(spec.body) : undefined);
+  const queryStd = cached?.query ?? (spec.query ? readStandardSchema(spec.query) : undefined);
+  const paramsStd = cached?.params ?? (spec.params ? readStandardSchema(spec.params) : undefined);
+  const headersStd = cached?.headers ?? (spec.headers ? readStandardSchema(spec.headers) : undefined);
 
   if (
     bodyStd !== undefined &&
@@ -390,31 +490,22 @@ export function compileValidator(
     headersStd === undefined
   ) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
-      if (ctx[BODY_READER] !== undefined && typeof ctx.readBody === 'function') {
+      if (ctx[BODY_READER] !== undefined && hasLazyBodyReader(ctx)) {
         return readAndValidateBodyAsync(ctx, bodyStd, errorStatus, shortCircuit);
       }
       const raw = ctx.body;
       if (raw === undefined && typeof ctx.readBody === 'function') {
         return readAndValidateBodyAsync(ctx, bodyStd, errorStatus, shortCircuit);
       }
-      const res = bodyStd.validate(raw);
-      if (
-        (res as { then?: unknown }).then !== undefined &&
-        typeof (res as { then?: unknown }).then === 'function'
-      ) {
-        return finishBodyAsync(
-          ctx,
-          res as PromiseLike<StandardSchemaResult<unknown>>,
-          raw,
-          errorStatus,
-          shortCircuit,
-        );
+      const res = invokeSnapshot(bodyStd, raw);
+      if (isThenableResult(res)) {
+        return finishBodyAsync(ctx, res, raw, errorStatus, shortCircuit);
       }
-      const syncRes = res as StandardSchemaResult<unknown>;
-      if (syncRes.issues) {
-        return failValidation(ctx, 'body', syncRes.issues, errorStatus, shortCircuit);
+      const issues = readResultIssues(res);
+      if (issues !== undefined) {
+        return failValidation(ctx, 'body', issues, errorStatus, shortCircuit);
       }
-      const val = syncRes.value;
+      const val = (res as { value: unknown }).value;
       if (ctx.state.validated === undefined) {
         ctx.state.validated = { body: val, query: undefined, params: undefined, headers: undefined };
         if (val !== raw) assignCtxBody(ctx, val);
@@ -432,12 +523,13 @@ export function compileValidator(
     headersStd === undefined
   ) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
-      const res = queryStd.validate(ctx.query);
+      const res = invokeSnapshot(queryStd, ctx.query);
       if (isThenableResult(res)) {
         return finishQueryAsync(ctx, res, errorStatus, shortCircuit);
       }
-      if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
-      commitQuery(ctx, res.value);
+      const issues = readResultIssues(res);
+      if (issues !== undefined) return failValidation(ctx, 'query', issues, errorStatus, shortCircuit);
+      commitQuery(ctx, (res as { value: unknown }).value);
       return undefined;
     };
   }
@@ -449,12 +541,13 @@ export function compileValidator(
     headersStd === undefined
   ) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
-      const res = paramsStd.validate(ctx.params);
+      const res = invokeSnapshot(paramsStd, ctx.params);
       if (isThenableResult(res)) {
         return finishParamsAsync(ctx, res, errorStatus, shortCircuit);
       }
-      if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
-      commitParams(ctx, res.value);
+      const issues = readResultIssues(res);
+      if (issues !== undefined) return failValidation(ctx, 'params', issues, errorStatus, shortCircuit);
+      commitParams(ctx, (res as { value: unknown }).value);
       return undefined;
     };
   }
@@ -466,12 +559,13 @@ export function compileValidator(
     paramsStd === undefined
   ) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
-      const res = headersStd.validate(readHeadersObject(ctx));
+      const res = invokeSnapshot(headersStd, readHeadersObject(ctx));
       if (isThenableResult(res)) {
         return finishHeadersAsync(ctx, res, errorStatus, shortCircuit);
       }
-      if (res.issues) return failValidation(ctx, 'headers', res.issues, errorStatus, shortCircuit);
-      commitHeaders(ctx, res.value);
+      const issues = readResultIssues(res);
+      if (issues !== undefined) return failValidation(ctx, 'headers', issues, errorStatus, shortCircuit);
+      commitHeaders(ctx, (res as { value: unknown }).value);
       return undefined;
     };
   }
@@ -483,7 +577,7 @@ export function compileValidator(
     let headersVal: unknown;
 
     if (bodyStd !== undefined) {
-      if (ctx[BODY_READER] !== undefined && typeof ctx.readBody === 'function') {
+      if (ctx[BODY_READER] !== undefined && hasLazyBodyReader(ctx)) {
         return resumeMultiAsync(
           ctx,
           'readBody',
@@ -516,7 +610,7 @@ export function compileValidator(
           shortCircuit,
         );
       }
-      const bodyRes = bodyStd.validate(raw);
+      const bodyRes = invokeSnapshot(bodyStd, raw);
       if (isThenableResult(bodyRes)) {
         return resumeMultiAsync(
           ctx,
@@ -533,12 +627,13 @@ export function compileValidator(
           shortCircuit,
         );
       }
-      if (bodyRes.issues) return failValidation(ctx, 'body', bodyRes.issues, errorStatus, shortCircuit);
-      bodyVal = bodyRes.value;
+      const bodyIssues = readResultIssues(bodyRes);
+      if (bodyIssues !== undefined) return failValidation(ctx, 'body', bodyIssues, errorStatus, shortCircuit);
+      bodyVal = (bodyRes as { value: unknown }).value;
     }
 
     if (queryStd !== undefined) {
-      const queryRes = queryStd.validate(ctx.query);
+      const queryRes = invokeSnapshot(queryStd, ctx.query);
       if (isThenableResult(queryRes)) {
         return resumeMultiAsync(
           ctx,
@@ -555,12 +650,13 @@ export function compileValidator(
           shortCircuit,
         );
       }
-      if (queryRes.issues) return failValidation(ctx, 'query', queryRes.issues, errorStatus, shortCircuit);
-      queryVal = queryRes.value;
+      const queryIssues = readResultIssues(queryRes);
+      if (queryIssues !== undefined) return failValidation(ctx, 'query', queryIssues, errorStatus, shortCircuit);
+      queryVal = (queryRes as { value: unknown }).value;
     }
 
     if (paramsStd !== undefined) {
-      const paramsRes = paramsStd.validate(ctx.params);
+      const paramsRes = invokeSnapshot(paramsStd, ctx.params);
       if (isThenableResult(paramsRes)) {
         return resumeMultiAsync(
           ctx,
@@ -577,12 +673,13 @@ export function compileValidator(
           shortCircuit,
         );
       }
-      if (paramsRes.issues) return failValidation(ctx, 'params', paramsRes.issues, errorStatus, shortCircuit);
-      paramsVal = paramsRes.value;
+      const paramsIssues = readResultIssues(paramsRes);
+      if (paramsIssues !== undefined) return failValidation(ctx, 'params', paramsIssues, errorStatus, shortCircuit);
+      paramsVal = (paramsRes as { value: unknown }).value;
     }
 
     if (headersStd !== undefined) {
-      const headersRes = headersStd.validate(readHeadersObject(ctx));
+      const headersRes = invokeSnapshot(headersStd, readHeadersObject(ctx));
       if (isThenableResult(headersRes)) {
         return resumeMultiAsync(
           ctx,
@@ -599,10 +696,11 @@ export function compileValidator(
           shortCircuit,
         );
       }
-      if (headersRes.issues) {
-        return failValidation(ctx, 'headers', headersRes.issues, errorStatus, shortCircuit);
+      const headersIssues = readResultIssues(headersRes);
+      if (headersIssues !== undefined) {
+        return failValidation(ctx, 'headers', headersIssues, errorStatus, shortCircuit);
       }
-      headersVal = headersRes.value;
+      headersVal = (headersRes as { value: unknown }).value;
     }
 
     const existing = ctx.state.validated;

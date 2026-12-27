@@ -17,14 +17,14 @@ function hasWarningCheck(inspection: unknown): boolean {
 export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome> {
   const entry = args.entry ?? resolveDefaultEntry(cwd);
   const absEntry = resolve(cwd, entry);
-  if (args.mermaid) return inspectModuleEntry(absEntry, args);
+  if (args.mermaid && !args.ir) return inspectModuleEntry(absEntry, args);
 
   const target = await loadAxTarget(entry, cwd);
   if (isCliError(target)) {
-    return target.code === 'NR_ENTRY_NOT_APPLICATION' ? inspectModuleEntry(absEntry, args) : fail('inspect', target);
+    return target.code === 'NR_ENTRY_NOT_APPLICATION' && !args.ir ? inspectModuleEntry(absEntry, args) : fail('inspect', target);
   }
   try {
-    if (target.inspectable !== undefined) {
+    if (target.inspectable !== undefined && !args.ir) {
       const inspection = target.inspectable.inspect();
       return succeed('inspect', inspection, args.strict && hasWarningCheck(inspection) ? 1 : 0);
     }
@@ -38,13 +38,20 @@ async function inspectModuleEntry(absEntry: string, args: AxArgs): Promise<AxOut
   const lines: string[] = [];
   try {
     const code = await runInspect(
-      { entry: absEntry, json: !args.mermaid, mermaid: args.mermaid, check: args.strict, strict: args.strict },
+      {
+        entry: absEntry,
+        json: !args.mermaid || args.ir,
+        mermaid: args.mermaid && !args.ir,
+        check: args.strict,
+        strict: args.strict,
+      },
       (text) => {
         lines.push(text);
       },
     );
     const text = lines.join('\n');
-    const data: unknown = args.mermaid ? { format: 'mermaid', diagram: text } : JSON.parse(text);
+    const data: unknown =
+      args.mermaid && !args.ir ? { format: 'mermaid', diagram: text } : JSON.parse(text);
     return succeed('inspect', data, code === 0 ? 0 : 1);
   } catch (err) {
     if (err instanceof InspectTargetError) {

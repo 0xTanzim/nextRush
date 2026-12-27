@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { BODY_READER } from '../types.js';
+import { compileValidator, normalizeValidationSpec, ValidationError } from '../validation.js';
 import {
   CONTAINER,
   Service,
@@ -62,7 +64,12 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
   _jsonCalls: { body: unknown; status?: number }[];
 } {
   const _jsonCalls: { body: unknown; status?: number }[] = [];
-  const ctx: RouteContext & { _jsonCalls: { body: unknown; status?: number }[] } = {
+  type MutableCtx = Omit<RouteContext, 'responded'> & {
+    responded: boolean;
+    text(data: string, status?: number): unknown;
+    _jsonCalls: { body: unknown; status?: number }[];
+  };
+  const ctx: MutableCtx = {
     method: 'GET',
     path: '/',
     params: {},
@@ -72,7 +79,7 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
     status: 200,
     responded: false,
     _jsonCalls,
-    setHeader() {},
+    set() {},
     json(data: unknown, status?: number) {
       if (status !== undefined) ctx.status = status;
       ctx.responded = true;
@@ -114,7 +121,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
           vendor: 'adversarial',
           validate(v: unknown) {
             trace.push('validator');
-            const o = v as { name?: string };
+            const o = v as { name?: string } | null | undefined;
             if (o && typeof o.name === 'string') return { value: { name: o.name.trim() } };
             return { issues: [{ path: ['name'], message: 'bad' }] };
           },
@@ -773,7 +780,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         registerControllers(badApp1, [], {
           providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
         }),
-      ).toThrowError(ClassError);
+      ).toThrow(ClassError);
       try {
         registerControllers(badApp1, [], {
           providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
@@ -875,7 +882,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
           },
         ],
       });
-      void CurrentTenant;
+      expect(CurrentTenant).toBeTypeOf('function');
 
       const { app, routes } = createHarness();
       const reg = registerControllers(app, [AdminRbacCtrl, GuestRbacCtrl, DefMetaCtrl], {
@@ -976,7 +983,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         ],
       });
 
-      const seenMeta: Array<{ cls?: unknown; method?: unknown; scope?: unknown }> = [];
+      const seenMeta: { cls?: unknown; method?: unknown; scope?: unknown }[] = [];
       const { app: s3App, routes: s3Routes } = createHarness();
       registerControllers(s3App, [Stage3MetaCtrl, MapDefCtrl], {
         guards: [
@@ -1222,6 +1229,75 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       expect(ids).toContain('NR_CHECK_FULL_PLAN_FALLBACK');
       expect(ids).toContain('NR_CHECK_UNWIRED_LIFECYCLE');
       expect(formatInspectionText(inspection)).toContain('NR_CHECK_SCOPE_BUBBLED');
+    });
+
+    it('preserves this === ~standard across single and multi-target validators, handles malformed results, single-reads proto getters, and supports BODY_READER fallback', async () => {
+      const seenThis: boolean[] = [];
+      let getterHits = 0;
+      const makeThisBoundSchema = (vendor: string) => {
+        const std = {
+          version: 1 as const,
+          vendor,
+          validate(this: unknown, input: unknown) {
+            seenThis.push(this === std);
+            return { value: input };
+          },
+        };
+        class ProtoSchema {
+          get ['~standard']() {
+            getterHits += 1;
+            return std;
+          }
+        }
+        return new ProtoSchema() as unknown as StandardSchemaV1;
+      };
+
+      const spec = normalizeValidationSpec({
+        body: makeThisBoundSchema('zod'),
+        query: makeThisBoundSchema('valibot'),
+        params: makeThisBoundSchema('arktype'),
+        headers: makeThisBoundSchema('effect'),
+      });
+      const validator = compileValidator(spec);
+      expect(getterHits).toBe(4);
+
+      const ctx = {
+        body: undefined,
+        query: { q: '1' },
+        params: { id: '2' },
+        headers: { 'x-a': '3' },
+        state: {},
+        [BODY_READER]: { read: async () => ({ name: 'lazy' }) },
+      } as unknown as RouteContext;
+
+      await validator(ctx);
+      expect(seenThis).toEqual([true, true, true, true]);
+      expect(ctx.body).toEqual({ name: 'lazy' });
+
+      const queryOnly = compileValidator(normalizeValidationSpec({ query: makeThisBoundSchema('valibot') }));
+      const qCtx = { query: { a: '1' }, state: {} } as unknown as RouteContext;
+      await queryOnly(qCtx);
+      expect(seenThis[seenThis.length - 1]).toBe(true);
+
+      const malformedSchema: StandardSchemaV1 = {
+        '~standard': {
+          version: 1,
+          vendor: 'malformed',
+          validate: () => null as never,
+        },
+      };
+      const badValidator = compileValidator(normalizeValidationSpec({ query: malformedSchema }));
+      expect(() => badValidator({ query: {}, state: {} } as unknown as RouteContext)).toThrow(ValidationError);
+
+      const arrayResultSchema: StandardSchemaV1 = {
+        '~standard': {
+          version: 1,
+          vendor: 'malformed-array',
+          validate: () => [] as never,
+        },
+      };
+      const badArrayValidator = compileValidator(normalizeValidationSpec({ params: arrayResultSchema }));
+      expect(() => badArrayValidator({ params: {}, state: {} } as unknown as RouteContext)).toThrow(ValidationError);
     });
   });
 });

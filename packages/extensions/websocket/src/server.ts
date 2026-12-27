@@ -1,18 +1,24 @@
 import { NextRushError, toError } from '@nextrush/errors';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { Connection, type ConnectionTraceContext, type WsInstance } from './connection';
+import { getObserveHandle } from './observe-handle';
 import { RoomManager } from './room-manager';
 import {
     DEFAULT_WS_OPTIONS,
-    escapeRegex,
     type EdgeWebSocketLike,
     type WebSocketOptions,
     type WSConnection,
     type WSHandler,
     type WSMiddleware,
 } from './types';
+import {
+    pathMatches,
+    readUpgradeHeader,
+    UpgradeGate,
+    validateMaxPayload,
+    type RawUpgradeRequest,
+} from './upgrade-gate';
 
 interface WsServerInstance {
   handleUpgrade(
@@ -36,29 +42,6 @@ const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = '00000000000000000000000000000000';
 const ZERO_SPAN_ID = '0000000000000000';
 
-interface ObserveTraceHandle {
-  trace?: <R>(
-    name: string,
-    fn: (span: unknown) => R,
-    options?: {
-      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
-      attributes?: Record<string, string | number | boolean>;
-    },
-  ) => R;
-}
-
-function getObserveHandle(): ObserveTraceHandle | undefined {
-  try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
-    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
 function parseTraceparentHeader(header: string | undefined): ConnectionTraceContext | undefined {
   if (typeof header !== 'string') return undefined;
   const trimmed = header.trim().toLowerCase();
@@ -68,60 +51,6 @@ function parseTraceparentHeader(header: string | undefined): ConnectionTraceCont
   const spanId = match[2]!;
   if (traceId === ZERO_TRACE_ID || spanId === ZERO_SPAN_ID) return undefined;
   return { traceId, spanId, traceparent: trimmed };
-}
-
-function readHeader(
-  headers: Headers | Record<string, string | string[] | undefined> | undefined,
-  name: string,
-): string | undefined {
-  if (!headers) return undefined;
-  if (typeof (headers as Headers).get === 'function') {
-    const val = (headers as Headers).get(name);
-    return val ?? undefined;
-  }
-  const rec = headers as Record<string, string | string[] | undefined>;
-  const val = rec[name] ?? rec[name.toLowerCase()];
-  if (typeof val === 'string') return val;
-  if (Array.isArray(val) && typeof val[0] === 'string') return val[0];
-  return undefined;
-}
-
-function normalizeIncomingRequest(
-  request: Request | IncomingMessage | { url?: string; headers?: Headers | Record<string, string | string[] | undefined> },
-): IncomingMessage {
-  if (typeof Request !== 'undefined' && request instanceof Request) {
-    const headersObj: Record<string, string> = {};
-    request.headers.forEach((v, k) => {
-      headersObj[k.toLowerCase()] = v;
-    });
-    return {
-      url: request.url,
-      headers: headersObj,
-      method: request.method,
-    } as unknown as IncomingMessage;
-  }
-  const req = request as { url?: string; headers?: Headers | Record<string, string | string[] | undefined> };
-  if (req.headers && typeof (req.headers as Headers).forEach === 'function') {
-    const headersObj: Record<string, string> = {};
-    (req.headers as Headers).forEach((v, k) => {
-      headersObj[k.toLowerCase()] = v;
-    });
-    return { ...req, headers: headersObj } as unknown as IncomingMessage;
-  }
-  return request as IncomingMessage;
-}
-
-function parseUpgradePath(rawUrl: string | undefined, host: string | undefined): string | null {
-  try {
-    const target = rawUrl ?? '/';
-    if (target.startsWith('http://') || target.startsWith('https://')) {
-      return new URL(target).pathname;
-    }
-    const safeHost = typeof host === 'string' && host.length > 0 ? host : 'localhost';
-    return new URL(target, `http://${safeHost}`).pathname;
-  } catch {
-    return null;
-  }
 }
 
 async function loadWsLibrary(): Promise<WsModule> {
@@ -143,6 +72,12 @@ async function loadWsLibrary(): Promise<WsModule> {
   }
 }
 
+const serverAppBinders = new WeakMap<object, (app: WebSocketOptions['app']) => void>();
+
+export function bindWebSocketServerApp(server: object, app: WebSocketOptions['app']): void {
+  serverAppBinders.get(server)?.(app);
+}
+
 export class WebSocketServer {
   private wss: WsServerInstance | null = null;
   private readonly connections = new Map<
@@ -156,23 +91,45 @@ export class WebSocketServer {
   private initialized = false;
 
   private readonly resolvedOptions: Required<
-    Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
+    Omit<
+      WebSocketOptions,
+      'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop' | 'app'
+    >
   >;
-  private readonly allowAllOrigins: boolean;
-  private readonly exactOrigins: Set<string>;
-  private readonly wildcardOriginRegexes: RegExp[];
+  private app?: WebSocketOptions['app'];
+  private readonly upgradeGate: UpgradeGate;
   private pendingConnections = 0;
   private readonly customCallbacks: Pick<
     WebSocketOptions,
-    'verifyClient' | 'onConnection' | 'onClose' | 'onError'
+    'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop'
   >;
 
   constructor(options: WebSocketOptions = {}) {
+    this.app = options.app;
+    serverAppBinders.set(this, (app) => {
+      this.app = app;
+    });
     this.resolvedOptions = {
       ...DEFAULT_WS_OPTIONS,
       ...options,
+      maxPayload: validateMaxPayload(options.maxPayload ?? DEFAULT_WS_OPTIONS.maxPayload),
       clientTimeout: options.clientTimeout ?? DEFAULT_WS_OPTIONS.clientTimeout,
+      maxBufferedAmount: options.maxBufferedAmount ?? DEFAULT_WS_OPTIONS.maxBufferedAmount,
     };
+    if (
+      typeof this.resolvedOptions.maxConnections !== 'number' ||
+      !Number.isSafeInteger(this.resolvedOptions.maxConnections) ||
+      this.resolvedOptions.maxConnections < 0
+    ) {
+      throw new NextRushError(
+        `Invalid WebSocket maxConnections: expected a non-negative safe integer (0 for unlimited), received ${String(this.resolvedOptions.maxConnections)}`,
+        {
+          status: 400,
+          code: 'WS_INVALID_OPTIONS',
+          fix: 'Pass a non-negative safe integer for maxConnections (e.g. maxConnections: 10000, or 0 for unlimited).',
+        },
+      );
+    }
     if (
       typeof this.resolvedOptions.clientTimeout !== 'number' ||
       !Number.isFinite(this.resolvedOptions.clientTimeout) ||
@@ -187,33 +144,25 @@ export class WebSocketServer {
         },
       );
     }
-    let allowAll = false;
-    const exact = new Set<string>();
-    const regexes: RegExp[] = [];
-    for (const allowed of this.resolvedOptions.allowedOrigins) {
-      if (allowed === '*') {
-        allowAll = true;
-      } else if (allowed.includes('*')) {
-        const escaped = escapeRegex(allowed).replace(/\\\*/g, '[^/?#@:\\s]+');
-        regexes.push(new RegExp('^' + escaped + '$'));
-      } else {
-        exact.add(allowed);
-      }
-    }
-    this.allowAllOrigins = allowAll;
-    this.exactOrigins = exact;
-    this.wildcardOriginRegexes = regexes;
+    this.upgradeGate = new UpgradeGate({
+      allowedOrigins: this.resolvedOptions.allowedOrigins,
+      path: this.resolvedOptions.path,
+      maxConnections: this.resolvedOptions.maxConnections,
+      verifyClient: options.verifyClient,
+    });
     this.customCallbacks = {
       verifyClient: options.verifyClient,
       onConnection: options.onConnection,
       onClose: options.onClose,
       onError: options.onError,
+      onBackpressureDrop: options.onBackpressureDrop,
     };
     this.roomManager = new RoomManager(
       this.resolvedOptions.maxRoomsPerConnection,
       (err, conn) => {
         this.reportError(conn, err);
       },
+      this.resolvedOptions.maxRooms,
     );
   }
 
@@ -284,123 +233,84 @@ export class WebSocketServer {
     this.initialized = true;
   }
 
-  handleWebSocket(
-    ws: EdgeWebSocketLike,
-    request: Request | IncomingMessage | { url?: string; headers?: Headers | Record<string, string | string[] | undefined> },
-  ): void {
-    const normalized = normalizeIncomingRequest(request);
-    const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host'));
-    if (path === null) {
-      ws.close(1008, 'Bad Request');
+  handleWebSocket(ws: EdgeWebSocketLike, request: RawUpgradeRequest): void {
+    const decision = this.upgradeGate.evaluatePreCheck(
+      request,
+      this.routes.keys(),
+      this.connections.size + this.pendingConnections,
+    );
+    if (!decision.ok) {
+      ws.close(decision.wsCloseCode, decision.reason);
       return;
     }
-    if (!this.matchPath(path)) {
-      ws.close(1008, 'Not Found');
-      return;
-    }
-    if (!this.verifyOrigin(normalized)) {
-      ws.close(1008, 'Forbidden');
-      return;
-    }
-    if (
-      this.resolvedOptions.maxConnections > 0 &&
-      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
-    ) {
-      ws.close(1013, 'Service Unavailable');
-      return;
-    }
-    if (this.customCallbacks.verifyClient) {
-      let verified: boolean | Promise<boolean>;
-      try {
-        verified = this.customCallbacks.verifyClient(normalized);
-      } catch (err: unknown) {
-        this.reportError(undefined, err);
-        ws.close(1011, 'Internal Server Error');
-        return;
-      }
-      if (
-        typeof verified === 'object' &&
-        (verified as unknown) !== null &&
-        typeof (verified as PromiseLike<unknown>).then === 'function'
-      ) {
-        this.pendingConnections++;
-        void Promise.resolve(verified).then(
-          (ok) => {
-            this.pendingConnections--;
-            if (!ok) {
-              ws.close(1008, 'Unauthorized');
-              return;
-            }
-            if (
-              this.resolvedOptions.maxConnections > 0 &&
-              this.connections.size >= this.resolvedOptions.maxConnections
-            ) {
-              ws.close(1013, 'Service Unavailable');
-              return;
-            }
-            ws.accept?.();
-            this.onConnection(ws, normalized, path);
-          },
-          (err: unknown) => {
-            this.pendingConnections--;
-            this.reportError(undefined, err);
+
+    const verifyResult = this.upgradeGate.evaluateVerifyClient(decision.request);
+    if (verifyResult instanceof Promise) {
+      this.pendingConnections++;
+      let socketClosed = ws.readyState === 2 || ws.readyState === 3;
+      const onClose = (): void => {
+        socketClosed = true;
+      };
+      const releasePending = (): void => {
+        ws.removeEventListener('close', onClose);
+        this.pendingConnections = Math.max(0, this.pendingConnections - 1);
+      };
+      ws.addEventListener('close', onClose);
+      void verifyResult.then(
+        (outcome) => {
+          releasePending();
+          if (socketClosed || ws.readyState === 2 || ws.readyState === 3) {
+            return;
+          }
+          if (!outcome.ok) {
+            if (outcome.error !== undefined) this.reportError(undefined, outcome.error);
+            ws.close(outcome.wsCloseCode, outcome.reason);
+            return;
+          }
+          if (
+            this.resolvedOptions.maxConnections > 0 &&
+            this.connections.size >= this.resolvedOptions.maxConnections
+          ) {
+            ws.close(1013, 'Service Unavailable');
+            return;
+          }
+          ws.accept?.();
+          this.onConnection(ws, decision.request, decision.path);
+        },
+        (err: unknown) => {
+          releasePending();
+          this.reportError(undefined, err);
+          if (!socketClosed && ws.readyState !== 2 && ws.readyState !== 3) {
             ws.close(1011, 'Internal Server Error');
-          },
-        );
-        return;
-      }
-      if (!verified) {
-        ws.close(1008, 'Unauthorized');
-        return;
-      }
+          }
+        },
+      );
+      return;
+    }
+
+    if (!verifyResult.ok) {
+      if (verifyResult.error !== undefined) this.reportError(undefined, verifyResult.error);
+      ws.close(verifyResult.wsCloseCode, verifyResult.reason);
+      return;
     }
     ws.accept?.();
-    this.onConnection(ws, normalized, path);
+    this.onConnection(ws, decision.request, decision.path);
   }
 
   handleUpgradeWeb(request: Request): Response {
-    const path = parseUpgradePath(request.url, undefined);
-    if (path === null) {
-      return new Response('Bad Request', { status: 400 });
-    }
-    if (!this.matchPath(path)) {
-      return new Response('Not Found', { status: 404 });
-    }
-    const normalized = normalizeIncomingRequest(request);
-    if (!this.verifyOrigin(normalized)) {
-      return new Response('Forbidden', { status: 403 });
-    }
-    if (
-      this.resolvedOptions.maxConnections > 0 &&
-      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
-    ) {
-      return new Response('Service Unavailable', { status: 503 });
+    const decision = this.upgradeGate.evaluatePreCheck(
+      request,
+      this.routes.keys(),
+      this.connections.size + this.pendingConnections,
+    );
+    if (!decision.ok) {
+      return new Response(decision.reason, { status: decision.status });
     }
 
-    if (this.customCallbacks.verifyClient) {
-      try {
-        const verified = this.customCallbacks.verifyClient(normalized);
-        if (
-          typeof verified === 'object' &&
-          (verified as unknown) !== null &&
-          typeof (verified as PromiseLike<unknown>).then === 'function'
-        ) {
-          this.reportError(
-            undefined,
-            new NextRushError('Async verifyClient is not supported in synchronous handleUpgradeWeb().', {
-              status: 500,
-              code: 'WS_ASYNC_VERIFY_UNSUPPORTED',
-            }),
-          );
-          return new Response('Internal Server Error', { status: 500 });
-        }
-        if (!verified) {
-          return new Response('Unauthorized', { status: 401 });
-        }
-      } catch (err: unknown) {
-        this.reportError(undefined, err);
-        return new Response('Internal Server Error', { status: 500 });
-      }
+    const verifyResult = this.upgradeGate.evaluateVerifyClientSync(decision.request);
+    if (!verifyResult.ok) {
+      if (verifyResult.error !== undefined) this.reportError(undefined, verifyResult.error);
+      return new Response(verifyResult.reason, { status: verifyResult.status });
     }
 
     const WebSocketPairCtor = (globalThis as unknown as {
@@ -418,7 +328,7 @@ export class WebSocketServer {
     const client = pair[0];
     const server = pair[1];
     server.accept?.();
-    this.onConnection(server, normalized, path);
+    this.onConnection(server, decision.request, decision.path);
     return new Response(null, { status: 101, webSocket: client } as ResponseInit & { webSocket: unknown });
   }
 
@@ -427,34 +337,18 @@ export class WebSocketServer {
     socket: Socket,
     head: Buffer,
   ): void {
-    const path = parseUpgradePath(request.url, readHeader(request.headers, 'host'));
-    if (path === null) {
-      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+    const decision = this.upgradeGate.evaluatePreCheck(
+      request,
+      this.routes.keys(),
+      this.connections.size + this.pendingConnections,
+    );
+    if (!decision.ok) {
+      socket.write(`HTTP/1.1 ${String(decision.status)} ${decision.reason}\r\n\r\n`);
       socket.destroy();
       return;
     }
 
-    if (!this.matchPath(path)) {
-      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-
-    if (!this.verifyOrigin(request)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-
-    if (
-      this.resolvedOptions.maxConnections > 0 &&
-      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
-    ) {
-      socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-
+    const path = decision.path;
     this.pendingConnections += 1;
     let slotReleased = false;
     let socketClosed = false;
@@ -486,122 +380,47 @@ export class WebSocketServer {
     socket.on('close', handleSocketClose);
     socket.on('error', handleSocketError);
 
-    this.verifyClient(request)
-      .then((allowed) => {
-        verifying = false;
-        if (slotReleased) return;
+    void Promise.resolve(this.upgradeGate.evaluateVerifyClient(decision.request)).then((outcome) => {
+      verifying = false;
+      if (slotReleased) return;
 
-        if (!allowed) {
-          releaseSlot();
-          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-          socket.destroy();
-          return;
+      if (!outcome.ok) {
+        releaseSlot();
+        if (outcome.error !== undefined) {
+          this.reportUpgradeError(path, 'WS_UPGRADE_FAILED', outcome.error);
         }
+        socket.write(`HTTP/1.1 ${String(outcome.status)} ${outcome.reason}\r\n\r\n`);
+        socket.destroy();
+        return;
+      }
 
-        if (socketClosed) {
-          releaseSlot();
-          return;
-        }
+      if (socketClosed) {
+        releaseSlot();
+        return;
+      }
 
-        if (
-          this.resolvedOptions.maxConnections > 0 &&
-          this.connections.size >= this.resolvedOptions.maxConnections
-        ) {
-          releaseSlot();
-          socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
-          socket.destroy();
-          return;
-        }
+      if (
+        this.resolvedOptions.maxConnections > 0 &&
+        this.connections.size >= this.resolvedOptions.maxConnections
+      ) {
+        releaseSlot();
+        socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+        socket.destroy();
+        return;
+      }
 
-        try {
-          this.wss!.handleUpgrade(request, socket, head, (ws) => {
-            releaseSlot();
-            this.onConnection(ws, request, path);
-          });
-        } catch (err: unknown) {
+      try {
+        this.wss!.handleUpgrade(request, socket, head, (ws) => {
           releaseSlot();
-          this.reportUpgradeError(path, 'WS_UPGRADE_FAILED', err);
-          socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
-          socket.destroy();
-        }
-      })
-      .catch((err: unknown) => {
-        verifying = false;
-        if (slotReleased) return;
+          this.onConnection(ws, request, path);
+        });
+      } catch (err: unknown) {
         releaseSlot();
         this.reportUpgradeError(path, 'WS_UPGRADE_FAILED', err);
         socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
         socket.destroy();
-      });
-  }
-
-  private async verifyClient(request: IncomingMessage): Promise<boolean> {
-    if (this.customCallbacks.verifyClient) {
-      return this.customCallbacks.verifyClient(request);
-    }
-    return true;
-  }
-
-  private verifyOrigin(request: IncomingMessage): boolean {
-    if (this.resolvedOptions.allowedOrigins.length === 0 || this.allowAllOrigins) {
-      return true;
-    }
-
-    const origin = request.headers.origin;
-    if (!origin) return false;
-    if (this.exactOrigins.has(origin)) return true;
-
-    if (this.wildcardOriginRegexes.length === 0) return false;
-    let parsedOrigin: string;
-    try {
-      parsedOrigin = new URL(origin).origin;
-    } catch {
-      return false;
-    }
-    if (parsedOrigin !== origin) return false;
-
-    for (const regex of this.wildcardOriginRegexes) {
-      if (regex.test(origin)) return true;
-    }
-    return false;
-  }
-
-  private matchPath(requestPath: string): boolean {
-    for (const routePath of this.routes.keys()) {
-      if (this.pathMatches(routePath, requestPath)) {
-        return true;
       }
-    }
-
-    const paths = Array.isArray(this.resolvedOptions.path)
-      ? this.resolvedOptions.path
-      : [this.resolvedOptions.path];
-
-    return paths.some((p) => this.pathMatches(p, requestPath));
-  }
-
-  private pathMatches(pattern: string, path: string): boolean {
-    if (pattern === path) return true;
-    if (pattern === '*' || pattern === '/*') return true;
-
-    if (pattern.includes(':')) {
-      const patternParts = pattern.split('/');
-      const pathParts = path.split('/');
-
-      if (patternParts.length !== pathParts.length) return false;
-
-      return patternParts.every((part, i) => {
-        if (part.startsWith(':')) return true;
-        return part === pathParts[i];
-      });
-    }
-
-    if (pattern.endsWith('*')) {
-      const prefix = pattern.slice(0, -1);
-      return path.startsWith(prefix);
-    }
-
-    return false;
+    });
   }
 
   private onConnection(
@@ -609,7 +428,7 @@ export class WebSocketServer {
     request: IncomingMessage,
     path: string,
   ): void {
-    const traceCtx = parseTraceparentHeader(readHeader(request.headers, 'traceparent'));
+    const traceCtx = parseTraceparentHeader(readUpgradeHeader(request.headers, 'traceparent'));
     const connection = new Connection(
       ws,
       request,
@@ -618,6 +437,9 @@ export class WebSocketServer {
         this.reportError(conn, err);
       },
       traceCtx,
+      this.resolvedOptions.maxBufferedAmount,
+      this.customCallbacks.onBackpressureDrop,
+      this.app,
     );
 
     const establish = (): void => {
@@ -668,7 +490,7 @@ export class WebSocketServer {
       });
     };
 
-    const handle = getObserveHandle();
+    const handle = getObserveHandle(this.app);
     if (handle?.trace !== undefined) {
       const attrs: Record<string, string | number | boolean> = {
         'network.protocol.name': 'websocket',
@@ -694,7 +516,7 @@ export class WebSocketServer {
     }
 
     for (const [pattern, handler] of this.routes) {
-      if (this.pathMatches(pattern, path)) {
+      if (pathMatches(pattern, path)) {
         return handler;
       }
     }

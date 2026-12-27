@@ -137,8 +137,8 @@ function transformWithCache(filename, format) {
           closeSync(cfd);
         }
       }
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
     const source = readFileSync(srcFd, 'utf-8');
     code = transformSource(source, filename);
@@ -153,13 +153,12 @@ function transformWithCache(filename, format) {
       renameSync(tmpPath, cachePath);
       tmpPath = '';
     }
-  } catch (err) {
-    void err;
+  } catch {
     if (tmpPath) {
       try {
         unlinkSync(tmpPath);
-      } catch (cleanupErr) {
-        void cleanupErr;
+      } catch {
+        void 0;
       }
     }
   }

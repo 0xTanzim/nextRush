@@ -7,6 +7,7 @@ export interface GcfHttpRequest {
   readonly headers: Record<string, string | string[] | undefined>;
   readonly rawBody?: Uint8Array;
   readonly body?: unknown;
+  readonly socket?: { readonly remoteAddress?: string };
 }
 
 export interface GcfHttpResponse {

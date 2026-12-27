@@ -1,5 +1,7 @@
+import { escapeHtml } from '@nextrush/http-codec/text';
 import { TemplateError } from './errors';
 import { createHelperRegistry } from './helpers';
+import { readOwnDataProperty } from './own-property';
 import { parse } from './parser';
 import type {
     ASTNode,
@@ -33,12 +35,6 @@ const HTML_ENTITIES: Record<string, string> = {
   "'": '&#39;',
   '`': '&#96;',
 };
-
-const HTML_ESCAPE_REGEX = /[&<>"'`]/g;
-
-function escapeHtml(str: string): string {
-  return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
-}
 
 const UNQUOTED_ATTR_ENTITIES: Record<string, string> = {
   ...HTML_ENTITIES,
@@ -146,27 +142,6 @@ function collectUnquotedAttrNodes(
     }
   }
   return state;
-}
-
-const BLOCKED_PROPERTIES = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-  '__defineGetter__',
-  '__defineSetter__',
-  '__lookupGetter__',
-  '__lookupSetter__',
-]);
-
-function isSafeProperty(name: string): boolean {
-  return !BLOCKED_PROPERTIES.has(name);
-}
-
-function readOwnDataProperty(obj: unknown, key: string): unknown {
-  if (!obj || typeof obj !== 'object') return undefined;
-  if (!isSafeProperty(key)) return undefined;
-  const desc = Object.getOwnPropertyDescriptor(obj, key);
-  return desc !== undefined && 'value' in desc ? desc.value : undefined;
 }
 
 function getNestedValue(obj: unknown, path: string): unknown {
@@ -722,8 +697,14 @@ function renderPartial(node: PartialNode, ctx: RenderContext): string {
     partialData = toObject(contextValue);
   }
 
-  for (const [key, arg] of Object.entries(node.hash)) {
-    partialData = { ...partialData, [key]: resolveArg(arg, ctx.data, ctx.root) };
+  const hashEntries = Object.entries(node.hash);
+  if (hashEntries.length > 0) {
+    const cloned = { ...partialData };
+    for (const [key, arg] of hashEntries) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      cloned[key] = resolveArg(arg, ctx.data, ctx.root);
+    }
+    partialData = cloned;
   }
 
   if (typeof partial === 'string') {
@@ -757,8 +738,14 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
     partialData = toObject(contextValue);
   }
 
-  for (const [key, arg] of Object.entries(node.hash)) {
-    partialData = { ...partialData, [key]: resolveArg(arg, ctx.data, ctx.root) };
+  const hashEntries = Object.entries(node.hash);
+  if (hashEntries.length > 0) {
+    const cloned = { ...partialData };
+    for (const [key, arg] of hashEntries) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      cloned[key] = resolveArg(arg, ctx.data, ctx.root);
+    }
+    partialData = cloned;
   }
 
   if (typeof partial === 'string') {

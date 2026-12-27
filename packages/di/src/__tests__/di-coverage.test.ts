@@ -53,7 +53,12 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(hasServiceMetadata(class Plain {})).toBe(false);
 
     class OptTarget {
-      constructor(_a: string, _b?: number) {}
+      readonly a: string;
+      readonly b?: number;
+      constructor(a: string, b?: number) {
+        this.a = a;
+        this.b = b;
+      }
     }
     Optional()(OptTarget, undefined, 1);
     expect(getOptionalParams(OptTarget)).toEqual([1]);
@@ -113,12 +118,12 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const c2 = createContainer();
     c2.register('PRIM', { useValue: 42 });
     c2.register('DELAY_HOST', {
-      useFactory: (target: Record<string, unknown>) => target,
+      useFactory: (target: unknown) => target as Record<string, unknown>,
       inject: [delay(() => 'PRIM' as never)],
     });
     const hostProxy = c2.resolve<Record<string, unknown>>('DELAY_HOST');
     expect(() => hostProxy.x).toThrow(InvalidProviderError);
-    void BadDelayTarget;
+    expect(BadDelayTarget).toBeDefined();
   });
 
   it('covers 2/3/4/5/6/7+ arity thunks and ScopedContainerView API + traps', async () => {
@@ -234,7 +239,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(() => res.view.resolveAll(Svc3)).toThrow(DIError);
     res.view.clearInstances();
     res.view.reset();
-    void DynViewUser;
+    expect(DynViewUser).toBeDefined();
   });
 
   it('covers RequestScope validation, delay proxy traps, and lifecycle 1/2/N disposal & timeout', async () => {
@@ -271,7 +276,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     s1.set(0, comp1.resolveInRequest(SymDisp, s1));
     expect(s1.has(0)).toBe(true);
     expect(s1.get(0)).toBeInstanceOf(SymDisp);
-    comp1.disposeRequestScope(s1);
+    await comp1.disposeRequestScope(s1);
     expect(observer).toHaveBeenCalledTimes(1);
 
     const c1Throw = createContainer();
@@ -376,7 +381,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       expect.objectContaining({ value: false, writable: true, enumerable: true, configurable: true }),
     );
     expect(Reflect.getPrototypeOf(nodeA.b)).toBe(NodeB.prototype);
-    compCycle.disposeRequestScope({ slots: cycleSlots, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
+    await compCycle.disposeRequestScope({ slots: cycleSlots, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
 
     class SlowShutdown implements OnInit, OnShutdown {
       inited = false;
@@ -488,7 +493,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     }
 
     for (const cls of [RLeafA, RLeafB, RWithConst, RConstCtx, RCtxConst, RConstReg0, RReg0Const, R7Deps, RRootSsa2]) {
-      c.register(cls, { useClass: cls }, { scope: 'request' });
+      c.register(cls as never, { useClass: cls } as never, { scope: 'request' });
     }
     c.register('F0', { useFactory: () => 0 });
     c.register('F1', { useFactory: (a: unknown) => a, inject: ['S1'] });
@@ -696,9 +701,9 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     cf.register('F_CTX', { useFactory: (cVal: unknown) => cVal, inject: ['CTX'] }, { scope: 'request' });
     cf.register('F_FN', { useFactory: (r: unknown) => r, inject: ['REQ'] }, { scope: 'request' });
     cf.register('F_CC', { useFactory: (a: unknown, b: unknown) => `${String(a)}${String(b)}`, inject: ['A', 'B'] }, { scope: 'request' });
-    cf.register('F_CF', { useFactory: (a: unknown, r: { r: number }) => `${String(a)}${r.r}`, inject: ['A', 'REQ'] }, { scope: 'request' });
-    cf.register('F_FC', { useFactory: (r: { r: number }, b: unknown) => `${r.r}${String(b)}`, inject: ['REQ', 'B'] }, { scope: 'request' });
-    cf.register('F_FF', { useFactory: (r1: { r: number }, r2: unknown) => ({ r1, r2 }), inject: ['REQ', 'F_FN'] }, { scope: 'request' });
+    cf.register('F_CF', { useFactory: (a: unknown, r: unknown) => `${String(a)}${(r as { r: number }).r}`, inject: ['A', 'REQ'] }, { scope: 'request' });
+    cf.register('F_FC', { useFactory: (r: unknown, b: unknown) => `${(r as { r: number }).r}${String(b)}`, inject: ['REQ', 'B'] }, { scope: 'request' });
+    cf.register('F_FF', { useFactory: (r1: unknown, r2: unknown) => ({ r1: r1 as { r: number }, r2 }), inject: ['REQ', 'F_FN'] }, { scope: 'request' });
     cf.register('F_3C', { useFactory: (a: unknown, b: unknown, c0: unknown) => [a, b, c0], inject: ['A', 'B', 'A'] }, { scope: 'request' });
     cf.register('F_3F', { useFactory: (a: unknown, b: unknown, r: unknown) => [a, b, r], inject: ['A', 'B', 'REQ'] }, { scope: 'request' });
     cf.register('F_CTR', { useFactory: (ctr: unknown, a: unknown) => [Boolean(ctr), a], inject: [CONTAINER, 'A'] });
@@ -736,7 +741,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const fn2 = hInst.b.greet;
     expect(fn1).toBe(fn2);
     expect(fn1()).toBe('hi-host');
-    compDm.disposeRequestScope(sDm);
+    await compDm.disposeRequestScope(sDm);
     expect(() => hInst.b.greet()).toThrow(DIError);
 
     class ReentrantA {
@@ -751,7 +756,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const slotsRe = planRe.createSlots();
     const rInst = planRe.getResolver<ReentrantA>(ReentrantA)(slotsRe);
     expect(rInst.selfRef.tag).toBe('r');
-    compRe.disposeRequestScope({ slots: slotsRe, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
+    await compRe.disposeRequestScope({ slots: slotsRe, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
   });
 
   it('covers compact-mode (useReg1=false) 2..7+ class & factory thunks, dynamic transient factories, and lifecycle fallback errors', async () => {
@@ -809,7 +814,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       ) {}
     }
     for (const cls of [ReqDep, ReqDisp, TwoCF, TwoFC, TwoFF, ThreeMix, FourMix, FiveMix, SixMix, SevenMix]) {
-      c.register(cls, { useClass: cls }, { scope: 'request' });
+      c.register(cls as never, { useClass: cls } as never, { scope: 'request' });
     }
     c.register('T_FACT_PLAIN', { useFactory: () => ({ plain: true }) }, { scope: 'transient' });
     c.register(
@@ -870,7 +875,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     }
     const cdyn = createContainer();
     cdyn.register(DynB, { useClass: DynB });
-    cdyn.register('HOST', { useFactory: (b: DynB) => b, inject: [delay(() => DynB)] });
+    cdyn.register('HOST', { useFactory: (b: unknown) => b as DynB, inject: [delay(() => DynB)] });
     const pDyn = cdyn.resolve<DynB>('HOST');
     expect(pDyn.ping).toBe(pDyn.ping);
     expect(pDyn.ping()).toBe('pong');
@@ -880,7 +885,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect('flag' in pDyn).toBe(true);
 
     class SyncThrowAsyncDispose implements AsyncDisposable {
-      [Symbol.asyncDispose]() {
+      [Symbol.asyncDispose](): Promise<void> {
         throw new Error('sync throw in asyncDispose');
       }
     }
@@ -889,7 +894,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const compO = co.compile({ onDisposalError: (err) => expect(err.message).toBe('sync throw in asyncDispose') });
     const so1 = compO.createRequestScope();
     compO.resolveInRequest(SyncThrowAsyncDispose, so1);
-    compO.disposeRequestScope(so1);
+    await compO.disposeRequestScope(so1);
 
     const dynObs = vi.fn();
     const cdSyncThrow = createContainer();
@@ -935,7 +940,14 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     R.getMetadata = () => [PlainClass, String, undefined];
     try {
       class ReflTarget {
-        constructor(_p: PlainClass, _s: string, _u: unknown) {}
+        readonly p: PlainClass;
+        readonly s: string;
+        readonly u: unknown;
+        constructor(p: PlainClass, s: string, u: unknown) {
+          this.p = p;
+          this.s = s;
+          this.u = u;
+        }
       }
       Optional()(ReflTarget, undefined, 2);
       const cr = createContainer();
@@ -1056,7 +1068,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       ) {}
     }
     for (const cls of [H0, H1, MixCtxReg0, MixReg0Ctx, MixConstReg1, MixConstConst, MixRoot]) {
-      cs.register(cls, { useClass: cls }, { scope: 'request' });
+      cs.register(cls as never, { useClass: cls } as never, { scope: 'request' });
     }
     const compS = cs.compile();
     const planS = compS.compileRoutePlan([MixRoot], { contextToken: 'CTX' });
@@ -1148,7 +1160,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     }
 
     for (const cls of [SharedNonDisp, SyncDisp, AsyncDisp, ThrowDisp, MixedSyncCtrl, MixedAsyncCtrl, MixedThrowCtrl]) {
-      c.register(cls, { useClass: cls });
+      c.register(cls as never, { useClass: cls } as never);
     }
 
     const compiled = c.compile();
@@ -1198,7 +1210,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       constructor(readonly a: CycThrowA) {}
     }
     for (const cls of [CycA, CycB, CycThrowA, CycThrowB]) {
-      c2.register(cls, { useClass: cls });
+      c2.register(cls as never, { useClass: cls } as never);
     }
     const comp2 = c2.compile();
     const pCyc = comp2.compileRoutePlan([CycA]);
@@ -1213,7 +1225,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(() => pCycT.disposeSlots(cs2)).toThrow('cyc boom');
   });
 
-  it('covers 3-arg and 4-arg bitmask class thunk specializations (masks 1,2,4,7,8,15)', () => {
+  it('covers 3-arg and 4-arg bitmask class thunk specializations (masks 1,2,4,7,8,15)', async () => {
     const c = createContainer();
     c.register('S', { useValue: 10 });
     @Service({ scope: 'request' })
@@ -1230,13 +1242,13 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     class C4_8 { static readonly inject = ['S', 'S', 'S', R] as const; constructor(readonly a: number, readonly b: number, readonly c: number, readonly d: R) {} }
     class C4_15 { static readonly inject = [R, R, R, R] as const; constructor(readonly a: R, readonly b: R, readonly c: R, readonly d: R) {} }
     for (const cls of [R, C3_1, C3_2, C3_4, C3_7, C4_1, C4_2, C4_4, C4_8, C4_15]) {
-      c.register(cls, { useClass: cls });
+      c.register(cls as never, { useClass: cls } as never);
     }
     const comp = c.compile();
     const scope = comp.createRequestScope();
     for (const cls of [C3_1, C3_2, C3_4, C3_7, C4_1, C4_2, C4_4, C4_8, C4_15]) {
-      expect(comp.resolveInRequest(cls, scope)).toBeInstanceOf(cls);
+      expect(comp.resolveInRequest(cls as never, scope)).toBeInstanceOf(cls);
     }
-    comp.disposeRequestScope(scope);
+    await comp.disposeRequestScope(scope);
   });
 });

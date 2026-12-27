@@ -7,6 +7,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -21,17 +22,17 @@
     "dev": "tsdown --watch",
     "typecheck": "bun check --no-script",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
-    "@nextrush/router": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/router": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

@@ -16,8 +16,8 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
     framework,
     opts,
     results,
-    async ({ serverPid, warmupFailures }) => {
-      const session = { ...opts, serverPid };
+    async ({ serverPid, serverStarttime, warmupFailures, telemetry }) => {
+      const session = { ...opts, serverPid, serverStarttime, telemetry };
 
       for (const scenario of scenarios) {
         logStep(`Scenario: ${scenario.name}`);
@@ -43,29 +43,35 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
 
 export function mergePassResults(passResults, framework, frameworkId) {
   const merged = { framework: framework.name, frameworkId, scenarios: {} };
-  const first = passResults[0];
-  if (!first || first.error) {
-    return { ...merged, error: first?.error ?? 'no passes completed' };
+  const passErrors = passResults
+    .map((p, idx) => (p?.error ? { pass: idx + 1, error: p.error } : null))
+    .filter(Boolean);
+  const firstOk = passResults.find((p) => p && !p.error && p.scenarios);
+  if (!firstOk) {
+    return {
+      ...merged,
+      ...(passErrors.length > 0 ? { passErrors } : {}),
+      error: passErrors[0]?.error ?? 'no passes completed',
+    };
   }
 
-  for (const scenarioId of Object.keys(first.scenarios)) {
-    const scenarioMeta = first.scenarios[scenarioId];
+  for (const scenarioId of Object.keys(firstOk.scenarios)) {
+    const scenarioMeta = firstOk.scenarios[scenarioId];
     const scenarioResults = { scenario: scenarioMeta.scenario, scenarioId, concurrencyResults: {} };
 
     for (const conn of Object.keys(scenarioMeta.concurrencyResults)) {
       const scenario = getScenario(scenarioId) ?? { id: scenarioId };
       const runResults = passResults
-        .filter((p) => !p.error)
+        .filter((p) => p && !p.error)
         .map((p) => p.scenarios[scenarioId]?.concurrencyResults[conn]?.run)
         .filter(Boolean);
 
       const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
-      const measured = valid.length ? valid : runResults;
-      const stats = computeStats(measured.map((r) => r.rps));
-      const latency = aggregateLatency(measured);
+      const stats = allInvalid ? null : computeStats(valid.map((r) => r.rps));
+      const latency = allInvalid ? { p50: 'N/A', p99: 'N/A' } : aggregateLatency(valid);
 
       const warmup =
-        passResults.map((p) => p.scenarios?.[scenarioId]?.concurrencyResults?.[conn]?.warmup).find(Boolean) ?? null;
+        passResults.map((p) => p?.scenarios?.[scenarioId]?.concurrencyResults?.[conn]?.warmup).find(Boolean) ?? null;
       scenarioResults.concurrencyResults[conn] = {
         connections: Number(conn),
         warmup,
@@ -73,33 +79,57 @@ export function mergePassResults(passResults, framework, frameworkId) {
         validRuns: valid.length,
         stats,
         latency,
-        invalid: anyInvalid,
+        invalid: anyInvalid || passErrors.length > 0,
         allInvalid,
-        summary: {
-          rpsMean: stats.mean,
-          rpsStddev: stats.stddev,
-          rpsMin: stats.min,
-          rpsMax: stats.max,
-          cv: stats.cv,
-        },
+        summary: stats
+          ? {
+              rpsMean: stats.mean,
+              rpsStddev: stats.stddev,
+              rpsMin: stats.min,
+              rpsMax: stats.max,
+              cv: stats.cv,
+            }
+          : null,
       };
     }
 
     merged.scenarios[scenarioId] = scenarioResults;
   }
 
+  if (passErrors.length > 0) {
+    merged.passErrors = passErrors;
+    merged.error = `${passErrors.length}/${passResults.length} rotation pass(es) failed: ${passErrors[0].error}`;
+  }
+
   const passesWithMetrics = passResults.filter((p) => !p.error && p.memory);
   merged.memory = averageMetric(passesWithMetrics, 'memory');
   merged.cpu = averageMetric(passesWithMetrics, 'cpu');
   merged.gc = averageMetric(passesWithMetrics, 'gc');
+  const perPassCoverage = passResults
+    .filter((p) => !p.error && p.sampleCoverage)
+    .map((p, idx) => ({ pass: idx + 1, ...p.sampleCoverage }));
   const coverage = averageMetric(
     passResults.filter((p) => !p.error && p.sampleCoverage),
     'sampleCoverage'
   );
   if (coverage) {
+    const pctValues = perPassCoverage
+      .map((c) => c.coveragePct)
+      .filter((v) => typeof v === 'number' && Number.isFinite(v));
     merged.sampleCoverage = {
       ...coverage,
-      starved: (coverage.coveragePct ?? 0) < MIN_SAMPLE_COVERAGE_PCT,
+      minCoveragePct: pctValues.length > 0 ? Math.min(...pctValues) : null,
+      perPass: perPassCoverage,
+      starved:
+        perPassCoverage.some((c) => c.starved === true) ||
+        (coverage.coveragePct ?? 0) < MIN_SAMPLE_COVERAGE_PCT,
+    };
+  }
+  const cgroupEntries = passResults.filter((p) => !p.error && p.cgroupMemory).map((p) => p.cgroupMemory);
+  if (cgroupEntries.length > 0) {
+    merged.cgroupMemory = {
+      ...cgroupEntries[0],
+      perPass: cgroupEntries,
     };
   }
 
@@ -123,7 +153,7 @@ function parseFormattedBytes(text) {
 
 export function averageMetric(passes, key) {
   if (passes.length === 0) return undefined;
-  const keys = Object.keys(passes[0][key] ?? {});
+  const keys = [...new Set(passes.flatMap((p) => Object.keys(p[key] ?? {})))];
   const out = {};
   for (const k of keys) {
     if (k === 'rssPeak') {
@@ -135,7 +165,49 @@ export function averageMetric(passes, key) {
         : passes[0][key]?.[k];
       continue;
     }
-    const values = passes.map((p) => p[key]?.[k]).filter((v) => typeof v === 'number');
+    if (k === 'starved') {
+      out[k] = passes.some((p) => p[key]?.[k] === true);
+      continue;
+    }
+    const values = passes
+      .map((p) => p[key]?.[k])
+      .filter((v) => typeof v === 'number' && Number.isFinite(v));
+    if (k === 'status' && passes.some((p) => p[key]?.[k] && p[key][k] !== 'measured')) {
+      const nonMeasured = passes.find((p) => p[key]?.[k] && p[key][k] !== 'measured')[key][k];
+      out[k] = nonMeasured;
+      continue;
+    }
+    if (k === 'cpuMaxPct' || k === 'rssPeakBytes' || k === 'maxPauseMs') {
+      out[k] = values.length ? Math.max(...values) : null;
+      continue;
+    }
+    if (k === 'cpuAvgPct') {
+      const weighted = passes
+        .map((p) => {
+          const val = p[key]?.[k];
+          const cov = p.sampleCoverage;
+          const durWeight =
+            typeof cov?.expectedSpanMs === 'number' && cov.expectedSpanMs > 0
+              ? cov.expectedSpanMs
+              : typeof cov?.spanMs === 'number' && cov.spanMs > 0
+                ? cov.spanMs
+                : null;
+          const w = durWeight ?? p[key]?.samples ?? p[key]?.sampleCount ?? 1;
+          return typeof val === 'number' && Number.isFinite(val) && typeof w === 'number' && w > 0
+            ? { val, w }
+            : null;
+        })
+        .filter(Boolean);
+      if (weighted.length > 0) {
+        const totalW = weighted.reduce((s, item) => s + item.w, 0);
+        out[k] = Math.round((weighted.reduce((s, item) => s + item.val * item.w, 0) / totalW) * 10) / 10;
+        out.cpuAvgMinPct = Math.min(...weighted.map((item) => item.val));
+        out.cpuAvgMaxPct = Math.max(...weighted.map((item) => item.val));
+      } else {
+        out[k] = null;
+      }
+      continue;
+    }
     out[k] = values.length ? values.reduce((a, b) => a + b, 0) / values.length : passes[0][key]?.[k];
   }
   return out;

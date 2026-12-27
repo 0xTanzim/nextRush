@@ -1,5 +1,6 @@
-import { type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_URLENCODED_KEYS,
@@ -18,6 +19,7 @@ import { matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { createUrlEncodedBag, parseUrlEncoded } from '../utils/url-decode.js';
+import { createDeliver } from './deliver.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const EMPTY_URLENCODED: Record<string, unknown> = Object.freeze(createUrlEncodedBag());
@@ -65,32 +67,20 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), 'utf-8');
+      }
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return EMPTY_URLENCODED;
       }
-      if (verify) {
-        await verify(ctx, toRawBody(buffer), 'utf-8');
-      }
       return parseEncodedString(bufferToString(buffer));
     });
   };
 
-  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
-    if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) => {
-        ctx.body = parseEncodedString(str);
-        return next ? next() : RESOLVED_PROMISE;
-      });
-    }
-
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  };
+  const deliver = createDeliver(needsBytes, limitBytes, parseEncodedString, read);
 
   const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
@@ -118,7 +108,7 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     return deliver(ctx, next);
   });
 
-  return { middleware, read, deliver };
+  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
 }
 
 export function urlencoded(options: UrlEncodedOptions = {}): Middleware {

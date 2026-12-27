@@ -37,7 +37,7 @@ function inferPackageName(relativePath: string): string | null {
     return '@nextrush/class';
   }
 
-  if (dirSlug === 'class' && (fileSlug === 'decorators' || fileSlug === 'controllers')) {
+  if (dirSlug === 'class' && (fileSlug === 'decorators' || fileSlug === 'controllers' || fileSlug === 'inspect')) {
     return '@nextrush/class';
   }
 

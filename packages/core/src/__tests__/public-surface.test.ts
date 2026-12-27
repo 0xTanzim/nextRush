@@ -3,6 +3,7 @@ import * as coreApi from '../index';
 import { ContentType, HttpStatus, DEFAULT_UNIVERSAL_TIMEOUT_MS } from '../index';
 import type {
   ApplicationOptions,
+  CapabilityRegistry,
   ComposedMiddleware,
   ComposeOptions,
   Context,
@@ -10,6 +11,7 @@ import type {
   Extension,
   ExtensionContext,
   ExtensionHost,
+  TeardownContext,
   ErrorHandler,
   HttpMethod,
   HttpStatusCode,
@@ -42,6 +44,9 @@ describe('Public API surface (runtime exports)', () => {
       'classifyStageKind',
       'compileApp',
       'compileStageExecutor',
+      'normalizeRouteParityKey',
+      'normalizeRoutePattern',
+      'routeIdentityKey',
       'tagStage',
 
       'BadRequestError',
@@ -72,6 +77,7 @@ describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
     type Surface = [
       ApplicationOptions,
+      CapabilityRegistry,
       ErrorHandler,
       ListenCallback,
       Routable,
@@ -82,6 +88,7 @@ describe('Public API surface (type-only exports)', () => {
       Extension,
       ExtensionContext,
       ExtensionHost,
+      TeardownContext,
       HttpMethod,
       HttpStatusCode,
       Logger,

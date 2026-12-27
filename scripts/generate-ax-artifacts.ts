@@ -6,7 +6,31 @@ import { fileURLToPath } from 'node:url';
 import { ERROR_CATALOG, type ErrorCatalogEntry } from '../packages/errors/src/catalog.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const CHECK_ONLY = process.argv.includes('--check');
+const USAGE = `Usage: bun scripts/generate-ax-artifacts.ts [--check] [-h|--help]
+
+Generate or verify NextRush AX artifacts (agent manifests, agent-spec.json, errors.json, llms.txt, AGENTS.md, error docs, skill mirror).
+
+Options:
+  --check      Verify artifacts are up to date without writing files (exit 1 on drift)
+  -h, --help   Show this help message and exit 0`;
+
+export type AxCliAction =
+  | { readonly kind: 'run'; readonly checkOnly: boolean }
+  | { readonly kind: 'help' }
+  | { readonly kind: 'error'; readonly message: string };
+
+export function parseAxArgs(argv: readonly string[]): AxCliAction {
+  let checkOnly = false;
+  for (const arg of argv) {
+    if (arg === '-h' || arg === '--help') return { kind: 'help' };
+    if (arg === '--check') {
+      checkOnly = true;
+      continue;
+    }
+    return { kind: 'error', message: `Unknown argument: ${arg}\n\n${USAGE}` };
+  }
+  return { kind: 'run', checkOnly };
+}
 const MANIFEST_FILE = 'agent-manifest.json';
 const MANIFEST_SCHEMA = 'nextrush.package-manifest.v1';
 const ERROR_CATALOG_SCHEMA = 'nextrush.error-catalog.v1';
@@ -573,11 +597,22 @@ function diffs(files: readonly PlannedFile[]): string[] {
     .map((file) => relative(REPO_ROOT, file.path));
 }
 
-function main(): void {
+function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const action = parseAxArgs(argv);
+  if (action.kind === 'help') {
+    console.log(USAGE);
+    return;
+  }
+  if (action.kind === 'error') {
+    console.error(action.message);
+    process.exitCode = 1;
+    return;
+  }
+
   const { files, stale } = plan();
   const drift = [...diffs(files), ...stale.map((path) => `${relative(REPO_ROOT, path)} (stale)`)];
 
-  if (CHECK_ONLY) {
+  if (action.checkOnly) {
     if (drift.length > 0) {
       console.error(`AX artifacts are out of date (${drift.length}):\n${drift.map((p) => `  - ${p}`).join('\n')}`);
       process.exitCode = 1;

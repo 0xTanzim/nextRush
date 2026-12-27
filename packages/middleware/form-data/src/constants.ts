@@ -25,8 +25,6 @@ export const MAX_FILENAME_LENGTH = 255;
 
 export const FORM_DATA_CONTENT_TYPE = 'multipart/form-data';
 
-export const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
-
 export function extractBoundary(contentType: string): string | undefined {
   const match = /\bboundary=(?:"([^"]+)"|([^\s;]+))/i.exec(contentType);
   return match?.[1] ?? match?.[2];

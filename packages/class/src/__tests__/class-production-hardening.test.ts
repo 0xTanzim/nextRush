@@ -130,14 +130,14 @@ describe('@nextrush/class production hardening', () => {
     }
 
     const visitor = createServiceTracingVisitor(makeObserver().observer, true)!;
-    expect(visitor.match(meta(CtrlController))).toBe(false);
-    expect(visitor.match(meta(TraceableService))).toBe(true);
-    expect(visitor.match(meta(TraceableRepository))).toBe(true);
-    expect(visitor.match(meta(SilenceService))).toBe(false);
-    expect(visitor.match(meta(PlainClass))).toBe(false);
-    expect(visitor.match(meta(TraceableService, 'factory'))).toBe(false);
+    expect(visitor.match?.(meta(CtrlController))).toBe(false);
+    expect(visitor.match?.(meta(TraceableService))).toBe(true);
+    expect(visitor.match?.(meta(TraceableRepository))).toBe(true);
+    expect(visitor.match?.(meta(SilenceService))).toBe(false);
+    expect(visitor.match?.(meta(PlainClass))).toBe(false);
+    expect(visitor.match?.(meta(TraceableService, 'factory'))).toBe(false);
     expect(
-      visitor.match({
+      visitor.match?.({
         token: TraceableService,
         scope: 'singleton',
         providerKind: 'class',
@@ -147,25 +147,25 @@ describe('@nextrush/class production hardening', () => {
     const excluded = createServiceTracingVisitor(makeObserver().observer, {
       exclude: [TraceableService],
     })!;
-    expect(excluded.match(meta(TraceableService))).toBe(false);
-    expect(excluded.match(meta(TraceableRepository))).toBe(true);
+    expect(excluded.match?.(meta(TraceableService))).toBe(false);
+    expect(excluded.match?.(meta(TraceableRepository))).toBe(true);
 
     const byRegExp = createServiceTracingVisitor(makeObserver().observer, {
       include: [/^TraceableService$/],
     })!;
-    expect(byRegExp.match(meta(TraceableService))).toBe(true);
-    expect(byRegExp.match(meta(TraceableRepository))).toBe(false);
+    expect(byRegExp.match?.(meta(TraceableService))).toBe(true);
+    expect(byRegExp.match?.(meta(TraceableRepository))).toBe(false);
 
     const byPredicate = createServiceTracingVisitor(makeObserver().observer, {
       include: [(ctor) => ctor === TraceableRepository],
     })!;
-    expect(byPredicate.match(meta(TraceableRepository))).toBe(true);
-    expect(byPredicate.match(meta(TraceableService))).toBe(false);
+    expect(byPredicate.match?.(meta(TraceableRepository))).toBe(true);
+    expect(byPredicate.match?.(meta(TraceableService))).toBe(false);
 
     const byConstructor = createServiceTracingVisitor(makeObserver().observer, {
       include: [CtrlController],
     })!;
-    expect(byConstructor.match(meta(TraceableService))).toBe(false);
+    expect(byConstructor.match?.(meta(TraceableService))).toBe(false);
   });
 
   it('wraps service methods with exact span (sampled) and metric (counter/histogram) semantics', () => {

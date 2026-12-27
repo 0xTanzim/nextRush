@@ -62,7 +62,7 @@ describe('observe /_nextrush/control', () => {
 
     const internal = getTelemetryInternal(obs.telemetry);
     expect(internal).toBeDefined();
-    const patches: Array<{ sample?: number; slowMs?: number; paused?: boolean }> = [];
+    const patches: { sample?: number; slowMs?: number; paused?: boolean }[] = [];
     const originalConfigure = internal!.configure.bind(internal);
     internal!.configure = (patch) => {
       patches.push(patch);

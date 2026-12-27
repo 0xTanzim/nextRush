@@ -91,7 +91,7 @@ describe('errorHandler', () => {
         throw new BadRequestError('Invalid');
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(Array.isArray(jsonCall.stack)).toBe(true);
     });
 
@@ -103,7 +103,7 @@ describe('errorHandler', () => {
         throw new BadRequestError('Invalid');
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(jsonCall.stack).toBeUndefined();
     });
 
@@ -117,7 +117,7 @@ describe('errorHandler', () => {
           throw new BadRequestError('Invalid');
         });
 
-        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
         expect(jsonCall.stack).toBeUndefined();
         const sec14Warnings = warnSpy.mock.calls.filter((call) =>
           String(call[0]).includes('includeStack')
@@ -152,7 +152,7 @@ describe('errorHandler', () => {
           throw new BadRequestError('Invalid');
         });
 
-        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
         expect(Array.isArray(jsonCall.stack)).toBe(true);
       });
 
@@ -164,7 +164,7 @@ describe('errorHandler', () => {
           throw new Error('internal db connection string: postgres://secret');
         });
 
-        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
         expect(jsonCall.stack).toBeUndefined();
         expect(JSON.stringify(jsonCall)).not.toContain('postgres://secret');
         expect(jsonCall.message).toBe('Internal Server Error');
@@ -173,6 +173,19 @@ describe('errorHandler', () => {
   });
 
   describe('logger option', () => {
+    it('does not log raw errors or stacks in production', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const handler = errorHandler({ isProduction: true });
+      const ctx = createMockContext();
+      const error = new Error('private database password=secret');
+
+      await handler(ctx, async () => { throw error; });
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]).toEqual(['[ERROR] GET /test: Internal Server Error']);
+      errorSpy.mockRestore();
+    });
+
     it('should call custom logger', async () => {
       const logger = vi.fn();
       const handler = errorHandler({ logger });
@@ -240,7 +253,7 @@ describe('errorHandler', () => {
         ]);
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(jsonCall.issues).toEqual([
         { path: 'body.email', message: 'Invalid email address' },
         { path: 'body.name', message: 'Name is required' },
@@ -259,7 +272,7 @@ describe('errorHandler', () => {
         ]);
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(JSON.stringify(jsonCall)).not.toContain('super-secret-value');
     });
   });
@@ -310,7 +323,7 @@ describe('errorHandler', () => {
         throw new BadRequestError('Invalid', { details: { field: 'email' } });
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(jsonCall.details).toEqual({ field: 'email' });
     });
 
@@ -322,7 +335,7 @@ describe('errorHandler', () => {
         throw new InternalServerError('Error');
       });
 
-      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
       expect(jsonCall.details).toBeUndefined();
     });
   });
@@ -452,7 +465,7 @@ describe('Integration scenarios', () => {
       });
     });
 
-    const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(jsonCall.details.issues).toHaveLength(2);
   });
 

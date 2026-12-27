@@ -99,7 +99,8 @@ await listen(app, 8080);
     Streams files directly to the filesystem. Use for large uploads or when you want disk-backed storage.
 
     ```ts
-    import { formData, DiskStorage } from '@nextrush/form-data';
+    import { formData } from '@nextrush/form-data';
+    import { DiskStorage } from '@nextrush/form-data/disk';
 
     app.use(formData({
       storage: new DiskStorage({
@@ -460,7 +461,8 @@ The parser uses Web Streams API (`ReadableStream`) and Web Crypto API (`crypto.r
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { listen } from '@nextrush/adapter-node';
-import { formData, DiskStorage, FormDataError } from '@nextrush/form-data';
+import { formData, FormDataError } from '@nextrush/form-data';
+import { DiskStorage } from '@nextrush/form-data/disk';
 
 const app = createApp();
 const router = createRouter();

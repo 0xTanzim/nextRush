@@ -439,25 +439,66 @@ interface ProtoField {
   readonly bytes?: Uint8Array;
 }
 
-function readProtoFields(buf: Uint8Array): ProtoField[] {
+export const MAX_PROTO_VARINT_BYTES = 10;
+export const MAX_PROTO_DEPTH = 64;
+export const MAX_PROTO_FIELDS = 10_000;
+
+interface ProtoFieldBudget {
+  count: number;
+}
+
+export function readProtoFields(
+  buf: Uint8Array,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): ProtoField[] {
+  if (depth > MAX_PROTO_DEPTH) {
+    throw new OtelError(
+      'OTEL_PROTOBUF_MAX_DEPTH_EXCEEDED',
+      `Protobuf message nesting exceeds the maximum depth of ${String(MAX_PROTO_DEPTH)}`,
+    );
+  }
+
   const fields: ProtoField[] = [];
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let pos = 0;
 
   function readVarint(): bigint {
     let result = 0n;
-    let shift = 0n;
-    while (pos < buf.byteLength) {
-      const b = BigInt(buf[pos++] ?? 0);
-      result |= (b & 0x7fn) << shift;
-      if ((b & 0x80n) === 0n) return result;
-      shift += 7n;
+    for (let byteIndex = 0; byteIndex < MAX_PROTO_VARINT_BYTES; byteIndex += 1) {
+      if (pos >= buf.byteLength) break;
+      const byte = buf[pos++] ?? 0;
+      if (byteIndex === MAX_PROTO_VARINT_BYTES - 1 && byte > 0x01) {
+        throw new OtelError(
+          'OTEL_PROTOBUF_INVALID_VARINT',
+          `Protobuf varint exceeds the ${String(MAX_PROTO_VARINT_BYTES)}-byte uint64 width`,
+        );
+      }
+      result |= BigInt(byte & 0x7f) << BigInt(byteIndex * 7);
+      if ((byte & 0x80) === 0) return result;
     }
-    throw new OtelError('OTEL_PROTOBUF_TRUNCATED_VARINT', 'Truncated protobuf varint');
+    if (pos >= buf.byteLength) {
+      throw new OtelError('OTEL_PROTOBUF_TRUNCATED_VARINT', 'Truncated protobuf varint');
+    }
+    throw new OtelError(
+      'OTEL_PROTOBUF_INVALID_VARINT',
+      `Protobuf varint exceeds the ${String(MAX_PROTO_VARINT_BYTES)}-byte uint64 width`,
+    );
   }
 
   while (pos < buf.byteLength) {
-    const tag = Number(readVarint());
+    if (budget.count >= MAX_PROTO_FIELDS) {
+      throw new OtelError(
+        'OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED',
+        `Protobuf message exceeds the maximum field count of ${String(MAX_PROTO_FIELDS)}`,
+      );
+    }
+    budget.count += 1;
+    const rawTag = readVarint();
+    if (rawTag < 8n || rawTag > 0xffff_ffffn) {
+      throw new OtelError('OTEL_PROTOBUF_INVALID_TAG', 'Protobuf field tag out of valid range');
+    }
+    const tag = Number(rawTag);
     const fieldNumber = tag >>> 3;
     const wireType = tag & 0x07;
     if (wireType === 0) {
@@ -470,8 +511,16 @@ function readProtoFields(buf: Uint8Array): ProtoField[] {
       pos += 8;
       fields.push({ fieldNumber, wireType, fixed64 });
     } else if (wireType === 2) {
-      const len = Number(readVarint());
-      if (pos + len > buf.byteLength) {
+      const declaredLength = readVarint();
+      const remaining = buf.byteLength - pos;
+      if (declaredLength > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new OtelError(
+          'OTEL_PROTOBUF_INVALID_LENGTH',
+          'Protobuf length-delimited field length exceeds the safe integer range',
+        );
+      }
+      const len = Number(declaredLength);
+      if (!Number.isSafeInteger(len) || len > remaining) {
         throw new OtelError(
           'OTEL_PROTOBUF_TRUNCATED_LENGTH_DELIMITED',
           'Truncated protobuf length-delimited field',
@@ -497,8 +546,12 @@ function decodeDoubleFromFixed64(v: bigint): number {
   return dv.getFloat64(0, true);
 }
 
-function decodeAnyValueProto(bytes: Uint8Array): AttributePrimitive {
-  const fields = readProtoFields(bytes);
+function decodeAnyValueProto(
+  bytes: Uint8Array,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): AttributePrimitive {
+  const fields = readProtoFields(bytes, depth, budget);
   const f = fields[0];
   if (f === undefined) return '';
   if (f.fieldNumber === 1 && f.bytes !== undefined) return TEXT_DECODER.decode(f.bytes);
@@ -508,38 +561,56 @@ function decodeAnyValueProto(bytes: Uint8Array): AttributePrimitive {
   return '';
 }
 
-function decodeKeyValuesProto(fields: readonly ProtoField[], fieldNumber: number): KeyValueIR[] {
+function decodeKeyValuesProto(
+  fields: readonly ProtoField[],
+  fieldNumber: number,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): KeyValueIR[] {
   const out: KeyValueIR[] = [];
   for (const f of fields) {
     if (f.fieldNumber !== fieldNumber || f.bytes === undefined) continue;
-    const kvFields = readProtoFields(f.bytes);
+    const kvFields = readProtoFields(f.bytes, depth, budget);
     const keyBytes = kvFields.find((x) => x.fieldNumber === 1)?.bytes;
     const valBytes = kvFields.find((x) => x.fieldNumber === 2)?.bytes;
     if (keyBytes === undefined) continue;
     out.push({
       key: TEXT_DECODER.decode(keyBytes),
-      value: valBytes !== undefined ? decodeAnyValueProto(valBytes) : '',
+      value: valBytes !== undefined ? decodeAnyValueProto(valBytes, depth + 1, budget) : '',
     });
   }
   return out;
 }
 
-function decodeResourceProto(bytes: Uint8Array | undefined, schemaUrl?: string): ResourceIR {
-  const attrs = bytes !== undefined ? decodeKeyValuesProto(readProtoFields(bytes), 1) : [];
+function decodeResourceProto(
+  bytes: Uint8Array | undefined,
+  schemaUrl?: string,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): ResourceIR {
+  const attrs =
+    bytes !== undefined
+      ? decodeKeyValuesProto(readProtoFields(bytes, depth, budget), 1, depth + 1, budget)
+      : [];
   return {
     attributes: attrs,
     ...(schemaUrl !== undefined ? { schemaUrl } : {}),
   };
 }
 
-function decodeScopeProto(bytes: Uint8Array | undefined, schemaUrl?: string): ScopeIR {
+function decodeScopeProto(
+  bytes: Uint8Array | undefined,
+  schemaUrl?: string,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): ScopeIR {
   if (bytes === undefined) {
     return {
       name: OTEL_INSTRUMENTATION_SCOPE_NAME,
       ...(schemaUrl !== undefined ? { schemaUrl } : {}),
     };
   }
-  const fields = readProtoFields(bytes);
+  const fields = readProtoFields(bytes, depth, budget);
   const nameBytes = fields.find((f) => f.fieldNumber === 1)?.bytes;
   const verBytes = fields.find((f) => f.fieldNumber === 2)?.bytes;
   return {
@@ -549,14 +620,18 @@ function decodeScopeProto(bytes: Uint8Array | undefined, schemaUrl?: string): Sc
   };
 }
 
-function decodeExemplarProto(bytes: Uint8Array): ExemplarIR {
-  const fields = readProtoFields(bytes);
+function decodeExemplarProto(
+  bytes: Uint8Array,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): ExemplarIR {
+  const fields = readProtoFields(bytes, depth, budget);
   const timeF = fields.find((f) => f.fieldNumber === 2);
   const valF = fields.find((f) => f.fieldNumber === 3);
   const spanF = fields.find((f) => f.fieldNumber === 4);
   const traceF = fields.find((f) => f.fieldNumber === 5);
   return {
-    filteredAttributes: decodeKeyValuesProto(fields, 7),
+    filteredAttributes: decodeKeyValuesProto(fields, 7, depth + 1, budget),
     timeUnixNano: timeF?.fixed64 ?? 0n,
     value: valF?.fixed64 !== undefined ? decodeDoubleFromFixed64(valF.fixed64) : 0,
     spanId: spanF?.bytes !== undefined ? bytesToHex(spanF.bytes) : '',
@@ -564,18 +639,22 @@ function decodeExemplarProto(bytes: Uint8Array): ExemplarIR {
   };
 }
 
-function decodeNumberDataPointProto(bytes: Uint8Array): NumberDataPointIR {
-  const fields = readProtoFields(bytes);
+function decodeNumberDataPointProto(
+  bytes: Uint8Array,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): NumberDataPointIR {
+  const fields = readProtoFields(bytes, depth, budget);
   const startF = fields.find((f) => f.fieldNumber === 2);
   const timeF = fields.find((f) => f.fieldNumber === 3);
   const doubleF = fields.find((f) => f.fieldNumber === 4);
   const intF = fields.find((f) => f.fieldNumber === 6);
   const exemplars = fields
     .filter((f) => f.fieldNumber === 5 && f.bytes !== undefined)
-    .map((f) => decodeExemplarProto(f.bytes!));
+    .map((f) => decodeExemplarProto(f.bytes!, depth + 1, budget));
   const isInt = intF?.fixed64 !== undefined;
   return {
-    attributes: decodeKeyValuesProto(fields, 7),
+    attributes: decodeKeyValuesProto(fields, 7, depth + 1, budget),
     startTimeUnixNano: startF?.fixed64 ?? 0n,
     timeUnixNano: timeF?.fixed64 ?? 0n,
     value: isInt
@@ -588,37 +667,71 @@ function decodeNumberDataPointProto(bytes: Uint8Array): NumberDataPointIR {
   };
 }
 
-function decodeHistogramDataPointProto(bytes: Uint8Array): HistogramDataPointIR {
-  const fields = readProtoFields(bytes);
+function decodeHistogramDataPointProto(
+  bytes: Uint8Array,
+  depth = 0,
+  budget: ProtoFieldBudget = { count: 0 },
+): HistogramDataPointIR {
+  const fields = readProtoFields(bytes, depth, budget);
   const startF = fields.find((f) => f.fieldNumber === 2);
   const timeF = fields.find((f) => f.fieldNumber === 3);
   const countF = fields.find((f) => f.fieldNumber === 4);
   const sumF = fields.find((f) => f.fieldNumber === 5);
-  const bucketsF = fields.find((f) => f.fieldNumber === 6);
-  const boundsF = fields.find((f) => f.fieldNumber === 7);
+  const bucketsFields = fields.filter((f) => f.fieldNumber === 6 && f.bytes !== undefined);
+  const boundsFields = fields.filter((f) => f.fieldNumber === 7 && f.bytes !== undefined);
   const minF = fields.find((f) => f.fieldNumber === 11);
   const maxF = fields.find((f) => f.fieldNumber === 12);
 
   const bucketCounts: number[] = [];
-  if (bucketsF?.bytes !== undefined) {
-    const dv = new DataView(bucketsF.bytes.buffer, bucketsF.bytes.byteOffset, bucketsF.bytes.byteLength);
-    for (let i = 0; i + 8 <= bucketsF.bytes.byteLength; i += 8) {
+  for (const field of bucketsFields) {
+    const bytes = field.bytes!;
+    if (bytes.byteLength % 8 !== 0) {
+      throw new OtelError(
+        'OTEL_PROTOBUF_INVALID_PACKED_FIELD',
+        'Histogram bucket counts must contain whole 64-bit values',
+      );
+    }
+    const valueCount = bytes.byteLength / 8;
+    budget.count += valueCount;
+    if (budget.count > MAX_PROTO_FIELDS) {
+      throw new OtelError(
+        'OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED',
+        `Protobuf decode exceeded maximum field limit of ${String(MAX_PROTO_FIELDS)}`,
+      );
+    }
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < bytes.byteLength; i += 8) {
       bucketCounts.push(Number(dv.getBigUint64(i, true)));
     }
   }
   const explicitBounds: number[] = [];
-  if (boundsF?.bytes !== undefined) {
-    const dv = new DataView(boundsF.bytes.buffer, boundsF.bytes.byteOffset, boundsF.bytes.byteLength);
-    for (let i = 0; i + 8 <= boundsF.bytes.byteLength; i += 8) {
+  for (const field of boundsFields) {
+    const bytes = field.bytes!;
+    if (bytes.byteLength % 8 !== 0) {
+      throw new OtelError(
+        'OTEL_PROTOBUF_INVALID_PACKED_FIELD',
+        'Histogram explicit bounds must contain whole 64-bit values',
+      );
+    }
+    const valueCount = bytes.byteLength / 8;
+    budget.count += valueCount;
+    if (budget.count > MAX_PROTO_FIELDS) {
+      throw new OtelError(
+        'OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED',
+        `Protobuf decode exceeded maximum field limit of ${String(MAX_PROTO_FIELDS)}`,
+      );
+    }
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < bytes.byteLength; i += 8) {
       explicitBounds.push(dv.getFloat64(i, true));
     }
   }
   const exemplars = fields
     .filter((f) => f.fieldNumber === 8 && f.bytes !== undefined)
-    .map((f) => decodeExemplarProto(f.bytes!));
+    .map((f) => decodeExemplarProto(f.bytes!, depth + 1, budget));
 
   return {
-    attributes: decodeKeyValuesProto(fields, 9),
+    attributes: decodeKeyValuesProto(fields, 9, depth + 1, budget),
     startTimeUnixNano: startF?.fixed64 ?? 0n,
     timeUnixNano: timeF?.fixed64 ?? 0n,
     count: countF?.fixed64 !== undefined ? Number(countF.fixed64) : 0,
@@ -751,20 +864,21 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
     },
 
     decodeTraces(bytes: Uint8Array): SpanBatchIR {
-      const reqFields = readProtoFields(bytes);
+      const budget: ProtoFieldBudget = { count: 0 };
+      const reqFields = readProtoFields(bytes, 0, budget);
       const rsBytes = reqFields.find((f) => f.fieldNumber === 1)?.bytes;
-      const rsFields = rsBytes !== undefined ? readProtoFields(rsBytes) : [];
+      const rsFields = rsBytes !== undefined ? readProtoFields(rsBytes, 1, budget) : [];
       const resBytes = rsFields.find((f) => f.fieldNumber === 1)?.bytes;
       const resSchemaBytes = rsFields.find((f) => f.fieldNumber === 3)?.bytes;
       const ssBytes = rsFields.find((f) => f.fieldNumber === 2)?.bytes;
-      const ssFields = ssBytes !== undefined ? readProtoFields(ssBytes) : [];
+      const ssFields = ssBytes !== undefined ? readProtoFields(ssBytes, 2, budget) : [];
       const scopeBytes = ssFields.find((f) => f.fieldNumber === 1)?.bytes;
       const scopeSchemaBytes = ssFields.find((f) => f.fieldNumber === 3)?.bytes;
 
       const spans: SpanIR[] = ssFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const sf = readProtoFields(f.bytes!);
+          const sf = readProtoFields(f.bytes!, 3, budget);
           const traceB = sf.find((x) => x.fieldNumber === 1)?.bytes;
           const spanB = sf.find((x) => x.fieldNumber === 2)?.bytes;
           const traceStateB = sf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -780,20 +894,20 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
           const events: SpanEventIR[] = sf
             .filter((x) => x.fieldNumber === 11 && x.bytes !== undefined)
             .map((evF) => {
-              const ef = readProtoFields(evF.bytes!);
+              const ef = readProtoFields(evF.bytes!, 4, budget);
               const tF = ef.find((x) => x.fieldNumber === 1)?.fixed64;
               const nB = ef.find((x) => x.fieldNumber === 2)?.bytes;
               return {
                 name: nB !== undefined ? TEXT_DECODER.decode(nB) : '',
                 timeUnixNano: tF ?? 0n,
-                attributes: decodeKeyValuesProto(ef, 3),
+                attributes: decodeKeyValuesProto(ef, 3, 5, budget),
               };
             });
 
           const links: SpanLinkIR[] = sf
             .filter((x) => x.fieldNumber === 14 && x.bytes !== undefined)
             .map((lkF) => {
-              const lf = readProtoFields(lkF.bytes!);
+              const lf = readProtoFields(lkF.bytes!, 4, budget);
               const ltB = lf.find((x) => x.fieldNumber === 1)?.bytes;
               const lsB = lf.find((x) => x.fieldNumber === 2)?.bytes;
               const ltsB = lf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -801,14 +915,14 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
                 traceId: ltB !== undefined ? bytesToHex(ltB) : '',
                 spanId: lsB !== undefined ? bytesToHex(lsB) : '',
                 ...(ltsB !== undefined ? { traceState: TEXT_DECODER.decode(ltsB) } : {}),
-                attributes: decodeKeyValuesProto(lf, 4),
+                attributes: decodeKeyValuesProto(lf, 4, 5, budget),
               };
             });
 
           let statusCode: SpanStatusCodeIR = 'UNSET';
           let statusMessage: string | undefined;
           if (statusB !== undefined) {
-            const stf = readProtoFields(statusB);
+            const stf = readProtoFields(statusB, 4, budget);
             const msgB = stf.find((x) => x.fieldNumber === 2)?.bytes;
             const codeV = stf.find((x) => x.fieldNumber === 3)?.varint;
             statusCode = NUM_SPAN_STATUS[Number(codeV ?? 0n)] ?? 'UNSET';
@@ -824,7 +938,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
             kind: NUM_SPAN_KIND[Number(kindV ?? 1n)] ?? 'INTERNAL',
             startTimeUnixNano: startF ?? 0n,
             endTimeUnixNano: endF ?? 0n,
-            attributes: decodeKeyValuesProto(sf, 9),
+            attributes: decodeKeyValuesProto(sf, 9, 4, budget),
             ...(events.length > 0 ? { events } : {}),
             ...(links.length > 0 ? { links } : {}),
             ...(droppedAttrV !== undefined ? { droppedAttributesCount: Number(droppedAttrV) } : {}),
@@ -840,30 +954,35 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
         resource: decodeResourceProto(
           resBytes,
           resSchemaBytes !== undefined ? TEXT_DECODER.decode(resSchemaBytes) : undefined,
+          2,
+          budget,
         ),
         scope: decodeScopeProto(
           scopeBytes,
           scopeSchemaBytes !== undefined ? TEXT_DECODER.decode(scopeSchemaBytes) : undefined,
+          3,
+          budget,
         ),
         spans,
       };
     },
 
     decodeMetrics(bytes: Uint8Array): MetricBatchIR {
-      const reqFields = readProtoFields(bytes);
+      const budget: ProtoFieldBudget = { count: 0 };
+      const reqFields = readProtoFields(bytes, 0, budget);
       const rmBytes = reqFields.find((f) => f.fieldNumber === 1)?.bytes;
-      const rmFields = rmBytes !== undefined ? readProtoFields(rmBytes) : [];
+      const rmFields = rmBytes !== undefined ? readProtoFields(rmBytes, 1, budget) : [];
       const resBytes = rmFields.find((f) => f.fieldNumber === 1)?.bytes;
       const resSchemaBytes = rmFields.find((f) => f.fieldNumber === 3)?.bytes;
       const smBytes = rmFields.find((f) => f.fieldNumber === 2)?.bytes;
-      const smFields = smBytes !== undefined ? readProtoFields(smBytes) : [];
+      const smFields = smBytes !== undefined ? readProtoFields(smBytes, 2, budget) : [];
       const scopeBytes = smFields.find((f) => f.fieldNumber === 1)?.bytes;
       const scopeSchemaBytes = smFields.find((f) => f.fieldNumber === 3)?.bytes;
 
       const metrics: MetricIR[] = smFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const mf = readProtoFields(f.bytes!);
+          const mf = readProtoFields(f.bytes!, 3, budget);
           const nameB = mf.find((x) => x.fieldNumber === 1)?.bytes;
           const descB = mf.find((x) => x.fieldNumber === 2)?.bytes;
           const unitB = mf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -878,17 +997,17 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
           };
 
           if (gaugeB !== undefined) {
-            const gf = readProtoFields(gaugeB);
+            const gf = readProtoFields(gaugeB, 4, budget);
             return {
               ...base,
               type: 'gauge' as const,
               numberPoints: gf
                 .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-                .map((x) => decodeNumberDataPointProto(x.bytes!)),
+                .map((x) => decodeNumberDataPointProto(x.bytes!, 5, budget)),
             };
           }
           if (sumB !== undefined) {
-            const sf = readProtoFields(sumB);
+            const sf = readProtoFields(sumB, 4, budget);
             const tempV = sf.find((x) => x.fieldNumber === 2)?.varint;
             const monoV = sf.find((x) => x.fieldNumber === 3)?.varint;
             return {
@@ -898,10 +1017,10 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
               isMonotonic: monoV === 1n,
               numberPoints: sf
                 .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-                .map((x) => decodeNumberDataPointProto(x.bytes!)),
+                .map((x) => decodeNumberDataPointProto(x.bytes!, 5, budget)),
             };
           }
-          const hf = histB !== undefined ? readProtoFields(histB) : [];
+          const hf = histB !== undefined ? readProtoFields(histB, 4, budget) : [];
           const tempV = hf.find((x) => x.fieldNumber === 2)?.varint;
           return {
             ...base,
@@ -909,7 +1028,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
             aggregationTemporality: numToTemporality(tempV),
             histogramPoints: hf
               .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-              .map((x) => decodeHistogramDataPointProto(x.bytes!)),
+              .map((x) => decodeHistogramDataPointProto(x.bytes!, 5, budget)),
           };
         });
 
@@ -917,42 +1036,47 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
         resource: decodeResourceProto(
           resBytes,
           resSchemaBytes !== undefined ? TEXT_DECODER.decode(resSchemaBytes) : undefined,
+          2,
+          budget,
         ),
         scope: decodeScopeProto(
           scopeBytes,
           scopeSchemaBytes !== undefined ? TEXT_DECODER.decode(scopeSchemaBytes) : undefined,
+          3,
+          budget,
         ),
         metrics,
       };
     },
 
     decodeLogs(bytes: Uint8Array): LogBatchIR {
-      const reqFields = readProtoFields(bytes);
+      const budget: ProtoFieldBudget = { count: 0 };
+      const reqFields = readProtoFields(bytes, 0, budget);
       const rlBytes = reqFields.find((f) => f.fieldNumber === 1)?.bytes;
-      const rlFields = rlBytes !== undefined ? readProtoFields(rlBytes) : [];
+      const rlFields = rlBytes !== undefined ? readProtoFields(rlBytes, 1, budget) : [];
       const resBytes = rlFields.find((f) => f.fieldNumber === 1)?.bytes;
       const resSchemaBytes = rlFields.find((f) => f.fieldNumber === 3)?.bytes;
       const slBytes = rlFields.find((f) => f.fieldNumber === 2)?.bytes;
-      const slFields = slBytes !== undefined ? readProtoFields(slBytes) : [];
+      const slFields = slBytes !== undefined ? readProtoFields(slBytes, 2, budget) : [];
       const scopeBytes = slFields.find((f) => f.fieldNumber === 1)?.bytes;
       const scopeSchemaBytes = slFields.find((f) => f.fieldNumber === 3)?.bytes;
 
       const logs: LogRecordIR[] = slFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const lf = readProtoFields(f.bytes!);
+          const lf = readProtoFields(f.bytes!, 3, budget);
           const timeF = lf.find((x) => x.fieldNumber === 1)?.fixed64;
           const sevNumV = lf.find((x) => x.fieldNumber === 2)?.varint;
           const sevTextB = lf.find((x) => x.fieldNumber === 3)?.bytes;
           const bodyB = lf.find((x) => x.fieldNumber === 5)?.bytes;
           const traceB = lf.find((x) => x.fieldNumber === 9)?.bytes;
           const spanB = lf.find((x) => x.fieldNumber === 10)?.bytes;
-          const attrs = decodeKeyValuesProto(lf, 6);
+          const attrs = decodeKeyValuesProto(lf, 6, 4, budget);
           return {
             timeUnixNano: timeF ?? 0n,
             ...(sevNumV !== undefined ? { severityNumber: Number(sevNumV) } : {}),
             ...(sevTextB !== undefined ? { severityText: TEXT_DECODER.decode(sevTextB) } : {}),
-            body: bodyB !== undefined ? decodeAnyValueProto(bodyB) : '',
+            body: bodyB !== undefined ? decodeAnyValueProto(bodyB, 4, budget) : '',
             ...(attrs.length > 0 ? { attributes: attrs } : {}),
             ...(traceB !== undefined ? { traceId: bytesToHex(traceB) } : {}),
             ...(spanB !== undefined ? { spanId: bytesToHex(spanB) } : {}),
@@ -963,32 +1087,37 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
         resource: decodeResourceProto(
           resBytes,
           resSchemaBytes !== undefined ? TEXT_DECODER.decode(resSchemaBytes) : undefined,
+          2,
+          budget,
         ),
         scope: decodeScopeProto(
           scopeBytes,
           scopeSchemaBytes !== undefined ? TEXT_DECODER.decode(scopeSchemaBytes) : undefined,
+          3,
+          budget,
         ),
         logs,
       };
     },
 
     decodeProfiles(bytes: Uint8Array): ProfileBatchIR {
-      const reqFields = readProtoFields(bytes);
+      const budget: ProtoFieldBudget = { count: 0 };
+      const reqFields = readProtoFields(bytes, 0, budget);
       const rpBytes = reqFields.find((f) => f.fieldNumber === 1)?.bytes;
-      const rpFields = rpBytes !== undefined ? readProtoFields(rpBytes) : [];
+      const rpFields = rpBytes !== undefined ? readProtoFields(rpBytes, 1, budget) : [];
       const resBytes = rpFields.find((f) => f.fieldNumber === 1)?.bytes;
       const resSchemaBytes = rpFields.find((f) => f.fieldNumber === 3)?.bytes;
       const spBytes = rpFields.find((f) => f.fieldNumber === 2)?.bytes;
-      const spFields = spBytes !== undefined ? readProtoFields(spBytes) : [];
+      const spFields = spBytes !== undefined ? readProtoFields(spBytes, 2, budget) : [];
       const scopeBytes = spFields.find((f) => f.fieldNumber === 1)?.bytes;
       const scopeSchemaBytes = spFields.find((f) => f.fieldNumber === 3)?.bytes;
       const profBytes = spFields.find((f) => f.fieldNumber === 2)?.bytes;
-      const pf = profBytes !== undefined ? readProtoFields(profBytes) : [];
+      const pf = profBytes !== undefined ? readProtoFields(profBytes, 3, budget) : [];
 
       const sampleType: ProfileValueTypeIR[] = pf
         .filter((f) => f.fieldNumber === 1 && f.bytes !== undefined)
         .map((f) => {
-          const stf = readProtoFields(f.bytes!);
+          const stf = readProtoFields(f.bytes!, 4, budget);
           const tB = stf.find((x) => x.fieldNumber === 1)?.bytes;
           const uB = stf.find((x) => x.fieldNumber === 2)?.bytes;
           return {
@@ -1000,14 +1129,14 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const samples: ProfileSampleIR[] = pf
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const sf = readProtoFields(f.bytes!);
+          const sf = readProtoFields(f.bytes!, 4, budget);
           const locationIndices = sf
             .filter((x) => x.fieldNumber === 1 && x.varint !== undefined)
             .map((x) => Number(x.varint));
           const values = sf
             .filter((x) => x.fieldNumber === 2 && x.varint !== undefined)
             .map((x) => Number(BigInt.asIntN(64, x.varint ?? 0n)));
-          const attrs = decodeKeyValuesProto(sf, 3);
+          const attrs = decodeKeyValuesProto(sf, 3, 5, budget);
           const traceB = sf.find((x) => x.fieldNumber === 4)?.bytes;
           const spanB = sf.find((x) => x.fieldNumber === 5)?.bytes;
           const timestamps = sf
@@ -1026,12 +1155,12 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const locations: ProfileLocationIR[] = pf
         .filter((f) => f.fieldNumber === 3 && f.bytes !== undefined)
         .map((f) => {
-          const lf = readProtoFields(f.bytes!);
+          const lf = readProtoFields(f.bytes!, 4, budget);
           const addrF = lf.find((x) => x.fieldNumber === 1)?.fixed64;
           const lines: ProfileLineIR[] = lf
             .filter((x) => x.fieldNumber === 2 && x.bytes !== undefined)
             .map((lineF) => {
-              const lineFields = readProtoFields(lineF.bytes!);
+              const lineFields = readProtoFields(lineF.bytes!, 5, budget);
               const fnIdx = lineFields.find((x) => x.fieldNumber === 1)?.varint;
               const ln = lineFields.find((x) => x.fieldNumber === 2)?.varint;
               const col = lineFields.find((x) => x.fieldNumber === 3)?.varint;
@@ -1050,7 +1179,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const functions: ProfileFunctionIR[] = pf
         .filter((f) => f.fieldNumber === 4 && f.bytes !== undefined)
         .map((f) => {
-          const ff = readProtoFields(f.bytes!);
+          const ff = readProtoFields(f.bytes!, 4, budget);
           const nameB = ff.find((x) => x.fieldNumber === 1)?.bytes;
           const sysB = ff.find((x) => x.fieldNumber === 2)?.bytes;
           const fileB = ff.find((x) => x.fieldNumber === 3)?.bytes;
@@ -1072,16 +1201,20 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const formatB = pf.find((f) => f.fieldNumber === 8)?.bytes;
       const payloadB = pf.find((f) => f.fieldNumber === 9)?.bytes;
       const profileIdB = pf.find((f) => f.fieldNumber === 10)?.bytes;
-      const attrs = decodeKeyValuesProto(pf, 11);
+      const attrs = decodeKeyValuesProto(pf, 11, 4, budget);
 
       return {
         resource: decodeResourceProto(
           resBytes,
           resSchemaBytes !== undefined ? TEXT_DECODER.decode(resSchemaBytes) : undefined,
+          2,
+          budget,
         ),
         scope: decodeScopeProto(
           scopeBytes,
           scopeSchemaBytes !== undefined ? TEXT_DECODER.decode(scopeSchemaBytes) : undefined,
+          3,
+          budget,
         ),
         format: formatB !== undefined ? TEXT_DECODER.decode(formatB) : '',
         payload: payloadB !== undefined ? payloadB.slice() : new Uint8Array(0),

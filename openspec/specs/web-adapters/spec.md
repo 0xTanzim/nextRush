@@ -78,6 +78,7 @@ MUST NOT decrease.
 
 #### Scenario: The conformance suite stays green
 - **WHEN** the `packages/adapters/conformance` suite runs across Node/Bun/Deno/Edge
+- **THEN** every adapter returns byte-identical responses, the deterministic allocation gate passes, and coverage does not decrease
 
 ### Requirement: A Next.js App Router route handler can mount a NextRush application without rewriting the request
 

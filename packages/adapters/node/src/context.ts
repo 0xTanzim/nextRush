@@ -1,8 +1,7 @@
 import { HttpError, toError as coerceError } from '@nextrush/errors';
 import {
-  applyResponseHeaders,
+  applyStatusOrOptions,
   assertHeaderSafe,
-  assertResponseStatus,
   BodyConsumedError,
   BodyTooLargeError,
   createNullProtoBag,
@@ -14,34 +13,61 @@ import {
   OutgoingResponse,
   parseQueryRange,
   parseTargetInto,
+  readContextBody,
   RequestAbortedError,
   resolveBodyLimit,
   resolveClientIp,
-  resolveResponseArgs,
+  sameHeaderName,
   serializeJson,
+  specialHeaderMask,
   TARGET_SLOT,
   unansweredErrorBody,
   UNINITIALIZED_COOKIES,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
 import {
   GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
   REMOVE_RESPONSE_HEADER_KEY,
-  STREAM_SINK_KEY,
-} from '@nextrush/types/symbols';
+  SET_TRUSTED_HEADERS,
+} from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  DISPATCH_SETTLED_SYNC,
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  TIMED_OUT_KEY,
+  TRY_SKIP_UNCOMPRESSED,
+} from '@nextrush/stage-meta';
+import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
+import type { AdapterContext, BaseStreamWriter, BodySource, ContextState, CookieCapability, IncomingHeaders, HttpMethod, NDJSONStreamWriter, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, RouteParams, Runtime, SSEStreamOptions, SSEStreamWriter, StreamOptions, StreamRun, TextStreamWriter, WebStreamLike } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
-import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
+import { createNodeStreamSink, pumpWebStreamToRes, recordStreamProgress, type NodeStreamSink } from './stream-pump';
 
 let cachedNodeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedNodeStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedNodeStreams = m as unknown as WebStreamRunners)
-  ));
+const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedNodeStreams !== undefined) return cachedNodeStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedNodeStreams === current) cachedNodeStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedNodeStreams === current) cachedNodeStreams = undefined;
+      throw err;
+    }
+  );
+  cachedNodeStreams = current;
+  return current;
+};
 
 export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
@@ -103,7 +129,7 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   } else if (typeof rawChunk === 'string') {
     chunk = Buffer.from(rawChunk, 'utf8');
   } else if (rawChunk instanceof Uint8Array) {
-    chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+    chunk = Buffer.from(rawChunk);
   } else {
     if (cleanupFastRead(this, state)) failFastRead(state, new TypeError('Unexpected body chunk type'));
     this.destroy();
@@ -113,11 +139,13 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   if (state.totalLength > state.limit) {
     const res = state.res;
     if (cleanupFastRead(this, state)) {
-      if (!res.headersSent) res.setHeader('Connection', 'close');
+      if (!res.headersSent && !(this.httpVersionMajor >= 2)) res.setHeader('Connection', 'close');
       failFastRead(state, new BodyTooLargeError(state.limit, state.totalLength));
     }
     this.pause();
-    if (!res.writableEnded) {
+    if (this.httpVersionMajor >= 2) {
+      closeHttp2AfterResponseFinish(this, res);
+    } else if (!res.writableEnded) {
       res.once('finish', () => {
         if (!this.destroyed) this.destroy();
       });
@@ -154,6 +182,37 @@ function toBodyReadError(err: unknown): Error {
 
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
+interface Http2CompatStream {
+  readonly closed?: boolean;
+  readonly destroyed?: boolean;
+  readonly readableEnded?: boolean;
+  readonly writableFinished?: boolean;
+  once?(event: string, listener: () => void): void;
+  close?(code?: number): void;
+}
+
+/** @internal */
+export function closeHttp2AfterResponseFinish(req: IncomingMessage, res: ServerResponse): void {
+  if (req.httpVersionMajor < 2) return;
+  const stream = (res as unknown as { stream?: Http2CompatStream }).stream;
+  if (stream === undefined || stream.closed === true || stream.destroyed === true) return;
+  const closeStream = (): void => {
+    if (
+      stream.closed !== true &&
+      stream.destroyed !== true &&
+      stream.readableEnded !== true &&
+      typeof stream.close === 'function'
+    ) {
+      stream.close(0);
+    }
+  };
+  if (stream.writableFinished === true) {
+    closeStream();
+  } else if (typeof stream.once === 'function') {
+    stream.once('finish', closeStream);
+  }
+}
+
 export interface NodeContextOptions {
   proxy?: ProxyTrust;
   maxBodySize?: number;
@@ -173,7 +232,9 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const base = res.writeHead as (...args: unknown[]) => ServerResponse;
   const wrapped = function (this: ServerResponse, ...args: unknown[]): ServerResponse {
-    if (drainState.draining && !this.headersSent) this.setHeader('Connection', 'close');
+    if (drainState.draining && !this.headersSent && this.req.httpVersionMajor < 2) {
+      this.setHeader('Connection', 'close');
+    }
     return base.apply(this, args);
   };
   (wrapped as unknown as Record<symbol, boolean>)[NEXTRUSH_DRAIN_WH] = true;
@@ -182,10 +243,6 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
 
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
-const SHARED_JSON_HEAD = Object.assign(createNullProtoBag(), {
-  'Content-Type': 'application/json',
-  'Content-Length': '0',
-}) as OutgoingHttpHeaders;
 
 const NODE_RES_COMMITTED = 1 << 0;
 const NODE_RES_FLUSHED = 1 << 1;
@@ -196,18 +253,24 @@ const NODE_RES_KIND_JSON = 1 << 5;
 const NODE_RES_KIND_TEXT = 2 << 5;
 const NODE_RES_KIND_HTML = 3 << 5;
 const NODE_RES_KIND_MASK = 3 << 5;
+const NODE_RES_ROUTE_MISS_404 = 1 << 7;
+const NODE_RES_HEADERS_OVERRIDE = 1 << 8;
 const NODE_RES_BODY_CONSUMED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
 const NODE_RES_SETTLE_DONE = 1 << 11;
 const NODE_RES_ERROR_SETTLING = 1 << 12;
 const NODE_RES_HAS_TELEMETRY = 1 << 14;
+const NODE_RES_TIMED_OUT = 1 << 16;
+const NODE_RES_QSTART_SHIFT = 18;
+const NODE_RES_QSTART_MASK = 0xfff << NODE_RES_QSTART_SHIFT;
 
 const JSON_CONTENT_TYPE = 'application/json';
 const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const BINARY_CONTENT_TYPE = 'application/octet-stream';
 
-const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
+const INTERNAL_ERROR_JSON =
+  '{"schema":"nextrush.error.v1","error":"HttpError","code":"INTERNAL_SERVER_ERROR","message":"Internal Server Error","status":500}';
 
 function normalizeMethod(raw: string | undefined): HttpMethod {
   if (raw === 'GET') return 'GET';
@@ -215,27 +278,10 @@ function normalizeMethod(raw: string | undefined): HttpMethod {
   return (raw ? raw.toUpperCase() : 'GET') as HttpMethod;
 }
 
-function sameAsciiLower(left: string, right: string): boolean {
-  if (left === right) return true;
-  let i = left.length;
-  if (i !== right.length) return false;
-  while (i--) {
-    const a = left.charCodeAt(i);
-    const b = right.charCodeAt(i);
-    if (a !== b && ((a ^ b) !== 0x20 || (((a | 0x20) - 0x61) >>> 0) >= 26)) return false;
-  }
-  return true;
-}
+const CONTENT_LENGTH_STR: string[] = Array.from({ length: 257 }, (_, i) => String(i));
 
-function isSpecialHeader(field: string): boolean {
-  const f0 = field.charCodeAt(0) | 0x20;
-  if (f0 === 0x63) {
-    return (
-      (field.length === 12 && sameAsciiLower(field, 'content-type')) ||
-      (field.length === 14 && sameAsciiLower(field, 'content-length'))
-    );
-  }
-  return f0 === 0x73 && field.length === 10 && sameAsciiLower(field, 'set-cookie');
+function contentLengthHeader(len: number): string {
+  return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
 }
 
 function utf8ByteLength(str: string): number {
@@ -265,6 +311,23 @@ function kindContentType(flags: number): string {
       : JSON_CONTENT_TYPE;
 }
 
+class NodeContextCold {
+  bodySource: BodySource | undefined = undefined;
+  cachedIp: string | undefined = undefined;
+  cookies: CookieCapability | undefined = undefined;
+  state: ContextState | undefined = undefined;
+  abortCtrl: AbortController | undefined = undefined;
+  raw: NodeRawHttp | undefined = undefined;
+  originalPath: string | undefined = undefined;
+  headersOverride: IncomingHeaders | undefined = undefined;
+  canonicalValuePath: string | undefined = undefined;
+  canonicalForPath: string | undefined = undefined;
+  guardCache: unknown = undefined;
+  telCarrier: unknown = undefined;
+  telStreamObs: unknown = undefined;
+  ingressMs = -1;
+}
+
 export class NodeContext implements AdapterContext {
   declare private _resFlags: number;
   declare private readonly _req: IncomingMessage;
@@ -281,36 +344,38 @@ export class NodeContext implements AdapterContext {
   declare private _fastHdrMask: number;
   declare private readonly _drain: DrainStateRef | undefined;
   declare private _contentLength: number;
-  declare private _bodySource: BodySource | undefined;
-  declare private _cachedIp: string | undefined;
-  declare private _cookies: CookieCapability | undefined;
+  declare private _cold: NodeContextCold | undefined;
   declare private _query: QueryParams | undefined;
-  declare private _state: ContextState | undefined;
-  declare private _abortCtrl: AbortController | undefined;
-  declare private _raw: NodeRawHttp | undefined;
-  declare private _originalPath: string | undefined;
-  declare private _headersOverride: IncomingHeaders | undefined;
-  declare private _telCarrier: unknown;
-  declare private _telStreamObs: unknown;
-  declare private _telCtx: unknown;
-  declare private _ingressMs: number;
+  /** @internal */
+  declare _publishedCanonicalPath: string | undefined;
   declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
 
-  constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
-    const method = normalizeMethod(req.method);
-    const qStart = parseTargetInto(req.url ?? '/');
+  constructor(
+    req: IncomingMessage,
+    res: ServerResponse,
+    options?: NodeContextOptions,
+    knownMethod?: HttpMethod,
+    knownPath?: string,
+    knownQueryStart?: number
+  ) {
+    const hasKnown = knownMethod !== undefined && knownPath !== undefined;
+    const method = hasKnown ? knownMethod : normalizeMethod(req.method);
+    const qStart = hasKnown ? (knownQueryStart ?? -1) : parseTargetInto(req.url ?? '/');
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? NODE_RES_BODYLESS_METHOD : 0;
-    if (qStart >= 0) flags |= NODE_RES_HAS_QUERY;
+    if (qStart >= 0) {
+      flags |= NODE_RES_HAS_QUERY;
+      if (qStart > 0 && qStart < 4096) flags |= qStart << NODE_RES_QSTART_SHIFT;
+    }
 
     this._resFlags = flags;
     this._req = req;
     this._res = res;
     this._method = method;
-    this.path = TARGET_SLOT.path;
+    this.path = hasKnown ? knownPath : TARGET_SLOT.path;
     this.status = 200;
     this.params = EMPTY_PARAMS;
     this._resBody = null;
@@ -323,28 +388,60 @@ export class NodeContext implements AdapterContext {
       ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
       : undefined;
     this._contentLength = isBodyless ? 0 : -2;
-    this._bodySource = undefined;
-    this._cachedIp = undefined;
-    this._cookies = undefined;
+    this._cold = undefined;
     this._query = undefined;
-    this._state = undefined;
-    this._abortCtrl = undefined;
-    this._raw = undefined;
-    this._originalPath = undefined;
-    (this as { _canonicalValuePath?: string })._canonicalValuePath = undefined;
-    (this as { _canonicalForPath?: string })._canonicalForPath = undefined;
-    this._headersOverride = undefined;
-    this._telCarrier = undefined;
-    this._telStreamObs = undefined;
-    this._telCtx = undefined;
-    this._ingressMs = -1;
+    this._publishedCanonicalPath = undefined;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
 
     const proxy = options?.proxy;
     if (proxy !== undefined && proxy !== false) {
-      this._cachedIp = this.getClientIp(req, proxy);
+      this._ensureCold().cachedIp = this.getClientIp(req, proxy);
     }
+  }
+
+  private _ensureCold(): NodeContextCold {
+    return (this._cold ??= new NodeContextCold());
+  }
+
+  /** @internal */
+  get _routeMiss404(): boolean {
+    return (this._resFlags & NODE_RES_ROUTE_MISS_404) !== 0;
+  }
+
+  set _routeMiss404(value: boolean) {
+    if (value) this._resFlags |= NODE_RES_ROUTE_MISS_404;
+    else this._resFlags &= ~NODE_RES_ROUTE_MISS_404;
+  }
+
+  /** @internal */
+  get _canonicalValuePath(): string | undefined {
+    return this._cold?.canonicalValuePath;
+  }
+
+  set _canonicalValuePath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold().canonicalValuePath = value;
+    else if (this._cold !== undefined) this._cold.canonicalValuePath = undefined;
+  }
+
+  /** @internal */
+  get _canonicalForPath(): string | undefined {
+    return this._cold?.canonicalForPath;
+  }
+
+  set _canonicalForPath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold().canonicalForPath = value;
+    else if (this._cold !== undefined) this._cold.canonicalForPath = undefined;
+  }
+
+  /** @internal */
+  get _guardCache(): unknown {
+    return this._cold?.guardCache;
+  }
+
+  set _guardCache(value: unknown) {
+    if (value !== undefined) this._ensureCold().guardCache = value;
+    else if (this._cold !== undefined) this._cold.guardCache = undefined;
   }
 
   get method(): HttpMethod {
@@ -360,11 +457,14 @@ export class NodeContext implements AdapterContext {
   }
 
   get headers(): IncomingHeaders {
-    return this._headersOverride ?? this._req.headers;
+    return (this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0
+      ? this._cold!.headersOverride!
+      : this._req.headers;
   }
 
   set headers(value: IncomingHeaders) {
-    this._headersOverride = value;
+    this._resFlags |= NODE_RES_HEADERS_OVERRIDE;
+    this._ensureCold().headersOverride = value;
   }
 
   get url(): string {
@@ -372,19 +472,21 @@ export class NodeContext implements AdapterContext {
   }
 
   get originalPath(): string {
-    return this._originalPath ?? this.path;
+    return this._cold?.originalPath ?? this.path;
   }
 
   set originalPath(value: string) {
-    this._originalPath = value;
+    this._ensureCold().originalPath = value;
   }
 
   get query(): QueryParams {
     const cached = this._query;
     if (cached !== undefined) return cached;
-    if ((this._resFlags & NODE_RES_HAS_QUERY) === 0) return EMPTY_QUERY;
+    const flags = this._resFlags;
+    if ((flags & NODE_RES_HAS_QUERY) === 0) return EMPTY_QUERY;
     const raw = this._req.url ?? '/';
-    const q = raw.indexOf('?');
+    const packed = (flags & NODE_RES_QSTART_MASK) >>> NODE_RES_QSTART_SHIFT;
+    const q = packed > 0 && raw.charCodeAt(packed) === 0x3f ? packed : raw.indexOf('?');
     if (q < 0) return EMPTY_QUERY;
     const hash = raw.indexOf('#', q + 1);
     return (this._query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
@@ -395,37 +497,35 @@ export class NodeContext implements AdapterContext {
   }
 
   get ip(): string {
-    return (
-      this._cachedIp ??
-      (this._cachedIp = this._req.socket.remoteAddress ?? '')
-    );
+    const cold = this._ensureCold();
+    return cold.cachedIp ?? (cold.cachedIp = this._req.socket.remoteAddress ?? '');
   }
 
   get cookies(): CookieCapability {
-    return this._cookies ?? UNINITIALIZED_COOKIES;
+    return this._cold?.cookies ?? UNINITIALIZED_COOKIES;
   }
 
   set cookies(value: CookieCapability) {
-    this._cookies = value;
+    this._ensureCold().cookies = value;
   }
 
   get state(): ContextState {
-    return (this._state ??= {});
+    return (this._ensureCold().state ??= {});
   }
 
   set state(value: ContextState) {
-    this._state = value;
+    this._ensureCold().state = value;
   }
 
   _peekState(): ContextState | undefined {
-    return this._state;
+    return this._cold?.state;
   }
 
   get bodyLength(): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
     const rawVal: unknown =
-      this._headersOverride !== undefined
+      (this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0
         ? this.get('content-length')
         : this._req.headers['content-length'];
     const raw =
@@ -441,9 +541,10 @@ export class NodeContext implements AdapterContext {
   }
 
   get bodySource(): BodySource {
-    if (this._bodySource !== undefined) return this._bodySource;
+    const cold = this._ensureCold();
+    if (cold.bodySource !== undefined) return cold.bodySource;
     if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
-      return (this._bodySource = createNodeEmptyBodySource());
+      return (cold.bodySource = createNodeEmptyBodySource());
     }
     const maxBodySize = this._maxBodySize;
     const src =
@@ -457,7 +558,7 @@ export class NodeContext implements AdapterContext {
     if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
       src._markConsumed();
     }
-    return (this._bodySource = src);
+    return (cold.bodySource = src);
   }
 
   /** @internal */
@@ -476,31 +577,42 @@ export class NodeContext implements AdapterContext {
   }
 
   get [TELEMETRY_CARRIER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telCarrier : undefined;
+    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telCarrier : undefined;
   }
 
   set [TELEMETRY_CARRIER_KEY](value: unknown) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telCarrier = value;
+    this._ensureCold().telCarrier = value;
   }
 
   get [STREAM_OBSERVER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telStreamObs : undefined;
+    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telStreamObs : undefined;
   }
 
   set [STREAM_OBSERVER_KEY](value: unknown) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telStreamObs = value;
+    this._ensureCold().telStreamObs = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {
     if ((this._resFlags & NODE_RES_HAS_TELEMETRY) === 0) return undefined;
-    return this._ingressMs >= 0 ? this._ingressMs : undefined;
+    const ms = this._cold?.ingressMs ?? -1;
+    return ms >= 0 ? ms : undefined;
   }
 
   set [INGRESS_TIME_KEY](value: number | undefined) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ingressMs = value ?? -1;
+    this._ensureCold().ingressMs = value ?? -1;
+  }
+
+  /** @internal */
+  get [TIMED_OUT_KEY](): boolean | undefined {
+    return (this._resFlags & NODE_RES_TIMED_OUT) !== 0 ? true : undefined;
+  }
+
+  set [TIMED_OUT_KEY](value: boolean | undefined) {
+    if (value) this._resFlags |= NODE_RES_TIMED_OUT;
+    else this._resFlags &= ~NODE_RES_TIMED_OUT;
   }
 
   /** @internal */
@@ -521,9 +633,7 @@ export class NodeContext implements AdapterContext {
   }
 
   readBody<T = unknown>(): Promise<T> {
-    const reader = (this as BodyReaderCarrier)[BODY_READER];
-    if (reader === undefined) return Promise.resolve(this.body as T);
-    return reader.read<T>();
+    return readContextBody<T>(this);
   }
 
   get responded(): boolean {
@@ -555,7 +665,7 @@ export class NodeContext implements AdapterContext {
     transform: (text: string) => T | PromiseLike<T>,
     onReadError: (err: unknown) => never
   ): Promise<T> | undefined {
-    if (this._bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
+    if (this._cold?.bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
       return undefined;
     }
     if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
@@ -625,8 +735,48 @@ export class NodeContext implements AdapterContext {
     return promise;
   }
 
-  _adoptWebResponse(): boolean {
-    return false;
+  _adoptWebResponse(response: Response): boolean {
+    if (this.responded || this._res.headersSent) {
+      void response.body?.cancel().catch((): undefined => undefined);
+      return true;
+    }
+
+    this.status = response.status;
+    const headers = response.headers;
+    const hasGetSetCookie = typeof headers.getSetCookie === 'function';
+    if (hasGetSetCookie) {
+      const cookies = headers.getSetCookie();
+      for (const cookie of cookies) {
+        this.set('set-cookie', cookie);
+      }
+    }
+    headers.forEach((value, name) => {
+      const lower = name.toLowerCase();
+      if (lower === 'set-cookie') {
+        if (!hasGetSetCookie) this.set('set-cookie', value);
+        return;
+      }
+      if (
+        lower === 'content-encoding' ||
+        lower === 'content-length' ||
+        lower === 'transfer-encoding'
+      ) {
+        return;
+      }
+      this.set(name, value);
+    });
+
+    const body = response.body;
+    if (body === null || isBodylessResponse(this._method, response.status)) {
+      if (body !== null) {
+        void body.cancel().catch((): undefined => undefined);
+      }
+      this.send(null);
+      return true;
+    }
+
+    this.send(body);
+    return true;
   }
 
   private getClientIp(req: IncomingMessage, proxy: ProxyTrust): string {
@@ -634,17 +784,20 @@ export class NodeContext implements AdapterContext {
     return resolveClientIp(
       (name) => {
         const value = req.headers[name];
-        return Array.isArray(value) ? value[0] : value;
+        return Array.isArray(value) ? value.join(', ') : value;
       },
       { trust: proxy, directIp, peerIp: directIp }
     );
   }
 
   get raw(): NodeRawHttp {
-    let pair = this._raw;
+    const cold = this._ensureCold();
+    let pair = cold.raw;
     if (pair === undefined) {
-      if (this._drain !== undefined) attachDrainWriteHead(this._res, this._drain);
-      pair = this._raw = { req: this._req, res: this._res };
+      if (this._drain !== undefined && !(this._req.httpVersionMajor >= 2)) {
+        attachDrainWriteHead(this._res, this._drain);
+      }
+      pair = cold.raw = { req: this._req, res: this._res };
     }
     return pair;
   }
@@ -677,17 +830,7 @@ export class NodeContext implements AdapterContext {
     statusOrOptions: number | ResponseOptions | undefined,
     method: 'json' | 'send' | 'html'
   ): boolean {
-    if (this.responded) return false;
-    if (statusOrOptions === undefined) return true;
-    if (typeof statusOrOptions === 'number') {
-      assertResponseStatus(statusOrOptions, method);
-      this.status = statusOrOptions;
-      return true;
-    }
-    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
-    applyResponseHeaders(this, resolved.headers);
-    this.status = resolved.status;
-    return true;
+    return applyStatusOrOptions(this, statusOrOptions, method);
   }
 
   private _commitFastKind(body: string, kindFlag: number): boolean {
@@ -840,12 +983,16 @@ export class NodeContext implements AdapterContext {
     res: ServerResponse,
     status: number,
     head: OutgoingHttpHeaders | undefined,
-    body: string | Uint8Array | null
+    body: string | Uint8Array | null,
+    bodyless?: boolean
   ): void {
     if (head !== undefined) res.writeHead(status, head);
     else res.writeHead(status);
-    if (body === null || isBodylessResponse(this._method, status)) res.end();
+    if (body === null || (bodyless ?? isBodylessResponse(this._method, status))) res.end();
     else res.end(body);
+    if (status >= 400 && this._req.httpVersionMajor >= 2) {
+      closeHttp2AfterResponseFinish(this._req, res);
+    }
   }
 
   private flushBareJson(res: ServerResponse, flags: number): void {
@@ -854,13 +1001,15 @@ export class NodeContext implements AdapterContext {
     this._resFlags = flags | NODE_RES_FLUSHING;
     let nextFlags = flags & ~NODE_RES_FLUSHING;
     try {
-      const draining = this._drain?.draining === true;
-      const bodyless = isBodylessResponse('', status);
+      const drain = this._drain;
+      const draining = (drain?.draining ?? false) && !(this._req.httpVersionMajor >= 2);
+      const statusBodyless = isBodylessResponse('', status);
+      const suppressBody = statusBodyless || this._method === 'HEAD';
       const arr = this._fastHeaders;
       let head: OutgoingHttpHeaders | undefined;
       if (arr !== undefined) {
-        if (!bodyless) {
-          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', String(utf8ByteLength(body)));
+        if (!statusBodyless) {
+          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
         }
         if (draining) arr.push('Connection', 'close');
         if (isNativeWriteHead(res)) {
@@ -869,11 +1018,10 @@ export class NodeContext implements AdapterContext {
           head = createNullProtoBag();
           for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
         }
-      } else if (!bodyless) {
-        const byteLen = String(utf8ByteLength(body));
+      } else if (!statusBodyless) {
+        const byteLen = contentLengthHeader(utf8ByteLength(body));
         if (!draining && isNativeWriteHead(res)) {
-          SHARED_JSON_HEAD['Content-Length'] = byteLen;
-          head = SHARED_JSON_HEAD;
+          head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
         } else {
           head = createNullProtoBag();
           head['Content-Type'] = JSON_CONTENT_TYPE;
@@ -883,7 +1031,7 @@ export class NodeContext implements AdapterContext {
       } else if (draining) {
         res.setHeader('Connection', 'close');
       }
-      this.writeHeadAndEnd(res, status, head, bodyless ? null : body);
+      this.writeHeadAndEnd(res, status, head, suppressBody ? null : body, suppressBody);
       nextFlags = (flags & ~NODE_RES_FLUSHING) | NODE_RES_FLUSHED;
     } finally {
       this._resFlags = nextFlags;
@@ -914,7 +1062,11 @@ export class NodeContext implements AdapterContext {
     let succeeded = false;
     try {
       const body = record.body;
-      const head = this.nodeHeaders(record, body, this._drain?.draining === true);
+      const head = this.nodeHeaders(
+        record,
+        body,
+        this._drain?.draining === true && !(this._req.httpVersionMajor >= 2)
+      );
       this.writeHeadAndEnd(res, record.status, head, body);
       succeeded = true;
     } finally {
@@ -927,7 +1079,11 @@ export class NodeContext implements AdapterContext {
     const out = this._ensureRecord();
     out.status = this.status;
     out.commit();
-    if (this._drain?.draining === true && !res.hasHeader('Connection')) {
+    if (
+      this._drain?.draining === true &&
+      !(this._req.httpVersionMajor >= 2) &&
+      !res.hasHeader('Connection')
+    ) {
       res.setHeader('Connection', 'close');
     }
     out.flush((record) => {
@@ -939,11 +1095,35 @@ export class NodeContext implements AdapterContext {
       if (n > 0) {
         const names = record.extraHeaderNames();
         const values = record.extraHeaderValues();
-        for (let i = 0; i < n; i++) {
-          const name = names[i];
-          const val = values[i];
-          if (name !== undefined && val !== undefined && !res.hasHeader(name)) {
-            res.setHeader(name, val);
+        if (!record.hasMultiHeaders()) {
+          for (let i = 0; i < n; i++) {
+            const name = names[i];
+            const val = values[i];
+            if (name !== undefined && val !== undefined && !res.hasHeader(name)) {
+              res.setHeader(name, val);
+            }
+          }
+        } else {
+          let addedFromRecord: Set<string> | undefined;
+          for (let i = 0; i < n; i++) {
+            const name = names[i];
+            const val = values[i];
+            if (name === undefined || val === undefined) continue;
+            if (
+              name.length === 10 &&
+              (name.charCodeAt(0) | 0x20) === 0x73 &&
+              sameHeaderName(name, 'set-cookie')
+            ) {
+              res.appendHeader(name, val);
+              continue;
+            }
+            const lower = name.toLowerCase();
+            if (!res.hasHeader(name)) {
+              res.setHeader(name, val);
+              (addedFromRecord ??= new Set()).add(lower);
+            } else if (addedFromRecord?.has(lower)) {
+              res.appendHeader(name, val);
+            }
           }
         }
       }
@@ -987,7 +1167,7 @@ export class NodeContext implements AdapterContext {
         typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
       );
     }
-    if (draining && headers.Connection === undefined) {
+    if (draining && !(this._req.httpVersionMajor >= 2) && headers.Connection === undefined) {
       headers.Connection = 'close';
     }
 
@@ -1002,7 +1182,17 @@ export class NodeContext implements AdapterContext {
     }
     const res = this._res;
     this.prepareStreamOut(hasContentType);
+    recordStreamProgress(res);
+    const onData = (): void => {
+      recordStreamProgress(res);
+    };
+    stream.on('data', onData);
     pipeline(stream, res, (err) => {
+      if (typeof (stream as { off?: unknown }).off === 'function') {
+        (stream as unknown as { off(ev: string, fn: () => void): void }).off('data', onData);
+      } else if (typeof (stream as { removeListener?: unknown }).removeListener === 'function') {
+        (stream as unknown as { removeListener(ev: string, fn: () => void): void }).removeListener('data', onData);
+      }
       if (err && err.name !== 'AbortError' && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
         this.writeStreamError(res, err);
       }
@@ -1038,7 +1228,7 @@ export class NodeContext implements AdapterContext {
 
   /** @internal */
   isAbortedWithoutAlloc(): boolean {
-    const ctrl = this._abortCtrl;
+    const ctrl = this._cold?.abortCtrl;
     if (ctrl !== undefined) return ctrl.signal.aborted;
     const req = this._req;
     return (this._res.destroyed && !this._res.writableFinished) || (req.destroyed && !req.complete);
@@ -1047,6 +1237,16 @@ export class NodeContext implements AdapterContext {
   /** @internal */
   get [RAW_ABORTED_KEY](): boolean {
     return this.isAbortedWithoutAlloc();
+  }
+
+  /** @internal */
+  _canFlushSync(): boolean {
+    return (
+      (this._record !== undefined
+        ? this._record.committed
+        : (this._resFlags & NODE_RES_COMMITTED) !== 0) ||
+      (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0
+    );
   }
 
   /** @internal */
@@ -1071,8 +1271,39 @@ export class NodeContext implements AdapterContext {
   }
 
   /** @internal */
+  _isAwaitingClientBody(): boolean {
+    if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) return false;
+    const req = this._req;
+    if (req.complete || req.readableEnded) return false;
+    const stream = (req as unknown as { stream?: Http2CompatStream }).stream;
+    if (stream?.readableEnded === true) return false;
+    return (
+      this._cold?.bodySource !== undefined ||
+      (req as IncomingWithFastState)[FAST_BODY_STATE] !== undefined ||
+      req.listenerCount('data') > 0
+    );
+  }
+
+  /** @internal */
+  _markSlowBodyClose(): void {
+    const req = this._req;
+    if (req.httpVersionMajor >= 2) return;
+    const res = this._res;
+    if (!res.headersSent && !res.hasHeader('Connection')) {
+      res.setHeader('Connection', 'close');
+    }
+    if (!res.writableEnded) {
+      res.once('finish', () => {
+        if (!req.destroyed) req.destroy();
+      });
+    } else if (!req.destroyed) {
+      req.destroy();
+    }
+  }
+
+  /** @internal */
   get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
-    return this._abortCtrl?.signal;
+    return this._cold?.abortCtrl?.signal;
   }
 
   /** @internal */
@@ -1080,26 +1311,54 @@ export class NodeContext implements AdapterContext {
     return this._res;
   }
 
+  private static readonly _timeoutReasons = new WeakMap<NodeContext, unknown>();
+  private static readonly _abortCleanups = new WeakMap<NodeContext, () => void>();
+
   get signal(): AbortSignal {
-    let controller = this._abortCtrl;
+    const cold = this._ensureCold();
+    let controller = cold.abortCtrl;
     if (controller === undefined) {
       const ctrl = new AbortController();
-      this._abortCtrl = ctrl;
+      cold.abortCtrl = ctrl;
       controller = ctrl;
+      if ((this._resFlags & NODE_RES_TIMED_OUT) !== 0) {
+        const reason = NodeContext._timeoutReasons.get(this);
+        ctrl.abort(reason ?? new Error('Request timeout'));
+        return ctrl.signal;
+      }
       const req = this._req;
-      this._res.on('close', () => {
-        if (!this._res.writableFinished) ctrl.abort();
-      });
-      req.on('close', () => {
-        if (!req.complete) ctrl.abort();
-      });
+      const res = this._res;
+      const cleanup = (): void => {
+        if (typeof res.off === 'function') res.off('close', onResClose);
+        else if (typeof res.removeListener === 'function') res.removeListener('close', onResClose);
+        if (typeof req.off === 'function') req.off('close', onReqClose);
+        else if (typeof req.removeListener === 'function') req.removeListener('close', onReqClose);
+        NodeContext._abortCleanups.delete(this);
+      };
+      const onResClose = (): void => {
+        cleanup();
+        if (!res.writableFinished && !ctrl.signal.aborted) ctrl.abort();
+      };
+      const onReqClose = (): void => {
+        if (!req.complete) {
+          cleanup();
+          if (!ctrl.signal.aborted) ctrl.abort();
+        }
+      };
+      NodeContext._abortCleanups.set(this, cleanup);
+      res.on('close', onResClose);
+      req.on('close', onReqClose);
     }
     return controller.signal;
   }
 
   triggerTimeout(reason?: unknown): void {
-    void this.signal;
-    const controller = this._abortCtrl;
+    this._resFlags |= NODE_RES_TIMED_OUT;
+    if (reason !== undefined) {
+      NodeContext._timeoutReasons.set(this, reason);
+    }
+    NodeContext._abortCleanups.get(this)?.();
+    const controller = this._cold?.abortCtrl;
     if (controller !== undefined && !controller.signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
@@ -1144,11 +1403,8 @@ export class NodeContext implements AdapterContext {
     const arr = (this._fastHeaders ??= []);
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
-      const fLen = field.length;
-      let low: string | undefined;
       for (let i = 0; i < arr.length; i += 2) {
-        const k = arr[i]!;
-        if (k.length === fLen && k.toLowerCase() === (low ??= field.toLowerCase())) {
+        if (sameHeaderName(arr[i]!, field)) {
           arr[i] = field;
           arr[i + 1] = str;
           return;
@@ -1171,7 +1427,7 @@ export class NodeContext implements AdapterContext {
           !Array.isArray(value) &&
           field.length === 10 &&
           (field.charCodeAt(0) | 32) === 0x73 &&
-          field.toLowerCase() === 'set-cookie'
+          sameHeaderName(field, 'set-cookie')
         ) {
           this._res.appendHeader(field, String(value));
         } else {
@@ -1180,7 +1436,7 @@ export class NodeContext implements AdapterContext {
       }
       return;
     }
-    if (typeof value !== 'string' || isSpecialHeader(field)) {
+    if (typeof value !== 'string' || specialHeaderMask(field) !== 0) {
       this._ensureRecord().set(field, value);
       return;
     }
@@ -1189,11 +1445,20 @@ export class NodeContext implements AdapterContext {
   }
 
   [GET_RESPONSE_HEADER_KEY](field: string): string | number | string[] | undefined {
-    const rec =
-      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    const rec = this._record;
     if (rec !== undefined) {
       const val = rec.getHeader(field);
       if (val !== undefined) return val;
+    } else if (this._fastHdrMask !== 0) {
+      const bit = hdrBit(field);
+      if ((this._fastHdrMask & bit) !== 0) {
+        const arr = this._fastHeaders;
+        if (arr !== undefined) {
+          for (let i = 0; i < arr.length; i += 2) {
+            if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+          }
+        }
+      }
     }
     return this._res.getHeader(field);
   }
@@ -1206,16 +1471,15 @@ export class NodeContext implements AdapterContext {
   }
 
   get(field: string): string | undefined {
-    const override = this._headersOverride;
-    if (override !== undefined) {
-      const hasOwn = (k: string): boolean => Object.prototype.hasOwnProperty.call(override, k);
-      const direct = hasOwn(field)
+    if ((this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0) {
+      const override = this._cold!.headersOverride!;
+      const lower = field.toLowerCase();
+      const direct = Object.hasOwn(override, field)
         ? override[field]
-        : hasOwn(field.toLowerCase())
-          ? override[field.toLowerCase()]
+        : Object.hasOwn(override, lower)
+          ? override[lower]
           : undefined;
       if (direct !== undefined) return Array.isArray(direct) ? direct[0] : direct;
-      const lower = field.toLowerCase();
       for (const key of Object.keys(override)) {
         if (key.toLowerCase() === lower) {
           const value = override[key];
@@ -1237,7 +1501,10 @@ export class NodeContext implements AdapterContext {
 export function createNodeContext(
   req: IncomingMessage,
   res: ServerResponse,
-  options?: NodeContextOptions
+  options?: NodeContextOptions,
+  knownMethod?: HttpMethod,
+  knownPath?: string,
+  knownQueryStart?: number
 ): NodeContext {
-  return new NodeContext(req, res, options);
+  return new NodeContext(req, res, options, knownMethod, knownPath, knownQueryStart);
 }

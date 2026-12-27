@@ -48,7 +48,7 @@ function realMajorFor(pkgName: string): number {
 
 function majorFromRange(range: string): number {
   const match = /(\d+)\.\d+\.\d+/.exec(range);
-  if (!match || match[1] === undefined) {
+  if (match?.[1] === undefined) {
     throw new Error(`Could not parse a major version out of range "${range}"`);
   }
   return Number(match[1]);

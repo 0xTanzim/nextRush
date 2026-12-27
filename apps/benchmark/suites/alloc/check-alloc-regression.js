@@ -3,7 +3,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { UsageError, parseArgsOrExit } from '../../src/core/args.js';
+import { parseArgsOrExit } from '../../src/core/args.js';
+import { UsageError } from '../../src/core/cli-error.js';
 import { compareAllocReports, resolveLatestHarnessFile } from '../../src/gates/alloc-regression.js';
 import { RESULTS_DIR } from '../../src/core/paths.js';
 import { EXIT, allocFingerprint, diffFingerprints, formatMismatches, parseTolerance } from '../../src/gates/regression-gate.js';
@@ -67,12 +68,14 @@ function main() {
   const latest = loadJson(latestFile);
 
   const mismatches = diffFingerprints(allocFingerprint(baseline), allocFingerprint(latest));
+  let mismatchAllowed = false;
   if (mismatches.length > 0) {
     const detail = `baseline and latest were not measured under the same conditions:\n${formatMismatches(mismatches)}`;
     if (args['allow-mismatch'] !== true) {
       logError(`${detail}\nRe-baseline on this runtime, or pass --allow-mismatch for a diagnostic-only comparison.`);
       process.exit(EXIT.ENVIRONMENT_MISMATCH);
     }
+    mismatchAllowed = true;
     logWarn(`--allow-mismatch: ${detail}`);
   }
 
@@ -88,6 +91,10 @@ function main() {
   }
 
   if (regressions.length === 0) {
+    if (mismatchAllowed) {
+      logWarn('ADVISORY_ENV_MISMATCH: --allow-mismatch was used; comparison is diagnostic-only and cannot return formal PASS.');
+      process.exit(EXIT.ENVIRONMENT_MISMATCH);
+    }
     log('✓ No allocation regressions beyond tolerance.');
     process.exit(EXIT.PASS);
   }

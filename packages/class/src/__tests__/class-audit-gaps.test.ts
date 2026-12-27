@@ -24,7 +24,10 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
   _jsonCalls: { body: unknown; status?: number }[];
 } {
   const _jsonCalls: { body: unknown; status?: number }[] = [];
-  const ctx: RouteContext & { _jsonCalls: { body: unknown; status?: number }[] } = {
+  const ctx: RouteContext & {
+    text(data: string, status?: number): unknown;
+    _jsonCalls: { body: unknown; status?: number }[];
+  } = {
     method: 'GET',
     path: '/',
     url: '/',
@@ -36,9 +39,10 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
     status: 200,
     _jsonCalls,
     get(name: string) {
-      return this.headers[name.toLowerCase()];
+      const value = this.headers[name.toLowerCase()];
+      return Array.isArray(value) ? value[0] : value;
     },
-    setHeader() {},
+    set() {},
     json(data: unknown, status?: number) {
       if (status !== undefined) this.status = status;
       _jsonCalls.push({ body: data, status });

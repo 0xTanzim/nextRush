@@ -18,6 +18,7 @@ afterEach(async () => {
     try {
       await activeServer.close();
     } catch {
+      void 0;
     }
     activeServer = undefined;
   }
@@ -110,6 +111,7 @@ describe('adapter-node protocol hardening & reusePort', () => {
     try {
       activeServer = await serve(app, { port: 0, reusePort: true });
     } catch {
+      void 0;
     }
 
     expect(listenSpy).toHaveBeenCalledTimes(1);
@@ -142,7 +144,7 @@ describe('adapter-node protocol hardening & reusePort', () => {
         maxSessionMemory: 16,
         maxOutstandingPings: 10,
         maxRstStreamsPerSec: 12,
-      },
+      } as never,
     });
 
     const url = `https://127.0.0.1:${activeServer.port}`;

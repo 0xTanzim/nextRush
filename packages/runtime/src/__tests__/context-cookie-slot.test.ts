@@ -39,7 +39,7 @@ describe('Context cookie slot wiring (WebContextBase)', () => {
         delete: () => undefined,
       },
     };
-    (ctx as { cookies: typeof store }).cookies = store;
+    (ctx as unknown as { cookies: typeof store }).cookies = store;
     expect(ctx.cookies.get('a')).toBe('activated');
     expect(ctx.cookies).toBe(store);
   });

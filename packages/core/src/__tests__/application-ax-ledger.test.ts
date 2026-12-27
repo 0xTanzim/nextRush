@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import { createApp } from '../application';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 
@@ -98,7 +99,7 @@ describe('Application cold AX ledger and app.request()', () => {
     const r4 = await app.request('/echo', {
       method: 'POST',
       body: stream,
-      duplex: 'half',
+      ...({ duplex: 'half' } as Record<string, unknown>),
     });
     expect(r4.status).toBe(200);
     expect(await r4.text()).toBe('echo:streamed-chunk');

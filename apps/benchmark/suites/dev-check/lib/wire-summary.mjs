@@ -4,10 +4,10 @@ export function summarizeWire(runs) {
   if (!Array.isArray(runs) || runs.length === 0) {
     throw new TypeError('summarizeWire requires at least one run');
   }
-  const values = runs.map(Number);
-  if (values.some((value) => !Number.isFinite(value))) {
-    throw new TypeError('summarizeWire runs must be finite numbers');
+  if (runs.some((value) => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+    throw new TypeError('summarizeWire runs must be finite non-negative numbers');
   }
+  const values = runs;
 
   const sorted = [...values].sort((a, b) => a - b);
   const median = medianOf(sorted);

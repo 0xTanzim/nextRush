@@ -1,5 +1,12 @@
-import { MIDDLEWARE_META, ROUTE_METADATA, type Context, type Middleware, type Next, type RouteMetaMarker } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  ROUTE_METADATA,
+  StageEffects,
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Next, RouteMetaMarker } from '@nextrush/types';
 import { renderDocsHtml } from './docs-ui.js';
 import {
   createRouteCompilerFromSource,
@@ -17,6 +24,30 @@ function computeWeakEtag(content: string): string {
   return `W/"${content.length.toString(16)}-${(hash >>> 0).toString(16)}"`;
 }
 
+function readExistingCsp(ctx: Context): string | undefined {
+  const getter = (ctx as { [GET_RESPONSE_HEADER_KEY]?: (name: string) => unknown })[
+    GET_RESPONSE_HEADER_KEY
+  ];
+  if (typeof getter === 'function') {
+    const val = getter.call(ctx, 'content-security-policy');
+    if (typeof val === 'string' && val.length > 0) return val;
+    if (Array.isArray(val) && val.length > 0) return val.join(', ');
+    return undefined;
+  }
+  const record = ctx[OUTGOING_RESPONSE];
+  if (record !== undefined) {
+    const val = record.getHeader('content-security-policy');
+    return typeof val === 'string' && val.length > 0 ? val : undefined;
+  }
+  const rawRes = (ctx as { raw?: { res?: { getHeader?: (name: string) => unknown } } }).raw?.res;
+  if (typeof rawRes?.getHeader === 'function') {
+    const val = rawRes.getHeader('content-security-policy');
+    if (typeof val === 'string' && val.length > 0) return val;
+    if (Array.isArray(val) && val.length > 0) return val.join(', ');
+  }
+  return undefined;
+}
+
 function sendSpecResponse(ctx: Context, json: string, etag: string): void {
   ctx.set('Content-Type', 'application/json; charset=utf-8');
   ctx.set('ETag', etag);
@@ -24,10 +55,12 @@ function sendSpecResponse(ctx: Context, json: string, etag: string): void {
   const ifNoneMatch = typeof ctx.get === 'function' ? ctx.get('if-none-match') : undefined;
   if (ifNoneMatch === etag) {
     ctx.status = 304;
+    ctx.send(null);
     return;
   }
   if (ctx.method === 'HEAD') {
     ctx.status = 200;
+    ctx.send(null);
     return;
   }
   ctx.send(json);
@@ -111,15 +144,17 @@ function createOpenApiHandlers(
           // ax-allow: web-spec
           throw new TypeError('Invalid CSP nonce: must contain only base64/URL-safe characters');
         }
-        const cdnOrigin = options.assetsBaseUrl
-          ? ''
-          : options.ui === 'scalar'
-            ? ' https://cdn.jsdelivr.net'
-            : ' https://unpkg.com';
-        ctx.set(
-          'Content-Security-Policy',
-          `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'${cdnOrigin}; script-src 'self' 'nonce-${nonce}'${cdnOrigin}`
-        );
+        if (readExistingCsp(ctx) === undefined) {
+          const cdnOrigin = options.assetsBaseUrl
+            ? ''
+            : options.ui === 'scalar'
+              ? ' https://cdn.jsdelivr.net'
+              : ' https://unpkg.com';
+          ctx.set(
+            'Content-Security-Policy',
+            `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'${cdnOrigin}; script-src 'self' 'nonce-${nonce}'${cdnOrigin}`
+          );
+        }
       }
       ctx.html(html);
     }
@@ -149,11 +184,7 @@ export function openapi(options: OpenApiOptions): Middleware {
     return next();
   };
 
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'openapi', category: 'docs' },
-    enumerable: false,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'openapi', category: 'docs' });
 }
 
 export function mountOpenApi(
@@ -175,25 +206,34 @@ export function mountOpenApi(
   const source = options.router !== undefined ? { router: options.router } : { app: options.app ?? app };
   const getRoutes = createRouteCompilerFromSource(source);
   const { specPath, docsPath, serveSpec, serveDocs } = createOpenApiHandlers(getRoutes, options);
-  const internalMeta: RouteMetaMarker = { [ROUTE_METADATA]: { visibility: 'internal' } };
+  const internalMeta: RouteMetaMarker = {
+    [ROUTE_METADATA]: {
+      visibility: 'internal',
+      authPolicy: options.authPolicy ?? 'public',
+    },
+  };
 
-  const specHandler: Middleware = (ctx: Context): Promise<void> => serveSpec(ctx);
-  Object.defineProperty(specHandler, MIDDLEWARE_META, {
-    value: { name: 'openapi:spec', category: 'docs' },
-    enumerable: false,
-  });
+  const specHandler: Middleware = tagStageEffects(
+    stampMiddlewareMeta(
+      (ctx: Context): Promise<void> => serveSpec(ctx),
+      { name: 'openapi:spec', category: 'docs' }
+    ),
+    StageEffects.HARDENS_HTTP
+  );
 
   app.get(specPath, internalMeta, specHandler);
 
   if (docsPath !== undefined && options.ui !== 'none') {
-    const docsHandler: Middleware = (ctx: Context): Promise<void> => {
-      serveDocs(ctx);
-      return RESOLVED_PROMISE;
-    };
-    Object.defineProperty(docsHandler, MIDDLEWARE_META, {
-      value: { name: 'openapi:docs', category: 'docs' },
-      enumerable: false,
-    });
+    const docsHandler: Middleware = tagStageEffects(
+      stampMiddlewareMeta(
+        (ctx: Context): Promise<void> => {
+          serveDocs(ctx);
+          return RESOLVED_PROMISE;
+        },
+        { name: 'openapi:docs', category: 'docs' }
+      ),
+      StageEffects.HARDENS_HTTP
+    );
     app.get(docsPath, internalMeta, docsHandler);
   }
 }

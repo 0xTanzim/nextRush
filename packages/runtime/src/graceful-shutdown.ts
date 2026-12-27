@@ -11,19 +11,35 @@ export async function drainAndCloseServer(
   onStop?: () => void
 ): Promise<void> {
   onStop?.();
-  const stopped = stop().catch((): string => 'drained');
+  const stopped = Promise.resolve()
+    .then(() => stop())
+    .then(
+      () => ({ kind: 'drained' as const }),
+      (error: unknown) => ({ kind: 'failed' as const, error })
+    );
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<'timeout'>((resolve) => {
+  const timeout = new Promise<{ kind: 'timeout' }>((resolve) => {
     timeoutId = setTimeout(() => {
-      resolve('timeout');
+      resolve({ kind: 'timeout' });
     }, timeoutMs);
   });
   const outcome = await Promise.race([stopped, timeout]);
   clearTimeout(timeoutId);
-  if (outcome === 'timeout') {
-    await stop(true);
+  let failure: { error: unknown } | undefined =
+    outcome.kind === 'failed' ? { error: outcome.error } : undefined;
+  if (outcome.kind === 'timeout' || outcome.kind === 'failed') {
+    try {
+      await stop(true);
+    } catch (forceError: unknown) {
+      failure ??= { error: forceError };
+    }
   }
-  await closeApp();
+  try {
+    await closeApp();
+  } catch (closeError: unknown) {
+    failure ??= { error: closeError };
+  }
+  if (failure !== undefined) throw failure.error;
 }
 
 interface SignalHost {
@@ -50,7 +66,9 @@ export function wireGracefulShutdown(
     }));
 
   const onSignal = (): void => {
-    void runClose();
+    void runClose().catch((err: unknown) => {
+      console.error('[nextrush] Graceful shutdown failed:', err);
+    });
   };
 
   if (host?.once) for (const s of signals) host.once(s, onSignal);

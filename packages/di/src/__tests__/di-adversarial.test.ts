@@ -3,11 +3,9 @@ import {
   CONTAINER,
   CircularDependencyError,
   DIError,
-  DependencyResolutionError,
   InvalidProviderError,
   MissingDependencyMetadataError,
   ModuleVisibilityError,
-  Optional,
   Service,
   TeardownTimeoutError,
   createContainer,
@@ -57,7 +55,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       }
 
       const c = createContainer();
-      for (const cls of [A, B, C, D]) c.register(cls, { useClass: cls });
+      for (const cls of [A, B, C, D]) c.register(cls as never, { useClass: cls } as never);
       const compiled = c.compile();
 
       const a = compiled.getSingleton(A);
@@ -107,7 +105,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       }
 
       const c = createContainer();
-      for (const cls of [ReqA, ReqB, ReqC, ReqD]) c.register(cls, { useClass: cls });
+      for (const cls of [ReqA, ReqB, ReqC, ReqD]) c.register(cls as never, { useClass: cls } as never);
       const compiled = c.compile();
       const plan = compiled.compileRoutePlan([ReqA]);
 
@@ -156,7 +154,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
 
       const c = createContainer();
       for (const cls of [Hub, Cycle1A, Cycle1B, Cycle2A, Cycle2B]) {
-        c.register(cls, { useClass: cls });
+        c.register(cls as never, { useClass: cls } as never);
       }
       const compiled = c.compile();
       const c1a = compiled.getSingleton(Cycle1A);
@@ -250,7 +248,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       const c = createContainer();
       c.register(CTX, { useValue: undefined }, { scope: 'request' });
       for (const cls of [GlobalConfig, ReqAuth, ReqTx, TransientTracer, OrderFacade]) {
-        c.register(cls, { useClass: cls });
+        c.register(cls as never, { useClass: cls } as never);
       }
       const compiled = c.compile();
       const plan = compiled.compileRoutePlan([OrderFacade], { contextToken: CTX });
@@ -295,7 +293,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
           const prev = tokens[i - 1]!;
           c.register(tok, {
             inject: [prev],
-            useFactory: (p: { depth: number }) => ({ depth: p.depth + 1 }),
+            useFactory: (p: unknown) => ({ depth: (p as { depth: number }).depth + 1 }),
           });
         }
       }
@@ -377,7 +375,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
 
       const c = createContainer();
       c.register(PRIVATE, { useValue: 'secret' });
-      c.register(PUBLIC, { inject: [PRIVATE], useFactory: (p: string) => `pub:${p}` });
+      c.register(PUBLIC, { inject: [PRIVATE], useFactory: (p: unknown) => `pub:${String(p)}` });
 
       class SmugglerCtrl {
         static readonly inject = [PRIVATE] as const;
@@ -517,7 +515,7 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(isToken(42)).toBe(false);
       expect(isToken({})).toBe(false);
 
-      expect(() => createToken('')).toThrowError(DIError);
+      expect(() => createToken('')).toThrow(DIError);
       try {
         createToken('   ');
       } catch (err) {

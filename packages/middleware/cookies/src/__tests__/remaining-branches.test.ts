@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Context, Middleware } from '@nextrush/types';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { serializeCookie } from '../serializer.js';
 import { resolveSecureOption } from '../secure-resolution.js';
 import { splitNewFormat } from '../signing-message.js';

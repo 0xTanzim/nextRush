@@ -32,10 +32,15 @@ export {
 } from '@nextrush/log';
 
 import { describeThrown, toError } from '@nextrush/errors';
+import { UNTRACEABLE_TRACE_ID } from '@nextrush/errors/structured';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import { MIDDLEWARE_META, TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import {
+  OBSERVE_HANDLE_KEY,
+  RESOLVED_PROMISE,
+  stampMiddlewareMeta,
+  TELEMETRY_CARRIER_KEY,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
 
 const REDACTED = '[REDACTED]';
 
@@ -155,7 +160,10 @@ function correlationFromTraceLike(raw: unknown): TraceCorrelationFields | undefi
   };
 }
 
-function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined {
+function readTraceCorrelation(
+  ctx: Context,
+  app?: LoggerMiddlewareOptions['app'],
+): TraceCorrelationFields | undefined {
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
   const carrier = rec[TELEMETRY_CARRIER_KEY];
   if (typeof carrier === 'object' && carrier !== null) {
@@ -163,10 +171,9 @@ function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined 
     if (fromCarrier !== undefined) return fromCarrier;
   }
 
+  if (app?.capabilities === undefined) return undefined;
   try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
-      | { logContext?: () => TraceCorrelationFields | undefined }
-      | undefined;
+    const handle = app.capabilities.get<{ logContext?: () => TraceCorrelationFields | undefined }>(OBSERVE_HANDLE_KEY);
     const lc = handle?.logContext?.();
     if (lc && typeof lc.trace_id === 'string' && typeof lc.span_id === 'string' && lc.trace_id !== UNTRACEABLE_TRACE_ID) {
       return {
@@ -208,15 +215,16 @@ function forwardToTelemetryLogSink(
   message: string,
   attrs: Record<string, unknown>,
   err?: unknown,
+  app?: LoggerMiddlewareOptions['app'],
 ): void {
   try {
     const carrier = (ctx as unknown as Partial<Record<symbol, { readonly observer?: unknown }>>)[TELEMETRY_CARRIER_KEY];
     const obs = carrier?.observer as
       | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
       | undefined;
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
-      | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
-      | undefined;
+    const handle = app?.capabilities?.get<{
+      emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void;
+    }>(OBSERVE_HANDLE_KEY);
     const sink = typeof obs?.emitLog === 'function' ? obs : typeof handle?.emitLog === 'function' ? handle : undefined;
     if (!sink?.emitLog) return;
 
@@ -240,6 +248,12 @@ export interface LoggerContext extends Context {
 }
 
 export interface LoggerMiddlewareOptions extends LoggerOptions {
+  app?: {
+    readonly capabilities?: {
+      // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+      get<T>(key: symbol | string): T | undefined;
+    };
+  };
   skip?: (ctx: Context) => boolean;
   formatMessage?: (ctx: Context, duration: number) => string;
   successLevel?: LogLevel;
@@ -329,6 +343,7 @@ function hasQueryParams(ctx: Context): boolean {
 
 export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
   const {
+    app,
     skip,
     formatMessage,
     successLevel = 'info',
@@ -365,7 +380,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       ctx.set(correlationIdHeader, correlationId);
     }
 
-    const traceCorrelation = readTraceCorrelation(ctx);
+    const traceCorrelation = readTraceCorrelation(ctx, app);
 
     if (logRequestStart && baseLogger.isLevelEnabled('debug')) {
       resolveLogger().debug('Request started', {
@@ -391,7 +406,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
 
       const duration = Date.now() - start;
       const message = formatMessage !== undefined ? formatMessage(ctx, duration) : `${ctx.method} ${ctx.path}`;
-      const activeTrace = readTraceCorrelation(ctx) ?? traceCorrelation;
+      const activeTrace = readTraceCorrelation(ctx, app) ?? traceCorrelation;
       const logData: Record<string, unknown> = {
         method: ctx.method,
         path: ctx.path,
@@ -407,11 +422,11 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       if (err !== undefined) {
         const errorObj = toError(err);
         activeLogger.error(message, errorObj, logData);
-        forwardToTelemetryLogSink(ctx, 'error', message, logData, err);
+        forwardToTelemetryLogSink(ctx, 'error', message, logData, err, app);
         return;
       }
 
-      forwardToTelemetryLogSink(ctx, level, message, logData);
+      forwardToTelemetryLogSink(ctx, level, message, logData, undefined, app);
 
       switch (level) {
         case 'trace':
@@ -455,12 +470,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return Promise.reject(toError(err));
     }
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'requestLogger', category: 'observability' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'requestLogger', category: 'observability' }, { configurable: true });
 }
 
 export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware {
@@ -487,12 +497,7 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
 
     return next();
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'attachLogger', category: 'observability' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'attachLogger', category: 'observability' }, { configurable: true });
 }
 
 export function hasLogger(ctx: Context): ctx is LoggerContext {

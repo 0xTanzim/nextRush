@@ -74,13 +74,11 @@ router.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
 
-if (process.env.ENABLE_ELU_SAMPLE === '1') {
-  router.get('/__elu-sample', (ctx) => ctx.json(performance.eventLoopUtilization()));
-}
 
-app.setErrorHandler((_err, ctx) => {
-  ctx.status = 500;
-  ctx.json(ERROR_BODY);
+app.setErrorHandler((err, ctx) => {
+  const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+  ctx.status = status;
+  ctx.json(status === 413 ? { error: 'Payload Too Large' } : ERROR_BODY);
 });
 
 const sendStaticFile = createSendFile({

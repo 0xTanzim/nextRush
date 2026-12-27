@@ -40,14 +40,15 @@ function withRawReadCounter(
   return { ctx, reads: () => count };
 }
 
-let server: Server;
+let server: Server | undefined;
 let baseUrl: string;
 
 async function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promise<void> {
   if (server?.listening) {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const prev = server;
+    await new Promise<void>((resolve) => prev.close(() => resolve()));
   }
-  server = createServer((req, res) => {
+  const active = createServer((req, res) => {
     const ctx = new NodeContext(req, res);
     Promise.resolve(handler(ctx)).then(
       () => {
@@ -61,9 +62,10 @@ async function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promi
       }
     );
   });
+  server = active;
   return new Promise((resolve) => {
-    server.listen(0, () => {
-      const { port } = server.address() as AddressInfo;
+    active.listen(0, () => {
+      const { port } = active.address() as AddressInfo;
       baseUrl = `http://127.0.0.1:${port}`;
       resolve();
     });
@@ -131,14 +133,14 @@ describe('HP-5: internal paths use private req/res, never ctx.raw', () => {
 
   it('[trim] reading ctx.signal does not read ctx.raw', () => {
     const { ctx, reads } = withRawReadCounter(createMockReq(), createMockRes());
-    void ctx.signal;
+    expect(ctx.signal).toBeDefined();
     expect(reads()).toBe(0);
   });
 
   it('[trim] a full request that never reads ctx.raw touches it zero times', () => {
     const { ctx, reads } = withRawReadCounter(createMockReq(), createMockRes());
     ctx.set('X-A', '1');
-    void ctx.signal;
+    expect(ctx.signal).toBeDefined();
     ctx.json({ ok: true });
     expect(reads()).toBe(0);
   });

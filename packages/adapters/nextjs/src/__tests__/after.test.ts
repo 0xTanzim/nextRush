@@ -13,7 +13,7 @@ describe('handle() — ctx.waitUntil / after() capability probe', () => {
   function buildApp(onWaitUntil: (ctx: { waitUntil: (p: Promise<unknown>) => void }) => void) {
     const router = createRouter();
     router.get('/bg', (ctx) => {
-      onWaitUntil(ctx);
+      onWaitUntil(ctx as unknown as { waitUntil: (p: Promise<unknown>) => void });
       ctx.json({ accepted: true });
     });
     return createApp({ router });

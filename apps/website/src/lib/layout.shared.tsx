@@ -1,13 +1,13 @@
-import { appConfig } from '@/config/appConfig';
 import { SiteHeader } from '@/components/site-header';
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 
-export function baseOptions(): BaseLayoutProps {
+export function baseOptions(): BaseLayoutProps & { slots: { header: typeof SiteHeader } } {
   return {
     nav: {
-
       title: 'NextRush',
-      component: <SiteHeader version={appConfig.version} />,
+    },
+    slots: {
+      header: SiteHeader,
     },
   };
 }

@@ -9,6 +9,7 @@ import { resolveVersions } from './npm-version.js';
 import { runPrompts } from './prompts.js';
 import { resolveScaffoldPlan } from './plan.js';
 import { createSuccessResult, renderInputError, renderSuccess, requestedJsonOutput } from './result.js';
+import type { ScaffoldPostOutcome, ScaffoldStepOutcome } from './result.js';
 import { getAllPossiblePackageNames } from './templates/index.js';
 import type { PackageManagerSource } from './utils.js';
 import {
@@ -39,27 +40,39 @@ function assertSupportedNodeVersion(): void {
   }
 }
 
+interface CapturedResult {
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
 function runCaptured(
   argv: readonly [string, ...string[]],
   cwd: string,
   retryCommandLabel: string,
-  failureContext: string
-): boolean {
+  failureContext: string,
+  quiet = false
+): CapturedResult {
   try {
     const [command, ...commandArgs] = argv;
     execFileSync(command, commandArgs, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
-    return true;
+    return { ok: true };
   } catch (error) {
     const stderr =
       error && typeof error === 'object' && 'stderr' in error
         ? String((error as { stderr: Buffer | string }).stderr)
         : '';
-    console.error(`\n${failureContext} failed.`);
-    if (stderr.trim()) {
-      console.error(stderr.trim());
+    const detail = stderr.trim();
+    if (!quiet) {
+      console.error(`\n${failureContext} failed.`);
+      if (detail) {
+        console.error(detail);
+      }
+      console.error(`\nRetry manually with:\n  ${retryCommandLabel}\n`);
     }
-    console.error(`\nRetry manually with:\n  ${retryCommandLabel}\n`);
-    return false;
+    return {
+      ok: false,
+      error: detail ? `${failureContext} failed: ${detail}` : `${failureContext} failed.`,
+    };
   }
 }
 
@@ -118,12 +131,7 @@ async function main(): Promise<void> {
   writeFiles(plan.targetDir, plan.files);
   s?.stop('Project scaffolded.');
 
-  if (args.json) {
-    renderSuccess(executionResult, true);
-    return;
-  }
-
-  finishScaffold({
+  const postScaffold = finishScaffold({
     targetDir: plan.targetDir,
     directory: options.directory,
     packageManager: options.packageManager,
@@ -133,7 +141,12 @@ async function main(): Promise<void> {
     git: options.git,
     install: options.install,
     verificationUrl: plan.verificationUrl,
+    json: args.json,
   });
+
+  if (args.json) {
+    renderSuccess({ ...executionResult, postScaffold }, true);
+  }
 }
 
 async function confirmNonEmptyTargetOrExit(input: {
@@ -181,67 +194,108 @@ function finishScaffold(input: {
   git: boolean;
   install: boolean;
   verificationUrl: string;
-}): void {
-  const { targetDir, directory, packageManager, runtime, pmSource, skipRuntimeCheck, git, install, verificationUrl } =
-    input;
-  const s = p.spinner();
+  json: boolean;
+}): ScaffoldPostOutcome {
+  const {
+    targetDir,
+    directory,
+    packageManager,
+    runtime,
+    pmSource,
+    skipRuntimeCheck,
+    git,
+    install,
+    verificationUrl,
+    json,
+  } = input;
+  const s = json ? undefined : p.spinner();
 
-  console.log(`\nUsing ${packageManager} package manager (${pmSource}).\n`);
+  if (!json) {
+    console.log(`\nUsing ${packageManager} package manager (${pmSource}).\n`);
+  }
 
+  let gitOutcome: ScaffoldStepOutcome = { requested: git, ok: !git };
   if (git) {
-    s.start('Initializing git repository...');
-    const initOk = runCaptured(['git', 'init'], targetDir, 'git init', 'Git initialization');
-    const addOk =
-      initOk && runCaptured(['git', 'add', '-A'], targetDir, 'git add -A', 'Git staging');
-    const commitOk =
-      addOk &&
-      runCaptured(
-        ['git', 'commit', '-m', 'chore: initial commit from create-nextrush'],
-        targetDir,
-        'git commit -m "chore: initial commit from create-nextrush"',
-        'Git initial commit'
-      );
+    s?.start('Initializing git repository...');
+    const initRes = runCaptured(['git', 'init'], targetDir, 'git init', 'Git initialization', json);
+    const addRes = initRes.ok
+      ? runCaptured(['git', 'add', '-A'], targetDir, 'git add -A', 'Git staging', json)
+      : initRes;
+    const commitRes = addRes.ok
+      ? runCaptured(
+          ['git', 'commit', '-m', 'chore: initial commit from create-nextrush'],
+          targetDir,
+          'git commit -m "chore: initial commit from create-nextrush"',
+          'Git initial commit',
+          json
+        )
+      : addRes;
 
-    s.stop(
-      commitOk ? 'Git repository initialized.' : 'Git initialization incomplete — see the error above.'
+    gitOutcome = commitRes.ok
+      ? { requested: true, ok: true }
+      : { requested: true, ok: false, ...(commitRes.error ? { error: commitRes.error } : {}) };
+
+    s?.stop(
+      commitRes.ok ? 'Git repository initialized.' : 'Git initialization incomplete — see the error above.'
     );
   }
 
   let installSkipped = false;
+  let installOutcome: ScaffoldStepOutcome = { requested: install, ok: !install };
   if (install) {
     if (!skipRuntimeCheck) {
       const preflight = preflightRuntimeBinary(runtime);
       if (!preflight.ok && preflight.guidance) {
-        console.warn(`\n${preflight.guidance}\n`);
-        p.cancel('Dependency installation aborted — install the runtime or skip the check.');
-        return;
+        installOutcome = { requested: true, ok: false, skipped: true, error: preflight.guidance };
+        if (!json) {
+          console.warn(`\n${preflight.guidance}\n`);
+          p.cancel('Dependency installation aborted — install the runtime or skip the check.');
+        }
+        return { git: gitOutcome, install: installOutcome };
       }
     }
 
     const validation = validatePackageManager(packageManager);
     if (!validation.ok && validation.guidance) {
-      console.error(`\n${validation.guidance}\n`);
-      p.cancel('Dependency installation aborted — see guidance above.');
-      return;
+      installOutcome = { requested: true, ok: false, skipped: true, error: validation.guidance };
+      if (!json) {
+        console.error(`\n${validation.guidance}\n`);
+        p.cancel('Dependency installation aborted — see guidance above.');
+      }
+      return { git: gitOutcome, install: installOutcome };
     }
-    if (validation.ok && validation.guidance) {
+    if (!json && validation.ok && validation.guidance) {
       console.warn(`\n${validation.guidance}\n`);
     }
 
     if (!validation.skipInstall) {
       const argv = getInstallArgv(packageManager);
-      s.start(`Installing dependencies via ${packageManager}...`);
-      const installOk = runCaptured(
+      s?.start(`Installing dependencies via ${packageManager}...`);
+      const installRes = runCaptured(
         argv,
         targetDir,
         getInstallCommandLabel(packageManager),
-        'Dependency installation'
+        'Dependency installation',
+        json
       );
-      s.stop(installOk ? 'Dependencies installed.' : 'Dependency installation failed — see the error above.');
+      installOutcome = installRes.ok
+        ? { requested: true, ok: true }
+        : { requested: true, ok: false, ...(installRes.error ? { error: installRes.error } : {}) };
+      s?.stop(installRes.ok ? 'Dependencies installed.' : 'Dependency installation failed — see the error above.');
     } else {
       installSkipped = true;
-      s.stop('Dependency installation skipped.');
+      installOutcome = {
+        requested: true,
+        ok: true,
+        skipped: true,
+        ...(validation.guidance ? { error: validation.guidance } : {}),
+      };
+      s?.stop('Dependency installation skipped.');
     }
+  }
+
+  if (json) {
+    return { git: gitOutcome, install: installOutcome };
   }
 
   const runCmd = getRunCommand(packageManager);
@@ -262,6 +316,7 @@ function finishScaffold(input: {
 
   p.note(nextSteps.join('\n'), 'Next steps');
   p.outro('Happy coding with NextRush!');
+  return { git: gitOutcome, install: installOutcome };
 }
 
 main().catch((error: unknown) => {

@@ -42,7 +42,7 @@ describe('multi-router status isolation after route miss', () => {
     const mw2 = second.routes();
 
     const ctx = createTestContext('GET', '/api/items');
-    await mw1(ctx, () => mw2(ctx, noopNext));
+    await mw1(ctx, () => Promise.resolve(mw2(ctx, noopNext)));
 
     expect(ctx.status).toBe(200);
     expect((ctx as unknown as { responseBody: unknown }).responseBody).toEqual({ items: [1, 2] });
@@ -64,11 +64,13 @@ describe('multi-router status isolation after route miss', () => {
     const allow2 = second.allowedMethods();
 
     const missCtx = createTestContext('GET', '/nonexistent');
-    await mw1(missCtx, () => mw2(missCtx, noopNext));
+    await mw1(missCtx, () => Promise.resolve(mw2(missCtx, noopNext)));
     expect(missCtx.status).toBe(404);
 
     const wrongMethodCtx = createTestContext('GET', '/api/items');
-    await mw1(wrongMethodCtx, () => mw2(wrongMethodCtx, () => allow2(wrongMethodCtx, noopNext)));
+    await mw1(wrongMethodCtx, () =>
+      Promise.resolve(mw2(wrongMethodCtx, () => Promise.resolve(allow2(wrongMethodCtx, noopNext))))
+    );
     expect(wrongMethodCtx.status).toBe(405);
   });
 

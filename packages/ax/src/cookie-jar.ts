@@ -16,13 +16,27 @@ function defaultCookiePath(requestPath: string): string {
   return requestPath.slice(0, lastSlash);
 }
 
+function isExpiresPrefixAt(s: string, i: number): boolean {
+  return (
+    i + 8 <= s.length &&
+    (s.charCodeAt(i) | 0x20) === 0x65 &&
+    (s.charCodeAt(i + 1) | 0x20) === 0x78 &&
+    (s.charCodeAt(i + 2) | 0x20) === 0x70 &&
+    (s.charCodeAt(i + 3) | 0x20) === 0x69 &&
+    (s.charCodeAt(i + 4) | 0x20) === 0x72 &&
+    (s.charCodeAt(i + 5) | 0x20) === 0x65 &&
+    (s.charCodeAt(i + 6) | 0x20) === 0x73 &&
+    s.charCodeAt(i + 7) === 0x3d
+  );
+}
+
 function splitCombinedSetCookie(headerValue: string): string[] {
   const parts: string[] = [];
   let start = 0;
   let inExpires = false;
   for (let i = 0; i < headerValue.length; i++) {
     const ch = headerValue[i];
-    if (!inExpires && headerValue.slice(i, i + 8).toLowerCase() === 'expires=') {
+    if (!inExpires && (ch === 'e' || ch === 'E') && isExpiresPrefixAt(headerValue, i)) {
       inExpires = true;
       i += 7;
       continue;

@@ -11,7 +11,8 @@ import {
 import {
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_MODULE_HANDLE_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import { getActiveObserveHandle } from './observe-als';
 import {
   getDefaultObserveHandle,
   NOOP_SPAN,
@@ -64,7 +65,11 @@ export const ObserveModule = {
 };
 
 function getActiveOrDefaultHandle(): ObserveHandle | undefined {
-  return (getAmbientObserveHandle() as ObserveHandle | undefined) ?? getDefaultObserveHandle();
+  return (
+    (getAmbientObserveHandle() as ObserveHandle | undefined) ??
+    getActiveObserveHandle() ??
+    getDefaultObserveHandle()
+  );
 }
 
 export function trace<T>(

@@ -24,7 +24,7 @@ function createMockRes(): ServerResponse {
   return res;
 }
 
-let server: Server;
+let server: Server | undefined;
 let baseUrl: string;
 
 function serve(handler: (ctx: NodeContext) => void): Promise<void> {
@@ -41,17 +41,13 @@ function serve(handler: (ctx: NodeContext) => void): Promise<void> {
     ctx.flushResponse();
   });
   return new Promise((resolve) => {
-    server.listen(0, () => {
-      const { port } = server.address() as AddressInfo;
+    const active = server!;
+    active.listen(0, () => {
+      const { port } = active.address() as AddressInfo;
       baseUrl = `http://127.0.0.1:${port}`;
       resolve();
     });
   });
-}
-
-function writtenHeaders(res: ServerResponse): Record<string, unknown> {
-  const calls = vi.mocked(res.writeHead).mock.calls;
-  return (calls[0]?.[1] ?? {}) as Record<string, unknown>;
 }
 
 function headerValue(headers: Record<string, unknown>, name: string): unknown {

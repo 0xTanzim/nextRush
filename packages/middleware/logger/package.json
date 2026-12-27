@@ -8,6 +8,7 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
@@ -25,7 +26,7 @@
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "keywords": [
     "nextrush",
@@ -48,8 +49,8 @@
   "dependencies": {
     "@nextrush/errors": "workspace:^",
     "@nextrush/log": "^1.0.0",
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "@nextrush/core": "workspace:*",

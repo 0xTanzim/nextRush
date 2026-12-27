@@ -11,11 +11,9 @@ export const RUNTIME_CAPABILITY_DEFAULTS = Object.freeze({
 const nodeRuntime = Object.freeze({
   id: 'node',
   capabilities: Object.freeze({ traceGc: true, inspect: true, cpuProfile: true }),
-  launch(serverPath, { traceGc = false, inspectPort = null, cpuProfDir = null } = {}) {
+  launch(serverPath, { traceGc = false } = {}) {
     const args = [...NODE_SERVER_FLAGS];
     if (traceGc) args.push('--trace-gc');
-    if (inspectPort) args.push(`--inspect=${inspectPort}`);
-    if (cpuProfDir) args.push('--cpu-prof', `--cpu-prof-dir=${cpuProfDir}`);
     args.push(serverPath);
     return { command: 'node', args };
   },
@@ -35,12 +33,6 @@ const denoRuntime = Object.freeze({
   launch: (serverPath) => ({ command: 'deno', args: ['run', '--allow-all', '--quiet', serverPath] }),
 });
 
-const binaryRuntime = Object.freeze({
-  id: 'binary',
-  capabilities: RUNTIME_CAPABILITY_DEFAULTS,
-  launch: (serverPath) => ({ command: serverPath, args: [] }),
-});
-
 export const RUNTIME_REGISTRY = {};
 
 export function registerRuntime(runtime, { replace = false } = {}) {
@@ -57,7 +49,7 @@ export function unregisterRuntime(id) {
   delete RUNTIME_REGISTRY[id];
 }
 
-for (const runtime of [nodeRuntime, bunRuntime, denoRuntime, binaryRuntime]) registerRuntime(runtime);
+for (const runtime of [nodeRuntime, bunRuntime, denoRuntime]) registerRuntime(runtime);
 
 export function runtimeIds() {
   return Object.keys(RUNTIME_REGISTRY);

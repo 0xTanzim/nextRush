@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
-import type { Context } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { Context, TelemetryObserver } from '@nextrush/types';
 
 import { Controller, Get, UseGuard, UseInterceptor, UseMiddleware, registerControllers, type AppLike } from '../index.js';
 
-function createDispatchApp(telemetryObserver?: unknown): AppLike & {
+function createDispatchApp(telemetryObserver?: TelemetryObserver): AppLike & {
   router: ReturnType<typeof createRouter>;
   dispatch(method: string, path: string): Promise<{ status: number; body: unknown }>;
 } {
@@ -60,12 +60,12 @@ function createDispatchApp(telemetryObserver?: unknown): AppLike & {
         get() { return undefined; },
         json(payload: unknown, code?: number) {
           if (code !== undefined) ctx.status = code;
-          ctx.responded = true;
+          (ctx as { responded: boolean }).responded = true;
           body = payload;
         },
         send(payload: unknown, code?: number) {
           if (code !== undefined) ctx.status = code;
-          ctx.responded = true;
+          (ctx as { responded: boolean }).responded = true;
           body = payload;
         },
         ...(telemetryObserver !== undefined

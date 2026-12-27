@@ -35,7 +35,7 @@ describe('BP-F: bodySource is lazy — no NodeBodySource on a body-unread reques
   it('does not materialize bodySource as an own property until it is read', () => {
     const ctx = newCtx('POST');
     ctx.status = 201;
-    void ctx.params;
+    expect(ctx.params).toEqual({});
     expect(Object.prototype.hasOwnProperty.call(ctx, 'bodySource')).toBe(false);
   });
 });

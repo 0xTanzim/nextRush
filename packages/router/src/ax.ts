@@ -1,20 +1,27 @@
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  HTTP_METHODS,
+  collectCollapsedDuplicatePaths,
+  normalizeAxExplainPath,
+} from '@nextrush/http-codec/text';
+import {
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   StageKind,
-  type AXFragment,
-  type CompiledRouteIR,
-  type DoctorCheck,
-  type DoctorReport,
-  type HttpMethod,
-  type Middleware,
-  type MiddlewareIdentity,
-  type RouteExplainReport,
-  type RouteMetadata,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  AXFragment,
+  CompiledRouteIR,
+  DoctorCheck,
+  DoctorReport,
+  HttpMethod,
+  Middleware,
+  MiddlewareIdentity,
+  RouteExplainReport,
+  RouteMetadata,
+  SourceOrigin,
 } from '@nextrush/types';
+import { matchesPatternCaseInsensitive } from './explain-pattern';
 import type { Router, RouterLedgerSnapshot } from './router';
 
 export interface InspectedRoute {
@@ -179,60 +186,16 @@ function findDoublePrefixTarget(
       }
     }
   }
-  const segments = path.split('/').filter(Boolean);
-  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
-    for (let i = 0; i <= segments.length - 2 * w; i++) {
-      let matches = true;
-      for (let k = 0; k < w; k++) {
-        if (segments[i + k] !== segments[i + w + k]) {
-          matches = false;
-          break;
-        }
-      }
-      if (matches) {
-        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
-        const match = router.match(upperMethod, collapsed);
-        if (match) {
-          return match.routePattern ?? collapsed;
-        }
-        if (routes.some((r) => r.pattern === collapsed)) {
-          return collapsed;
-        }
-      }
+  for (const collapsed of collectCollapsedDuplicatePaths(path)) {
+    const match = router.match(upperMethod, collapsed);
+    if (match) {
+      return match.routePattern ?? collapsed;
+    }
+    if (routes.some((r) => r.pattern === collapsed)) {
+      return collapsed;
     }
   }
   return undefined;
-}
-
-function normalizeAxExplainPath(rawPath: string): string {
-  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
-    try {
-      const parsed = new URL(rawPath).pathname;
-      return parsed.length > 0 ? parsed : '/';
-    } catch {
-      const fallback = rawPath.split(/[?#]/, 1)[0];
-      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
-    }
-  }
-  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
-  return bare.length > 0 ? bare : '/';
-}
-
-function matchesPatternCaseInsensitive(pattern: string, path: string): boolean {
-  const pSegs = pattern.split('/').filter(Boolean);
-  const uSegs = path.split('/').filter(Boolean);
-  let hasCaseDiff = false;
-  for (let i = 0; i < pSegs.length; i++) {
-    const p = pSegs[i];
-    if (p === undefined) return false;
-    const u = uSegs[i];
-    if (u === undefined) return false;
-    if (p === '*' || p.startsWith('*')) return hasCaseDiff;
-    if (p.startsWith(':')) continue;
-    if (p.toLowerCase() !== u.toLowerCase()) return false;
-    if (p !== u) hasCaseDiff = true;
-  }
-  return pSegs.length === uSegs.length && hasCaseDiff;
 }
 
 export function explainRoute(

@@ -90,6 +90,14 @@ function headline(scoreboard) {
         'in the same run to get a ratio; those rows show `—` and are unranked.'
     );
   }
+  if (scoreboard.evidenceStrength === 'descriptive') {
+    const runs = scoreboard.configuration?.runs ?? 0;
+    const threshold = scoreboard.statisticalThreshold ?? 8;
+    lines.push(
+      `- **Statistical strength (\`descriptive\`):** ${runs} run(s) per framework is below the ${threshold}-pair ` +
+        'Wilcoxon threshold; treat small differences as descriptive/exploratory and do not claim a winner where 95% intervals overlap.'
+    );
+  }
   const unscored = likeForLike.unscoredScenarioIds ?? [];
   if (unscored.length > 0) {
     lines.push(

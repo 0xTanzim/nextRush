@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-import { validateStoredReport } from '../../report/report-validation.js';
+import { STORED_REPORT_SCHEMA, validateStoredReport } from '../../report/report-validation.js';
 import { EXIT } from '../../core/exit-codes.js';
 import { ROOT_DIR } from '../../core/paths.js';
 
@@ -27,20 +27,20 @@ test('generate-report --help prints usage and exits 0', () => {
   assert.match(result.stdout, /Usage: node scripts\/generate-report.js/);
 });
 
-test('a stored report without results, runId or configuration is rejected with each missing field named', () => {
-  assert.deepEqual(validateStoredReport({ runId: 'r', configuration: {}, results: {} }), []);
+test('a stored report without schemaVersion, results, runId or configuration is rejected with each missing field named', () => {
+  assert.deepEqual(validateStoredReport({ schemaVersion: STORED_REPORT_SCHEMA, runId: 'r', configuration: {}, results: {} }), []);
   const problems = validateStoredReport({});
-  assert.deepEqual(problems.map((p) => p.field), ['runId', 'configuration', 'results']);
+  assert.deepEqual(problems.map((p) => p.field), ['schemaVersion', 'runId', 'configuration', 'results']);
   assert.ok(problems.every((p) => p.fix));
 });
 
 test('a stored report whose results hold no frameworks, or a framework without scenarios, is rejected', () => {
   assert.deepEqual(
-    validateStoredReport({ runId: 'r', configuration: {}, results: { a: { framework: 'A' } } }).map((p) => p.field),
+    validateStoredReport({ schemaVersion: STORED_REPORT_SCHEMA, runId: 'r', configuration: {}, results: { a: { framework: 'A' } } }).map((p) => p.field),
     ['results.a.scenarios']
   );
   assert.deepEqual(
-    validateStoredReport({ runId: 'r', configuration: {}, results: { a: { error: 'boom' } } }),
+    validateStoredReport({ schemaVersion: STORED_REPORT_SCHEMA, runId: 'r', configuration: {}, results: { a: { error: 'boom' } } }),
     [],
     'a framework that recorded an error is a valid report entry'
   );

@@ -11,28 +11,48 @@ const DECODER_LABELS: Readonly<Record<string, string>> = {
   ascii: 'ascii',
 };
 
+const MAX_DECODER_CACHE = 16;
+
+const UTF8_DECODER = new TextDecoder('utf-8');
+
 const decoderCache = new Map<string, TextDecoder>();
 
-function decoderFor(charset: string): TextDecoder {
-  const label = DECODER_LABELS[charset.toLowerCase()] ?? 'utf-8';
-  let decoder = decoderCache.get(label);
-  if (decoder === undefined) {
-    decoder = new TextDecoder(label);
-    decoderCache.set(label, decoder);
+export function getDecoder(label: string): TextDecoder {
+  if (label === 'utf-8') return UTF8_DECODER;
+
+  const cached = decoderCache.get(label);
+  if (cached !== undefined) {
+    decoderCache.delete(label);
+    decoderCache.set(label, cached);
+    return cached;
   }
+
+  const decoder = new TextDecoder(label);
+  if (decoderCache.size >= MAX_DECODER_CACHE) {
+    const oldest = decoderCache.keys().next();
+    if (oldest.done !== true) decoderCache.delete(oldest.value);
+  }
+  decoderCache.set(label, decoder);
   return decoder;
 }
+
+function decoderFor(charset: string): TextDecoder {
+  return getDecoder(DECODER_LABELS[charset.toLowerCase()] ?? 'utf-8');
+}
+
+const UTF8_BOM = '\uFEFF';
 
 export function bufferToString(bytes: Uint8Array, charset = 'utf-8'): string {
   if (bytes.length === 0) {
     return '';
   }
   if (
-    (charset === 'utf-8' || charset === 'utf8') &&
+    (charset === 'utf-8' || charset === 'utf8' || charset.toLowerCase() === 'utf-8') &&
     typeof Buffer !== 'undefined' &&
     Buffer.isBuffer(bytes)
   ) {
-    return bytes.toString('utf8');
+    const decoded = bytes.toString('utf8');
+    return decoded.startsWith(UTF8_BOM) ? decoded.slice(1) : decoded;
   }
   return decoderFor(charset).decode(bytes);
 }
@@ -57,7 +77,7 @@ export function concatBuffers(chunks: Uint8Array[], totalLength: number): Uint8A
 
 export function toRawBody(bytes: Uint8Array): Uint8Array {
   if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Buffer.from(bytes);
   }
-  return bytes;
+  return bytes.slice();
 }

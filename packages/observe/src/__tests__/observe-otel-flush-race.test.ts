@@ -16,7 +16,7 @@ describe('observe() + @nextrush/otel cold-start flush race', () => {
           const raw = Buffer.concat(chunks);
           const body = req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw;
           const payload = JSON.parse(body.toString('utf8')) as {
-            resourceSpans: Array<{ scopeSpans: Array<{ spans: unknown[] }> }>;
+            resourceSpans: { scopeSpans: { spans: unknown[] }[] }[];
           };
           deliveredSpans += payload.resourceSpans[0]!.scopeSpans[0]!.spans.length;
         }
@@ -38,7 +38,7 @@ describe('observe() + @nextrush/otel cold-start flush race', () => {
         exportTo: `http://127.0.0.1:${String(port)}`,
       });
       const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
-      app.get('/cold', () => ({ ok: true }));
+      app.get('/cold', (() => ({ ok: true })) as never);
       await app.ready();
 
       const res = await app.fetch(new Request('http://localhost/cold'));

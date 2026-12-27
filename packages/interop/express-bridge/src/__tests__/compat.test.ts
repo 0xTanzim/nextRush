@@ -27,7 +27,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn(),
     get: vi.fn(),
@@ -39,8 +41,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 describe('compat() registration-time checks', () => {
@@ -51,7 +54,7 @@ describe('compat() registration-time checks', () => {
 
   it('throws for a 4-arity function', () => {
     const fn = (_err: unknown, _req: unknown, _res: unknown, _next: unknown): void => {};
-    expect(() => compat(fn)).toThrow(ExpressBridgeArityError);
+    expect(() => compat(fn as never)).toThrow(ExpressBridgeArityError);
   });
 
   it('throws for an array', () => {
@@ -95,7 +98,7 @@ describe('compat() request execution', () => {
 
   it('terminal response skips downstream', async () => {
     const downstream = vi.fn(async () => {});
-    const fn = (_req: unknown, res: { json: (b: unknown) => void }, _next: unknown): void => {
+    const fn = (_req: unknown, res: unknown, _next: unknown): void => {
       (res as { json: (b: unknown) => void }).json({ ok: true });
     };
     const mw = compat(fn);

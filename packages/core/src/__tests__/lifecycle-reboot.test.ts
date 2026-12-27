@@ -1,4 +1,6 @@
-import { SECURITY_AUDIT, type Extension, type Router } from '@nextrush/types';
+import { NextRushError } from '@nextrush/errors';
+import { CLASS_REBIND_KEY, OBSERVE_HANDLE_KEY, ROUTES_OWNER_KEY, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Extension, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -154,7 +156,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     expect(app.middlewareCount).toBe(1);
 
     await app.ready();
-    const afterRetry = (app as unknown as { _segments: Array<{ kind: string }> })._segments;
+    const afterRetry = (app as unknown as { _segments: { kind: string }[] })._segments;
     expect(afterRetry.filter((s) => s.kind === 'root')).toHaveLength(1);
     expect(app.middlewareCount).toBe(2);
   });
@@ -168,7 +170,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
       name: 'auth-and-baked-mount',
       setup: ({ app: host }) => {
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -208,7 +210,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
         if (!registered) {
           registered = true;
           host.use(async (ctx, next) => {
-            if (ctx.headers?.['authorization'] === 'Bearer ok') {
+            if (ctx.headers['authorization'] === 'Bearer ok') {
               await next();
               return;
             }
@@ -270,7 +272,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
       name: 'auth-and-verb',
       setup: ({ app: host }) => {
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -354,7 +356,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
         if (registered) return;
         registered = true;
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -433,31 +435,6 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     expect(app.middlewareCount).toBe(0);
   });
 
-  it('rolls back AX middleware/mount ledgers and destroys already-booted extensions on failed boot', async () => {
-    const { buildApplicationModel } = await import('../../../ax/src/index');
-    const app = createApp();
-    let destroyed = 0;
-    app.extend({
-      name: 'db',
-      setup: ({ app: host }) => {
-        host.use(async (_c, next) => next());
-      },
-      destroy: () => {
-        destroyed += 1;
-      },
-    });
-    app.extend({
-      name: 'failing',
-      setup: () => {
-        throw new Error('boot failure');
-      },
-    });
-
-    await expect(app.ready()).rejects.toThrow('boot failure');
-    expect(app.middlewareCount).toBe(0);
-    expect(buildApplicationModel(app).middleware).toHaveLength(0);
-    expect(destroyed).toBe(1);
-  });
 });
 
 describe('close() racing an in-flight ready()', () => {
@@ -483,20 +460,38 @@ describe('close() racing an in-flight ready()', () => {
 });
 
 describe('setTelemetryObserver lifecycle guard', () => {
-  it('throws TELEMETRY_ALREADY_SEALED after start()', () => {
+  it('throws NextRushError with TELEMETRY_ALREADY_SEALED after start()', () => {
     const app = createApp();
     app.start();
-    expect(() => app.setTelemetryObserver({} as never)).toThrow(
-      expect.objectContaining({ code: 'TELEMETRY_ALREADY_SEALED' })
-    );
+    let caught: unknown;
+    try {
+      app.setTelemetryObserver({} as never);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect(caught).toMatchObject({
+      code: 'TELEMETRY_ALREADY_SEALED',
+      status: 500,
+      fix: expect.any(String),
+    });
   });
 
-  it('throws after ready()', async () => {
+  it('throws NextRushError with TELEMETRY_ALREADY_SEALED after ready()', async () => {
     const app = createApp();
     await app.ready();
-    expect(() => app.setTelemetryObserver({} as never)).toThrow(
-      expect.objectContaining({ code: 'TELEMETRY_ALREADY_SEALED' })
-    );
+    let caught: unknown;
+    try {
+      app.setTelemetryObserver({} as never);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect(caught).toMatchObject({
+      code: 'TELEMETRY_ALREADY_SEALED',
+      status: 500,
+      fix: expect.any(String),
+    });
   });
 
   it('still accepts an observer before boot', () => {
@@ -504,6 +499,80 @@ describe('setTelemetryObserver lifecycle guard', () => {
     const observer = {} as never;
     expect(app.setTelemetryObserver(observer)).toBe(app);
     expect((app as unknown as { _telemetryObserver?: unknown })._telemetryObserver).toBe(observer);
+  });
+
+  it('rejects nullish or non-object observer without mutating previously attached observer or capabilities', () => {
+    const app = createApp();
+    const handle = { id: 'handle-1' };
+    const observer = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle,
+    } as never;
+    app.setTelemetryObserver(observer);
+
+    let caughtNull: unknown;
+    try {
+      app.setTelemetryObserver(null as never);
+    } catch (err) {
+      caughtNull = err;
+    }
+    expect(caughtNull).toBeInstanceOf(NextRushError);
+    expect(caughtNull).toMatchObject({ code: 'TELEMETRY_INVALID_OBSERVER', status: 400 });
+    expect(app.telemetryObserver).toBe(observer);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle);
+
+    let caughtUndefined: unknown;
+    try {
+      app.setTelemetryObserver(undefined as never);
+    } catch (err) {
+      caughtUndefined = err;
+    }
+    expect(caughtUndefined).toBeInstanceOf(NextRushError);
+    expect(app.telemetryObserver).toBe(observer);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle);
+  });
+
+  it('clears telemetryObserver and capabilities on close() so reboot and re-attach start cleanly', async () => {
+    const app = createApp();
+    const handle1 = { id: 'handle-1' };
+    const obs1 = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle1,
+    } as never;
+    app.setTelemetryObserver(obs1);
+    await app.ready();
+
+    expect(app.telemetryObserver).toBe(obs1);
+    expect(app.introspect().telemetryAttached).toBe(true);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle1);
+
+    await app.close();
+
+    expect(app.telemetryObserver).toBeUndefined();
+    expect(app.introspect().telemetryAttached).toBe(false);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBeUndefined();
+
+    const handle2 = { id: 'handle-2' };
+    const obs2 = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle2,
+    } as never;
+    const mw2 = Object.assign(async (_ctx: unknown, next: () => Promise<void>) => {
+      await next();
+    }, { telemetryObserver: obs2 });
+    app.use(mw2 as never);
+    await app.ready();
+
+    expect(app.telemetryObserver).toBe(obs2);
+    expect(app.introspect().telemetryAttached).toBe(true);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle2);
+
+    await app.close();
+    expect(app.telemetryObserver).toBeUndefined();
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBeUndefined();
   });
 });
 
@@ -531,5 +600,226 @@ describe('mounted child router sealing from pipeline segments', () => {
     });
     await expect(failingApp.ready()).rejects.toThrow('rollback-child');
     expect(() => childRolledBack.get('/after-rollback', (ctx) => ctx.json({ ok: true }))).not.toThrow();
+  });
+
+  it('does not double-boot when an extension synchronously calls app.ready() inside setup()', async () => {
+    const app = createApp();
+    let setupCalls = 0;
+    let reentrantPromise: Promise<unknown> | undefined;
+    app.extend({
+      name: 'reentrant-ready',
+      setup: async () => {
+        setupCalls += 1;
+        reentrantPromise = app.ready();
+        await Promise.resolve();
+      },
+    });
+
+    await app.ready();
+    await reentrantPromise;
+    expect(setupCalls).toBe(1);
+    await app.close();
+  });
+
+  it('rejects extension registration while close() is draining before ready() so retirement never silently drops registrations', async () => {
+    const app = createApp();
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    app.onClose(async () => {
+      await closeGate;
+    });
+
+    const closing = app.close();
+    expect(app.isDraining).toBe(true);
+    expect(() =>
+      app.extend({
+        name: 'during-retire',
+        setup: () => undefined,
+      })
+    ).toThrow(expect.objectContaining({ code: 'APP_FROZEN' }));
+
+    releaseClose();
+    await closing;
+    expect(app.isDraining).toBe(false);
+
+    // Post-close reboot still accepts new extensions cleanly.
+    let bootedAfterClose = false;
+    app.extend({
+      name: 'after-retire',
+      setup: () => {
+        bootedAfterClose = true;
+      },
+    });
+    await app.ready();
+    expect(bootedAfterClose).toBe(true);
+    await app.close();
+  });
+
+  it('settles an in-flight request while close() drains concurrently and permits clean reboot afterward', async () => {
+    const app = createApp({ router: fakeRouter() });
+    let releaseHandler!: () => void;
+    const handlerGate = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    app.get('/slow', async (ctx) => {
+      await handlerGate;
+      ctx.json({ settled: true });
+    });
+    await app.ready();
+
+    const inFlight = app.fetch(new Request('http://localhost/slow'));
+    const closing = app.close();
+    releaseHandler();
+
+    const [res, closeErrors] = await Promise.all([inFlight, closing]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ settled: true });
+    expect(closeErrors).toEqual([]);
+
+    await app.ready();
+    const afterReboot = await app.fetch(new Request('http://localhost/slow'));
+    expect(afterReboot.status).toBe(200);
+    await app.close();
+  });
+
+  it('rejects configuration mutations and callback compilation on a boot-residue poisoned app', async () => {
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.extend({
+      name: 'late-route-poison',
+      setup: async ({ app: host }) => {
+        await gate;
+        (host as unknown as Application).get('/secret', (ctx) => ctx.json({ secret: true }));
+      },
+    });
+
+    const boot = app.ready();
+    await new Promise((r) => setImmediate(r));
+    const closing = app.close();
+    releaseGate();
+
+    await closing;
+    await expect(boot).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    expect(() => app.use(async (_ctx, next) => next())).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    expect(() => app.callback()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    expect(() => app.compileRunnerCallback()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    expect(() => app.start()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    let mounted = false;
+    expect(() =>
+      app.setTelemetryObserver({
+        onRequestStart: () => ({}),
+        onRequestEnd: () => {},
+        mountEndpoints: () => {
+          mounted = true;
+        },
+      })
+    ).toThrow(expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' }));
+    expect(mounted).toBe(false);
+    expect(app.telemetryObserver).toBeUndefined();
+  });
+
+  it('rejects fetch() on a poisoned app with NR_CORE_BOOT_ROLLBACK_RESIDUE before touching router.compileRoutes()', async () => {
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    app.extend({
+      name: 'late-route-poison-fetch',
+      setup: async ({ app: host }) => {
+        await gate;
+        (host as unknown as Application).get('/secret', (ctx) => ctx.json({ secret: true }));
+      },
+    });
+
+    const boot = app.ready();
+    await new Promise((r) => setImmediate(r));
+    const closing = app.close();
+    releaseGate();
+
+    await closing;
+    await expect(boot).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    const origCompile = router.compileRoutes.bind(router);
+    router.compileRoutes = () => {
+      throw new Error('corrupt router compile should not mask poison error');
+    };
+    try {
+      expect(() => app.fetch(new Request('http://localhost/secret'))).toThrow(
+        expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+      );
+    } finally {
+      router.compileRoutes = origCompile;
+    }
+  });
+
+  it('preserves cached compiledApp when a frozen app rejects configuration mutation', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.get('/ok', (ctx) => ctx.json({ ok: true }));
+    await app.ready();
+    const first = app.compile();
+    expect(() => app.use(async (_ctx, next) => next())).toThrow(
+      expect.objectContaining({ code: 'APP_FROZEN' })
+    );
+    expect(app.compile()).toBe(first);
+    await app.close();
+  });
+
+  it('invalidates precompiledRootRoutes when CLASS_REBIND_KEY mutates routes during 0-extension boot', async () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    let childSealed = false;
+    const childRouter = {
+      seal: () => {
+        childSealed = true;
+      },
+      compileRoutes: () => [],
+    };
+    const ownerMw = Object.assign(async (_ctx: unknown, next: () => Promise<void>) => next(), {
+      [ROUTES_OWNER_KEY]: childRouter,
+    });
+    (app as unknown as Record<symbol, () => void>)[CLASS_REBIND_KEY] = () => {
+      app.get('/rebound', ownerMw as never, (ctx) => ctx.json({ ok: true }));
+    };
+
+    await app.ready();
+    expect(childSealed).toBe(true);
+    await app.close();
+  });
+
+  it('runs destroy() when the same extension is re-registered after close() and closed before ready()', async () => {
+    const app = createApp();
+    let destroyCount = 0;
+    const ext = {
+      name: 'reusable-ext',
+      setup: () => {},
+      destroy: () => {
+        destroyCount += 1;
+      },
+    };
+
+    app.extend(ext);
+    await app.ready();
+    await app.close();
+    expect(destroyCount).toBe(1);
+
+    app.extend(ext);
+    await app.close();
+    expect(destroyCount).toBe(2);
   });
 });

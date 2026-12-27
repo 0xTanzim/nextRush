@@ -23,7 +23,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn(),
     get: vi.fn(),
@@ -35,8 +37,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 function downstream(): Promise<void> {
@@ -196,5 +199,20 @@ describe('continuation state machine', () => {
       resolve();
     }));
     await expect(cont.promise).resolves.toBeUndefined();
+  });
+
+  it('does not throw ReferenceError when global process is undefined', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('process', undefined);
+    try {
+      const cont = createContinuation({ ctx: ctx(), downstream, rawRes: {} });
+      cont.expressNext();
+      expect(() => cont.expressNext()).not.toThrow();
+      await expect(cont.promise).resolves.toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
   });
 });

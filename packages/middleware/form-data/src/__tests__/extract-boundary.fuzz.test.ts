@@ -1,10 +1,10 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { extractBoundary } from '../constants';
 
 describe('extractBoundary() — fuzz invariants (task 8.4)', () => {
-  it('never throws for arbitrary string input', () => {
-    fc.assert(
+  it('never throws for arbitrary string input', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (input) => {
         const result = extractBoundary(input);
         expect(result === undefined || typeof result === 'string').toBe(true);
@@ -13,8 +13,8 @@ describe('extractBoundary() — fuzz invariants (task 8.4)', () => {
     );
   });
 
-  it('returns undefined or a string, never anything else', () => {
-    fc.assert(
+  it('returns undefined or a string, never anything else', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 500 }), (input) => {
         const result = extractBoundary(input);
         expect(result === undefined || typeof result === 'string').toBe(true);

@@ -1,13 +1,96 @@
 import { spawn } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { sleep } from '../core/time.js';
+import { readBootId } from './system.js';
 
 const MAX_TAIL_BYTES = 65_536;
-const activePgids = new Set();
+const activePgids = new Map();
+const cleanupHooks = new Set();
 let reaperInstalled = false;
 
+export function registerCleanupHook(fn) {
+  if (typeof fn !== 'function') return () => {};
+  cleanupHooks.add(fn);
+  installSignalReaper();
+  return () => cleanupHooks.delete(fn);
+}
+
+async function runCleanupHooks(timeoutMs = 3000) {
+  for (const fn of [...cleanupHooks]) {
+    cleanupHooks.delete(fn);
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => fn()),
+        sleep(timeoutMs),
+      ]);
+    } catch {
+    }
+  }
+}
+
+function readProcStatMeta(pid) {
+  if (process.platform !== 'linux' || typeof pid !== 'number' || pid <= 0) return null;
+  try {
+    const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = raw.lastIndexOf(')');
+    if (closeParen < 0) return null;
+    const fields = raw.slice(closeParen + 2).trim().split(/\s+/);
+    const state = fields[0] ?? null;
+    const pgrp = Number.parseInt(fields[2], 10);
+    const starttime = Number.parseInt(fields[19], 10);
+    return {
+      state,
+      pgrp: Number.isInteger(pgrp) ? pgrp : null,
+      starttime: Number.isInteger(starttime) ? starttime : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function hasLiveMemberInPgid(pgid) {
+  if (process.platform !== 'linux') return null;
+  try {
+    const entries = readdirSync('/proc');
+    for (const entry of entries) {
+      if (!/^\d+$/.test(entry)) continue;
+      const meta = readProcStatMeta(Number.parseInt(entry, 10));
+      if (!meta || meta.pgrp !== pgid) continue;
+      if (meta.state !== 'Z' && meta.state !== 'X') return true;
+    }
+    return false;
+  } catch {
+    return null;
+  }
+}
+
+function isProcessGroupAlive(pgid) {
+  if (typeof pgid !== 'number' || pgid <= 0) return false;
+  const linuxLive = hasLiveMemberInPgid(pgid);
+  if (linuxLive !== null) return linuxLive;
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM') return true;
+    return false;
+  }
+}
+
 export function reapAllProcessGroups() {
-  for (const pgid of [...activePgids]) {
+  for (const [pgid, meta] of [...activePgids.entries()]) {
+    if (meta?.starttime !== null && meta?.starttime !== undefined) {
+      const current = readProcStatMeta(pgid);
+      if (current && current.starttime !== null && current.starttime !== meta.starttime) {
+        activePgids.delete(pgid);
+        continue;
+      }
+    }
+    if (!isProcessGroupAlive(pgid)) {
+      activePgids.delete(pgid);
+      continue;
+    }
     try {
       process.kill(-pgid, 'SIGKILL');
     } catch {
@@ -16,7 +99,9 @@ export function reapAllProcessGroups() {
       } catch {
       }
     }
-    activePgids.delete(pgid);
+    if (!isProcessGroupAlive(pgid)) {
+      activePgids.delete(pgid);
+    }
   }
 }
 
@@ -25,8 +110,11 @@ export function installSignalReaper() {
   reaperInstalled = true;
 
   const onSignal = (signal) => {
-    reapAllProcessGroups();
-    process.exit(signal === 'SIGINT' ? 130 : 143);
+    const code = signal === 'SIGINT' ? 130 : 143;
+    runCleanupHooks(3000).finally(() => {
+      reapAllProcessGroups();
+      process.exit(code);
+    });
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
@@ -72,18 +160,38 @@ export function spawnDetached(command, args, options = {}) {
     detached: true,
   });
   if (typeof child.pid === 'number' && child.pid > 0) {
-    activePgids.add(child.pid);
+    const statMeta = readProcStatMeta(child.pid);
+    activePgids.set(child.pid, { starttime: statMeta?.starttime ?? null });
     child.once('exit', () => {
-      activePgids.delete(child.pid);
+      if (!isProcessGroupAlive(child.pid)) {
+        activePgids.delete(child.pid);
+      }
     });
   }
   return child;
 }
 
-export function killProcessGroup(child, graceMs = 800) {
+export function killProcessGroup(
+  child,
+  graceMs = 800,
+  { expectedStarttime = null, expectedBootId = null } = {}
+) {
   if (!child || typeof child.pid !== 'number') return Promise.resolve();
   const pid = child.pid;
-  if (child.exitCode !== null || child.signalCode !== null) {
+  const bootIdNow = readBootId();
+  if (expectedBootId && bootIdNow && expectedBootId !== bootIdNow) {
+    activePgids.delete(pid);
+    return Promise.resolve();
+  }
+  if (typeof expectedStarttime === 'number' && Number.isFinite(expectedStarttime)) {
+    const startNow = readProcStatMeta(pid)?.starttime ?? null;
+    if (startNow !== null && startNow !== expectedStarttime) {
+      activePgids.delete(pid);
+      return Promise.resolve();
+    }
+  }
+  const groupAlive = isProcessGroupAlive(pid);
+  if (!groupAlive) {
     activePgids.delete(pid);
     return Promise.resolve();
   }
@@ -91,19 +199,25 @@ export function killProcessGroup(child, graceMs = 800) {
   return new Promise((resolve) => {
     let settled = false;
     let killTimer = null;
+    let pollTimer = null;
     const finish = () => {
       if (settled) return;
       settled = true;
-      activePgids.delete(pid);
       if (killTimer) clearTimeout(killTimer);
-      setTimeout(resolve, 100);
+      if (pollTimer) clearInterval(pollTimer);
+      if (!isProcessGroupAlive(pid)) {
+        activePgids.delete(pid);
+      }
+      setTimeout(resolve, 50);
     };
-
-    child.once('exit', finish);
 
     try {
       process.kill(-pid, 'SIGTERM');
     } catch {
+      if (!isProcessGroupAlive(pid)) {
+        finish();
+        return;
+      }
       try {
         child.kill('SIGTERM');
       } catch {
@@ -112,18 +226,26 @@ export function killProcessGroup(child, graceMs = 800) {
       }
     }
 
+    pollTimer = setInterval(() => {
+      if (!isProcessGroupAlive(pid)) {
+        finish();
+      }
+    }, 25);
+    pollTimer.unref?.();
+
     killTimer = setTimeout(() => {
-      try {
-        process.kill(-pid, 'SIGKILL');
-      } catch {
+      if (isProcessGroupAlive(pid)) {
         try {
-          child.kill('SIGKILL');
+          process.kill(-pid, 'SIGKILL');
         } catch {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+          }
         }
       }
-      finish();
+      setTimeout(finish, 25);
     }, graceMs);
-    killTimer.unref?.();
   });
 }
 
@@ -170,12 +292,18 @@ export function getActiveProcessGroupCount() {
   return activePgids.size;
 }
 
-export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env } = {}) {
+export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env, onSpawn = null, abortSignal = null } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnDetached(command, args, {
       ...(env ? { env } : {}),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (typeof onSpawn === 'function') {
+      try {
+        onSpawn(child);
+      } catch {
+      }
+    }
 
     const stdoutChunks = [];
     let stdoutBytes = 0;
@@ -187,7 +315,11 @@ export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      killProcessGroup(child, 500).finally(() => reject(err));
+      killProcessGroup(child, 500).finally(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        reject(err);
+      });
     };
 
     child.stdout?.on('data', (chunk) => {
@@ -203,9 +335,23 @@ export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16
       stderrTail = appendTail(stderrTail, chunk.toString());
     });
 
+    const onAbort = () => {
+      const abortErr = new Error(`${command} aborted`);
+      abortErr.code = 'E_ABORTED';
+      fail(abortErr);
+    };
+    if (abortSignal) {
+      if (abortSignal.aborted) {
+        onAbort();
+        return;
+      }
+      abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
     child.once('error', (err) => fail(err));
 
     child.once('close', (code, signal) => {
+      if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);

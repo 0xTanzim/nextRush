@@ -1,3 +1,4 @@
+export { STREAM_SINK_KEY } from './symbols';
 export { StreamAbortedError } from './errors';
 export { formatSSE, formatSSEComment } from './sse-format';
 export { StreamController } from './stream-controller';

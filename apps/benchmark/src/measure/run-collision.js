@@ -17,7 +17,11 @@ export function checkRunIdCollision(resultsDir, newDirName, report) {
   for (const entry of readdirSync(resultsDir)) {
     if (entry === newDirName || entry === 'latest' || entry === 'baseline') continue;
     const entryPath = join(resultsDir, entry);
-    if (!statSync(entryPath).isDirectory()) continue;
+    try {
+      if (!statSync(entryPath).isDirectory()) continue;
+    } catch {
+      continue;
+    }
 
     const existing = readExistingReport(entryPath);
     if (!existing || existing.runId !== report.runId) continue;

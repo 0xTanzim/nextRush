@@ -1,5 +1,6 @@
-import { StageKind, type CompiledApp, type CompiledRouteIR, type Context } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
+import type { CompiledApp, CompiledRouteIR, Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { buildNativeRouteTable } from '../native-routes';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
@@ -11,10 +12,12 @@ class MatrixTestContext extends WebContextBase {
 }
 
 function makeMatrixRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
-  const handler = (ctx: Context) => {
-    ctx.json({ direct: true });
-    return RESOLVED_PROMISE;
-  };
+  const handler =
+    overrides.handler ??
+    ((ctx: Context) => {
+      ctx.json({ direct: true });
+      return RESOLVED_PROMISE;
+    });
   return {
     id: 2,
     method: 'GET',
@@ -30,6 +33,12 @@ function makeMatrixRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRout
     autoHead: false,
     ...overrides,
   };
+}
+
+
+function routeGet(table: Record<string, unknown> | undefined, path: string, method = 'GET'): ((req: Request, ...args: unknown[]) => Response | Promise<Response>) | undefined {
+  const entry = table?.[path];
+  return typeof entry === 'object' && entry !== null ? (entry as Record<string, (req: Request, ...args: unknown[]) => Response | Promise<Response>>)[method] : undefined;
 }
 
 describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise settleNativeAsync matrix', () => {
@@ -61,7 +70,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: {
         matchRouteId: matchRouteIdSpy,
@@ -83,7 +92,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
 
-    const handler = table?.['/api/hello']?.['GET'];
+    const handler = routeGet(table, '/api/hello', 'GET');
     expect(handler).toBeDefined();
 
     const res = handler!(new Request('http://localhost/api/hello')) as Response;
@@ -121,7 +130,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -147,14 +156,14 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
 
-    const syncRes = table?.['/plain-sync']?.['GET']?.(
+    const syncRes = routeGet(table, '/plain-sync', 'GET')?.(
       new Request('http://localhost/plain-sync')
     ) as Response;
     expect(syncRes).toBeInstanceOf(Response);
     expect(await syncRes.json()).toEqual({ kind: 'plain-sync', n: 1 });
     expect(jsonSpies).toHaveLength(1);
 
-    const asyncRes = await (table?.['/plain-async']?.['GET']?.(
+    const asyncRes = await (routeGet(table, '/plain-async', 'GET')?.(
       new Request('http://localhost/plain-async')
     ) as Promise<Response>);
     expect(asyncRes).toBeInstanceOf(Response);
@@ -204,7 +213,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
           isProduction: true,
           strict: false,
           caseSensitive: false,
-          irSchemaVersion: 1,
+          irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
         },
         matcher: null,
         syncDispatchSafe: true,
@@ -242,22 +251,22 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         },
       });
 
-      const okRes = await table!['/async-ok']!['GET']!(new Request('http://localhost/async-ok'));
+      const okRes = await routeGet(table, '/async-ok', 'GET')!(new Request('http://localhost/async-ok'));
       expect(okRes.status).toBe(200);
       expect(await okRes.json()).toEqual({ ok: true });
 
-      const errRes = await table!['/async-err']!['GET']!(new Request('http://localhost/async-err'));
+      const errRes = await routeGet(table, '/async-err', 'GET')!(new Request('http://localhost/async-err'));
       expect(errRes.status).toBe(500);
       expect(await errRes.json()).toEqual({ message: 'async-boom' });
       expect(onErrorCalls).toBe(1);
 
-      const timeoutRes = await table!['/timeout-late-reject']!['GET']!(
+      const timeoutRes = await routeGet(table, '/timeout-late-reject', 'GET')!(
         new Request('http://localhost/timeout-late-reject')
       );
       expect(timeoutRes.status).toBe(504);
       expect(timeoutCtxRef?.signal.aborted).toBe(true);
 
-      const committedRes = await table!['/commit-then-hang']!['GET']!(
+      const committedRes = await routeGet(table, '/commit-then-hang', 'GET')!(
         new Request('http://localhost/commit-then-hang')
       );
       expect(committedRes.status).toBe(200);
@@ -275,7 +284,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     const paramRoute = makeMatrixRoute({
       id: 2,
       pattern: '/users/:id',
-      params: [{ name: 'id', index: 2 }],
+      params: [{ name: 'id', segmentIndex: 2 }],
       staticSegments: ['users', null],
       handler: (ctx) => ctx.json({ id: ctx.params.id }),
     });
@@ -295,7 +304,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -316,7 +325,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       },
     });
 
-    const paramHandler = table!['/users/:id']!['GET']!;
+    const paramHandler = routeGet(table, '/users/:id', 'GET')!;
     for (const url of [
       'http://localhost/users/.',
       'http://localhost/users/.?a=1',
@@ -335,7 +344,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     }
     expect(fallbackSeen).toHaveLength(7);
 
-    const safeRes = await table!['/.well-known/health']!['GET']!(
+    const safeRes = await routeGet(table, '/.well-known/health', 'GET')!(
       new Request('http://localhost/.well-known/health')
     );
     expect(safeRes.status).toBe(200);
@@ -379,7 +388,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -405,7 +414,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       },
     });
 
-    const finishRes = await tableErr!['/invalid-finish']!['GET']!(
+    const finishRes = await routeGet(tableErr, '/invalid-finish', 'GET')!(
       new Request('http://localhost/invalid-finish')
     );
     expect(finishRes.status).toBe(500);
@@ -414,12 +423,12 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     expect(onErrorCalls.length).toBeGreaterThanOrEqual(1);
 
     await expect(
-      tableErr!['/invalid-committed-timeout']!['GET']!(
+      routeGet(tableErr, '/invalid-committed-timeout', 'GET')!(
         new Request('http://localhost/invalid-committed-timeout')
       )
     ).rejects.toThrow();
 
-    const hangRes = await tableErr!['/hanging-error']!['GET']!(
+    const hangRes = await routeGet(tableErr, '/hanging-error', 'GET')!(
       new Request('http://localhost/hanging-error')
     );
     expect(hangRes.status).toBe(504);
@@ -478,7 +487,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -504,22 +513,22 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       onError: async (err) => new Response(err instanceof Error ? err.message : String(err), { status: 500 }),
     });
 
-    const syncRes = table!['/direct-sync']!['GET']!(new Request('http://localhost/direct-sync')) as Response;
+    const syncRes = routeGet(table, '/direct-sync', 'GET')!(new Request('http://localhost/direct-sync')) as Response;
     expect(await syncRes.json()).toEqual({ directSync: true });
 
-    const plainRes = table!['/direct-plain']!['GET']!(new Request('http://localhost/direct-plain')) as Response;
+    const plainRes = routeGet(table, '/direct-plain', 'GET')!(new Request('http://localhost/direct-plain')) as Response;
     expect(await plainRes.json()).toEqual({ directPlain: 42 });
 
-    const asyncRes = await table!['/direct-async']!['GET']!(new Request('http://localhost/direct-async'));
+    const asyncRes = await routeGet(table, '/direct-async', 'GET')!(new Request('http://localhost/direct-async'));
     expect(await asyncRes.json()).toEqual({ directAsync: true });
 
-    const throwRes = await table!['/direct-throw']!['GET']!(new Request('http://localhost/direct-throw'));
+    const throwRes = await routeGet(table, '/direct-throw', 'GET')!(new Request('http://localhost/direct-throw'));
     expect(throwRes.status).toBe(500);
     expect(await throwRes.text()).toBe('direct-boom');
 
     expect(skippedSlotExec).not.toHaveBeenCalled();
 
-    const wrappedRes = table!['/wrapped']!['GET']!(new Request('http://localhost/wrapped')) as Response;
+    const wrappedRes = routeGet(table, '/wrapped', 'GET')!(new Request('http://localhost/wrapped')) as Response;
     expect(await wrappedRes.json()).toEqual({ wrapped: true });
     expect(wrappedSlotExec).toHaveBeenCalledTimes(1);
   });
@@ -540,7 +549,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -564,7 +573,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     });
 
     const outcome = await Promise.race([
-      Promise.resolve(table!['/sync-throw-hang']!['GET']!(new Request('http://localhost/sync-throw-hang'))).then(
+      Promise.resolve(routeGet(table, '/sync-throw-hang', 'GET')!(new Request('http://localhost/sync-throw-hang'))).then(
         (res) => ({ kind: 'response' as const, status: res.status })
       ),
       new Promise<{ kind: 'timeout' }>((resolve) => {
@@ -607,7 +616,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -631,7 +640,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       },
     });
 
-    const handler = table?.['/api/v1/orders/:id']?.['GET'];
+    const handler = routeGet(table, '/api/v1/orders/:id', 'GET');
     expect(handler).toBeDefined();
     const res = await handler!(new Request('http://localhost/api/v1/orders/99'));
     expect(res.status).toBe(500);
@@ -641,5 +650,123 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       observedPath: '/api/v1/orders/99',
       err: 'boom:/orders/99',
     });
+  });
+
+  it('catches synchronous throws and rejections from onError formatter when timeout is 0 and invokes onFormatterError', async () => {
+    const route = makeMatrixRoute({
+      id: 9,
+      pattern: '/sync-boom',
+      staticSegments: ['sync-boom'],
+      handler: (() => {
+        throw new Error('handler-crash');
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+      },
+      matcher: {
+        matchRouteId: () => 9,
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      },
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { route, exec: () => { throw new Error('handler-crash'); } }],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const syncFormatterErr = vi.fn();
+    const syncTable = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 0,
+      onError: () => {
+        throw new Error('formatter-sync-crash');
+      },
+      onFormatterError: syncFormatterErr,
+    });
+    const syncRes = await routeGet(syncTable, '/sync-boom', 'GET')!(new Request('http://localhost/sync-boom'));
+    expect(syncRes.status).toBe(500);
+    expect(await syncRes.json()).toMatchObject({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      status: 500,
+    });
+    expect(syncFormatterErr).toHaveBeenCalledTimes(1);
+
+    const asyncFormatterErr = vi.fn();
+    const asyncTable = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 0,
+      onError: async () => {
+        throw new Error('formatter-async-crash');
+      },
+      onFormatterError: asyncFormatterErr,
+    });
+    const asyncRes = await routeGet(asyncTable, '/sync-boom', 'GET')!(new Request('http://localhost/sync-boom'));
+    expect(asyncRes.status).toBe(500);
+    expect(asyncFormatterErr).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies only own param properties from req.params without reading Object.prototype keys', async () => {
+    let observedParams: Record<string, string> | undefined;
+    const route = makeMatrixRoute({
+      id: 10,
+      pattern: '/proto/:toString',
+      staticSegments: ['proto', null],
+      params: [{ name: 'toString', segmentIndex: 1 }],
+      handler: ((ctx: Context) => {
+        observedParams = ctx.params;
+        ctx.json({ hasToString: 'toString' in ctx.params });
+        return RESOLVED_PROMISE;
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+      },
+      matcher: {
+        matchRouteId: () => 10,
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      },
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { route, exec: (ctx) => { observedParams = ctx.params; ctx.json({ hasToString: 'toString' in ctx.params }); return RESOLVED_PROMISE; } }],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      fallbackFetch: () => new Response('fallback', { status: 404 }),
+      onError: async () => new Response('err', { status: 500 }),
+    });
+    const req = new Request('http://localhost/proto/x') as Request & { params?: Record<string, string> };
+    req.params = {};
+    const res = await routeGet(table, '/proto/:toString', 'GET')!(req);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ hasToString: false });
+    expect(observedParams?.['toString']).toBeUndefined();
   });
 });

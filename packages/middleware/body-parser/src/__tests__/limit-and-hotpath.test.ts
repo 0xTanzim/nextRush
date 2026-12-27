@@ -3,8 +3,10 @@ import { json } from '../parsers/json.js';
 import { bodyParser } from '../parsers/combined.js';
 import { readBodyText } from '../parsers/reader.js';
 import { DEFAULT_LIMITS } from '../constants.js';
-import type { BodyParserContext, BodyParserBodySource } from '../types.js';
-import type { BodySource } from '@nextrush/types';
+import type { BodyParserBodySource } from '../types.js';
+import type { BodySource, Context } from '@nextrush/types';
+
+type TestContext = Context & { rawBody?: Buffer | Uint8Array };
 
 interface MakeCtxOptions {
   method?: string;
@@ -14,7 +16,7 @@ interface MakeCtxOptions {
 }
 
 function makeCtx(opts: MakeCtxOptions = {}): {
-  ctx: BodyParserContext;
+  ctx: TestContext;
   calls: { bufferLimit: number | undefined };
 } {
   const { method = 'POST', body = '', contentType = 'application/json', contentLength } = opts;
@@ -24,7 +26,7 @@ function makeCtx(opts: MakeCtxOptions = {}): {
   const headers: Record<string, string> = { 'content-type': contentType };
   if (contentLength !== undefined) headers['content-length'] = String(contentLength);
 
-  const ctx: BodyParserContext = {
+  const ctx = {
     method,
     path: '/',
     headers,
@@ -50,7 +52,7 @@ function makeCtx(opts: MakeCtxOptions = {}): {
         return contentType;
       },
     },
-  };
+  } as unknown as TestContext;
   return { ctx, calls };
 }
 
@@ -83,8 +85,8 @@ describe('BP-A — configured limit reaches the reader', () => {
     expect(next).not.toHaveBeenCalled();
 
     const { ctx: ctx2 } = makeCtx({ body });
-    await json({ limit: '10kb' })(ctx2, vi.fn()).catch((e: Error) => {
-      expect(e.message).toContain(String(10 * 1024));
+    await Promise.resolve(json({ limit: '10kb' })(ctx2, vi.fn())).catch((e: unknown) => {
+      expect((e as Error).message).toContain(String(10 * 1024));
     });
   });
 });
@@ -155,7 +157,7 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
   }
 
   function makeTextCtx(opts: TextCtxOptions): {
-    ctx: BodyParserContext;
+    ctx: TestContext;
     calls: { bufferLimit: number | undefined; textLimit: number | undefined };
   } {
     const bytes = new TextEncoder().encode(opts.body);
@@ -166,38 +168,41 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (opts.contentLength !== undefined) headers['content-length'] = String(opts.contentLength);
 
-    const ctx: BodyParserContext = {
+    const bodySource: BodyParserBodySource & {
+      readTextIfProvenWithin(limit: number): Promise<string | undefined>;
+    } = {
+      text: async () => opts.body,
+      buffer: async (limit?: number) => {
+        calls.bufferLimit = limit;
+        if (limit !== undefined && bytes.byteLength > limit) {
+          const err = new Error(`Body too large: ${bytes.byteLength} > ${limit}`);
+          err.name = 'BodyTooLargeError';
+          throw err;
+        }
+        return bytes;
+      },
+      readTextIfProvenWithin: async (limit: number) => {
+        calls.textLimit = limit;
+        if (opts.textThrows !== undefined) throw opts.textThrows;
+        return opts.provenText;
+      },
+      json: async () => JSON.parse(opts.body),
+      get consumed() {
+        return false;
+      },
+      get contentLength() {
+        return opts.contentLength;
+      },
+      get contentType() {
+        return 'application/json';
+      },
+    };
+    const ctx = {
       method: 'POST',
       path: '/',
       headers,
-      bodySource: {
-        text: async () => opts.body,
-        buffer: async (limit?: number) => {
-          calls.bufferLimit = limit;
-          if (limit !== undefined && bytes.byteLength > limit) {
-            const err = new Error(`Body too large: ${bytes.byteLength} > ${limit}`);
-            err.name = 'BodyTooLargeError';
-            throw err;
-          }
-          return bytes;
-        },
-        readTextIfProvenWithin: async (limit: number) => {
-          calls.textLimit = limit;
-          if (opts.textThrows !== undefined) throw opts.textThrows;
-          return opts.provenText;
-        },
-        json: async () => JSON.parse(opts.body),
-        get consumed() {
-          return false;
-        },
-        get contentLength() {
-          return opts.contentLength;
-        },
-        get contentType() {
-          return 'application/json';
-        },
-      },
-    };
+      bodySource,
+    } as unknown as TestContext;
     return { ctx, calls };
   }
 

@@ -1,31 +1,76 @@
 import { describeThrown } from '@nextrush/errors';
 import {
+  CLASS_CONTAINER_KEY,
+  CLASS_INSPECTION_KEY,
+  classifySecurityCapabilities,
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
+  IR_COMPILER_VERSION,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  SECURITY_OBSERVED_EFFECTS_MASK,
+  STAGE_EFFECTS,
+  STAGE_EFFECTS_ALL_MASK,
   StageKind,
-  type ApplicationModel,
-  type DoctorCheck,
-  type HttpMethod,
-  type KnowledgeState,
-  type MiddlewareIdentity,
-  type ModelHashes,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  DoctorCheck,
+  HttpMethod,
+  KnowledgeState,
+  MiddlewareIdentity,
+  SecurityCapability,
+  SourceOrigin,
 } from '@nextrush/types';
-import { CLASS_CONTAINER_KEY, CLASS_INSPECTION_KEY } from '@nextrush/types/symbols';
-import type { Application, ApplicationMountRecord } from '@nextrush/core';
+import type { ApplicationModel, ModelHashes } from './types';
+import { compileApp, type Application, type ApplicationMountRecord, type CompilableApplication } from '@nextrush/core';
+import {
+  canonicalJson,
+  effectBitNames,
+  projectAppWithRoutes,
+  readRouteAuthPolicy,
+  type SemanticAppProjection,
+  type SemanticRouteProjection,
+} from './semantic-projection';
+import {
+  computeRouteSemanticHash,
+  hashPlanProjection,
+  hashSemanticProjection,
+} from './model-hash';
+import { sha256Hex } from './sha256';
 
-const FNV_OFFSET_BASIS = 0x811c9dc5;
-const FNV_PRIME = 0x01000193;
+const SECURITY_EFFECT_MASK = SECURITY_OBSERVED_EFFECTS_MASK;
 
-function fnv1a32(input: string): string {
-  let hash = FNV_OFFSET_BASIS;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, FNV_PRIME) >>> 0;
+export function tryCompileApplication(app: Application): CompiledApp | undefined {
+  const internal = app as unknown as Partial<CompilableApplication> & {
+    readonly _compiledApp?: CompiledApp;
+    readonly isReady?: boolean;
+    compile?: () => CompiledApp;
+  };
+  if (internal._compiledApp !== undefined) return internal._compiledApp;
+  if (
+    internal.router !== undefined &&
+    (typeof internal.router.compileRoutes !== 'function' ||
+      typeof internal.router.compileMatcher !== 'function')
+  ) {
+    return undefined;
   }
-  return hash.toString(16).padStart(8, '0');
+  try {
+    if (Array.isArray(internal._segments)) {
+      return compileApp(internal as CompilableApplication);
+    }
+    if (typeof internal.compile === 'function') {
+      return internal.compile();
+    }
+    return undefined;
+  } catch (err) {
+    if (err !== null && typeof err === 'object' && 'code' in err) {
+      const code = (err as { code?: unknown }).code;
+      if (code === 'APP_NOT_READY' || code === 'NO_ROUTER') return undefined;
+    }
+    throw err;
+  }
 }
 
 interface RawRouterRoute {
@@ -74,34 +119,53 @@ function resolveMiddlewareName(item: unknown): string | undefined {
   return undefined;
 }
 
-function isSecurityMiddlewareItem(item: unknown): boolean {
+function readSecuritySignals(item: unknown): readonly string[] {
+  const signals: string[] = [];
   if (typeof item === 'function') {
-    const meta = (item as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
+    const tagged = item as unknown as Record<symbol, unknown>;
+    const rawEffects = tagged[STAGE_EFFECTS];
+    if (
+      typeof rawEffects === 'number' &&
+      (rawEffects & STAGE_EFFECTS_ALL_MASK) === rawEffects &&
+      rawEffects > 0
+    ) {
+      const mask = rawEffects & SECURITY_EFFECT_MASK;
+      if (mask !== 0) {
+        signals.push(...effectBitNames(mask));
+      }
+    }
+    const caps = classifySecurityCapabilities(item as Parameters<typeof classifySecurityCapabilities>[0]);
+    for (const cap of caps) {
+      signals.push(`capability:${cap}`);
+    }
+    const meta = tagged[MIDDLEWARE_META];
     if (meta !== null && typeof meta === 'object' && (meta as { category?: unknown }).category === 'security') {
-      return true;
+      signals.push('category:security');
     }
   } else if (item !== null && typeof item === 'object' && (item as { category?: unknown }).category === 'security') {
-    return true;
+    signals.push('category:security');
   }
-  const name = resolveMiddlewareName(item);
-  return name !== undefined && SECURITY_MW_RE.test(name);
+  return signals;
 }
 
-function toMiddlewareNameList(value: unknown): { readonly names: string[]; readonly securityNames: string[] } {
-  if (!Array.isArray(value)) return { names: [], securityNames: [] };
+function toMiddlewareNameList(value: unknown): { readonly names: string[]; readonly securitySignals: string[] } {
+  if (!Array.isArray(value)) return { names: [], securitySignals: [] };
   const names: string[] = [];
-  const securityNames: string[] = [];
+  const securitySignals: string[] = [];
   for (const item of value) {
     const name = resolveMiddlewareName(item);
     if (name !== undefined) {
       names.push(name);
-      if (isSecurityMiddlewareItem(item)) securityNames.push(name);
+    }
+    const signals = readSecuritySignals(item);
+    for (const signal of signals) {
+      securitySignals.push(signal);
     }
   }
-  return { names, securityNames };
+  return { names, securitySignals };
 }
 
-function joinPaths(prefix: string, path: string): string {
+export function joinPaths(prefix: string, path: string): string {
   if (!prefix || prefix === '/') return path || '/';
   const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -131,73 +195,6 @@ function extractRouteSchemas(
     }
   }
   return undefined;
-}
-
-export function safeStableJson(value: unknown, seen = new WeakSet<object>(), depth = 0): string {
-  if (value === undefined || typeof value === 'function' || typeof value === 'symbol') return 'null';
-  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
-    return JSON.stringify(value);
-  }
-  if (typeof value === 'bigint') return JSON.stringify(`${String(value)}n`);
-  if (depth > 16) return '"[MAX_DEPTH]"';
-  if (typeof value === 'object') {
-    if (seen.has(value)) return '"[CIRCULAR]"';
-    seen.add(value);
-    try {
-      if (value instanceof Date) {
-        return JSON.stringify(['Date', Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()]);
-      }
-      if (value instanceof RegExp) {
-        return JSON.stringify(['RegExp', value.source, value.flags]);
-      }
-      if (value instanceof Set) {
-        const items = Array.from(value, (item) => safeStableJson(item, seen, depth + 1)).sort();
-        return `["Set",[${items.join(',')}]]`;
-      }
-      if (value instanceof Map) {
-        const entries = Array.from(
-          value.entries(),
-          ([k, v]) => `[${safeStableJson(k, seen, depth + 1)},${safeStableJson(v, seen, depth + 1)}]`,
-        ).sort();
-        return `["Map",[${entries.join(',')}]]`;
-      }
-      if (Array.isArray(value)) {
-        return `[${value.map((item) => safeStableJson(item, seen, depth + 1)).join(',')}]`;
-      }
-      const rec = value as Record<string, unknown>;
-      try {
-        const toJson = rec.toJSON;
-        if (typeof toJson === 'function') {
-          const jsonVal: unknown = (toJson as () => unknown).call(value);
-          if (jsonVal !== value) return safeStableJson(jsonVal, seen, depth + 1);
-        }
-      } catch {
-        return '"[UNSERIALIZABLE]"';
-      }
-      let keys: string[];
-      try {
-        keys = Object.keys(rec).sort();
-      } catch {
-        return '"[UNSERIALIZABLE]"';
-      }
-      const parts: string[] = [];
-      for (const k of keys) {
-        let v: unknown;
-        try {
-          v = rec[k];
-        } catch {
-          parts.push(`${JSON.stringify(k)}:"[UNSERIALIZABLE]"`);
-          continue;
-        }
-        if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
-        parts.push(`${JSON.stringify(k)}:${safeStableJson(v, seen, depth + 1)}`);
-      }
-      return `{${parts.join(',')}}`;
-    } finally {
-      seen.delete(value);
-    }
-  }
-  return 'null';
 }
 
 export function extractRoutesFromRouter(
@@ -236,35 +233,38 @@ export function extractRoutesFromRouter(
           : typeof pattern === 'string'
             ? pattern
             : '/';
-    const fullPath = mountPrefix ? joinPaths(mountPrefix, rawPath) : rawPath;
-    const method = (typeof r.method === 'string' ? r.method.toUpperCase() : 'GET') as HttpMethod | '*';
-    const schemas = extractRouteSchemas(r);
-    const stages = (r as { readonly stages?: readonly { kind: number; fn: unknown }[] }).stages;
-    const rawMw =
-      r.middleware ??
-      (stages !== undefined
-        ? stages.filter((s) => s.kind !== StageKind.HANDLER).map((s) => s.fn)
-        : undefined);
-    const mw = toMiddlewareNameList(rawMw);
-    for (const secName of mw.securityNames) {
-      securityEntries.push(`rsec:${method}:${fullPath}:${secName}`);
-    }
-    return {
-      method,
-      path: fullPath,
-      ...(mountPrefix !== undefined ? { mountPrefix } : r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
-      state: r.state ?? (providerFound ? 'declared' : 'inferred'),
-      ...(r.origin !== undefined ? { origin: r.origin } : {}),
-      ...(schemas !== undefined ? { schemas } : {}),
-      middleware: mw.names,
-      ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
-    };
-  });
+      const fullPath = mountPrefix ? joinPaths(mountPrefix, rawPath) : rawPath;
+      const method = (typeof r.method === 'string' ? r.method.toUpperCase() : 'GET') as HttpMethod | '*';
+      const schemas = extractRouteSchemas(r);
+      const stages = (r as { readonly stages?: readonly { kind: number; fn: unknown; effects?: number }[] }).stages;
+      const rawMw =
+        r.middleware ??
+        (stages !== undefined
+          ? stages.filter((s) => s.kind !== StageKind.HANDLER).map((s) => s.fn)
+          : undefined);
+      const mw = toMiddlewareNameList(rawMw);
+      for (const signal of mw.securitySignals) {
+        securityEntries.push(`rsec:${method}:${fullPath}:${signal}`);
+      }
+      const authPolicy = readRouteAuthPolicy(r);
+      if (authPolicy !== undefined) {
+        securityEntries.push(`rpol:${method}:${fullPath}:${authPolicy}`);
+      }
+      return {
+        method,
+        path: fullPath,
+        ...(mountPrefix !== undefined ? { mountPrefix } : r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+        state: r.state ?? (providerFound ? 'declared' : 'inferred'),
+        ...(r.origin !== undefined ? { origin: r.origin } : {}),
+        ...(schemas !== undefined ? { schemas } : {}),
+        middleware: mw.names,
+        ...(authPolicy !== undefined ? { authPolicy } : {}),
+        ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
+      };
+    });
 
   return { routes, securityEntries, providerFound };
 }
-
-const SECURITY_MW_RE = /cors|csrf|helmet|rate|auth|admin|guard|security|jwt|rbac|acl/i;
 
 function computeHashes(
   routes: ApplicationModel['routes'],
@@ -273,11 +273,12 @@ function computeHashes(
   extensions: readonly string[],
   environment: string,
   routeSecurityEntries: readonly string[],
+  projection: SemanticAppProjection | undefined,
 ): ModelHashes {
   const apiCanonical = routes
     .map(
       (r) =>
-        `${r.method} ${r.path} ${safeStableJson(r.middleware)} ${safeStableJson(r.schemas ?? null)} ${safeStableJson(r.metadata ?? null)}`,
+        `${r.method} ${r.path} ${canonicalJson(r.middleware)} ${canonicalJson(r.schemas ?? null)} ${canonicalJson(r.metadata ?? null)}`,
     )
     .sort()
     .join('\n');
@@ -292,17 +293,33 @@ function computeHashes(
     `env:${environment}`,
     ...[
       ...middleware
-        .filter((m) => m.category === 'security' || SECURITY_MW_RE.test(m.name))
+        .filter((m) => m.category === 'security')
         .map((m) => `sec:${m.name}:${m.scope}`),
-      ...routeSecurityEntries,
+      ...new Set(routeSecurityEntries),
     ].sort(),
   ].join('\n');
 
-  const apiHash = fnv1a32(apiCanonical);
-  const topologyHash = fnv1a32(topologyCanonical);
-  const securityHash = fnv1a32(securityCanonical);
-  const modelHash = fnv1a32(`${apiHash}|${topologyHash}|${securityHash}`);
-  return { apiHash, topologyHash, securityHash, modelHash };
+  const apiHash = sha256Hex(apiCanonical);
+  const topologyHash = sha256Hex(topologyCanonical);
+  const securityHash = sha256Hex(securityCanonical);
+  const semanticHash =
+    projection !== undefined
+      ? hashSemanticProjection(projection)
+      : sha256Hex(canonicalJson({ routes, mounts, middleware, extensions, environment }));
+  const planHash =
+    projection !== undefined
+      ? hashPlanProjection(projection)
+      : sha256Hex(canonicalJson({ compilerVersion: IR_COMPILER_VERSION, semanticHash }));
+  const modelHash = sha256Hex(`${apiHash}|${topologyHash}|${securityHash}|${semanticHash}`);
+  return {
+    hashAlgorithm: 'sha256',
+    semanticHash,
+    planHash,
+    apiHash,
+    topologyHash,
+    securityHash,
+    modelHash,
+  };
 }
 
 interface DiProviderLike {
@@ -348,7 +365,12 @@ function normalizeDoctorCheck(value: unknown): DoctorCheck | undefined {
   };
 }
 
-function collectDoctorProviderChecks(target: unknown, label: string, out: DoctorCheck[]): void {
+function collectDoctorProviderChecks(
+  target: unknown,
+  label: string,
+  out: DoctorCheck[],
+  seenChecks: Set<string>,
+): void {
   if (target === null || typeof target !== 'object') return;
   const provider = (target as Partial<Record<symbol, unknown>>)[DOCTOR_PROVIDER];
   if (typeof provider !== 'function') return;
@@ -361,15 +383,15 @@ function collectDoctorProviderChecks(target: unknown, label: string, out: Doctor
         : [];
     for (const item of items) {
       const normalized = normalizeDoctorCheck(item);
-      if (
-        normalized !== undefined &&
-        !out.some((existing) => existing.code === normalized.code && existing.target === normalized.target)
-      ) {
+      if (normalized === undefined) continue;
+      const key = `${normalized.code}\u0000${normalized.target}`;
+      if (!seenChecks.has(key)) {
+        seenChecks.add(key);
         out.push(normalized);
       }
     }
   } catch (err) {
-    out.push({
+    const check: DoctorCheck = {
       id: `ax-provider-error-${label}`,
       code: 'NR_AX_PROVIDER_ERROR',
       severity: 'warning',
@@ -378,14 +400,28 @@ function collectDoctorProviderChecks(target: unknown, label: string, out: Doctor
       fix: `Inspect the [DOCTOR_PROVIDER]() implementation on ${label} so it returns valid DoctorCheck entries without throwing.`,
       retryable: false,
       state: 'observed',
-    });
+    };
+    seenChecks.add(`${check.code}\u0000${check.target}`);
+    out.push(check);
   }
 }
 
-function isMountWildcardShadowing(earlier: string, later: string): boolean {
-  if (!earlier.endsWith('/*') && earlier !== '/*') return false;
-  const prefix = earlier === '/*' ? '/' : earlier.slice(0, -1);
-  return later.startsWith(prefix) && later !== earlier;
+interface WildcardPrefixEntry {
+  readonly method: string;
+  readonly path: string;
+  readonly prefix: string;
+}
+
+function wildcardBasePrefix(path: string): string | undefined {
+  if (path === '/*') return '/';
+  if (path.endsWith('/*')) return path.slice(0, -1);
+  return undefined;
+}
+
+function firstStaticSegment(path: string): string {
+  const start = path.startsWith('/') ? 1 : 0;
+  const slash = path.indexOf('/', start);
+  return slash === -1 ? path.slice(start) : path.slice(start, slash);
 }
 
 function extractDiInspection(appAny: Record<string | symbol, unknown>): DiInspectionLike | undefined {
@@ -412,7 +448,13 @@ function extractDiInspection(appAny: Record<string | symbol, unknown>): DiInspec
   return undefined;
 }
 
-export function buildApplicationModel(app: Application): ApplicationModel {
+export interface ApplicationModelBuildResult {
+  readonly model: ApplicationModel;
+  readonly compiled: CompiledApp | undefined;
+  readonly hasErrorHandler: boolean;
+}
+
+export function buildApplicationModelInternal(app: Application): ApplicationModelBuildResult {
   const intro = app.introspect();
   const appRec = app as unknown as Record<string | symbol, unknown> & {
     container?: unknown;
@@ -458,10 +500,18 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     if (!childRes.providerFound) {
       missingProviders.push(`mount:${m.prefix}`);
     }
+    const childGetPaths = new Set<string>();
+    for (const route of childRes.routes) {
+      if (route.method === 'GET') childGetPaths.add(route.path);
+    }
+    let childrenCount = 0;
+    for (const route of childRes.routes) {
+      if (route.method !== 'HEAD' || !childGetPaths.has(route.path)) childrenCount++;
+    }
     return {
       prefix: m.prefix,
       state: m.state,
-      childrenCount: childRes.routes.length,
+      childrenCount,
     };
   });
 
@@ -483,7 +533,10 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     .map((m) => m.seq)
     .filter((s): s is number => typeof s === 'number');
   if (mountSeqs.length > 0) {
-    const firstMountSeq = Math.min(...mountSeqs);
+    let firstMountSeq = mountSeqs[0]!;
+    for (let i = 1; i < mountSeqs.length; i++) {
+      if (mountSeqs[i]! < firstMountSeq) firstMountSeq = mountSeqs[i]!;
+    }
     const misordered = ledger.middleware.some(
       (m) => m.category === 'error-handling' && typeof m.seq === 'number' && m.seq > firstMountSeq
     );
@@ -491,7 +544,8 @@ export function buildApplicationModel(app: Application): ApplicationModel {
       checks.push({
         id: 'ERROR_HANDLER_AFTER_ROUTES',
         code: 'ERROR_HANDLER_AFTER_ROUTES',
-        severity: 'warning',
+        severity: 'error',
+        confidence: 'high',
         target: 'Application.middleware',
         message: 'errorHandler() is registered after one or more mounted routes and will not catch errors thrown by earlier routes.',
         fix: 'Register app.use(errorHandler()) before calling app.route(...) so it wraps all downstream routes.',
@@ -503,9 +557,9 @@ export function buildApplicationModel(app: Application): ApplicationModel {
 
   const seenRouteKeys = new Set<string>();
   const duplicateKeys = new Set<string>();
-  for (let i = 0; i < allRoutes.length; i++) {
-    const cur = allRoutes[i];
-    if (!cur) continue;
+  const rootWildcardsByMethod = new Map<string, WildcardPrefixEntry[]>();
+  const segmentedWildcards = new Map<string, WildcardPrefixEntry[]>();
+  for (const cur of allRoutes) {
     const key = `${cur.method} ${cur.path}`;
     if (seenRouteKeys.has(key) && !duplicateKeys.has(key)) {
       duplicateKeys.add(key);
@@ -523,26 +577,62 @@ export function buildApplicationModel(app: Application): ApplicationModel {
       seenRouteKeys.add(key);
     }
 
-    if (!cur.path.includes('*')) continue;
-    for (let j = i + 1; j < allRoutes.length; j++) {
-      const later = allRoutes[j];
-      if (!later) continue;
-      if (
-        (cur.method === later.method || cur.method === '*' || later.method === '*') &&
-        isMountWildcardShadowing(cur.path, later.path)
-      ) {
-        checks.push({
-          id: `shadowed-${later.method}-${later.path}`,
-          code: 'NR_RTR_SHADOWED_ROUTE',
-          severity: 'warning',
-          target: `${later.method} ${later.path}`,
-          message: `Wildcard route "${cur.method} ${cur.path}" was registered before "${later.method} ${later.path}".`,
-          fix: `Register static/narrower routes like "${later.path}" before wildcard "${cur.path}".`,
-          retryable: false,
-          state: 'inferred',
-        });
+    const checkWildcards = (candidates: readonly WildcardPrefixEntry[] | undefined): void => {
+      if (candidates === undefined) return;
+      for (const wc of candidates) {
+        if (
+          (wc.method === cur.method || wc.method === '*' || cur.method === '*') &&
+          cur.path.startsWith(wc.prefix) &&
+          cur.path !== wc.path
+        ) {
+          checks.push({
+            id: `shadowed-${cur.method}-${cur.path}`,
+            code: 'NR_RTR_SHADOWED_ROUTE',
+            severity: 'error',
+            confidence: 'high',
+            target: `${cur.method} ${cur.path}`,
+            message: `Wildcard route "${wc.method} ${wc.path}" was registered before "${cur.method} ${cur.path}".`,
+            fix: `Register static/narrower routes like "${cur.path}" before wildcard "${wc.path}".`,
+            retryable: false,
+            state: 'inferred',
+          });
+        }
+      }
+    };
+    checkWildcards(rootWildcardsByMethod.get(cur.method));
+    if (cur.method !== '*') {
+      checkWildcards(rootWildcardsByMethod.get('*'));
+    }
+    const firstSeg = firstStaticSegment(cur.path);
+    if (firstSeg.length > 0) {
+      checkWildcards(segmentedWildcards.get(firstSeg));
+    }
+
+    const wcPrefix = wildcardBasePrefix(cur.path);
+    if (wcPrefix !== undefined) {
+      const entry: WildcardPrefixEntry = { method: cur.method, path: cur.path, prefix: wcPrefix };
+      if (wcPrefix === '/') {
+        let methodBucket = rootWildcardsByMethod.get(cur.method);
+        if (methodBucket === undefined) {
+          methodBucket = [];
+          rootWildcardsByMethod.set(cur.method, methodBucket);
+        }
+        methodBucket.push(entry);
+      } else {
+        const seg = firstStaticSegment(wcPrefix);
+        let bucket = segmentedWildcards.get(seg);
+        if (bucket === undefined) {
+          bucket = [];
+          segmentedWildcards.set(seg, bucket);
+        }
+        bucket.push(entry);
       }
     }
+  }
+
+  const seenChecks = new Set<string>();
+  for (const existing of checks) {
+    seenChecks.add(`${existing.code}\u0000${existing.target}`);
   }
 
   const di = extractDiInspection(appRec);
@@ -556,7 +646,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
         const declaredScope = typeof provider.declaredScope === 'string' ? provider.declaredScope : 'singleton';
         const effectiveScope = typeof provider.effectiveScope === 'string' ? provider.effectiveScope : 'request';
         const bubbledFrom = typeof provider.bubbledFrom === 'string' ? provider.bubbledFrom : 'unknown';
-        checks.push({
+        const bubbledCheck: DoctorCheck = {
           id: `di-bubbled-${token}`,
           code: 'NR_DI_SCOPE_BUBBLED',
           severity: 'warning',
@@ -565,7 +655,9 @@ export function buildApplicationModel(app: Application): ApplicationModel {
           fix: `Align ${token} scope to "${effectiveScope}" or change "${bubbledFrom}" to singleton.`,
           retryable: false,
           state: 'observed',
-        });
+        };
+        seenChecks.add(`${bubbledCheck.code}\u0000${bubbledCheck.target}`);
+        checks.push(bubbledCheck);
       }
     }
   }
@@ -577,13 +669,15 @@ export function buildApplicationModel(app: Application): ApplicationModel {
           const normalized = normalizeDoctorCheck(item);
           if (normalized === undefined) continue;
           if (normalized.code === 'NR_CHECK_SCOPE_BUBBLED' && bubbledTargets.has(normalized.target)) continue;
-          if (!checks.some((existing) => existing.code === normalized.code && existing.target === normalized.target)) {
+          const checkKey = `${normalized.code}\u0000${normalized.target}`;
+          if (!seenChecks.has(checkKey)) {
+            seenChecks.add(checkKey);
             checks.push(normalized);
           }
         }
       }
     } catch (err) {
-      checks.push({
+      const errCheck: DoctorCheck = {
         id: 'ax-di-checks-error',
         code: 'NR_AX_PROVIDER_ERROR',
         severity: 'warning',
@@ -592,29 +686,104 @@ export function buildApplicationModel(app: Application): ApplicationModel {
         fix: 'Ensure DI inspection returns a plain array of DoctorCheck objects.',
         retryable: false,
         state: 'observed',
+      };
+      seenChecks.add(`${errCheck.code}\u0000${errCheck.target}`);
+      checks.push(errCheck);
+    }
+  }
+
+  collectDoctorProviderChecks(appRec, 'Application', checks, seenChecks);
+  if (router !== undefined) collectDoctorProviderChecks(router, 'Router', checks, seenChecks);
+  for (const m of ledger.mounts) collectDoctorProviderChecks(m.router, `mount:${m.prefix}`, checks, seenChecks);
+  const container = appRec.container ?? appRec[CLASS_CONTAINER_KEY];
+  if (container !== undefined) collectDoctorProviderChecks(container, 'Container', checks, seenChecks);
+
+  const compiled = tryCompileApplication(app);
+  const projectedApp = compiled !== undefined ? projectAppWithRoutes(compiled.ir) : undefined;
+  const compiledByKey = new Map<
+    string,
+    { readonly route: CompiledRouteIR; readonly projected: SemanticRouteProjection }
+  >();
+  if (compiled !== undefined && projectedApp !== undefined) {
+    for (let i = 0; i < compiled.ir.routes.length; i++) {
+      const compiledRoute = compiled.ir.routes[i]!;
+      if (compiledRoute.autoHead) continue;
+      compiledByKey.set(`${compiledRoute.method}\0${compiledRoute.pattern}`, {
+        route: compiledRoute,
+        projected: projectedApp.routesByIndex[i]!,
       });
     }
   }
 
-  collectDoctorProviderChecks(appRec, 'Application', checks);
-  if (router !== undefined) collectDoctorProviderChecks(router, 'Router', checks);
-  for (const m of ledger.mounts) collectDoctorProviderChecks(m.router, `mount:${m.prefix}`, checks);
-  const container = appRec.container ?? appRec[CLASS_CONTAINER_KEY];
-  if (container !== undefined) collectDoctorProviderChecks(container, 'Container', checks);
+  const enrichedRoutes: ApplicationModel['routes'][number][] = allRoutes.map((route) => {
+    const entry = compiledByKey.get(`${route.method}\0${route.path}`);
+    if (entry === undefined) return route;
+    const { route: compiledRoute, projected } = entry;
+    let combinedEffects = 0;
+    for (const stage of compiledRoute.stages) {
+      combinedEffects |= stage.effects ?? 0;
+    }
+    const secMask = combinedEffects & SECURITY_EFFECT_MASK;
+    if (secMask !== 0) {
+      for (const name of effectBitNames(secMask)) {
+        routeSecurityEntries.push(`rsec:${route.method}:${route.path}:${name}`);
+      }
+    }
+    const routeCapSet = new Set<SecurityCapability>();
+    for (const stage of projected.stages) {
+      if (stage.securityCapabilities !== undefined) {
+        for (const cap of stage.securityCapabilities) routeCapSet.add(cap);
+      }
+    }
+    const routeCapabilities = [...routeCapSet].sort();
+    for (const cap of routeCapabilities) {
+      routeSecurityEntries.push(`rsec:${route.method}:${route.path}:capability:${cap}`);
+    }
+    const compiledAuthPolicy = projected.authPolicy ?? route.authPolicy;
+    if (compiledAuthPolicy !== undefined) {
+      routeSecurityEntries.push(`rpol:${route.method}:${route.path}:${compiledAuthPolicy}`);
+    }
+    return {
+      ...route,
+      executionTier: compiledRoute.executionTier,
+      ...(compiledAuthPolicy !== undefined ? { authPolicy: compiledAuthPolicy } : {}),
+      effects: combinedEffects,
+      ...(routeCapabilities.length > 0 ? { securityCapabilities: routeCapabilities } : {}),
+      params: compiledRoute.params,
+      routeSemanticHash: computeRouteSemanticHash(projected),
+    };
+  });
 
-  const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment, routeSecurityEntries);
+  const hashes = computeHashes(
+    enrichedRoutes,
+    mounts,
+    ledger.middleware,
+    extensions,
+    environment,
+    routeSecurityEntries,
+    projectedApp?.projection,
+  );
 
   return {
-    schema: 'nextrush.model.v1',
-    environment,
-    ready,
-    hashes,
-    routes: allRoutes,
-    mounts,
-    middleware: ledger.middleware,
-    extensions,
-    ...(di !== undefined ? { di } : {}),
-    checks,
-    missingProviders,
+    compiled,
+    hasErrorHandler:
+      intro.hasErrorHandler || ledger.middleware.some((m) => m.category === 'error-handling'),
+    model: {
+      schema: 'nextrush.model.v1',
+      environment,
+      ready,
+      hashes,
+      routes: enrichedRoutes,
+      mounts,
+      middleware: ledger.middleware,
+      extensions,
+      ...(di !== undefined ? { di } : {}),
+      checks,
+      missingProviders,
+    },
   };
+}
+
+export function buildApplicationModel(app: Application): ApplicationModel {
+  return buildApplicationModelInternal(app).model;
 }

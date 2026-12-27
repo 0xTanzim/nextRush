@@ -87,16 +87,18 @@ describe('HP-1: ctx.ip resolution', () => {
   });
 
   it('2.6 [trim] proxy false does NOT invoke the proxy-header resolution policy', () => {
-    void new NodeContext(makeReq(), makeRes(), { proxy: false });
+    expect(new NodeContext(makeReq(), makeRes(), { proxy: false })).toBeDefined();
     expect(resolveClientIpMock).not.toHaveBeenCalled();
   });
 
   it('2.7 [trim] proxy true (hop count 1) still resolves via the shared policy', () => {
-    void new NodeContext(
-      makeReq({ headers: { 'x-forwarded-for': '9.9.9.9' } }),
-      makeRes(),
-      { proxy: 1 }
-    );
+    expect(
+      new NodeContext(
+        makeReq({ headers: { 'x-forwarded-for': '9.9.9.9' } }),
+        makeRes(),
+        { proxy: 1 }
+      )
+    ).toBeDefined();
     expect(resolveClientIpMock).toHaveBeenCalledTimes(1);
   });
 });

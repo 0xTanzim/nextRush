@@ -1,15 +1,13 @@
 import { NextRushError } from '@nextrush/errors';
-import { MIDDLEWARE_META, type Context, type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { resolveMountPathEquivalence } from '@nextrush/shared/text';
-import {
-  ORIGINAL_PATH_KEY as ORIGINAL_PATH,
-  ROUTE_PREFIX_KEY as ROUTE_PREFIX,
-  ROUTER_SEAL_CONTROL_KEY,
-} from '@nextrush/types/symbols';
+import { MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { resolveMountPathEquivalence } from '@nextrush/http-codec/text';
+import { ORIGINAL_PATH_KEY as ORIGINAL_PATH } from './symbols';
+import { ROUTE_PREFIX_KEY as ROUTE_PREFIX, ROUTER_SEAL_CONTROL_KEY } from '@nextrush/stage-meta';
 import type { Routable } from './application-types';
 import { assertCompiledRoutes, hasUnsafeDotSeg } from './compiler/router-options';
-import { rejectSyncError } from '@nextrush/shared/executor';
+import { rejectSyncError } from '@nextrush/stage/exec';
 
 const SLASH_CHAR_CODE = 0x2f;
 

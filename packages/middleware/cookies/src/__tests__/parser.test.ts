@@ -85,6 +85,19 @@ describe('parseCookies', () => {
     const cookies = parseCookies('bad=%invalid%');
     expect(cookies).toEqual({ bad: '%invalid%' });
   });
+
+  it('trims only RFC 6265 OWS (space and tab) around cookie names and values', () => {
+    expect(parseCookies(' \tname\t = \tvalue\t ')).toEqual({ name: 'value' });
+    expect(parseCookies('\x0bname=val\x0c', { sanitize: false, decode: false })).toEqual({
+      '\x0bname': 'val\x0c',
+    });
+    expect(parseCookies('\x01a=\x1fb', { sanitize: false, decode: false })).toEqual({
+      '\x01a': '\x1fb',
+    });
+    expect(parseCookies('\xa0a=\xa0b', { sanitize: false, decode: false })).toEqual({
+      '\xa0a': '\xa0b',
+    });
+  });
 });
 
 describe('getCookie', () => {

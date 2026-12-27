@@ -75,4 +75,4 @@ export type {
     UniversalFetchHandler
 } from '@nextrush/types';
 
-export { ContentType, HttpStatus } from '@nextrush/types';
+export { ContentType, HttpStatus } from '@nextrush/core';

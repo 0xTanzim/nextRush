@@ -55,10 +55,12 @@ describe('scenario proof-level ledger', () => {
     expect(proofLevelOf(record)).toBe('not-satisfied');
   });
 
-  it('1.4 registers the same scenario for a socket driver and reports real-runtime + socket', () => {
+  it('1.4 registers the same scenario for a socket driver and reports real-runtime + socket', async () => {
     const registered: string[] = [];
-    const ledger = createScenarioLedger((name) => {
+    const callbacks: (() => void | Promise<void>)[] = [];
+    const ledger = createScenarioLedger((name, fn) => {
       registered.push(name);
+      callbacks.push(fn);
     });
 
     const accepted = ledger.register(
@@ -70,26 +72,44 @@ describe('scenario proof-level ledger', () => {
 
     expect(accepted).toBe(true);
     expect(registered).toEqual(['#25 real listener']);
+    expect(proofLevelOf(only(ledger.records()))).toBe('not-satisfied');
+    for (const run of callbacks) await run();
     expect(proofLevelOf(only(ledger.records()))).toBe('real-runtime+socket');
   });
 
-  it('1.4 registers a scenario with no socket requirement for any driver, at that driver’s own level', () => {
-    const ledger = createScenarioLedger(() => undefined);
+  it('1.4 registers a scenario with no socket requirement for any driver, at that driver’s own level', async () => {
+    const callbacks: (() => void | Promise<void>)[] = [];
+    const ledger = createScenarioLedger((_name, fn) => {
+      callbacks.push(fn);
+    });
 
     expect(ledger.register(fakeDriver('in-process', 'simulated'), '#1', {}, () => undefined)).toBe(
       true
     );
-    expect(
-      ledger.register(fakeDriver('in-process', 'real-runtime'), '#1', {}, () => undefined)
-    ).toBe(true);
+    const secondDriver = fakeDriver('in-process', 'real-runtime');
+    Object.defineProperty(secondDriver, 'name', { value: 'fake-in-process-real-runtime' });
+    expect(ledger.register(secondDriver, '#1', {}, () => undefined)).toBe(true);
 
+    expect(ledger.records().map(proofLevelOf)).toEqual(['not-satisfied', 'not-satisfied']);
+    for (const run of callbacks) await run();
     expect(ledger.records().map(proofLevelOf)).toEqual(['simulated', 'real-runtime']);
   });
 
-  it('1.4 only the built-in socket driver can satisfy a socket-required scenario', () => {
+  it('rejects duplicate scenario titles for one driver', () => {
+    const ledger = createScenarioLedger(() => undefined);
+    const driver = fakeDriver('in-process', 'simulated');
+    ledger.register(driver, '#25 real listener', {}, () => undefined);
+    expect(() => ledger.register(driver, '#25 real listener', {}, () => undefined)).toThrow(
+      'Duplicate conformance scenario for fake-in-process: #25 real listener'
+    );
+  });
+
+  it('1.4 only the built-in socket driver can satisfy a socket-required scenario', async () => {
     const registered: string[] = [];
-    const ledger = createScenarioLedger((name) => {
+    const callbacks: (() => void | Promise<void>)[] = [];
+    const ledger = createScenarioLedger((name, fn) => {
       registered.push(name);
+      callbacks.push(fn);
     });
 
     for (const driver of drivers) {
@@ -97,6 +117,7 @@ describe('scenario proof-level ledger', () => {
     }
 
     expect(registered).toEqual(['#25 real listener']);
+    for (const run of callbacks) await run();
     expect(ledger.records().filter((r) => !r.satisfied).map((r) => r.driver)).toEqual([
       'bun',
       'deno',

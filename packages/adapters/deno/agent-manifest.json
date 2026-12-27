@@ -10,8 +10,8 @@
   "dependencies": {
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/shared": "workspace:*",
     "@nextrush/stream": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

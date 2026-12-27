@@ -1,4 +1,5 @@
-import { ROUTE_METADATA, type HttpMethod, type Middleware, type RouteEntry, type RouteMetadata, type RouteMetaMarker } from '@nextrush/types';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { HttpMethod, Middleware, RouteEntry, RouteMetadata, RouteMetaMarker } from '@nextrush/types';
 import type { TrieNode } from './segment-trie';
 
 export type AddRouteFn = (
@@ -50,10 +51,12 @@ export function copyRoutes(
     addRoute(method, path || '/', copiedEntries, combined, entry.mountPrefix);
   }
 
-  const visited = new Set<TrieNode>();
+  const visited = node.children.size > 1 ? new Set<TrieNode>() : undefined;
   for (const [, child] of node.children) {
-    if (visited.has(child)) continue;
-    visited.add(child);
+    if (visited !== undefined) {
+      if (visited.has(child)) continue;
+      visited.add(child);
+    }
     copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
   }
 

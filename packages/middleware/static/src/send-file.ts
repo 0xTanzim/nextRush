@@ -1,12 +1,38 @@
 import * as fsp from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { NextRushError } from '@nextrush/errors';
+import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import { getCachedFileMetadata } from './metadata-cache';
 import type { NodeContext, NormalizedStaticOptions, StatsLike } from './static.types';
-import { isFresh, isScriptCapable, parseRange } from './utils';
+import { isFresh, isIfRangeSatisfied, isScriptCapable, parseRange, shouldIgnoreRange } from './utils';
 
 interface RemovableHeaders {
   [REMOVE_RESPONSE_HEADER_KEY]?: (field: string) => void;
+}
+
+class StaticFileChangedError extends NextRushError {
+  constructor() {
+    super('Static file changed before it could be opened', {
+      code: 'NR_STATIC_FILE_CHANGED',
+      status: 404,
+      expose: true,
+      fix: 'Retry the request for the updated static asset.',
+    });
+  }
+}
+
+function getNodeResponse(ctx: NodeContext): NodeContext['raw']['res'] | undefined {
+  const res = (ctx.raw as { res?: unknown } | undefined)?.res;
+  if (
+    res !== null &&
+    typeof res === 'object' &&
+    typeof (res as { on?: unknown }).on === 'function' &&
+    typeof (res as { removeListener?: unknown }).removeListener === 'function'
+  ) {
+    return res as NodeContext['raw']['res'];
+  }
+  return undefined;
 }
 
 function removeStagedHeader(ctx: NodeContext, field: string): void {
@@ -80,7 +106,12 @@ export async function sendFile(
 
   const rangeHeader = ctx.headers.range;
   let range: { start: number; end: number } | null | undefined;
-  if (options.acceptRanges && typeof rangeHeader === 'string') {
+  if (
+    options.acceptRanges &&
+    typeof rangeHeader === 'string' &&
+    !shouldIgnoreRange(rangeHeader) &&
+    isIfRangeSatisfied(ctx, stat, etag)
+  ) {
     range = parseRange(rangeHeader, stat.size);
     if (!range) {
       ctx.status = 416;
@@ -95,18 +126,32 @@ export async function sendFile(
   }
 
   if (ctx.method === 'HEAD') {
-    ctx.send(null);
     ctx.set('Content-Length', range ? range.end - range.start + 1 : stat.size);
+    ctx.send(null);
     return;
   }
 
-  // Single fd prevents TOCTOU symlink swap after statSafe.
-  const handle = await fsp.open(absolutePath, 'r');
+  const noFollow = options.followSymlinks ? 0 : fsConstants.O_NOFOLLOW;
+  const handle = await fsp.open(absolutePath, fsConstants.O_RDONLY | noFollow);
+  let ownsHandle = true;
 
   try {
+    const openedStat = await handle.stat();
+    if (!openedStat.isFile() ||
+      ('ino' in stat && openedStat.ino !== stat.ino) ||
+      ('dev' in stat && openedStat.dev !== stat.dev)) {
+      throw new StaticFileChangedError();
+    }
+
     if (range !== undefined && range !== null) {
-      const stream = handle.createReadStream({ start: range.start, end: range.end });
-      await streamToResponse(ctx, stream, options.streamTimeout);
+      const nodeRes = getNodeResponse(ctx);
+      if (nodeRes !== undefined) {
+        const stream = handle.createReadStream({ start: range.start, end: range.end });
+        await streamToResponse(ctx, nodeRes, stream, options.streamTimeout);
+        return;
+      }
+      ownsHandle = false;
+      await streamToWebResponse(ctx, handle, range, options.streamTimeout, options.highWaterMark);
       return;
     }
 
@@ -121,26 +166,156 @@ export async function sendFile(
       return;
     }
 
-    const stream = handle.createReadStream();
-    await streamToResponse(ctx, stream, options.streamTimeout);
+    const nodeRes = getNodeResponse(ctx);
+    if (nodeRes !== undefined) {
+      const stream = handle.createReadStream();
+      await streamToResponse(ctx, nodeRes, stream, options.streamTimeout);
+      return;
+    }
+    ownsHandle = false;
+    await streamToWebResponse(ctx, handle, undefined, options.streamTimeout, options.highWaterMark);
   } finally {
-    await handle.close().catch(() => undefined);
+    if (ownsHandle) {
+      await handle.close().catch(() => undefined);
+    }
+  }
+}
+
+async function streamToWebResponse(
+  ctx: NodeContext,
+  handle: FileHandle,
+  range: { start: number; end: number } | undefined,
+  timeout: number,
+  highWaterMark: number
+): Promise<void> {
+  const chunkSize = Math.max(1, Math.min(highWaterMark, 64 * 1024));
+  let position = range?.start ?? 0;
+  const end = range?.end;
+  const state = { closed: false };
+  const isClosed = (): boolean => state.closed;
+  let closePromise: Promise<void> | undefined;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let activeController: ReadableStreamDefaultController<Uint8Array> | undefined;
+
+  const signal = (ctx as { signal?: AbortSignal }).signal;
+  const onAbort = () => {
+    void closeHandle();
+    try {
+      activeController?.error(
+        signal?.reason ??
+          new NextRushError('Stream aborted', {
+            code: 'NR_STATIC_STREAM_ABORTED',
+            status: 499,
+            severity: 'error',
+            retryable: false,
+          })
+      );
+    } catch {
+      return;
+    }
+  };
+
+  const closeHandle = (): Promise<void> => {
+    if (closePromise !== undefined) return closePromise;
+    state.closed = true;
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+      timeoutId = undefined;
+    }
+    if (signal !== undefined) {
+      signal.removeEventListener('abort', onAbort);
+    }
+    closePromise = handle.close().catch(() => undefined);
+    return closePromise;
+  };
+
+  const webStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      activeController = controller;
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      if (signal !== undefined) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (timeout > 0) {
+        timeoutId = setTimeout(() => {
+          void closeHandle();
+          try {
+            controller.error(new NextRushError('Stream timeout', { code: 'NR_STATIC_STREAM_TIMEOUT', status: 504 }));
+          } catch {
+            return;
+          }
+        }, timeout);
+        (timeoutId as { unref?: () => void }).unref?.();
+      }
+    },
+    async pull(controller) {
+      if (isClosed()) return;
+      const remaining = end === undefined ? chunkSize : end - position + 1;
+      if (remaining <= 0) {
+        await closeHandle();
+        controller.close();
+        return;
+      }
+      const toRead = Math.min(chunkSize, remaining);
+      const buffer = new Uint8Array(toRead);
+      try {
+        const { bytesRead } = await handle.read(buffer, 0, toRead, position);
+        if (isClosed()) return;
+        if (bytesRead === 0) {
+          await closeHandle();
+          controller.close();
+          return;
+        }
+        position += bytesRead;
+        controller.enqueue(bytesRead === buffer.byteLength ? buffer : buffer.subarray(0, bytesRead));
+        if (end !== undefined && position > end) {
+          await closeHandle();
+          controller.close();
+        }
+      } catch (err) {
+        await closeHandle();
+        controller.error(err);
+      }
+    },
+    async cancel() {
+      await closeHandle();
+    },
+  });
+
+  try {
+    if (typeof ctx.sendStream === 'function') {
+      await ctx.sendStream(webStream);
+    } else {
+      ctx.send(webStream);
+    }
+  } catch (err) {
+    await closeHandle();
+    throw err;
   }
 }
 
 function streamToResponse(
   ctx: NodeContext,
+  nodeRes: NodeContext['raw']['res'],
   stream: ReturnType<FileHandle['createReadStream']>,
   timeout: number
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
+    let closeListener: (() => void) | undefined;
 
     const cleanup = () => {
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = undefined;
+      }
+      if (closeListener !== undefined) {
+        nodeRes.removeListener('close', closeListener);
+        closeListener = undefined;
       }
     };
 
@@ -153,12 +328,15 @@ function streamToResponse(
     };
 
     const endWithError = (status: number) => {
-      if (!ctx.raw.res.headersSent) {
+      if (!nodeRes.headersSent) {
         ctx.status = status;
-        ctx.raw.res.statusCode = status;
+        nodeRes.statusCode = status;
         removeStagedHeader(ctx, 'Content-Length');
-        ctx.raw.res.removeHeader('content-length');
-        ctx.raw.res.end();
+        nodeRes.removeHeader('content-length');
+        nodeRes.end();
+      } else if (!nodeRes.writableEnded && !nodeRes.destroyed) {
+        // Destroy the socket so post-header stream failures do not leave the client hanging.
+        nodeRes.destroy();
       }
     };
 
@@ -167,7 +345,7 @@ function streamToResponse(
         settle(() => {
           endWithError(504);
           stream.destroy();
-          reject(new Error('Stream timeout'));
+          reject(new NextRushError('Stream timeout', { code: 'NR_STATIC_STREAM_TIMEOUT', status: 504 }));
         });
       }, timeout);
     }
@@ -183,12 +361,13 @@ function streamToResponse(
       settle(resolve);
     });
 
-    ctx.raw.res.on('close', () => {
+    closeListener = () => {
       if (!settled) {
         stream.destroy();
         settle(resolve);
       }
-    });
+    };
+    nodeRes.on('close', closeListener);
 
     ctx.send(stream);
   });

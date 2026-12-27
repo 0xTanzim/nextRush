@@ -70,10 +70,12 @@ export type { ServerStartErrorCode } from './server-error';
 
 
 export { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from './capabilities';
+export { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
 
 
 export { OutgoingResponse } from './outgoing-response';
 export type { OutgoingBody, OutgoingHeaderEntry } from './outgoing-response';
+export { sameHeaderName, specialHeaderMask } from './outgoing-headers';
 
 
 export { jsonErrorResponse, WebResponseBuilder } from './response-builder';
@@ -85,10 +87,12 @@ export { LAST_RESORT_ERROR_STATUS, unansweredErrorBody } from './unanswered-resp
 
 export {
   applyResponseHeaders,
+  applyStatusOrOptions,
   assertResponseStatus,
+  readContextBody,
   resolveResponseArgs,
 } from './response-args';
-export type { HeaderWriter, ResolvedResponseArgs } from './response-args';
+export type { HeaderWriter, ResolvedResponseArgs, StatusResponseTarget } from './response-args';
 
 
 export { createBootGate } from './boot-gate';
@@ -96,7 +100,11 @@ export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
 export { createWebRunner, SETTLE_TURNS } from './web-runner';
 export { buildNativeRouteTable, createNativeRouteHandler, isNativeRouteEligible } from './native-routes';
 export type { NativeRouteHandlerFn, NativeRouteTableOptions } from './native-routes';
-export { DeadlineScheduler } from './deadline-scheduler';
+export {
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
+  DeadlineScheduler,
+  deferMicrotasks,
+} from './deadline-scheduler';
 export type {
   WebRunnerApp,
   WebRunnerContext,
@@ -113,6 +121,7 @@ export {
   BodyConsumedError,
   BodyTooLargeError,
   RequestAbortedError,
+  createStreamAbortedError,
   DEFAULT_BODY_LIMIT,
   EmptyBodySource,
   WebBodySource,
@@ -137,8 +146,11 @@ export type {
 export { memoizeAppSource, resolveAppSourceSync } from './memoize-app';
 export {
   createLoadShedder,
+  createServerErrorHandler,
   createServiceUnavailableResponse,
+  extractLoadShedPath,
   SERVICE_UNAVAILABLE_JSON,
+  wrapWithLoadShedder,
   type LoadShedder,
   type LoadSheddingOptions,
 } from './load-shedder';
@@ -151,5 +163,11 @@ export {
 } from './wait-until';
 export { decodeTextBytes } from './text-decoder';
 export { parseTargetInto, TARGET_SLOT } from './request-target';
+export {
+  getActiveAxCapture,
+  registerAxCaptureProvider,
+  type AxCaptureFn,
+  type AxCaptureProvider,
+} from './ax-capture';
 export type { ClientAddress } from './web-context-base';
 

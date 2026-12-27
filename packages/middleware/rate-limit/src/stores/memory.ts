@@ -173,6 +173,10 @@ export class MemoryStore implements RateLimitStore {
     this.earliestExpiresAt = Number.POSITIVE_INFINITY;
   }
 
+  dispose(): Promise<void> {
+    return this.shutdown();
+  }
+
   get size(): number {
     return this.entries.size;
   }

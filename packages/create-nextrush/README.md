@@ -18,7 +18,7 @@
 | **Support tier** | Public - tooling (stable) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | The CLI itself runs on Node.js; it can target Node, Bun, or Deno for the *generated* project |
-| **Requires** | Node `>=22` to run the CLI - ESM-only |
+| **Requires** | Node `>=24` to run the CLI - ESM-only |
 | **Introduced** | `v1.0.0` |
 
 ## Highlights
@@ -89,7 +89,7 @@ bunx create-nextrush my-app
 > `deno run -A npm:create-nextrush@latest` may scaffold a stale release with no visible
 > error — a pnpm/Deno resolution bug ([pnpm#8659](https://github.com/pnpm/pnpm/issues/8659)),
 > not a problem with this package. `npm create nextrush` and `bun create nextrush` resolve
-> `@latest` correctly; `pnpm@10` also works.
+> `@latest` correctly; `pnpm@12` also works.
 
 ## Quick start
 
@@ -318,14 +318,14 @@ There is no persisted config; each scaffold run is independent.
 
 | Requirement | Version |
 | ----------- | ------- |
-| Node.js (to run the CLI) | `>=22.0.0` |
-| Generated project's Node.js floor | `>=22.0.0` (written into the generated `package.json`) |
+| Node.js (to run the CLI) | `>=24.0.0` |
+| Generated project's Node.js floor | `>=24.0.0` (written into the generated `package.json`) |
 
 **Runtimes (of the generated project, not the CLI)**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | Yes | Built-in adapter, no extra dependency |
+| Node.js `>=24` | Yes | Built-in adapter, no extra dependency |
 | Bun | Yes | Adds `@nextrush/adapter-bun` |
 | Deno | Yes | Adds `@nextrush/adapter-deno`; scripts run through `nextrush dev`/`build`, not a raw `deno run` on the entry file |
 
@@ -335,7 +335,7 @@ There is no persisted config; each scaffold run is independent.
 - **Incompatible with:** nothing - the CLI itself has no NextRush runtime dependency
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** - no CommonJS build. On Node `>=22`, CJS consumers can
+> NextRush is **ESM-only, permanently** - no CommonJS build. On Node `>=24`, CJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
@@ -405,7 +405,7 @@ directly; any flag you provide is used instead of the corresponding prompt.
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 **Does it work on Bun / Deno?**
-The CLI itself requires Node.js `>=22` to run (it uses Node's `child_process` and `fs` APIs
+The CLI itself requires Node.js `>=24` to run (it uses Node's `child_process` and `fs` APIs
 directly). The *generated project* can target Bun or Deno via `--runtime bun` / `--runtime deno`.
 
 **What if my target directory is not empty?**

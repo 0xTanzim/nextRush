@@ -1,5 +1,5 @@
-import { type Context } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import type { Context } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createTelemetry, createTracedFetch, serverTiming } from '../index';

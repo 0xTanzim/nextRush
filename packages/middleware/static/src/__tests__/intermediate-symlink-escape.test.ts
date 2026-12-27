@@ -69,7 +69,7 @@ function createMockContext(path: string): Context & { _body: unknown; _status: n
   });
   Object.defineProperty(ctx, '_body', { get: () => body });
   Object.defineProperty(ctx, '_status', { get: () => status });
-  return ctx as Context & { _body: unknown; _status: number };
+  return ctx as unknown as Context & { _body: unknown; _status: number };
 }
 
 describe('intermediate symlink escape (NR-RT-004)', () => {
@@ -82,21 +82,21 @@ describe('intermediate symlink escape (NR-RT-004)', () => {
   it('serveStatic does not expose files outside root via intermediate symlinked directory', async () => {
     const mw = serveStatic({ root, followSymlinks: false, fallthrough: false });
     const ctx = createMockContext('/linkdir/secret.txt');
-    await mw(ctx);
-    expect(String(ctx._body ?? '')).not.toContain('TOP-SECRET');
+    await mw(ctx, async () => {});
+    expect(typeof ctx._body === 'string' ? ctx._body : '').not.toContain('TOP-SECRET');
     expect(ctx._status === 404 || ctx._body === null || ctx._status >= 400).toBe(true);
   });
 
   it('still serves ordinary in-root files', async () => {
     const mw = serveStatic({ root, followSymlinks: false });
     const ctx = createMockContext('/safe.txt');
-    await mw(ctx);
+    await mw(ctx, async () => {});
     const body =
       typeof ctx._body === 'string'
         ? ctx._body
         : Buffer.isBuffer(ctx._body)
           ? ctx._body.toString('utf8')
-          : String(ctx._body ?? '');
+          : '';
     expect(body).toBe('inside');
     expect(ctx._status).toBe(200);
   });

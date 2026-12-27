@@ -80,12 +80,13 @@ const alias: Bun.BunPlugin = {
   },
 };
 
-const [entry, out, target = 'bun'] = argv;
+const [entry, out, target = 'bun'] = argv.filter((a) => !a.startsWith('--'));
 if (!entry || !out) {
   console.error('usage: bun lib/build.ts <entry.ts> <out.js> <bun|node> [--no-minify] [--built]');
   process.exit(2);
 }
 const minify = !argv.includes('--no-minify');
+const wantMetafile = argv.includes('--metafile');
 
 const result = await Bun.build({
   entrypoints: [resolve(entry)],
@@ -93,6 +94,7 @@ const result = await Bun.build({
   naming: out.split('/').pop() as string,
   target: target as 'bun' | 'node',
   minify,
+  metafile: wantMetafile,
   plugins: [alias],
 });
 
@@ -101,4 +103,11 @@ if (!result.success) {
   process.exit(1);
 }
 const bytes = result.outputs[0]?.size ?? 0;
-console.log(JSON.stringify({ out, bytes, kb: Number((bytes / 1024).toFixed(1)) }));
+let topInputs: Array<{ file: string; bytes: number }> | undefined;
+if (wantMetafile && result.metafile?.inputs) {
+  topInputs = Object.entries(result.metafile.inputs)
+    .map(([file, info]) => ({ file, bytes: Number(info?.bytes ?? 0) }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 10);
+}
+console.log(JSON.stringify({ out, bytes, kb: Number((bytes / 1024).toFixed(1)), ...(topInputs ? { topInputs } : {}) }));

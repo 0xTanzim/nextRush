@@ -1,5 +1,4 @@
 import http from 'node:http';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   createOtelSink,
@@ -69,14 +68,14 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
 
     const jsonEncoded = otlpJsonCodec.encodeTraces(batch);
     const parsed = JSON.parse(new TextDecoder().decode(jsonEncoded.bytes)) as {
-      resourceSpans: Array<{
-        scopeSpans: Array<{
-          spans: Array<{
-            links?: Array<{ traceId: string; spanId: string }>;
+      resourceSpans: {
+        scopeSpans: {
+          spans: {
+            links?: { traceId: string; spanId: string }[];
             status: { code: number };
-          }>;
-        }>;
-      }>;
+          }[];
+        }[];
+      }[];
     };
     const jsonSpans = parsed.resourceSpans[0]!.scopeSpans[0]!.spans;
     expect(jsonSpans[0]!.status.code).toBe(0);
@@ -132,7 +131,7 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
       );
       expect(logBatch.logs.length).toBe(1);
 
-      sink.onLog({
+      sink.onLog!({
         timeMs: Date.now(),
         severityNumber: 9,
         severityText: 'INFO',
@@ -142,12 +141,12 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
         traceFlags: 1,
       });
 
-      await sink.flush(2000);
-      await sink.shutdown(2000);
+      await sink.flush!(2000);
+      await sink.shutdown!(2000);
 
       expect(receivedPaths).toContain('/v1/logs');
       const payload = JSON.parse(receivedBodies[0]!.toString('utf8')) as {
-        resourceLogs: Array<{ scopeLogs: Array<{ logRecords: Array<{ body: { stringValue: string } }> }> }>;
+        resourceLogs: { scopeLogs: { logRecords: { body: { stringValue: string } }[] }[] }[];
       };
       expect(payload.resourceLogs[0]!.scopeLogs[0]!.logRecords[0]!.body.stringValue).toBe('hello-otlp-log');
     } finally {
@@ -165,7 +164,7 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
         setTimeout(() => {
           traceRequests += 1;
           const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-            resourceSpans: Array<{ scopeSpans: Array<{ spans: unknown[] }> }>;
+            resourceSpans: { scopeSpans: { spans: unknown[] }[] }[];
           };
           exportedSpanCount += payload.resourceSpans[0]!.scopeSpans[0]!.spans.length;
           res.statusCode = 200;
@@ -199,10 +198,10 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
         });
       }
 
-      await Promise.all([sink.flush(2000), sink.flush(2000), sink.flush(2000)]);
+      await Promise.all([sink.flush!(2000), sink.flush!(2000), sink.flush!(2000)]);
       expect(exportedSpanCount).toBe(4);
       expect(traceRequests).toBe(2);
-      await sink.shutdown(2000);
+      await sink.shutdown!(2000);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -230,11 +229,11 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
       severityText: 'ERROR',
       body: 'lost-log',
     });
-    await failingSink.flush(1000);
-    const stats = failingSink.stats();
+    await failingSink.flush!(1000);
+    const stats = failingSink.stats!();
     expect(stats.droppedSpans).toBe(1);
     expect(stats.droppedLogs).toBe(1);
-    await failingSink.shutdown(500);
+    await failingSink.shutdown!(500);
   });
 
 

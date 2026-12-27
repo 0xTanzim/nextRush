@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Logger } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Logger } from '@nextrush/types';
 import { createWebRunner, type WebRunnerApp, type WebRunnerContext } from '../web-runner';
 
 class SyncContext {
@@ -51,7 +52,7 @@ function makeApp(
 
 function runnerFor(app: WebRunnerApp<(ctx: TestCtx) => Promise<void>>, timeout = 30) {
   const ctx = new SyncContext() as unknown as TestCtx;
-  const runner = createWebRunner<TestCtx, undefined>(app as never, {
+  const runner = createWebRunner<TestCtx>(app as never, {
     label: 'test',
     timeout,
     makeContext: () => ctx,
@@ -137,7 +138,7 @@ describe('Web runner — synchronous answer path', () => {
       },
     };
     const syncCtx = new SyncContext() as unknown as TestCtx;
-    const syncRunner = createWebRunner<TestCtx, undefined>(appSync as never, {
+    const syncRunner = createWebRunner<TestCtx>(appSync as never, {
       label: 'test',
       timeout: 5_000,
       makeContext: () => syncCtx,
@@ -159,7 +160,7 @@ describe('Web runner — synchronous answer path', () => {
         ctx.json({ id: myId });
       },
     };
-    const concurrentRunner = createWebRunner<TestCtx, undefined>(asyncApp as never, {
+    const concurrentRunner = createWebRunner<TestCtx>(asyncApp as never, {
       label: 'test',
       timeout: 5_000,
       makeContext: (req) => {

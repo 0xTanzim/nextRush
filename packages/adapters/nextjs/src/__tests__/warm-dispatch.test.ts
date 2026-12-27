@@ -60,7 +60,7 @@ describe('warm dispatch path', () => {
     await GET(new Request('http://localhost/api/hello'), catchAll);
     warn.mockClear();
 
-    const response = await GET(new Request('http://localhost/api/hello'));
+    const response = await GET(new Request('http://localhost/api/hello'), undefined as unknown as NextRouteContext);
 
     expect(response.status).toBe(404);
     expect(warn).not.toHaveBeenCalled();

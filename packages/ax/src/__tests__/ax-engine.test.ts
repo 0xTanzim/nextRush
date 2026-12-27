@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, StageKind, type CompiledRouteIR, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
+import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, HttpMethod, Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';
 import {
@@ -128,8 +129,9 @@ describe('Wave 4 Task 5.2: Zero-CLI @nextrush/ax engine', () => {
 
     const doc = doctor(app);
     expect(doc.schema).toBe('nextrush.doctor.v1');
-    expect(doc.status).toBe('healthy');
+    expect(doc.status).toBe('degraded');
     expect(doc.checks.some((c) => c.code === 'NR_AX_OPAQUE_MIDDLEWARE')).toBe(true);
+    expect(doc.checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBe(true);
 
     const ctxRep = context(app, { maxRoutes: 2 });
     expect(ctxRep.routes.length).toBe(2);

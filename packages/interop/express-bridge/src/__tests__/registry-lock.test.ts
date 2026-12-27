@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 const FULL_CELLS = new Set(['morgan', 'response-time']);
 
 const REAL_PACKAGE_TEST_FILES = [
-  resolve(dirname(fileURLToPath(import.meta.url)), 'packages', 'real-packages.test.ts'),
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../../integration-tests/src/express-bridge/real-packages.test.ts'
+  ),
 ];
 
 const NATIVE_OVERLAP = [

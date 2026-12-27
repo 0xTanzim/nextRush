@@ -15,6 +15,24 @@ export function captureGitProvenance(options = {}) {
   }
 }
 
+export function readGitInfo({ cwd = process.cwd(), short = true } = {}) {
+  try {
+    const revArg = short ? '--short HEAD' : 'HEAD';
+    const commit = execSync(`git rev-parse ${revArg}`, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+    const branch = execSync('git rev-parse --abbrev-ref HEAD', { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+    const dirty = execSync('git status --porcelain', { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim().length > 0;
+    return { commit, branch, dirty };
+  } catch {
+    return { commit: 'unknown', branch: 'unknown', dirty: null };
+  }
+}
+
 const DEFAULT_HOST = '0.0.0.0';
 
 export function captureNextRushEffectiveOptions(passedOptions = {}) {

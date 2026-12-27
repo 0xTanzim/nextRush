@@ -8,8 +8,8 @@ describe('Vercel Edge waitUntil support (Issue #76)', () => {
   const nextSymbol = Symbol.for('@next/request-context');
 
   afterEach(() => {
-    delete (globalThis as unknown as Record<symbol, unknown>)[vercelSymbol];
-    delete (globalThis as unknown as Record<symbol, unknown>)[nextSymbol];
+    Reflect.deleteProperty(globalThis, vercelSymbol);
+    Reflect.deleteProperty(globalThis, nextSymbol);
     vi.restoreAllMocks();
   });
 
@@ -20,7 +20,7 @@ describe('Vercel Edge waitUntil support (Issue #76)', () => {
 
     const app = createApp();
     app.use(async (ctx) => {
-      ctx.waitUntil(Promise.resolve('background-task'));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(Promise.resolve('background-task'));
       ctx.json({ ok: true });
     });
 
@@ -43,7 +43,7 @@ describe('Vercel Edge waitUntil support (Issue #76)', () => {
 
     const app = createApp();
     app.use(async (ctx) => {
-      ctx.waitUntil(Promise.resolve('vercel-analytics'));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(Promise.resolve('vercel-analytics'));
       ctx.json({ ok: true });
     });
 

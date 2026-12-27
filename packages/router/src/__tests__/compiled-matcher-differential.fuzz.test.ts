@@ -68,34 +68,34 @@ describe('M-01a — Adversarial param constraints, duplicates, and sealing', () 
   it('rejects sibling constrained params with identical constraint and conflicting param names', () => {
     const router = createRouter();
     router.get('/users/:id<int>/posts', noop);
-    expect(() => router.get('/users/:uid<int>/comments', noop)).toThrowError(
+    expect(() => router.get('/users/:uid<int>/comments', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_PARAM_CONFLICT' })
     );
   });
 
   it('rejects intra-path duplicate param names with NR_RTR_DUPLICATE_PARAM including across mounts', () => {
     const router = createRouter();
-    expect(() => router.get('/users/:id/friends/:id', noop)).toThrowError(
+    expect(() => router.get('/users/:id/friends/:id', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_DUPLICATE_PARAM' })
     );
 
     const parent = createRouter();
     const child = createRouter();
     child.get('/items/:id', noop);
-    expect(() => parent.mount('/tenants/:id', child)).toThrowError(
+    expect(() => parent.mount('/tenants/:id', child)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_DUPLICATE_PARAM' })
     );
   });
 
   it('rejects arbitrary regex constraints and unknown constraints with NR_RTR_INVALID_CONSTRAINT', () => {
     const router = createRouter();
-    expect(() => router.get('/orders/:id(\\d+)', noop)).toThrowError(
+    expect(() => router.get('/orders/:id(\\d+)', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' })
     );
-    expect(() => router.get('/orders/:id<regex>', noop)).toThrowError(
+    expect(() => router.get('/orders/:id<regex>', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' })
     );
-    expect(() => router.get('/orders/:id<>', noop)).toThrowError(
+    expect(() => router.get('/orders/:id<>', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' })
     );
   });
@@ -118,16 +118,16 @@ describe('M-01a — Adversarial param constraints, duplicates, and sealing', () 
     router.seal();
     expect(router.isSealed).toBe(true);
 
-    expect(() => router.get('/late', noop)).toThrowError(
+    expect(() => router.get('/late', noop)).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
-    expect(() => router.use(async (_ctx, next) => next?.())).toThrowError(
+    expect(() => router.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
-    expect(() => router.mount('/sub', createRouter())).toThrowError(
+    expect(() => router.mount('/sub', createRouter())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
-    expect(() => router.group('/g', () => {})).toThrowError(
+    expect(() => router.group('/g', () => {})).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });

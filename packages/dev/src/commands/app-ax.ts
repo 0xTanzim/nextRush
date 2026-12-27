@@ -26,6 +26,22 @@ function hasCheckSeverity(report: unknown, severity: 'error' | 'warning'): boole
   return report.checks.some((check: unknown) => isRecord(check) && check.severity === severity);
 }
 
+function hasIrErrorOrWarning(report: unknown, severity: 'error' | 'warning'): boolean {
+  if (!isRecord(report) || !Array.isArray(report.diagnostics)) return false;
+  return report.diagnostics.some((diag: unknown) => isRecord(diag) && diag.severity === severity);
+}
+
+function withProfile(args: AxArgs, options: Record<string, unknown> = {}): Record<string, unknown> {
+  if (args.profile !== undefined) options.profile = args.profile;
+  return options;
+}
+
+async function ensureCompiled(app: unknown): Promise<void> {
+  const candidate = app as { readonly isReady?: boolean; ready?: () => Promise<unknown> };
+  if (candidate.isReady === true || typeof candidate.ready !== 'function') return;
+  await candidate.ready();
+}
+
 function routesOf(report: unknown): unknown {
   if (!isRecord(report)) return report;
   return { routes: report.routes, omitted: report.omitted };
@@ -75,17 +91,38 @@ export async function projectEntry(command: EntryCommand, target: AxTarget, args
       return succeed(command, Object.keys(opts).length > 0 ? ax.context(app, opts) : ax.context(app));
     }
     case 'doctor': {
-      const report = ax.doctor(app);
-      return succeed(command, report, hasCheckSeverity(report, 'error') ? 1 : 0);
+      const doctorOpts = withProfile(args, args.strict ? { strict: true } : {});
+      const report = Object.keys(doctorOpts).length > 0 ? ax.doctor(app, doctorOpts) : ax.doctor(app);
+      const failed = hasCheckSeverity(report, 'error') || (args.strict && hasCheckSeverity(report, 'warning'));
+      return succeed(command, report, failed ? 1 : 0);
     }
     case 'inspect': {
+      if (args.ir) {
+        const irFn = ax.inspectCompiledIRReport ?? ax.inspectCompiledIR;
+        if (irFn === undefined) {
+          return fail(
+            command,
+            cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export inspectCompiledIRReport()', {
+              status: 500,
+              fix: 'Upgrade @nextrush/ax to a version exporting inspectCompiledIRReport()/inspectCompiledIR().',
+            }),
+          );
+        }
+        await ensureCompiled(app);
+        const report = irFn(app);
+        const irFailed =
+          hasIrErrorOrWarning(report, 'error') || (args.strict && hasIrErrorOrWarning(report, 'warning'));
+        return succeed(command, report, irFailed ? 1 : 0);
+      }
       const opts: Record<string, unknown> = { ...(routeFilter(args) ?? {}) };
       if (args.include !== undefined) opts.include = args.include;
       const report = Object.keys(opts).length > 0 ? ax.inspect(app, opts) : ax.inspect(app);
       return succeed(command, report, args.strict && hasCheckSeverity(report, 'warning') ? 1 : 0);
     }
     case 'snapshot': {
-      const snap = (await ax.snapshot(app, { probeGet: args.probeGet || args.jsonl })) as Record<string, unknown>;
+      const snapshotOpts: Record<string, unknown> = { probeGet: args.probeGet || args.jsonl };
+      withProfile(args, snapshotOpts);
+      const snap = (await ax.snapshot(app, snapshotOpts)) as Record<string, unknown>;
       if (!args.jsonl) {
         return succeed(command, snap);
       }

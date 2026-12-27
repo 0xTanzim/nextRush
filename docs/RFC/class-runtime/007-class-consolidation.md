@@ -3,7 +3,7 @@
 **Status:** 🚀 Shipped — Phase 3 landed (P3.1 merge → @nextrush/class; P3.3 bootstrap stages + DiscoverySource; P3.4 immutable Application Graph IR; P3.6 diagnostics; P3.7 @nextrush/testing; P3.8 codemod; P3.9 changesets + migration guide). P3.2 (cosmetic folder reorg) and P3.5 (runtime folder move) were folded into the redesign phases (functional intent met without high-churn moves). Additive/non-breaking this release via deprecation shims; shim removal is a future major.
 **Date:** 2026-07-08
 **Type:** Package architecture + public-API (breaking — major version)
-**Supersedes/settles:** the "surface consolidation" recommendation in `docs/audits/class-based-v3-strategic-audit.md`
+**Supersedes/settles:** the "surface consolidation" recommendation in docs/audits/class-based-v3-strategic-audit.md (removed)
 **Related:** `ADR-0001` (decorator dialect), `RFC-NEXTRUSH-DI-CONTAINER-OWNERSHIP`, `RFC-NEXTRUSH-MODULES`, `RFC-NEXTRUSH-PLUGIN-SYSTEM`
 
 ---

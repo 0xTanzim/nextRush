@@ -22,6 +22,7 @@ This document is the single consolidated log of how NextRush changes from one ve
 | 10 — IR Single-Engine Phase 3: Legacy Dispatch Twin Deletion | `feat/phase3-legacy-deletion`: executor extracted to `@nextrush/types/executor` (core re-exports verbatim), standalone `Router.routes()`/`match()` unified onto `CompiledMatcher` with `RouterState.version` snapshot invalidation, legacy router executor/dispatch + core pipeline compiler deleted, leaf primitives centralized with per-site error contracts preserved; bundles edge/node shrink, router-leaf +3.9 kB measured, 4-runtime conformance + independent validation/security/contract review | Verified (2026-12-16) |
 | 11 — IR Single-Engine Phase 4A: Native Pipeline Segment Model & Required Router Compile Contract | `feat/phase4a-native-pipeline`: RFC-059 authored; `structural-matcher.ts` (`405 L`), `compileUnbakedFallback()`, `ROUTER_DIRECT_DISPATCH`, `Application.syncDispatchSafe`, and boot mount-guard closures/symbols deleted; typed `PipelineSegment[]` + `mount-ownership.ts` + `NR_CORE_UNCOMPILABLE_ROUTER` fail-closed contract wired across `@nextrush/{types,router,core,runtime,adapter-node}`; `edge-core-router` & `node-root` shrink `-5,592 B` min (`0 B` `di-leaf` growth); full `pnpm verify`, 4-runtime conformance, 4 ATTACK mutations, CodeQL (`0` alerts) | Verified (2026-12-16) |
 | 12 — IR Single-Engine Phase 5A: Pass Manager, IR Invariant Verifier, Single-Owner Telemetry, & AX IR Trace Pass | `feat/phase5a-pass-manager-ax-ir`: Unified `TelemetryObserver` in `@nextrush/types` & deleted `TELEMETRY_CONTEXT_KEY` + `nr.telemetry*` symbols; added `irSchemaVersion: 1`, `PASS_REGISTRY`, `runIrPasses()`, & `verifyIR()` (`IR-INV-01..06`); deleted `RouteDefinition`, `Router.getRoutes()`, `ax-ledger.ts` (router & core), `_mwLedger`, `_mountLedger`, & `middleware-trace.ts`; migrated `@nextrush/openapi` onto `CompiledRouteIR[]`; added `AppIntrospection` (`app.introspect()`), `createAxTracePass`, & pure `computeModelHash(ir)`; full `pnpm verify`, 4-runtime conformance, & parity/startup gates green | Verified (2026-12-16) |
+| 16 — Foundation Zero-Legacy Hardening: Shutdown DAG, Telemetry Worker Purge, IR v2 Security & `ADR-0043` | `fix/redteam-remediation-129-141`: Component-local Kahn shutdown DAG with setup-bound `onClose` + `TeardownContext`; atomic purge of `@nextrush/telemetry/worker` & `@nextrush/observe/worker` + no-op transport types (preserving `@nextrush/otel` & `@nextrush/profiler`); IR v2 (`ENFORCES_REQUEST_SECURITY`, `0xff`/`0xdf`, 3-bit `RouteCaps`, 3-value `EXECUTION_TIERS`, `PassManager` clone fix, AX handler-effects fix, `@nextrush/dev` `StageEffects` import); `ADR-0043` execution boundary; removed `RuntimeCapabilities.workers`/`.sharedArrayBuffer`; reconciled RFCs `055`/`058`/`059`/`060`; wired `validate-foundation-legacy-purge.mjs` into `pnpm verify` | Verified (2026-12-22) |
 
 ---
 
@@ -884,4 +885,71 @@ NextRush `Application` registration, boot, and compilation now use a single type
 - W4: `@nextrush/observe` (`361e0c80`)
 - W5: `@nextrush/ax` (`cb275837`)
 - W6: conformance split + permanent gates + this journey entry
+
+---
+
+## 15 — Profiling Platform Upgrade, Deduplication & Algorithmic Hardening
+
+**Branch:** `fix/redteam-remediation-129-141` (`41a1ffdc` … `9dd5f1c1`)  
+**Runtimes Verified:** Node `v26.15.1` · Bun `1.5.0` · Deno `2.9.9` (`i5-8300H`)
+
+### 1. What shipped
+
+1. **Two-speed benchmark & hardware telemetry platform (`aaffea5b`, `706a6b5c`):** Added Coffee Lake Intel TMA L1 (`--tma`), extended PMU counters, HT-sibling interference guard (`MAX_CLIENT_SIBLING_NOISE_PCT=15`), `wrk2` open-loop driver, `perf-loop.mjs` (`pairedBootstrapCI`), `bench:history` (`node:sqlite` ledger), `bench:host-prep`, and unblocked `deno/nextrush-deno.js` via workspace `dist/` import map.
+2. **Router, Runtime & Security hardening (`41a1ffdc`, `6dcbd796`, `8ef85cad`, `6a26ba88`):**
+   - Strict RFC 6265 OWS trimming (`0x20`/`0x09` only) across `@nextrush/cookies` + `@nextrush/csrf` and seeded `fast-check` fuzz tests for `url-decode.ts`.
+   - `DeadlineScheduler._minDueMs` idle wheel skip (`@nextrush/runtime`), single-pass `validMask` constraint backtracking (`@nextrush/router/walk-pool.ts`), lazy `constrainedParamMap` (`@nextrush/router/registration.ts`), and preserved `/prefix/*` DOD fast path alongside root `/*` (`@nextrush/router/dod-table.ts`).
+   - Zero-RegExp single-wildcard origin matcher (`@nextrush/websocket`), single-pass `getAllExemplars()` (`@nextrush/telemetry`), single-pass OpenAPI path parser (`@nextrush/openapi`), and `> 8` header index promotion (`@nextrush/adapter-deno`).
+3. **Cross-package deduplication & cycle removal (`1fea683c`, `78b309ae`, `d4bd5fcb`, `9c1178cd`, `9dd5f1c1`):** Consolidated `isCookieOws`, `isHttpToken`, `safeDecodeURIComponent`, `safeReadString`/`safeReadNumber`, `firstHeaderValue`, `waitWithSignal`, `decodeSpanRecord`, `aggregateHistogramSlot`, `toBase64`, `describeMissingPeerError`, `joinPaths`, `probeDodSlice`, and `finishFieldAsync`; eliminated `walkNull ↔ walk` mutual recursion cycle (`cycles_total: 14 → 13`).
+
+### 2. Measured evidence
+
+- **Security & Conformance:** `pnpm security:codeql` (`0` alerts across `827/827` JS/TS files + `6/6` GitHub Actions files); `@nextrush/adapter-conformance` (`15/15` files, `816/816` tests across Node, Bun, Deno, Edge, Next.js); all 6 `validate:*` gates + `pnpm test:scripts` exited `0`.
+- **Sequential isolated X-Ray (`HEAD 9dd5f1c1`, `8s`, `clientSiblingNoisePct: 8.0%–13.8%`):**
+  - Node `v26.15.1` (`SMOKE_ONLY`): `50,612 cyc/req` (`-229`), `43,136 insn/req` (`-630`), `0.40%` branchMiss, `41,624` `wrk` rps.
+  - Bun `1.5.0` (`INVALID` — Pass 2 client CPU `77.1%`): `12,781 cyc/req` (`-260` vs Cut #1), `1.06 IPC`, `53.24%` TMA Frontend, `80,241` `wrk` rps.
+  - Deno `2.9.9` (`INVALID` — Pass 2 client CPU `73.1%`): `19,634 cyc/req` (`-1,444` / `-6.85%`), `1.04 IPC`, `65.45%` TMA Frontend, `65,972` `wrk` rps.
+
+---
+
+## 16 — Foundation Zero-Legacy Hardening: Shutdown DAG, Telemetry Worker Purge, IR v2 Security & `ADR-0043`
+
+**Branch:** `fix/redteam-remediation-129-141`
+**Runtimes Verified:** Node `v26.15.1` · Bun `1.5.0` · Deno `2.9.9` (`workerd`: `UNMEASURED`)
+
+1. **Lifecycle shutdown DAG:** Replaced reverse `Promise.all` shutdown with a dense typed-array Kahn DAG spanning all registered extensions (transitive collapse over `destroy`-less nodes, deduplicated `needs`, cycle detection), setup-bound `onClose` ownership, shared monotonic `TeardownContext` (also passed on `rollbackFailedBoot`), and `@nextrush/class` remaining-budget forwarding.
+2. **Atomic telemetry worker & capability purge:** Removed broken `@nextrush/telemetry/worker`, `@nextrush/observe/worker`, `TransportOptions`, `TelemetryOptions.transport`, `SelfTelemetrySnapshot.workerStats`, and unreferenced `RuntimeCapabilities.workers` / `.sharedArrayBuffer` (leaving `@nextrush/otel`, `@nextrush/profiler`, and `@nextrush/telemetry/cls` intact).
+3. **IR v2 security hardening & `ADR-0043`:** Added `StageEffects.ENFORCES_REQUEST_SECURITY = 1 << 7` (`0xff` / `0xdf`), compacted `RouteCaps` to 3 contiguous bits (`0x07`), trimmed `EXECUTION_TIERS` to 3 active literals, bumped `irSchemaVersion` to `2`, fixed `PassManager.snapshotStructuralIr()` metadata cloning and `@nextrush/ax` handler-stage effects, wired `@nextrush/dev` to canonical `@nextrush/types`, and locked the future off-thread boundary in `ADR-0043`.
+4. **Zero-legacy RFC sweep & mechanical gate:** Reconciled `RFC-055`, `RFC-058`, `RFC-059`, `RFC-060`, and website `runtime.mdx` / `types.mdx`; expanded and wired `scripts/validate-foundation-legacy-purge.mjs` into `pnpm verify`; cleared 26 `oxlint` errors, 6 stale conformance options, and `@nextrush/profiler` branch coverage (`96.40% lines / 89.32% branches`).
+
+---
+
+## 17 — Domain Decongestion: Foundation Leaf Packages, `@nextrush/shared` Retirement & Monotone Plan Builder
+
+**Branch:** `feat/architecture-refoundation-wave2` (commits `248ae800` … `63245eef`, plus the sign-off commits that follow)
+**Runtimes Verified:** Node (monorepo build, typecheck, Vitest suites) · `workerd` (`25/25` real-isolate conformance via Miniflare) · Bun `1.5.0` (`105/105` conformance) · Deno `2.9.9` (`97/97` conformance)
+
+### 1. What shipped
+
+1. **Acyclic foundation packages:** `@nextrush/http-codec`, `@nextrush/stage-meta`, `@nextrush/schema`, and `@nextrush/stage` added as L0/L1 leaves; `@nextrush/errors` expanded with structured and capability subpaths.
+2. **Migration off the shared bucket:** all L1 leaf and middleware packages, `@nextrush/runtime`, all six adapters, `@nextrush/adapter-conformance`, `@nextrush/express-bridge`, and the L2–L5 packages now import from canonical owners.
+3. **`@nextrush/shared` deleted** and `@nextrush/types` reduced to types plus `unique symbol` declarations (`dist/index.js` is `export {};`). The 57 canonical `Symbol.for` declarations are consolidated across the 9 domain symbol files (retiring obsolete `nextrush.context.cold` and `nextrush.context.responseHeaders` and adding `nextrush.stage.descriptor.v1`).
+4. **Monotone `PlanBuilder`** replaces the pass manager: linear `O(R·S)` seal, `Application.addPlanObserver`, and a frozen `@nextrush/core/manifest` subpath. The snapshot IR API was removed.
+5. **Mechanical boundary gates:** `validate:architecture-boundaries` (empty types allowlist, forbidden `@nextrush/shared`, middleware `@nextrush/stage` ban, LOC caps) and `validate:v5-invariants` (canonical `Symbol.for` owner allowlist, alias and bracket detection).
+
+### 2. Defects fixed during final sign-off
+
+- **Dangling `else` in cycle detection:** in `hasCycle` (`packages/core/src/compiler/plan-builder.ts`), the `else if` branches for `Map` and `Set` bound to an inner `if`, so those cycle checks were dead code. Braces restore them; `IR-INV-11` now covers cyclic Map keys, Map values, and Set members while continuing to accept shared acyclic DAG references.
+- **Exact class-lowered stage-identity binding in `wrapHandler` & `verifyIR`:** `wrapHandler` previously accepted a numeric `subsumedPreStageCount` and trusted `CLASS_OBSERVED_KEY` alone, which allowed either an observer-injected security `ONION` stage to be shifted into the splice window or a forged `CLASS_OBSERVED_KEY` wrapper to subsume non-class security stages. Replaced `subsumedPreStageCount` with `subsumedPreStages`, bound route-level class-lowered pre-stages one-shot via a private `WeakMap` snapshot (`registerClassLoweredPreStages` / `readClassLoweredPreStages`) in `@nextrush/stage-meta`, rejected observer-injected stages and `BODY`/`READS_BODY`/`>= HANDLER` stages in `wrapHandler`, and mirrored the same ownership check and own-data-descriptor `CLASS_OBSERVED_KEY` validation in `verify-ir.ts`'s `fusedMatch`.
+- **Scaling test stability:** the linear-seal assertion now compares `R=1200` against `R=4800` with an 8× ceiling (linear ≈ 4×, quadratic ≈ 16×), since the earlier 2.4× ceiling flaked under parallel Turbo load.
+
+### 3. Measured evidence
+
+- `pnpm build`: `50/50` tasks successful. `pnpm typecheck`: `51/51`. `pnpm lint`: exit `0`.
+- `turbo run test` excluding `nextrush-benchmark`: `100/100` tasks successful.
+- `pnpm check:coverage`: every non-excluded package passes. Lines / branches / statements for the new work: `@nextrush/core` `93.25% / 87.36% / 92.06%`, `@nextrush/http-codec` `95.83% / 87.13% / 92.68%`, `@nextrush/stage-meta` `100% / 98.05% / 99.72%`, `@nextrush/schema` `100% / 100% / 100%`, `@nextrush/stage` `96.64% / 91.87% / 96.87%`.
+- All 18 `pnpm verify` repository gates (`validate:bins`, `validate:esm-only`, `validate:manifest-composition`, `validate:package-registry`, `validate:lint-rules`, `validate:build-plugins`, `validate:doc-links`, `validate:bundle-size`, `validate:hot-path-fences`, `validate:v5-invariants`, `validate:architecture-boundaries`, `validate:ax-errors`, `validate:security-hygiene`, `validate:foundation-legacy-purge`, `docs:sync:check`, `validate:clean-checkout`, `test:scripts`, `artifacts:ax:check`) plus standalone `validate:package-exports`: all exit `0`.
+- `pnpm security:codeql` (`javascript-security-extended`): `0` alerts.
+- **Known pre-existing failure, not introduced here:** the `apps/benchmark` `node --test` suite reports `21` failing of `1029` tests on this branch and on its base `6ff91e74` with an identical failing set (publishable-evidence and sampling-gate tests). It is excluded from the workspace test gate above and remains open.
+
 

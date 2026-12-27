@@ -1,15 +1,16 @@
+import type { RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
 import {
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
-  NEXTRUSH_ERROR_BRAND,
   ROUTE_METADATA,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
 import { Router, createRouter } from '../index';
 import { doctorRouter, explainRoute, inspectRouter } from '../ax';
 
-const noopHandler = (ctx: { text: (s: string) => void }): void => {
-  ctx.text('ok');
+const noopHandler: RouteHandler = (ctx) => {
+  ctx.send('ok');
 };
 
 describe('Wave 1 — @nextrush/router AX & RouterError', () => {

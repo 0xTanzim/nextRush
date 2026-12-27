@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
+import { NextRushError } from '@nextrush/errors';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { SecurityAuditCheck } from '@nextrush/types';
 import { cors } from '../middleware';
 
 function auditOf(mw: unknown): SecurityAuditCheck {
@@ -9,12 +11,15 @@ function auditOf(mw: unknown): SecurityAuditCheck {
 }
 
 describe('cors() — security-boundaries boot audit contribution', () => {
-  it('reports a throw-level verdict for origin: true + credentials: true', () => {
-    const mw = cors({ origin: true, credentials: true });
-    const verdict = auditOf(mw)();
-
-    expect(verdict.level).toBe('throw');
-    expect(verdict).toMatchObject({ message: expect.stringContaining('credentials') });
+  it('fails closed at factory creation time for origin: true + credentials: true', () => {
+    let caught: unknown;
+    try {
+      cors({ origin: true, credentials: true });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('CORS_INVALID_CONFIG');
   });
 
   it('reports ok for credentials without reflected origin', () => {

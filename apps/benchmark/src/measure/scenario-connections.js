@@ -1,4 +1,5 @@
 export function connectionsForScenario(scenario, connections) {
+  if (!Array.isArray(connections) || connections.length === 0) return [];
   const cap = scenario?.maxConnections;
   if (typeof cap !== 'number' || !Number.isFinite(cap)) return [...connections];
 

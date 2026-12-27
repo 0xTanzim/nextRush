@@ -1,16 +1,3 @@
-/**
- * Node-adapter conformance driver.
- *
- * @remarks
- * Node is the only adapter whose real server (`serve`) can run under Node/vitest,
- * so this driver spins a real loopback server per request and speaks raw
- * `node:http` to it. Raw HTTP (not `fetch`) is used deliberately: `fetch`
- * auto-follows redirects and returns an opaque response for `redirect:'manual'`,
- * which would hide the redirect status/headers the suite must observe.
- *
- * @packageDocumentation
- */
-
 import { createHandler, serve } from '@nextrush/adapter-node';
 import { createServer } from 'node:http';
 import { type Application, createApp } from '@nextrush/core';
@@ -25,16 +12,9 @@ interface RawResponse {
   body: string;
 }
 
-/**
- * Perform a raw HTTP request against the loopback server.
- *
- * @remarks
- * `init.path` is written into the request line exactly as given, so this function
- * also satisfies a `verbatimTarget` dispatch: `node:http` does not parse the path
- * it is handed (measured against a socket that echoes its own request line), which
- * is what makes a dot-segment target observable here at all — `fetch` would have
- * resolved it client-side before the request left.
- */
+// Raw HTTP, not `fetch`: `fetch` auto-follows redirects and resolves a dot
+// segment client-side, hiding both the redirect status and the raw target.
+// `node:http` writes `path` into the request line unparsed.
 function rawRequest(port: number, init: DispatchInit | undefined): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
@@ -63,15 +43,9 @@ function rawRequest(port: number, init: DispatchInit | undefined): Promise<RawRe
   });
 }
 
-/**
- * Dispatch through the bare handler `serve()` itself installs, over a listener
- * this driver owns.
- *
- * @remarks
- * `serve()` boots eagerly, so it can never exercise a pre-boot entry point. The
- * handler-level race is disabled here so the assertion observes routing, not the
- * timeout arm.
- */
+// `serve()` boots eagerly, so it can never exercise a pre-boot entry point. The
+// handler-level race is disabled here so the assertion observes routing, not the
+// timeout arm.
 async function dispatchThroughBareHandler(
   app: Application,
   init?: DispatchInit
@@ -94,7 +68,6 @@ async function dispatchThroughBareHandler(
   }
 }
 
-/** Normalize a raw Node response into a runtime-agnostic result. */
 function toResult(raw: RawResponse): DispatchResult {
   return {
     status: raw.status,
@@ -112,15 +85,14 @@ function toResult(raw: RawResponse): DispatchResult {
 
 export const nodeDriver: ConformanceDriver = {
   name: 'node',
-  // Real loopback listener on the adapter's own runtime: this driver is the
-  // strongest evidence the suite has, so it is the one that can satisfy a
-  // socket-required scenario.
+  // The only driver on a real listener of the adapter's own runtime, so it is the
+  // one that can satisfy a socket-required scenario.
   transport: 'socket',
   runtimeFidelity: 'real-runtime',
-  handlerTimeout504: true, // F-04/ADR-0010: Node now races the handler and returns a clean 504
+  handlerTimeout504: true,
   teardownOnShutdown: true,
   transportAbortFiresSignal: true,
-  honorsCloudflareIp: false, // Node ignores cf-connecting-ip (F-11)
+  honorsCloudflareIp: false,
   honorsPostHandlerHeaderWrite: true,
   rawRequestTarget: getRuntimeCapabilities().rawRequestTarget,
 
@@ -177,8 +149,6 @@ export const nodeDriver: ConformanceDriver = {
   },
 
   timeoutResult(): Promise<{ status: number; signalFired: boolean }> {
-    // F-04/ADR-0010: Node now races the handler against `timeout` and returns a
-    // clean 504, cancelling via ctx.signal — mirroring Bun/Deno/Edge/Serverless.
     let signalFired = false;
     const app = createApp();
     app.use(async (ctx) => {
@@ -197,9 +167,7 @@ export const nodeDriver: ConformanceDriver = {
     return (async () => {
       // No socket-guard override: `serve()` keeps `server.timeout` strictly
       // later than the handler deadline, so the clean 504 always gets to write
-      // before the guard can close an idle socket. This case used to raise
-      // `httpServer.timeout` locally to dodge that race; the ordering fix is
-      // what makes the override unnecessary.
+      // before the guard can close an idle socket.
       const server = await serve(app, { port: 0, timeout: 10 });
       try {
         const raw = await rawRequest(server.port, { path: '/' });

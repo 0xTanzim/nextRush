@@ -189,7 +189,6 @@ if (caps.cryptoSubtle) {
 | `webSocket`    | ✅      | ✅  | ✅   | ✅          | ✅            |
 | `fetch`        | ✅      | ✅  | ✅   | ✅          | ✅            |
 | `cryptoSubtle` | ✅      | ✅  | ✅   | ✅          | ✅            |
-| `workers`      | ✅      | ✅  | ✅   | ❌          | ❌            |
 
 "Edge Runtimes" covers Cloudflare Workers, Vercel Edge, and generic edge environments.
 
@@ -262,8 +261,7 @@ const info = getRuntimeInfo();
     "fileSystem": true,
     "webSocket": true,
     "fetch": true,
-    "cryptoSubtle": true,
-    "workers": true
+    "cryptoSubtle": true
   }
 }
 ```
@@ -513,7 +511,6 @@ interface RuntimeCapabilities {
   webSocket: boolean;
   fetch: boolean;
   cryptoSubtle: boolean;
-  workers: boolean;
 }
 ```
 

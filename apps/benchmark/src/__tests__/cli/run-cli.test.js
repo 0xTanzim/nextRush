@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { UsageError, parseArgs } from '../../core/args.js';
+import { parseArgs } from '../../core/args.js';
+import { UsageError } from '../../core/cli-error.js';
 import { CliError, toErrorReport } from '../../core/cli-error.js';
 import { EXIT } from '../../core/exit-codes.js';
 import { EXIT as GATE_EXIT } from '../../gates/regression-gate.js';
@@ -59,7 +60,7 @@ test('--help documents the exit codes', () => {
 test('--describe options cover every flag, including those the old hand-written list omitted', () => {
   const described = describeCliOptions();
   const byName = new Map(described.map((option) => [option.name, option]));
-  for (const name of ['shuffle', 'trace-gc', 'diagnostic-saturation', 'compare', 'framework', 'duration', 'tools', 'plan', 'publish']) {
+  for (const name of ['shuffle', 'trace-gc', 'diagnostic-saturation', 'compare', 'framework', 'duration', 'tool', 'plan', 'publish']) {
     assert.ok(byName.has(name), `--describe is missing --${name}`);
   }
   for (const option of RUN_OPTIONS) assert.equal(byName.get(option.name).type, option.type);
@@ -97,7 +98,7 @@ test('strict parse errors carry a stable code and a concrete fix', () => {
   assert.match(toErrorReport(unknown).fix, /--profile/);
 
   for (const [argv, code] of [
-    [['--time'], 'E_MISSING_VALUE'],
+    [['--duration'], 'E_MISSING_VALUE'],
     [['--rotate=1'], 'E_SWITCH_TAKES_NO_VALUE'],
     [['stray'], 'E_UNEXPECTED_ARGUMENT'],
   ]) {
@@ -111,7 +112,7 @@ test('strict parse errors carry a stable code and a concrete fix', () => {
 
 test('--publish rejects every option that changes what a publishable run measures', () => {
   const PUBLISH_FORBIDDEN_FLAGS = publishForbiddenFlags(RUN_OPTIONS);
-  for (const flag of ['time', 'duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause']) {
+  for (const flag of ['duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause']) {
     assert.ok(PUBLISH_FORBIDDEN_FLAGS.includes(flag), `--${flag} must be forbidden with --publish`);
   }
   for (const flag of ['no-validate', 'no-pin', 'pin', 'client-pin', 'perf', 'trace-gc', 'shuffle', 'diagnostic-saturation', 'scenario']) {
@@ -124,13 +125,13 @@ test('--publish rejects every option that changes what a publishable run measure
 
 test('assertPublishInvocation names every offending flag in one error', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, time: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }),
+    () => assertPublishInvocation({ publish: true, duration: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS, env: {} }),
     (error) => {
       const report = toErrorReport(error);
       return (
         error instanceof UsageError &&
         report.code === 'E_PUBLISH_OVERRIDE' &&
-        report.message.includes('--time') &&
+        report.message.includes('--duration') &&
         report.message.includes('--runs') &&
         report.message.includes('--no-validate') &&
         /remove/i.test(report.fix)
@@ -139,9 +140,19 @@ test('assertPublishInvocation names every offending flag in one error', () => {
   );
 });
 
+test('assertPublishInvocation rejects NODE_OPTIONS in env', () => {
+  assert.throws(
+    () => assertPublishInvocation({ publish: true, profile: 'modern' }, { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }),
+    (error) => {
+      const report = toErrorReport(error);
+      return error instanceof UsageError && report.code === 'E_PUBLISH_OVERRIDE' && report.message.includes('NODE_OPTIONS');
+    }
+  );
+});
+
 test('assertPublishInvocation rejects a profile that is not publishable', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false }, options: RUN_OPTIONS }),
+    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false }, options: RUN_OPTIONS, env: {} }),
     (error) => toErrorReport(error).code === 'E_PUBLISH_PROFILE'
   );
 });
@@ -150,7 +161,7 @@ test('assertPublishInvocation accepts a clean invocation including isolated post
   assert.doesNotThrow(() =>
     assertPublishInvocation(
       { publish: true, profile: 'modern', suite: 'core', rotate: true, 'rate-sweep': true, rates: '25,50,75', 'gc-pass': true, port: '8080' },
-      { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }
+      { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS, env: {} }
     )
   );
 });
@@ -211,7 +222,7 @@ test('a newly added option is forbidden under --publish until it is tagged publi
   const options = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'timing', description: 'x' }];
   assert.ok(publishForbiddenFlags(options).includes('future-knob'));
   assert.throws(
-    () => assertPublishInvocation({ publish: true, 'future-knob': '1' }, { profileName: 'modern', baseProfile: { publishable: true }, options }),
+    () => assertPublishInvocation({ publish: true, 'future-knob': '1' }, { profileName: 'modern', baseProfile: { publishable: true }, options, env: {} }),
     (error) => toErrorReport(error).code === 'E_PUBLISH_OVERRIDE' && /--future-knob/.test(error.message)
   );
   const safe = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'output', publishSafe: true, description: 'x' }];

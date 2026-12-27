@@ -32,6 +32,8 @@ export interface CoreAx {
   readonly trace: AxFunction;
   readonly batch: AxFunction;
   readonly createReceipt: AxFunction;
+  readonly inspectCompiledIR?: AxFunction;
+  readonly inspectCompiledIRReport?: AxFunction;
   readonly benchmark?: AxFunction;
   readonly compareBenchmarks?: AxFunction;
   readonly validateBenchmarkReport?: AxFunction;

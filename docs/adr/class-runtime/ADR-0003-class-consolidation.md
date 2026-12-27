@@ -33,4 +33,4 @@ class runtime.
 - **Negative / cost:** additive/non-breaking for now (shims preserve compatibility); the
   breaking part (shim removal) is deferred to a future major.
 - **Migration:** `nextrush codemod consolidate-imports "src/**/*.ts"` rewrites old imports;
-  `docs/migrations/class-consolidation.md` documents before/after.
+  docs/migrations/class-consolidation.md (removed) documented before/after.

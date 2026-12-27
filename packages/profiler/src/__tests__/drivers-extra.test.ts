@@ -17,20 +17,24 @@ const EMPTY_PROFILE: CpuProfile = { nodes: [], startTime: 0, endTime: 1000 };
 
 interface FakeSession extends NodeInspectorSessionLike {
   readonly posts: string[];
-  connect: ReturnType<typeof vi.fn>;
-  disconnect: ReturnType<typeof vi.fn>;
-  post: ReturnType<typeof vi.fn>;
+  connect: ReturnType<typeof vi.fn<() => void>>;
+  disconnect: ReturnType<typeof vi.fn<() => void>>;
+  post: ReturnType<
+    typeof vi.fn<(method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>>
+  >;
 }
 
 function fakeSession(postImpl?: (method: string) => Promise<Record<string, unknown>>): FakeSession {
   const posts: string[] = [];
-  const post = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
-    posts.push(method);
-    if (postImpl) return postImpl(method);
-    if (method === 'Profiler.stop') return { profile: EMPTY_PROFILE };
-    return {};
-  });
-  return { posts, connect: vi.fn(), disconnect: vi.fn(), post };
+  const post = vi.fn<(method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>>(
+    async (method: string, _params?: Record<string, unknown>) => {
+      posts.push(method);
+      if (postImpl) return postImpl(method);
+      if (method === 'Profiler.stop') return { profile: EMPTY_PROFILE };
+      return {};
+    },
+  );
+  return { posts, connect: vi.fn<() => void>(), disconnect: vi.fn<() => void>(), post };
 }
 
 describe('node v8 driver', () => {
@@ -53,8 +57,10 @@ describe('node v8 driver', () => {
     });
     const result = await withCode.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.reason).toBe('PROFILER_UNAVAILABLE');
-    expect(result.errorCode).toBe('ERR_INSPECTOR_NOT_AVAILABLE');
+    if (!result.supported) {
+      expect(result.reason).toBe('PROFILER_UNAVAILABLE');
+      expect(result.errorCode).toBe('ERR_INSPECTOR_NOT_AVAILABLE');
+    }
 
     const withoutCode = createNodeV8Driver('node', {
       createSession: async () => {
@@ -63,7 +69,9 @@ describe('node v8 driver', () => {
     });
     const bare = await withoutCode.captureCpuProfile({ durationMs: 1 });
     expect(bare.supported).toBe(false);
-    expect(bare.errorCode).toBeUndefined();
+    if (!bare.supported) {
+      expect(bare.errorCode).toBeUndefined();
+    }
   });
 
   it('captures a summary with heap and event-loop delay', async () => {
@@ -75,11 +83,13 @@ describe('node v8 driver', () => {
     });
     const result: ProfileCaptureResult = await driver.captureCpuProfile({ durationMs: 1, traceId: 't1', spanId: 's1' });
     expect(result.supported).toBe(true);
-    expect(result.driver).toBe('node-v8');
-    expect(result.traceId).toBe('t1');
-    expect(result.spanId).toBe('s1');
-    expect(result.heap?.heapUsed).toBe(10);
-    expect(result.eventLoopDelayMs?.maxMs).toBe(2);
+    if (result.supported) {
+      expect(result.driver).toBe('node-v8');
+      expect(result.traceId).toBe('t1');
+      expect(result.spanId).toBe('s1');
+      expect(result.heap?.heapUsed).toBe(10);
+      expect(result.eventLoopDelayMs?.maxMs).toBe(2);
+    }
     expect(session.posts).toContain('Profiler.start');
     expect(session.disconnect).toHaveBeenCalledTimes(1);
   });
@@ -92,15 +102,24 @@ describe('node v8 driver', () => {
       monitorEventLoopDelay: async () => undefined,
     });
     const summary = await driver.captureCpuProfile({ durationMs: 1 });
-    expect(summary.heap).toBeUndefined();
-    expect(summary.eventLoopDelayMs).toBeUndefined();
+    expect(summary.supported).toBe(true);
+    if (summary.supported) {
+      expect(summary.heap).toBeUndefined();
+      expect(summary.eventLoopDelayMs).toBeUndefined();
+    }
 
     const markdown = await driver.captureCpuProfile({ durationMs: 1, format: 'markdown' });
-    expect(markdown.markdown).toContain('# NextRush CPU Profile');
-    expect(markdown.markdown).toContain('(none)');
+    expect(markdown.supported).toBe(true);
+    if (markdown.supported) {
+      expect(markdown.markdown).toContain('# NextRush CPU Profile');
+      expect(markdown.markdown).toContain('(none)');
+    }
 
     const cpuprofile = await driver.captureCpuProfile({ durationMs: 1, format: 'cpuprofile' });
-    expect(cpuprofile.profile).toEqual(EMPTY_PROFILE);
+    expect(cpuprofile.supported).toBe(true);
+    if (cpuprofile.supported) {
+      expect(cpuprofile.profile).toEqual(EMPTY_PROFILE);
+    }
   });
 
   it('disconnects even when disabling the profiler fails', async () => {
@@ -166,19 +185,29 @@ describe('bun jsc driver', () => {
         throw Object.assign(new Error('no'), { code: 'ERR_MODULE_NOT_FOUND' });
       },
     });
-    expect((await withCode.captureCpuProfile({ durationMs: 1 })).errorCode).toBe('ERR_MODULE_NOT_FOUND');
+    const withCodeRes = await withCode.captureCpuProfile({ durationMs: 1 });
+    expect(withCodeRes.supported).toBe(false);
+    if (!withCodeRes.supported) {
+      expect(withCodeRes.errorCode).toBe('ERR_MODULE_NOT_FOUND');
+    }
 
     const withoutCode = createBunJscDriver('bun', {
       loadJsc: async () => {
         throw new Error('no');
       },
     });
-    expect((await withoutCode.captureCpuProfile({ durationMs: 1 })).errorCode).toBeUndefined();
+    const withoutCodeRes = await withoutCode.captureCpuProfile({ durationMs: 1 });
+    expect(withoutCodeRes.supported).toBe(false);
+    if (!withoutCodeRes.supported) {
+      expect(withoutCodeRes.errorCode).toBeUndefined();
+    }
 
     const absent = createBunJscDriver('bun', { loadJsc: async () => undefined });
     const result = await absent.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.recommendation).toContain('bun:jsc module is unavailable');
+    if (!result.supported) {
+      expect(result.recommendation).toContain('bun:jsc module is unavailable');
+    }
   });
 
   it('captures with and without optional jsc hooks', async () => {
@@ -191,15 +220,19 @@ describe('bun jsc driver', () => {
     });
     const summary = await full.captureCpuProfile({ durationMs: 1, traceId: 't', spanId: 's' });
     expect(summary.supported).toBe(true);
-    expect(summary.traceId).toBe('t');
-    expect(summary.heap).toBeDefined();
+    if (summary.supported) {
+      expect(summary.traceId).toBe('t');
+      expect(summary.heap).toBeDefined();
+    }
 
     const minimal = createBunJscDriver('bun', {
       loadJsc: async () => ({ heapStats: () => raw }),
     });
     const result = await minimal.captureCpuProfile({ durationMs: 1, format: 'markdown' });
     expect(result.supported).toBe(true);
-    expect(result.markdown).toBeDefined();
+    if (result.supported) {
+      expect(result.markdown).toBeDefined();
+    }
   });
 
   it('returns unsupported when capture throws', async () => {
@@ -213,7 +246,9 @@ describe('bun jsc driver', () => {
     });
     const result = await driver.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.errorCode).toBe('ERR_CAPTURE');
+    if (!result.supported) {
+      expect(result.errorCode).toBe('ERR_CAPTURE');
+    }
   });
 });
 
@@ -239,7 +274,9 @@ describe('deno v8 driver', () => {
     const driver = createDenoV8Driver('deno', { createInspectorSession: async () => undefined });
     const result = await driver.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.recommendation).toContain('--inspect');
+    if (!result.supported) {
+      expect(result.recommendation).toContain('--inspect');
+    }
   });
 
   it('captures summary, markdown and cpuprofile variants', async () => {
@@ -249,9 +286,20 @@ describe('deno v8 driver', () => {
       getDeno: () => ({ memoryUsage: () => ({ rss: 10, heapTotal: 8, heapUsed: 4, external: 2 }) }),
     });
     const stats: ProfileCaptureResult = await driver.captureCpuProfile({ durationMs: 1 });
-    expect(stats.heap?.heapUsed).toBe(4);
-    expect((await driver.captureCpuProfile({ durationMs: 1, format: 'markdown' })).markdown).toBeDefined();
-    expect((await driver.captureCpuProfile({ durationMs: 1, format: 'cpuprofile' })).profile).toBeDefined();
+    expect(stats.supported).toBe(true);
+    if (stats.supported) {
+      expect(stats.heap?.heapUsed).toBe(4);
+    }
+    const md = await driver.captureCpuProfile({ durationMs: 1, format: 'markdown' });
+    expect(md.supported).toBe(true);
+    if (md.supported) {
+      expect(md.markdown).toBeDefined();
+    }
+    const cpu = await driver.captureCpuProfile({ durationMs: 1, format: 'cpuprofile' });
+    expect(cpu.supported).toBe(true);
+    if (cpu.supported) {
+      expect(cpu.profile).toBeDefined();
+    }
   });
 
   it('returns unsupported when the session throws and survives a failing disconnect', async () => {
@@ -265,7 +313,9 @@ describe('deno v8 driver', () => {
     const driver = createDenoV8Driver('deno', { createInspectorSession: async () => failing });
     const result = await driver.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.errorCode).toBe('ERR_START');
+    if (!result.supported) {
+      expect(result.errorCode).toBe('ERR_START');
+    }
   });
 });
 
@@ -295,7 +345,9 @@ describe('default runtime loaders', () => {
     expect(await driver.sampleHeapStats()).toBeUndefined();
     const result = await driver.captureCpuProfile({ durationMs: 1 });
     expect(result.supported).toBe(false);
-    expect(result.recommendation).toContain('bun:jsc module is unavailable');
+    if (!result.supported) {
+      expect(result.recommendation).toContain('bun:jsc module is unavailable');
+    }
   });
 
   it('deno default loader returns no heap stats without a Deno global', async () => {

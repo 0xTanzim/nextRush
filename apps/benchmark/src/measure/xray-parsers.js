@@ -1,31 +1,38 @@
-import { median } from '../core/stats.js';
+import { median, percentile } from '../core/stats.js';
 
-function percentile(sorted, p) {
-  if (sorted.length === 0) return null;
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[idx];
-}
-
-export function parseTraceGcOutput(stderrText) {
+export function parseTraceGcOutput(stderrText, totalRequests = 0) {
   const events = [];
+  let malformedEvents = 0;
   for (const rawLine of String(stderrText ?? '').split('\n')) {
     const gcJsonMarker = rawLine.indexOf('GC: {');
     if (gcJsonMarker >= 0) {
       try {
         const obj = JSON.parse(rawLine.slice(gcJsonMarker + 4));
         const pauseMs = Number(obj.pause);
-        if (Number.isFinite(pauseMs)) {
+        const allocatedRaw = obj.allocated === undefined ? 0 : Number(obj.allocated);
+        const promotedRaw = obj.promoted === undefined ? 0 : Number(obj.promoted);
+        if (
+          Number.isFinite(pauseMs) &&
+          pauseMs >= 0 &&
+          Number.isFinite(allocatedRaw) &&
+          allocatedRaw >= 0 &&
+          Number.isFinite(promotedRaw) &&
+          promotedRaw >= 0
+        ) {
           const kind = obj.gc === 's' ? 'Scavenge' : obj.gc === 'mc' ? 'Mark-Compact' : String(obj.gc || 'GC');
           events.push({
             type: kind,
             pauseMs,
-            allocatedBytes: Number(obj.allocated) || 0,
-            promotedBytes: Number(obj.promoted) || 0,
+            allocatedBytes: allocatedRaw,
+            promotedBytes: promotedRaw,
             reason: obj.reason || '',
           });
+        } else {
+          malformedEvents++;
         }
         continue;
       } catch {
+        malformedEvents++;
       }
     }
     const textMatch =
@@ -48,7 +55,11 @@ export function parseTraceGcOutput(stderrText) {
   let majorCount = 0;
   let minorPauseMs = 0;
   let majorPauseMs = 0;
+  let totalAllocatedBytes = 0;
+  let totalPromotedBytes = 0;
   for (const ev of events) {
+    totalAllocatedBytes += ev.allocatedBytes || 0;
+    totalPromotedBytes += ev.promotedBytes || 0;
     if (ev.type === 'Scavenge' || ev.type === 'MinorGC') {
       minorCount++;
       minorPauseMs += ev.pauseMs;
@@ -57,6 +68,15 @@ export function parseTraceGcOutput(stderrText) {
       majorPauseMs += ev.pauseMs;
     }
   }
+
+  const bytesAllocatedPerReq =
+    totalRequests > 0 && totalAllocatedBytes > 0
+      ? Math.round((totalAllocatedBytes / totalRequests) * 10) / 10
+      : null;
+  const bytesPromotedPerReq =
+    totalRequests > 0 && totalPromotedBytes > 0
+      ? Math.round((totalPromotedBytes / totalRequests) * 10) / 10
+      : null;
 
   return {
     totalEvents: events.length,
@@ -68,6 +88,11 @@ export function parseTraceGcOutput(stderrText) {
     p50PauseMs: pauses.length ? Math.round(median(pauses) * 1000) / 1000 : null,
     p99PauseMs: pauses.length ? Math.round(percentile(pauses, 99) * 1000) / 1000 : null,
     maxPauseMs: pauses.length ? Math.round(pauses[pauses.length - 1] * 1000) / 1000 : null,
+    totalAllocatedBytes,
+    totalPromotedBytes,
+    bytesAllocatedPerReq,
+    bytesPromotedPerReq,
+    malformedEvents,
   };
 }
 
@@ -79,12 +104,18 @@ export function parseSmapsRollup(text) {
     out[match[1]] = Number(match[2]);
   }
   if (Object.keys(out).length === 0) return null;
+  const privateCleanKb = out.Private_Clean ?? null;
+  const privateDirtyKb = out.Private_Dirty ?? null;
+  const ussKb =
+    privateCleanKb !== null && privateDirtyKb !== null ? privateCleanKb + privateDirtyKb : null;
   return {
     rssKb: out.Rss ?? null,
     pssKb: out.Pss ?? null,
-    privateDirtyKb: out.Private_Dirty ?? null,
+    privateCleanKb,
+    privateDirtyKb,
+    ussKb,
     anonymousKb: out.Anonymous ?? null,
-    swapKb: out.Swap ?? 0,
+    swapKb: out.Swap ?? null,
   };
 }
 
@@ -255,7 +286,7 @@ export function parseDeoptLog(stdoutText) {
 export function computeDifferentialHotspots(beforeList = [], afterList = []) {
   const beforeMap = new Map();
   const afterMap = new Map();
-  const keyOf = (h) => `${h.name}@@${h.location || ''}`;
+  const keyOf = (h) => `${h.name}\0${h.location || ''}`;
 
   for (const h of beforeList) {
     const k = keyOf(h);
@@ -269,7 +300,7 @@ export function computeDifferentialHotspots(beforeList = [], afterList = []) {
   const allKeys = new Set([...beforeMap.keys(), ...afterMap.keys()]);
   const rows = [];
   for (const k of allKeys) {
-    const [name, location] = k.split('@@');
+    const [name, location] = k.split('\0');
     const beforePct = Math.round((beforeMap.get(k) ?? 0) * 10) / 10;
     const afterPct = Math.round((afterMap.get(k) ?? 0) * 10) / 10;
     const deltaPct = Math.round((afterPct - beforePct) * 10) / 10;
@@ -278,4 +309,66 @@ export function computeDifferentialHotspots(beforeList = [], afterList = []) {
   }
 
   return rows.sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct));
+}
+
+export function parseFoldedStacks(foldedText, limit = 20) {
+  const selfCounts = new Map();
+  const totalCounts = new Map();
+  let grandTotal = 0;
+
+  for (const rawLine of String(foldedText ?? '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const sep = line.lastIndexOf(' ');
+    if (sep <= 0) continue;
+    const count = Number(line.slice(sep + 1));
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const frames = line.slice(0, sep).split(';').filter(Boolean);
+    if (frames.length === 0) continue;
+    grandTotal += count;
+    const leaf = frames[frames.length - 1];
+    selfCounts.set(leaf, (selfCounts.get(leaf) ?? 0) + count);
+    const seen = new Set();
+    for (const frame of frames) {
+      if (seen.has(frame)) continue;
+      seen.add(frame);
+      totalCounts.set(frame, (totalCounts.get(frame) ?? 0) + count);
+    }
+  }
+
+  if (grandTotal === 0) return [];
+  const pct = (v) => Math.round((v / grandTotal) * 1000) / 10;
+  return [...totalCounts.keys()]
+    .map((name) => ({
+      name,
+      selfPct: pct(selfCounts.get(name) ?? 0),
+      totalPct: pct(totalCounts.get(name) ?? 0),
+      location: 'folded',
+    }))
+    .sort((a, b) => b.selfPct - a.selfPct || b.totalPct - a.totalPct || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
+export function parseHwlocSummary(consoleText) {
+  const text = String(consoleText ?? '');
+  if (!text.trim()) return null;
+  const cores = (text.match(/\bCore L#\d+/g) ?? []).length;
+  const pus = (text.match(/\bPU L#\d+/g) ?? []).length;
+  const matchKb = (level) => {
+    const m = new RegExp(`\\b${level} L#\\d+ \\((\\d+(?:\\.\\d+)?)(KB|MB|GB)\\)`).exec(text);
+    if (!m) return null;
+    const val = Number(m[1]);
+    if (!Number.isFinite(val)) return null;
+    if (m[2] === 'GB') return Math.round(val * 1024 * 1024);
+    if (m[2] === 'MB') return Math.round(val * 1024);
+    return Math.round(val);
+  };
+  return {
+    cores: cores || null,
+    pus: pus || null,
+    l1dKb: matchKb('L1d'),
+    l1iKb: matchKb('L1i'),
+    l2Kb: matchKb('L2'),
+    l3Kb: matchKb('L3'),
+  };
 }

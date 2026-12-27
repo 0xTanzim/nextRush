@@ -53,9 +53,9 @@ describe('unused-path import graph', () => {
     }
   });
 
-  it('the bridge itself depends only on types, errors, and runtime', () => {
+  it('the bridge itself depends only on types, errors, http-codec, and runtime', () => {
     const pkg = readPackageJson(packageRoot);
     const deps = Object.keys(pkg.dependencies ?? {});
-    expect(deps.sort()).toEqual(['@nextrush/errors', '@nextrush/runtime', '@nextrush/types'].sort());
+    expect(deps.sort()).toEqual(['@nextrush/errors', '@nextrush/http-codec', '@nextrush/runtime', '@nextrush/types'].sort());
   });
 });

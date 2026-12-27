@@ -25,7 +25,7 @@ before(async () => {
       '--frameworks', 'raw-node,hono',
       '--scenario', 'hello-world',
       '--rotate',
-      '--time', '1',
+      '--duration', '1',
       '--runs', '2',
       '--connections', '8',
       '--profile', 'quick',

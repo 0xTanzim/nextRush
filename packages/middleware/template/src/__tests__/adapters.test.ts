@@ -164,10 +164,7 @@ describe('Template Adapters', () => {
     });
 
     afterEach(async () => {
-      try {
-        await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
-      } catch {
-      }
+      await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
     });
 
     it('should render template file', async () => {
@@ -203,10 +200,7 @@ describe('Template Adapters', () => {
     });
 
     afterEach(async () => {
-      try {
-        await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
-      } catch {
-      }
+      await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
     });
 
     describe('Path Traversal Prevention', () => {

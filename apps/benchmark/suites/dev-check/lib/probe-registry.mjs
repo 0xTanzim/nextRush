@@ -74,7 +74,7 @@ export const PROBES = [
     desc: 'GET /files/../admin: Node/Deno 400; Bun/Edge platform-normalised (documented)',
     run: async (ctx, port) => {
       const r = await rawRequest(port, { target: '/files/../admin' });
-      return [ctx.rt === 'node' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
+      return [ctx.rt === 'node' || ctx.rt === 'deno' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
     },
   },
   {
@@ -83,7 +83,7 @@ export const PROBES = [
     desc: 'GET /files/%2e%2e/admin must be 400 (Node/Deno); Bun normalises first',
     run: async (ctx, port) => {
       const r = await rawRequest(port, { target: '/files/%2e%2e/admin' });
-      return [ctx.rt === 'node' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
+      return [ctx.rt === 'node' || ctx.rt === 'deno' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
     },
   },
   {
@@ -165,7 +165,15 @@ export const PROBES = [
     desc: 'unknown route -> 404 JSON',
     run: async (_ctx, port) => {
       const r = await rawRequest(port, { target: '/nope' });
-      return [r.status === 404 && parseJson(r)?.error === 'Not Found', `status=${r.status}`];
+      const body = parseJson(r);
+      return [
+        r.status === 404 &&
+          body?.schema === 'nextrush.error.v1' &&
+          body?.code === 'NOT_FOUND' &&
+          body?.message === 'Not Found' &&
+          body?.status === 404,
+        `status=${r.status} schema=${body?.schema} code=${body?.code}`,
+      ];
     },
   },
 ];

@@ -23,15 +23,13 @@ export const MAX_COOKIE_SIZE = 4096;
 export const MAX_COOKIES_PER_DOMAIN = 50;
 
 /**
- * Default cookie options (secure by default).
+ * Default cookie options (fail-closed / secure by default).
  *
- * `secure: 'auto'` (SEC-08) is the default so a bare `serializeCookie()` call
- * — not just the `cookies()` middleware's `resolveSecureOption()` path — also
- * fails closed instead of silently omitting `Secure`. `serializeCookie`
- * itself has no request context to resolve `'auto'` against, so this default
- * only takes effect for callers that pass an explicit `boolean`; the
- * middleware always resolves `'auto'` to a concrete boolean before calling
- * `serializeCookie`, per `secure-resolution.ts`.
+ * `secure: 'auto'` fails closed everywhere: a bare `serializeCookie()` call
+ * treats `'auto'` as truthy and emits `Secure`, while `cookies()` resolves
+ * `'auto'` via `resolveSecureOption()` (`secure-resolution.ts`), emitting
+ * `Secure` on HTTPS, trusted `x-forwarded-proto: https`, and all non-loopback
+ * plain-HTTP requests (only omitting `Secure` on plain-HTTP loopback).
  */
 export const DEFAULT_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,

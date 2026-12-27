@@ -1,7 +1,8 @@
-import { DISPATCH_SETTLED_SYNC, SECURITY_AUDIT, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type Middleware, type SecurityAuditCheck } from '@nextrush/types';
-import { RESOLVED_PROMISE as RESOLVED } from '@nextrush/shared/settle';
-import { isBodylessMethod } from '@nextrush/shared/http';
-import { compileStageExecutor, rejectMultipleNext, resetRouteMiss404 } from '@nextrush/shared/executor';
+import { isBodylessMethod } from '@nextrush/http-codec/http';
+import { RESOLVED_PROMISE as RESOLVED } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import { compileStageExecutor, rejectMultipleNext, resetRouteMiss404 } from '@nextrush/stage/exec';
+import type { CompiledMatcher, CompiledRouteIR, Context, DispatchMarkerCarrier, Middleware, SecurityAuditCheck } from '@nextrush/types';
 import { hasDotSegment } from './canonicalize';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { findAllowedRouteInfo } from './find-node';

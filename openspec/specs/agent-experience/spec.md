@@ -154,3 +154,16 @@ Benchmark reports SHALL separate within-process windows (`samples`, default `5`)
 - **GIVEN** a cookie jar containing `sid=jar-value`
 - **WHEN** a subsequent batch step specifies `headers: { cookie: 'sid=override-value' }`
 - **THEN** the outgoing request SHALL carry `sid=override-value` for `sid`
+
+### Requirement: IR schema v2 projections and security analysis recognize request-security effects and fused handler guards
+`SemanticAppProjection` and `CompiledIRDiagnostic` SHALL type `irSchemaVersion` as `typeof CURRENT_IR_SCHEMA_VERSION` (`2`) and populate it dynamically from `ir.irSchemaVersion`. `@nextrush/ax` `SECURITY_EFFECT_MASK` MUST include `StageEffects.ENFORCES_REQUEST_SECURITY`, and `analyzeSecurityPolicy()` MUST include `StageEffects` attached to the first `StageKind.HANDLER` stage while continuing to exclude post-handler stages.
+
+#### Scenario: Guard-protected route with fused handler effects emits no false-positive unauthenticated mutation warning
+- **GIVEN** a compiled `POST /items` route whose `StageKind.HANDLER` stage carries fused `StageEffects.ENFORCES_AUTHN` (matching `@nextrush/class` and `@nextrush/router` compilation) and a second `POST /unsafe` route whose `StageEffects.ENFORCES_AUTHN` appears only on a post-handler `StageKind.AFTER` stage
+- **WHEN** `analyzeSecurityPolicy()` analyzes both routes
+- **THEN** `POST /items` emits zero `NR_SEC_UNAUTHENTICATED_MUTATION` findings, whereas `POST /unsafe` still emits `NR_SEC_UNAUTHENTICATED_MUTATION`
+
+#### Scenario: Projection, compiler diagnostics, and `securityHash` reflect schema v2 and `ENFORCES_REQUEST_SECURITY`
+- **GIVEN** a compiled application containing a route protected by `csrf().protect` or `cors()` under `CURRENT_IR_SCHEMA_VERSION` (`2`)
+- **WHEN** `toSemanticProjection()`, `inspectCompiledIR()`, and `buildApplicationModel()` execute
+- **THEN** both `SemanticAppProjection.irSchemaVersion` and `CompiledIRDiagnostic.irSchemaVersion` equal `2` (matching `ir.irSchemaVersion`), and `ENFORCES_REQUEST_SECURITY` contributes to `model.hashes.securityHash` and `effectNames`

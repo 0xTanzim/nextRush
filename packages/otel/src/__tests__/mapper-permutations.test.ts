@@ -69,7 +69,7 @@ describe('metric mapper permutations', () => {
     );
     const duration = batch.metrics.find((m) => m.name === 'http.server.request.duration');
     expect(duration?.histogramPoints).toHaveLength(5);
-    const codes = duration?.histogramPoints.map(
+    const codes = duration?.histogramPoints?.map(
       (p) => p.attributes.find((a) => a.key === 'http.response.status_code')?.value,
     );
     expect(codes).toEqual([200, 300, 400, 500, 499]);
@@ -161,7 +161,7 @@ describe('span mapper permutations', () => {
       droppedEventsCount: 2,
     };
     const batch = mapSpansToBatchIR([spanned], resource());
-    const ir = batch.spans[0];
+    const ir = batch.spans[0]!;
     expect(ir.traceState).toBe('vendor=1');
     expect(ir.events).toHaveLength(1);
     expect(ir.links).toHaveLength(2);
