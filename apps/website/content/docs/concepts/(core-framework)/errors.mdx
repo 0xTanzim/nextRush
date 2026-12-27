@@ -4,9 +4,13 @@ description: How NextRush normalizes thrown errors into the versioned nextrush.e
 keywords: [errors, nextrush.error.v1, NextRushError, toErrorEnvelope, setErrorHandler, errorHandler, redaction, functional]
 ---
 
+<DocHero eyebrow="One error boundary">
+
 When every route writes its own `try/catch`, clients have to guess each error shape and one missed catch can leak a hostname or stack trace.
 
 NextRush puts error formatting behind one boundary: throw an error, and the framework catches it, logs server faults, and returns a predictable `nextrush.error.v1` JSON envelope.
+
+</DocHero>
 
 ## What you'll learn
 

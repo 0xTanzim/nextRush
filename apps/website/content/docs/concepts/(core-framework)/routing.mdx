@@ -4,9 +4,13 @@ description: How NextRush maps URLs to handlers using static Maps and a segment 
 keywords: [concepts, core, routing, segment trie, app.route, app.router, constraints, nextrush]
 ---
 
+<DocHero eyebrow="Before you match a route">
+
 Every incoming request has to find the right handler. At twenty routes, almost any matcher feels fast. At two thousand routes, how you match decides whether every request stays flat or slows down quietly with each new feature.
 
 NextRush separates exact routes from dynamic ones. Static routes hit a per-method `Map` in constant time, and dynamic routes walk a **segment trie** bounded by URL depth.
+
+</DocHero>
 
 ## What you'll learn
 

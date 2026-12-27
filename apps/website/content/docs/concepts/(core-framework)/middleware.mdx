@@ -4,9 +4,13 @@ description: How NextRush runs requests through a Koa-style onion of async middl
 keywords: [middleware, onion model, compose, next, auth, logging, error propagation, nextrush]
 ---
 
+<DocHero eyebrow="The onion model">
+
 Authentication, request IDs, timing, CORS, and access logs apply across many routes. Copying that setup into every handler creates duplication and lets new endpoints slip past security checks silently.
 
 NextRush wraps route handlers in **middleware**: async functions layered like an onion. Code above `await next()` runs on the way in, and code below it runs on the way back out.
+
+</DocHero>
 
 ## What you'll learn
 

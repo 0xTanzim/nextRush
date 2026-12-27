@@ -4,9 +4,13 @@ description: How NextRush wraps request inputs, bounded body reads, per-request 
 keywords: [context, ctx, request, response, headers, params, readBody, state, nextrush]
 ---
 
+<DocHero eyebrow="One fresh ctx per request">
+
 Every HTTP handler needs the same things: what the client sent, a place to pass data between middleware, and a way to write a response. Classic Node APIs split those across `req` and `res`, then leave middleware attaching untyped properties like `req.user` along the way.
 
 NextRush replaces that split with one fresh `ctx` object per request. Expensive fields materialize lazily on first read, and response writes serialize into a standard Web `Response` across Bun, Node >= 24, Edge, Lambda, and Deno.
+
+</DocHero>
 
 ## What you'll learn
 
