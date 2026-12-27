@@ -6,9 +6,16 @@ keywords: [context, ctx, request, response, headers, params, readBody, state, ne
 
 <DocHero eyebrow="One fresh ctx per request">
 
-Every HTTP handler needs the same things: what the client sent, a place to pass data between middleware, and a way to write a response. Classic Node APIs split those across `req` and `res`, then leave middleware attaching untyped properties like `req.user` along the way.
+Classic Node splits request handling across `req` and `res`, leaving middleware to mutate untyped fields like `req.user`.
 
-NextRush replaces that split with one fresh `ctx` object per request. Expensive fields materialize lazily on first read, and response writes serialize into a standard Web `Response` across Bun, Node >= 24, Edge, Lambda, and Deno.
+NextRush replaces that split with **one fresh, lazy `ctx` per request** that compiles straight to a standard Web `Response` across Bun, Node >= 24, Edge, Lambda, and Deno.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Lazy getters</DocHeroPill>
+  <DocHeroPill>Bounded readBody()</DocHeroPill>
+  <DocHeroPill>Isolated ctx.state</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
 </DocHero>
 
@@ -157,7 +164,8 @@ class OrdersController {
     @Ctx() ctx: RouteContext,
   ) {
     if (!payload || typeof payload.sku !== 'string' || payload.qty <= 0) {
-      return ctx.json({ code: 'BAD_REQUEST', message: 'Invalid order' }, 400);
+      ctx.json({ code: 'BAD_REQUEST', message: 'Invalid order' }, 400);
+      return;
     }
 
     const requestId = reqId ?? crypto.randomUUID();

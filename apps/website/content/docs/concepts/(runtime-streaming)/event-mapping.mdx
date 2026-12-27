@@ -4,9 +4,29 @@ description: How NextRush adapters translate native Bun, Node >= 24, Edge, AWS L
 keywords: [event mapping, adapters, lambda, bun, node, edge, app.fetch, nextrush]
 ---
 
-Every NextRush adapter owns one responsibility: translate host-specific ingress into a standard Web `Request`, call `app.fetch(request)`, and write the returned Web `Response` back to the host. Your routes never inspect `IncomingMessage`, API Gateway JSON envelopes, or platform-specific context objects.
+<DocHero eyebrow="One app.fetch boundary">
+
+Every NextRush adapter owns one job: translate host-specific ingress into a standard Web `Request`, call `app.fetch(request)`, and write the returned Web `Response` back to the host. Your routes never inspect `IncomingMessage`, API Gateway JSON envelopes, or platform context objects.
 
 Without that boundary, handler code couples to one host's header casing, query parsing, and body stream API. Moving a service from Node to Bun or AWS Lambda then requires rewriting every route.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Web Request / Response</DocHeroPill>
+  <DocHeroPill>Thin host bridges</DocHeroPill>
+  <DocHeroPill>24s isolate timeout</DocHeroPill>
+  <DocHeroPill>Explicit ProxyTrust</DocHeroPill>
+</div>
+
+</DocHero>
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> Bun, Node &gt;= 24, Edge Workers, AWS Lambda, and Deno map ingress into `app.fetch`</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> options `UniversalFetchOptions` exposes (`timeout`, `onError`, `platform`, `proxy`, `isProduction`)</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> to read client IPs safely with explicit `ProxyTrust` instead of raw `X-Forwarded-For`</CheckItem>
+  <CheckItem tone="ok"><strong>Why</strong> Cloudflare Workers require forwarding `executionCtx` for `waitUntil()`</CheckItem>
+</CheckListCard>
 
 ## Inspect ingress mapping per runtime
 
@@ -55,7 +75,9 @@ Click each runtime below to compare how raw host events become a standard Web `R
 import { createApp } from 'nextrush';
 
 export const app = createApp();
-app.get('/health', (ctx) => ctx.json({ ok: true }));
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
 
 export default {
   port: Number(process.env.PORT ?? 8080),
@@ -133,7 +155,7 @@ Source: `packages/runtime/src/universal-runner.ts` (`UniversalFetchOptions`). Co
     filename: 'src/ip.ts',
     code: `app.get('/whoami', (ctx) => {
   const ip = ctx.get('x-forwarded-for')?.split(',')[0];
-  return ctx.json({ ip });
+  ctx.json({ ip });
 });`,
     consequence: 'Any client can spoof X-Forwarded-For when no trusted proxy boundary is enforced.',
   }}
@@ -143,10 +165,28 @@ Source: `packages/runtime/src/universal-runner.ts` (`UniversalFetchOptions`). Co
     code: `const app = createApp({ proxy: 1 });
 
 app.get('/whoami', (ctx) => {
-  return ctx.json({ ip: ctx.ip });
+  ctx.json({ ip: ctx.ip });
 });`,
     consequence: 'Resolves the peer address consistently across Bun, Node, Edge, and Lambda using the configured hop count.',
   }}
+/>
+
+## Test event mapping locally without a socket
+
+<TerminalRun
+  command='bun -e "import { app } from \"./src/server.ts\"; const res = await app.fetch(new Request(\"http://local/health\")); console.log(res.status, await res.json())"'
+  note="Exercises the exact same app.fetch entrypoint used by Bun, Node >= 24, Edge, Lambda, and Deno adapters."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: '200 OK',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /health HTTP/1.1',
+      log: '200 { ok: true }',
+      json: '{"ok":true}',
+    },
+  ]}
 />
 
 ## Trade-offs of Web-standard event mapping

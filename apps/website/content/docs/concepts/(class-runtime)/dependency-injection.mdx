@@ -4,22 +4,33 @@ description: Pure Class-Based DI in nextrush/class using static readonly inject 
 keywords: [dependency injection, di, scopes, singleton, request, transient, static readonly inject, nextrush/class, onRequestEnd]
 ---
 
-Manual service wiring forces controllers to construct their own dependencies, which hides lifetime bugs and blocks isolated testing.
+<DocHero eyebrow="Explicit DI with zero reflect-metadata">
 
-NextRush's `@ Class-Based` track (`nextrush/class`) wires dependencies through `static readonly inject = [...] as const` with **zero `reflect-metadata`** and zero `emitDecoratorMetadata` compiler flags.
+Manual service wiring forces controllers to construct their own dependencies, hiding lifetime bugs and blocking isolated tests.
+
+NextRush wires dependencies in `nextrush/class` through `static readonly inject = [...] as const` with zero `reflect-metadata` imports and zero `emitDecoratorMetadata` flags.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Zero reflect-metadata</DocHeroPill>
+  <DocHeroPill>3 container scopes</DocHeroPill>
+  <DocHeroPill>Compiled route plans</DocHeroPill>
+  <DocHeroPill>LIFO disposal hooks</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
 <CheckListCard tone="ok">
-  <CheckItem tone="ok"><strong>Why</strong> explicit `static readonly inject` avoids `reflect-metadata` and works across Bun, Node >= 24, Edge, Lambda, and Deno</CheckItem>
+  <CheckItem tone="ok"><strong>Why</strong> `static readonly inject` works across Bun, Node >= 24, Edge, Lambda, and Deno without metadata flags</CheckItem>
   <CheckItem tone="ok"><strong>How</strong> `singleton`, `request`, and `transient` scopes allocate, share, and dispose instances</CheckItem>
-  <CheckItem tone="ok"><strong>How</strong> `compileRoutePlan()` avoids per-request slot allocation when routes only use singletons</CheckItem>
-  <CheckItem tone="ok"><strong>How</strong> to clean up per-request resources with `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `compileRoutePlan()` skips per-request slot allocation for singleton-only routes</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> to clean up per-request state with `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`</CheckItem>
 </CheckListCard>
 
 ## Core idea
 
-Toggle between **Singleton (1 Shared)** and **Request Scope (Fresh + Disposed)** below to step through how `UsersController` resolves `UsersService` across three concurrent requests and cleans up per-request state when each response ends:
+Toggle between **Singleton (1 Shared)** and **Request Scope (Fresh + Disposed)** below to step through how `UsersController` resolves `UsersService` across three concurrent requests and cleans up per-request state when each response ends.
 
 <DiScopeVisualizer />
 
@@ -28,13 +39,13 @@ Toggle between **Singleton (1 Shared)** and **Request Scope (Fresh + Disposed)**
     Each class lists constructor tokens in `static readonly inject = [...] as const` or uses `@inject(Token)`.
   </StepFlowItem>
   <StepFlowItem step="02" title="Register" tone="bun">
-    `registerControllers()` or `registerModule()` builds the dependency graph and checks for cycles and visibility.
+    `registerControllers()` or `registerModule()` builds the dependency graph and checks cycles and module visibility.
   </StepFlowItem>
   <StepFlowItem step="03" title="Compile" tone="warn">
-    `compiled.compileRoutePlan()` precomputes whether each route uses zero request slots, compact slots, or full slots.
+    `compiled.compileRoutePlan()` precomputes whether a route uses zero request slots, compact slots, or full slots.
   </StepFlowItem>
   <StepFlowItem step="04" title="Dispose" tone="ok">
-    After a request settles, the compiled slot disposer runs `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`.
+    After a request settles, the compiled disposer runs `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`.
   </StepFlowItem>
 </StepFlow>
 
@@ -42,19 +53,19 @@ Toggle between **Singleton (1 Shared)** and **Request Scope (Fresh + Disposed)**
 
 Every provider in `@nextrush/di` (re-exported from `nextrush/class`) carries one of three lifetimes:
 
-| Scope | Allocation | Sharing | Request cleanup | Best for |
+| Scope | Allocation | Sharing | Cleanup hook | Best for |
 | --- | --- | --- | --- | --- |
-| `'singleton'` (default) | Once at startup | Shared across all requests | `onShutdown()` during app close | DB pools, config objects, stateless services |
-| `'request'` | Once per HTTP request | Shared within one request graph | `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose` | Request loggers, unit-of-work transactions, per-call caches |
-| `'transient'` | Every resolution site | Never shared | Tracked for disposal if it defines a request disposer | Stateful builders or short-lived helpers |
+| `'singleton'` (default) | Once at startup | Shared across all requests | `onShutdown()` on app close | DB pools, config objects, stateless services |
+| `'request'` | Once per HTTP request | Shared within one request graph | `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose` | Request loggers, transactions, per-call caches |
+| `'transient'` | Every resolution site | Never shared | Tracked for disposal if it defines a request disposer | Short-lived builders or stateful helpers |
 
-If a singleton controller depends on a request-scoped service, the compiled route promotes its effective scope to `'request'` (called scope bubbling) so the singleton never leaks one user's instance into another request. Pass `strictScopes: 'error'` to `registerControllers()` or `registerModule()` to fail fast at boot instead of bubbling silently.
+When a singleton controller depends on a request-scoped service, NextRush promotes that route plan to `'request'` (scope bubbling) so concurrent users never share one instance. Pass `strictScopes: 'error'` to `registerControllers()` or `registerModule()` to fail at boot instead of bubbling silently.
 
-## Runnable Class-Based example
+## Runnable Bun example
 
-This complete Bun example wires a singleton `ClockService`, a request-scoped `RequestAuditService` implementing `OnRequestEnd`, and a `UsersController` that uses `static readonly inject = [...] as const`. No `reflect-metadata` import is required.
+This example wires a singleton `ClockService`, a request-scoped `RequestAuditService` implementing `OnRequestEnd`, and a `UsersController` using `static readonly inject = [...] as const`. No `reflect-metadata` import is required.
 
-```ts
+```ts title="src/index.ts"
 import { serve } from '@nextrush/adapter-bun';
 import { createApp } from 'nextrush';
 import {
@@ -137,11 +148,15 @@ registerControllers(app, [UsersController], {
 await serve(app, { port: 3000 });
 ```
 
-> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` when TypeScript compiles without `experimentalDecorators: true`. If your project uses native Stage 3 decorators, declare routes with `defineController()` instead of parameter decorators.
+<DisclosureList label="Compiler notes">
+  <DisclosureItem title="Stage 3 decorators without experimentalDecorators" tone="warn">
+    Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` when TypeScript compiles without `experimentalDecorators: true`. Use `defineController()` if your project targets native Stage 3 decorators.
+  </DisclosureItem>
+</DisclosureList>
 
 <TerminalRun
   command="bun run src/index.ts"
-  note="Test two calls to confirm requestStamp changes per request while UsersRepository stays shared."
+  note="Run two requests to confirm requestStamp changes per call while UsersRepository stays shared."
   outputs={[
     {
       label: 'First request',
@@ -162,9 +177,9 @@ await serve(app, { port: 3000 });
 
 ## Testing with createTestModule
 
-Import `createTestModule` from `@nextrush/testing` (it is not re-exported from `nextrush/class`) to override tokens without editing production classes:
+Import `createTestModule` from `@nextrush/testing` (not `nextrush/class`) to override tokens without editing production classes.
 
-```ts
+```ts title="src/users.test.ts"
 import { createTestModule } from '@nextrush/testing';
 import { createToken } from 'nextrush/class';
 
@@ -181,24 +196,10 @@ const cfg = await mod.get(APP_CONFIG);
 await mod.close();
 ```
 
-## Runtime and performance
-
-<ConceptCards cols={3}>
-  <ConceptCard title="Zero metadata overhead" tone="fn" badge="No reflect">
-    Dependencies come from plain arrays (`static readonly inject`) and `createToken()`, so treeshaking works cleanly on Edge and Lambda bundles.
-  </ConceptCard>
-  <ConceptCard title="Compiled route plans" tone="info" badge="O(1) slots">
-    Routes with only singletons compile to plan mode `'none'` and allocate no per-request slot array.
-  </ConceptCard>
-  <ConceptCard title="Deterministic cleanup" tone="ok" badge="LIFO">
-    Request-scoped disposers (`onRequestEnd`, `Symbol.asyncDispose`, `Symbol.dispose`) run automatically once the handler settles.
-  </ConceptCard>
-</ConceptCards>
-
 ## API reference
 
 <ApiTable
-  title="Core DI decorators and helpers (nextrush/class)"
+  title="Core DI decorators and lifecycle hooks (nextrush/class)"
   track="cls"
   caption="Re-exported from @nextrush/di through nextrush/class"
   rows={[
@@ -209,7 +210,7 @@ await mod.close();
     { name: 'createToken<T>(name)', type: '(name: string) => Token<T>', required: true, behavior: 'Creates a typed symbol token for values, factories, or interfaces.', anchor: 'di-token' },
     { name: 'Optional()', type: 'ParameterDecorator', behavior: 'Allows a dependency to resolve to undefined when not registered.', anchor: 'di-optional' },
     { name: 'delay(fn)', type: '(fn: () => Token) => DelayedToken', behavior: 'Breaks circular constructor dependencies through a lazy proxy.', anchor: 'di-delay' },
-    { name: 'createContainer()', type: '() => Container', behavior: 'Creates a standalone DI container outside registerControllers().', anchor: 'di-container' },
+    { name: 'onInit / onShutdown / onRequestEnd', type: 'Lifecycle hooks', behavior: 'Container-invoked startup, LIFO shutdown, and per-request cleanup hooks (plus Symbol.asyncDispose and Symbol.dispose).', anchor: 'di-hooks' },
   ]}
 />
 
@@ -226,7 +227,7 @@ import { Controller, Get } from 'nextrush/class';
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 }`,
-    consequence: 'Adds runtime metadata weight, requires emitDecoratorMetadata, and breaks on Stage 3 or esbuild/Bun pipelines that omit design:paramtypes.',
+    consequence: 'Adds metadata runtime weight, requires emitDecoratorMetadata, and breaks on Bun or esbuild builds that omit design:paramtypes.',
   }}
   use={{
     label: 'Explicit static readonly inject tuple',
@@ -239,7 +240,7 @@ export class UsersController {
 
   constructor(private readonly users: UsersService) {}
 }`,
-    consequence: 'Works identically on Bun, Node >= 24, Edge, Lambda, and Deno with zero reflect-metadata dependency.',
+    consequence: 'Runs identically on Bun, Node >= 24, Edge, Lambda, and Deno with zero reflect-metadata dependency.',
   }}
 />
 
@@ -247,45 +248,29 @@ export class UsersController {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem tone="ok">Zero `reflect-metadata` import and zero `emitDecoratorMetadata` requirement.</CheckItem>
+    <CheckItem tone="ok">Zero `reflect-metadata` import and zero `emitDecoratorMetadata` flag.</CheckItem>
     <CheckItem tone="ok">Explicit `static readonly inject` survives bundling, minification, and Edge runtimes.</CheckItem>
     <CheckItem tone="ok">Singleton routes allocate no per-request container slots.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="costs">
-    You list constructor dependencies once in `static readonly inject = [...] as const` alongside the constructor parameters.
+    You list constructor dependencies once in `static readonly inject = [...] as const` beside the constructor parameters.
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
-    <CheckItem tone="info">Manual factory wiring works well for small apps on the Functional track without DI.</CheckItem>
-    <CheckItem tone="info">Use `AsyncLocalStorage`-backed `@nextrush/cls` when helpers need implicit request state without constructor injection.</CheckItem>
+    <CheckItem tone="info">Manual factory wiring works well for small Functional track apps without DI.</CheckItem>
+    <CheckItem tone="info">Use `@nextrush/cls` when helpers need implicit request metadata without constructor injection.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="chosen">
     Explicit tokens keep startup checks deterministic across every runtime target and let `app.inspect()` report scope bubbling before traffic arrives.
   </TradeoffCard>
 </TradeoffGrid>
 
-## Decision guide
-
-<DecisionCards variant="stack">
-  <DecisionCard verdict="use" pillLabel="Use singleton scope when">
-    <CheckItem tone="ok">The service is stateless or holds a shared connection pool, client, or immutable config.</CheckItem>
-    <CheckItem tone="ok">You want zero per-request allocation and startup-only `onInit()` / shutdown `onShutdown()` hooks.</CheckItem>
-  </DecisionCard>
-  <DecisionCard verdict="alt" pillLabel="Use request scope when">
-    <CheckItem tone="info">The service stores per-request state such as a correlation ID, transaction, or user-scoped cache.</CheckItem>
-    <CheckItem tone="info">You need automatic cleanup via `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`.</CheckItem>
-  </DecisionCard>
-  <DecisionCard verdict="avoid" pillLabel="Avoid in singleton providers">
-    <CheckItem tone="warn" icon="alert">Storing mutable per-user data on `this` in a singleton service, or inventing a custom `dispose` method instead of `onRequestEnd()`.</CheckItem>
-  </DecisionCard>
-</DecisionCards>
-
 ## Common mistakes
 
 <MistakeList>
   <Mistake
     severity="error"
-    title="Implementing a custom dispose method instead of onRequestEnd()"
-    symptom="Your cleanup method never executes when requests finish or the app shuts down."
+    title="Implementing a custom teardown method instead of onRequestEnd()"
+    symptom="Cleanup logic never executes when requests finish or the app shuts down."
     cause="@nextrush/di only invokes onInit, onShutdown, onRequestEnd, Symbol.asyncDispose, and Symbol.dispose."
     fix="Use onRequestEnd() (or Symbol.asyncDispose / Symbol.dispose) for request scope, and onShutdown() for singletons."
   />
@@ -293,7 +278,7 @@ export class UsersController {
     severity="error"
     title="Importing createTestModule from nextrush/class"
     symptom="TypeScript reports that createTestModule is not exported by nextrush/class."
-    cause="Testing helpers live in the separate @nextrush/testing package so production bundles stay lean."
+    cause="Testing helpers live in @nextrush/testing so production bundles stay lean."
     fix="Import { createTestModule } from '@nextrush/testing'."
   />
   <Mistake
@@ -301,31 +286,20 @@ export class UsersController {
     title="Injecting a request-scoped service into a singleton silently"
     symptom="Inspection emits NR_CHECK_SCOPE_BUBBLED and the route allocates request slots."
     cause="NextRush promotes the route plan to request scope to prevent cross-request state leaks."
-    fix="Pass strictScopes: 'error' to catch unintended scope bubbling at startup, or mark the service singleton if it is stateless."
+    fix="Pass strictScopes: 'error' to catch unintended scope bubbling at boot, or mark the service singleton if it is stateless."
   />
 </MistakeList>
-
-## Key takeaways
-
-<CheckListCard tone="ok" cols={2} pill="Summary">
-  <CheckItem tone="ok">Wire dependencies with `static readonly inject = [...] as const` (zero `reflect-metadata`).</CheckItem>
-  <CheckItem tone="ok">Use `'singleton'` for shared stateless services and `'request'` for isolated per-request state.</CheckItem>
-  <CheckItem tone="ok">Clean up request-scoped services with `onRequestEnd()`, `Symbol.asyncDispose`, or `Symbol.dispose`.</CheckItem>
-  <CheckItem tone="ok">Import `createTestModule` from `@nextrush/testing` for isolated unit and integration tests.</CheckItem>
-  <CheckItem tone="ok">Use `defineController()` if your project runs Stage 3 decorators without `experimentalDecorators: true`.</CheckItem>
-  <CheckItem tone="ok">Run `strictScopes: 'error'` to reject accidental singleton-to-request bubbling at boot.</CheckItem>
-</CheckListCard>
 
 ## Continue learning
 
 <Cards>
   <Card title="Class pipeline and lifecycle" href="/docs/concepts/lifecycle">
-    Trace how DI scope allocation and `onRequestEnd()` fit into the full request pipeline.
+    Trace how DI scope allocation and onRequestEnd() fit into the full request pipeline.
   </Card>
   <Card title="Modules" href="/docs/concepts/modules">
     Organize controllers, exported tokens, and feature providers into modules.
   </Card>
   <Card title="Continuation-local storage" href="/docs/concepts/cls">
-    Share per-request context implicitly across async call stacks without passing parameters.
+    Share per-request metadata across async call stacks without scope bubbling.
   </Card>
 </Cards>

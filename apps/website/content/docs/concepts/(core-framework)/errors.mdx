@@ -6,9 +6,16 @@ keywords: [errors, nextrush.error.v1, NextRushError, toErrorEnvelope, setErrorHa
 
 <DocHero eyebrow="One error boundary">
 
-When every route writes its own `try/catch`, clients have to guess each error shape and one missed catch can leak a hostname or stack trace.
+Per-route `try/catch` blocks drift in shape and risk leaking hostnames or stack traces when one catch is missed.
 
-NextRush puts error formatting behind one boundary: throw an error, and the framework catches it, logs server faults, and returns a predictable `nextrush.error.v1` JSON envelope.
+Throw once: NextRush catches, logs server faults, and emits a predictable **`nextrush.error.v1` JSON envelope** with dev hints and fail-closed production redaction.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>NextRushError</DocHeroPill>
+  <DocHeroPill>Dev fix hints</DocHeroPill>
+  <DocHeroPill>Prod redaction</DocHeroPill>
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+</div>
 
 </DocHero>
 

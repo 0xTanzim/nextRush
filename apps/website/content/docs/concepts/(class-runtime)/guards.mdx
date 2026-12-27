@@ -4,9 +4,20 @@ description: Pure Class-Based authorization with @UseGuard, CanActivate, GuardFn
 keywords: [guards, authorization, UseGuard, CanActivate, GuardContext, GuardForbiddenError, nextrush/class]
 ---
 
-Mixing authorization checks into controller methods makes it hard to tell which routes are protected and forces repeated `if (!allowed) return 403` branches.
+<DocHero eyebrow="Authorization before handlers">
 
-In the `@ Class-Based` track (`nextrush/class`), **`@UseGuard`** (singular) answers one boolean question before validation, interceptors, or handler code execute: is this caller allowed to run this route?
+Mixing authorization checks into controller methods hides which routes are protected and forces repeated `if (!allowed)` branches.
+
+In the `@ Class-Based` track (`nextrush/class`), **`@UseGuard`** (singular) answers one boolean question before validation, interceptors, or handler code run: is this caller allowed to call this route?
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Singular @UseGuard</DocHeroPill>
+  <DocHeroPill>Strict boolean check</DocHeroPill>
+  <DocHeroPill>Metadata aware</DocHeroPill>
+  <DocHeroPill>403 short-circuit</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
@@ -37,6 +48,26 @@ Select **Guard 403 Deny** below to watch `@UseGuard` reject an unauthorized call
     A denied guard skips interceptors and handlers. Without filters or middleware it returns 403 directly; otherwise it throws `GuardForbiddenError`.
   </StepFlowItem>
 </StepFlow>
+
+<DiagramFrame
+  mode="mermaid"
+  track="cls"
+  title="Guard evaluation and denial path"
+  caption="composeGuards() checks strict boolean true in app, controller, then method order."
+  legend={[
+    { label: 'Incoming route', tone: 'muted' },
+    { label: 'Guard stage', tone: 'cls' },
+    { label: 'Proceed to handler', tone: 'ok' },
+    { label: '403 denial', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    R["Matched route"]:::input --> G["composeGuards() + LazyGuardContext"]:::gate
+    G -->|strict true| N["Validation -> @UseInterceptor -> Handler"]:::ok
+    G -->|false / non-true| F{"Has filter or middleware?"}:::gate
+    F -->|No| D["ctx.json(DEFAULT_FORBIDDEN_BODY, 403)"]:::err
+    F -->|Yes| T["throw new GuardForbiddenError()"]:::err`}
+  axFallback={`Guard evaluation order: matched route -> composeGuards() builds LazyGuardContext with merged metadata -> runs app, controller, and method guards sequentially. Strict true advances to validation, @UseInterceptor, and the handler. Any false or non-true value denies: routes without @UseFilter or @UseMiddleware emit DEFAULT_FORBIDDEN_BODY (HTTP 403); routes with them throw GuardForbiddenError (HTTP 403).`}
+/>
 
 ## Three ways to pass a guard
 
@@ -163,6 +194,7 @@ await serve(app, { port: 3000 });
     { name: 'headers', type: 'Readonly<Record<string, string | readonly string[] | undefined>>', required: true, behavior: 'Lower-cased request headers record.', anchor: 'gctx-headers' },
     { name: 'body', type: 'unknown', behavior: 'Parsed request body when already read.', anchor: 'gctx-body' },
     { name: 'state', type: 'Record<string, unknown>', required: true, behavior: 'Per-request state bag shared with middleware and handlers.', anchor: 'gctx-state' },
+    { name: 'metadata', type: 'ReadonlyMap<string | symbol, unknown>', required: true, behavior: 'Frozen map of merged controller and method metadata written by @SetMetadata.', anchor: 'gctx-metadata' },
     { name: 'get(name)', type: '(name: string) => string | undefined', required: true, behavior: 'Case-insensitive header lookup helper.', anchor: 'gctx-get' },
     { name: 'getMetadata(key)', type: '(key: string | symbol) => unknown', required: true, behavior: 'Reads merged controller and method metadata written by @SetMetadata.', anchor: 'gctx-get-meta' },
     { name: 'hasMetadata(key)', type: '(key: string | symbol) => boolean', required: true, behavior: 'Returns true when a metadata key is present on the route.', anchor: 'gctx-has-meta' },
@@ -223,7 +255,7 @@ export class AdminController {
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
     <CheckItem tone="info">Use `@UseMiddleware` when you need to run code both before and after the entire route pipeline.</CheckItem>
-    <CheckItem tone="info">Use `app.registerControllers(app, [...], { guards: [...] })` to apply a guard across every controller at once.</CheckItem>
+    <CheckItem tone="info">Use `registerControllers(app, [...], { guards: [...] })` to apply a guard across every controller at once.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="chosen">
     Separating authorization (`@UseGuard`) from cross-cutting wrapping (`@UseInterceptor`) keeps each stage single-purpose and predictable across all runtimes.

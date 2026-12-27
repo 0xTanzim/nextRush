@@ -4,9 +4,29 @@ description: Deterministic 5-stage request flight from host ingress through midd
 keywords: [lifecycle, request, pipeline, stages, timeout, nextrush]
 ---
 
+<DocHero eyebrow="Five-stage request pipeline">
+
 Every HTTP request entering NextRush follows one deterministic five-stage flight. No hidden globals rewrite routes behind your back, and no implicit fallback skips your error handler.
 
-When frameworks scatter hooks across opaque event emitters, a `401` guard fails to stop a downstream database call, or response headers vanish on errors. NextRush keeps the entire round-trip explicit from ingress to teardown.
+When frameworks scatter hooks across opaque event emitters, a `401` guard fails to stop a downstream database call, or response headers vanish on errors. NextRush keeps the round-trip explicit from ingress to teardown.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>5 deterministic stages</DocHeroPill>
+  <DocHeroPill>24s default timeout</DocHeroPill>
+  <DocHeroPill>AbortSignal propagation</DocHeroPill>
+  <DocHeroPill>Compiled pipeline</DocHeroPill>
+</div>
+
+</DocHero>
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> a request moves through ingress, middleware, Segment Trie routing, handler, and error shield</CheckItem>
+  <CheckItem tone="ok"><strong>Where</strong> early `401` returns short-circuit downstream routing and handler execution</CheckItem>
+  <CheckItem tone="ok"><strong>Why</strong> `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) and `ctx.signal` protect serverless isolates</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> to instrument timing around `await next()` without racing response headers</CheckItem>
+</CheckListCard>
 
 ## Scrub or play the five-stage flight
 
@@ -103,7 +123,9 @@ app.use(async (ctx, next) => {
   ctx.set('x-response-time', `${elapsed}ms`);
 });
 
-app.get('/ping', (ctx) => ctx.json({ pong: true }));
+app.get('/ping', (ctx) => {
+  ctx.json({ pong: true });
+});
 ```
   </TrackPanel>
   <TrackPanel track="cls">
@@ -153,6 +175,38 @@ Inspect a live request and response headers with `nextrush request`:
       request: 'GET /ping HTTP/1.1',
       log: 'GET /ping 200 0.42ms',
       json: '{"pong":true}',
+    },
+  ]}
+/>
+
+## Request lifecycle contracts
+
+Sources: `packages/core/src/application.ts` and `packages/runtime/src/universal-runner.ts`.
+
+<ApiTable
+  title="Lifecycle flags and defaults"
+  track="shared"
+  rows={[
+    {
+      name: 'DEFAULT_UNIVERSAL_TIMEOUT_MS',
+      type: 'number',
+      defaultValue: '24000',
+      behavior: 'Default timeout for standalone app.fetch dispatches. Returns HTTP 504 before serverless isolate hard limits.',
+    },
+    {
+      name: 'app.ready()',
+      type: '() => Promise<this>',
+      behavior: 'Idempotent boot that runs extension setup(), mounts the router, and freezes configuration.',
+    },
+    {
+      name: 'app.close(options?)',
+      type: '(CloseOptions?) => Promise<Error[]>',
+      behavior: 'Drains in-flight requests and runs teardown units in reverse registration order.',
+    },
+    {
+      name: 'ctx.signal',
+      type: 'AbortSignal',
+      behavior: 'Aborts when the client disconnects so upstream fetches and streams can cancel immediately.',
     },
   ]}
 />

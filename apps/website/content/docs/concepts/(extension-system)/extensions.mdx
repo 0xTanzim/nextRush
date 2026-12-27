@@ -6,67 +6,68 @@ keywords: [concepts, extension, extensions, app.extend, app.ready, EXTENSION_ALR
 
 <DocHero eyebrow="The deliberately rare third idiom">
 
-An event bus needs to exist for the lifetime of the app, not a single request. It must be created before traffic arrives and torn down cleanly on shutdown. Middleware runs per request with no boot phase; a plain setup function runs once with no teardown. Neither idiom models an app-scoped service lifecycle.
+An event bus needs to exist for the lifetime of the app, not a single request. It must boot before traffic arrives and tear down cleanly when the server closes. Middleware runs per request with no boot phase; a setup function runs once with no teardown.
+
+NextRush reserves **Extensions** (`app.extend()`) for this exact lifecycle. Queue extensions synchronously, boot them in registration order at `app.ready()`, and tear them down in reverse order at `app.close()`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>app.extend() queues</DocHeroPill>
+  <DocHeroPill>app.ready() boots once</DocHeroPill>
+  <DocHeroPill>Reverse teardown</DocHeroPill>
+  <DocHeroPill>Inferred types</DocHeroPill>
+</div>
 
 </DocHero>
 
-## What you'll learn
+## What you will learn
 
 <CheckListCard tone="ok" pill="Goals">
-  <CheckItem>
-    **Understand** why request-scoped middleware cannot model a service with boot and teardown phases
-  </CheckItem>
-  <CheckItem>
-    **Understand** how `app.extend()` queues synchronously and `app.ready()` boots extensions in registration order
-  </CheckItem>
-  <CheckItem>
-    **Recognize** the `Extension` contract (`name`, `setup()`, optional `destroy()`, optional `needs`) and `EXTENSION_ALREADY_REGISTERED`
-  </CheckItem>
-  <CheckItem>
-    **Choose** an Extension only after ruling out middleware and registrars
-  </CheckItem>
+  <CheckItem tone="ok"><strong>Why</strong> request-scoped middleware cannot model an app-scoped service with boot and teardown phases</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `app.extend()` queues synchronously and `app.ready()` boots extensions in registration order</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> contract `Extension` defines (`name`, `setup()`, optional `destroy()`, optional `needs`) and error codes it raises</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to choose an Extension after ruling out middleware and registrars</CheckItem>
 </CheckListCard>
 
-## The problem
+## Three-stage extension lifecycle
 
-Suppose you want a type-safe event bus attached to the app so any handler can call `app.events.emit(...)`. Reaching for middleware creates a fresh emitter on every request:
-
-```ts title="broken-middleware-events.ts"
-import { createApp } from 'nextrush';
-import { EventEmitter } from '@nextrush/events';
-
-const app = createApp();
-
-// Every request gets its own isolated emitter; nothing hears events across requests.
-app.use(async (ctx) => {
-  ctx.state.events = new EventEmitter();
-  await ctx.next();
-});
-```
-
-Moving `new EventEmitter()` outside the middleware shares one instance per process, but still provides no defined shutdown hook to release resources and no guarantee that setup finishes before the first request runs.
-
-## Why this matters
-
-Event buses, connection pools, and batching metrics clients are infrastructure the whole app depends on. Booting them too late lets early requests race setup; skipping teardown leaks open handles and timers past shutdown.
-
-## The solution
-
-NextRush reserves a third, deliberately rare idiom for this lifecycle: the **Extension**.
+NextRush has no `Plugin` interface and no `app.plugin()`. Almost every capability fits in middleware (`app.use()`) or a one-shot registrar (`registerControllers()`). Extensions cover the rare services that must boot before traffic and release resources on shutdown.
 
 <StepFlow cols={3} label="Extension lifecycle">
   <StepFlowItem step="01" title="Queue at app.extend()" tone="info">
-    Synchronous and chainable. Validates `setup()`, checks for duplicate names, and queues the extension without running it.
+    Synchronous and chainable. Validates `setup()`, checks duplicate names, and queues the extension without running it.
   </StepFlowItem>
   <StepFlowItem step="02" title="Boot at app.ready()" tone="cls">
-    Idempotent boot. Awaits any in-flight `close()`, runs every `setup(ctx)` in registration order, then freezes configuration.
+    Idempotent boot. Awaits any in-flight `close()`, runs `setup(ctx)` in registration order, then freezes configuration.
   </StepFlowItem>
   <StepFlowItem step="03" title="Teardown at app.close()" tone="ok">
-    Runs every `destroy()` in reverse registration order via `Promise.allSettled` so one failure never blocks the rest.
+    Runs `destroy()` in reverse registration order so one failing hook never blocks the remaining units.
   </StepFlowItem>
 </StepFlow>
 
-NextRush has no `Plugin` interface and no `app.plugin()`. Every capability fits into three idioms:
+<DiagramFrame
+  title="Extension registration, boot, request serving, and reverse teardown"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
+    participant App as Application
+    participant Ext as events() extension
+    participant Handler as Route handler
+    App->>Ext: app.extend(events())
+    Note over App,Ext: queued only, setup() has not run
+    App->>App: await app.ready()
+    App->>Ext: setup(ctx)
+    Ext->>App: ctx.decorate('events', emitter)
+    Note over App: config frozen, use/route/extend throw
+    App->>Handler: serve requests
+    Handler->>Ext: app.events.emit(...)
+    App->>App: await app.close()
+    App->>Ext: destroy(ctx)
+    Note over Ext: reverse registration order
+`}
+  axFallback={`Sequence: app.extend(events()) queues the extension without running setup(). Calling await app.ready() invokes setup(ctx), which calls ctx.decorate('events', emitter) and freezes app configuration. After serving requests, await app.close() calls destroy(ctx) in reverse registration order.`}
+/>
+
+## Capability idioms compared
 
 <ApiTable
   title="Three capability idioms in NextRush"
@@ -76,61 +77,37 @@ NextRush has no `Plugin` interface and no `app.plugin()`. Every capability fits 
       name: 'Middleware',
       type: 'app.use(fn())',
       defaultValue: '~99% of usage',
-      behavior: 'Runs per request. Use for cors, helmet, body parsing, logging, static files, and rate limiting.'
+      behavior: 'Runs per request. Use for CORS, helmet, body parsing, logging, static files, and rate limiting.',
     },
     {
       name: 'Registrar',
       type: 'fn(app, opts)',
       defaultValue: '~0.9% of usage',
-      behavior: 'One-shot startup wiring. Use for registerControllers(), registerModule(), and createWebSocket().'
+      behavior: 'One-shot startup wiring. Use for registerControllers(), registerModule(), and createWebSocket().',
     },
     {
       name: 'Extension',
       type: 'app.extend(ext)',
       defaultValue: '~0.1% of usage',
-      behavior: 'App-scoped service with async boot and reverse-order teardown, e.g. events().'
-    }
+      behavior: 'App-scoped service with async boot and reverse-order teardown, such as events().',
+    },
   ]}
 />
 
-## Mental model
-
-<ExtensionExplorer label="Click each moment" />
-
-<DiagramFrame
-  title="Extension registration, boot, request serving, and reverse teardown"
-  mode="mermaid"
-  track="fn"
-  chart={`sequenceDiagram
-    participant App as Application
-    participant Ext as events() extension
-    participant Handler as Route handler
-    App->>Ext: app.extend(events())
-    Note over App,Ext: queued only: setup() has NOT run
-    App->>App: await app.ready()
-    App->>Ext: setup(ctx)
-    Ext->>App: ctx.decorate('events', emitter)
-    Note over App: configuration frozen: use/route/extend throw
-    App->>Handler: requests served
-    Handler->>Ext: app.events.emit(...)
-    App->>App: await app.close()
-    App->>Ext: destroy()
-    Note over Ext: reverse registration order
-`}
-  axFallback={`Sequence diagram showing app.extend(events()) queuing the extension without running setup(). Later, await app.ready() invokes setup(ctx) which calls ctx.decorate('events', emitter) and freezes app configuration. After serving requests, await app.close() invokes destroy() in reverse registration order.`}
-/>
-
-Notice the gap between `app.extend()` and `app.ready()`. Registration and boot are separate moments; `app.events` only exists at runtime after `app.ready()` resolves.
-
 ## Quick example
 
-`@nextrush/events` is the reference Extension. Chaining `extend()` infers `app.events` with zero manual module augmentation:
+`@nextrush/events` is the reference Extension. Chaining `extend()` infers `app.events` without manual module augmentation:
 
-```ts title="app.ts"
+```ts title="src/app.ts"
 import { createApp, listen } from 'nextrush';
 import { events } from '@nextrush/events';
 
-const app = createApp().extend(events());
+interface AppEvents {
+  'user:created': { id: string };
+  [event: string]: unknown;
+}
+
+const app = createApp().extend(events<AppEvents>());
 
 await app.ready();
 
@@ -140,45 +117,29 @@ app.events.emit('user:created', { id: '1' });
 await listen(app, 8080);
 ```
 
-Adapters call `app.ready()` automatically when serving traffic; it is shown explicitly here so the boot boundary is visible.
+Adapters call `app.ready()` automatically when serving traffic. It is shown explicitly here so the boot boundary stays visible.
 
-## How it works
+## Verify boot and teardown with Bun
 
-Passing a typed event map carries strict payload checking through `extend()`'s return type:
+<TerminalRun
+  command="bun run src/app.ts"
+  note="Registers events(), runs setup(ctx) at app.ready(), and emits a typed event before listening."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: 'Boot and emit',
+      status: 'exit 0',
+      statusTone: 'ok',
+      log: 'created: { id: "1" }',
+    },
+  ]}
+/>
 
-```ts title="typed-events.ts"
-import { createApp } from 'nextrush';
-import { events } from '@nextrush/events';
+## Writing a custom extension
 
-interface AppEvents {
-  'user:created': { id: string };
-  'user:deleted': { id: string };
-  [event: string]: unknown;
-}
+An Extension is a plain object matching `Extension<TDecorated>` with `name`, `setup()`, optional `destroy()`, and optional `needs`:
 
-const app = createApp().extend(events<AppEvents>());
-await app.ready();
-
-app.events.emit('user:created', { id: '1' });
-```
-
-<GuideAccordion icon="terminal" iconColor="blue" title="extend() validates and queues without executing" defaultOpen>
-  `app.extend()` is synchronous and chainable. It throws `TypeError` if the extension lacks a `setup()` method, and throws `NextRushError` with code `EXTENSION_ALREADY_REGISTERED` if the same `name` is registered twice. The phantom `TDecorated` generic flows through the return type (`this & TDecorated`) so `app.events` type-checks statically.
-</GuideAccordion>
-
-<GuideAccordion icon="list" iconColor="purple" title="ready() is idempotent, awaits close(), and freezes config">
-  Calling `app.ready()` awaits any in-flight `close()`, then runs each extension's `setup(ctx)` once in registration order with `{ app, logger, container, env, name, decorate }`. Calling `ctx.decorate()` inside `setup()` is the only sanctioned way to attach a property to the app; there is no public `app.decorate()`. After all setups resolve, the app freezes configuration so `use()`, `route()`, and `extend()` throw.
-</GuideAccordion>
-
-<GuideAccordion icon="refresh-cw" iconColor="amber" title="close() tears down in reverse without blocking">
-  `app.close()` invokes each registered `destroy()` in reverse registration order via `Promise.allSettled`, ensuring one failing teardown never strands other extensions.
-</GuideAccordion>
-
-## Writing an Extension
-
-An Extension is a plain object with `name`, `setup()`, and optional `destroy()` and `needs`:
-
-```ts title="my-extension.ts"
+```ts title="src/my-extension.ts"
 import type { Extension } from '@nextrush/types';
 
 interface MyThing {
@@ -194,80 +155,56 @@ export function myExtension(): Extension<{ myThing: MyThing }> {
       ctx.decorate('myThing', myThing);
     },
     destroy() {
-      // cleanup runs in reverse registration order at app.close()
+      // Runs in reverse registration order at app.close()
     },
   };
 }
 ```
 
-TypeScript trusts the `Extension<{ myThing: MyThing }>` generic without verifying that `setup()` calls `ctx.decorate('myThing', ...)`. Keep the declared type and runtime decoration call in sync.
+TypeScript trusts the `Extension<{ myThing: MyThing }>` generic without proving that `setup()` calls `ctx.decorate('myThing', ...)`. Keep the declared type and runtime call in sync.
 
-## Security
+## Lifecycle details
 
-<ConceptCards cols={2}>
-  <ConceptCard title="Untrusted setup() code" tone="err" badge="full access">
-    `ExtensionContext` exposes `app`, `logger`, and `container`. Only register extensions you wrote or audited, and treat `app.extend()` like an import with startup side effects.
-  </ConceptCard>
-  <ConceptCard title="Decoration collisions" tone="warn" badge="fails loudly">
-    `ctx.decorate()` throws on collision at `ready()`, and duplicate extension names throw `EXTENSION_ALREADY_REGISTERED` at `extend()`. Do not swallow these errors in broad `try/catch` blocks.
-  </ConceptCard>
-</ConceptCards>
+<DisclosureList label="Extension lifecycle details">
+  <DisclosureItem title="extend() validates and queues without executing" tone="info" defaultOpen={true}>
+    `app.extend()` is synchronous and chainable. It throws `TypeError` when `setup()` is missing and throws `NextRushError` with code `EXTENSION_ALREADY_REGISTERED` if the same `name` is registered twice. The return type (`this & TDecorated`) carries decorated properties onto `app`.
+  </DisclosureItem>
+  <DisclosureItem title="ready() is idempotent and freezes configuration" tone="info">
+    Calling `app.ready()` awaits any in-flight `close()`, validates that every `needs` target exists (`EXTENSION_MISSING_DEPENDENCY`), and executes each `setup(ctx)` once in registration order. `ctx.decorate()` inside `setup()` is the only sanctioned way to attach properties to `app`; there is no public `app.decorate()`. After boot, `use()`, `route()`, and `extend()` throw.
+  </DisclosureItem>
+  <DisclosureItem title="close() tears down in reverse registration order" tone="warn">
+    `app.close(options?)` returns `Promise<Error[]>` and invokes each registered `destroy(ctx)` in reverse registration order so one failing teardown does not block the remaining extensions.
+  </DisclosureItem>
+</DisclosureList>
 
-<Callout type="warn">
-  `destroy()` runs even if `setup()` never executed. If you call `app.close()` before `app.ready()`, registered teardown hooks still fire against uninitialized state. Always `await app.ready()` before `app.close()`.
-</Callout>
+<CheckListCard tone="warn" pill="Security and shutdown note">
+  <CheckItem tone="warn" icon="alert">`ExtensionContext` exposes `app`, `logger`, and `container`. Only register extensions you wrote or audited.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Calling `app.close()` before `app.ready()` warns and still runs `destroy()` on unbooted extensions. Always `await app.ready()` before `app.close()`.</CheckItem>
+</CheckListCard>
 
 ## Trade-offs
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem>
-      Declared dependency ordering via `needs` between extensions.
-    </CheckItem>
-    <CheckItem>
-      Guaranteed reverse-order teardown via `Promise.allSettled`.
-    </CheckItem>
-    <CheckItem>
-      Type-inferred app decorations with zero module augmentation.
-    </CheckItem>
+    <p><strong>Declared ordering:</strong> Express cross-extension dependencies via `needs` and fail fast with `EXTENSION_MISSING_DEPENDENCY`.</p>
+    <p><strong>Safe teardown:</strong> `app.close()` runs `destroy()` in reverse registration order and collects errors instead of aborting early.</p>
   </TradeoffCard>
   <TradeoffCard kind="costs">
-    <CheckItem tone="warn" icon="alert">
-      Adds a third concept beyond middleware and registrars.
-    </CheckItem>
-    <CheckItem tone="warn" icon="alert">
-      Reassigning `let app = createApp(); app = app.extend(x)` silently drops the inferred decorated type.
-    </CheckItem>
+    <p><strong>Third concept:</strong> Adds lifecycle ceremony beyond middleware and registrars.</p>
+    <p><strong>Reassignment trap:</strong> Writing `let app = createApp(); app = app.extend(x)` drops the inferred decorated type.</p>
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
-    Top-level `await` skips `app.close()` teardown. Module-level singletons break when running multiple isolated app instances in tests.
+    <p>Top-level `await` skips `app.close()` teardown. Module singletons collide across isolated app instances in tests.</p>
   </TradeoffCard>
-  <TradeoffCard kind="why">
-    An explicit `setup()`/`destroy()` contract lets the framework enforce boot order, config freezing, and safe reverse teardown instead of pushing lifecycle bugs onto every library.
+  <TradeoffCard kind="chosen">
+    <p>An explicit `setup()` and `destroy()` contract lets NextRush enforce boot order, config freezing, and reverse teardown once inside core.</p>
   </TradeoffCard>
 </TradeoffGrid>
 
-## Decision guide
-
-<DecisionCards variant="stack">
-  <DecisionCard verdict="use" title="Choose middleware for per-request behavior" bestFor="~99% of features">
-    Auth, logging, timing, CORS, body parsing, and rate limiting belong in `app.use(...)`.
-  </DecisionCard>
-  <DecisionCard verdict="alt" title="Choose a registrar for one-shot startup wiring" bestFor="Subsystems">
-    `registerControllers()`, `registerModule()`, and `createWebSocket()` wire routes or subsystems once without needing app-scoped teardown.
-  </DecisionCard>
-  <DecisionCard verdict="use" title="Choose an Extension for app-lifetime resources" bestFor="Rare infrastructure">
-    Use `app.extend()` only when a service must exist across the whole app lifetime, boot asynchronously before traffic, and release resources on `app.close()`.
-  </DecisionCard>
-  <DecisionCard verdict="avoid" title="Avoid an Extension for constants or per-request state" bestFor="Simple values">
-    Compute constants once in a closure; attach per-request state to `ctx.state` inside middleware.
-  </DecisionCard>
-</DecisionCards>
-
-## Common mistakes
+## Keep inferred types and avoid common traps
 
 <PatternCompare
-  title="Keep the inferred decorated type"
+  title="Preserve the inferred decorated type"
   track="fn"
   avoid={{
     label: 'Reassigning let drops the type',
@@ -275,8 +212,8 @@ TypeScript trusts the `Extension<{ myThing: MyThing }>` generic without verifyin
     code: `let app = createApp();
 app = app.extend(events());
 await app.ready();
-app.events.emit('ping', {}); // Type error: events does not exist`,
-    consequence: 'TypeScript widens app back to the initial binding type, hiding app.events from autocomplete and type-checking.'
+app.events.emit('ping', {});`,
+    consequence: 'TypeScript widens app back to its initial binding type, hiding app.events from autocomplete and type-checking.',
   }}
   use={{
     label: 'Chain in one expression',
@@ -284,7 +221,7 @@ app.events.emit('ping', {}); // Type error: events does not exist`,
     code: `const app = createApp().extend(events());
 await app.ready();
 app.events.emit('ping', {});`,
-    consequence: 'The return type this & { events: EventEmitter } stays intact on app.'
+    consequence: 'The return type this & { events: EventEmitter } stays intact on app.',
   }}
 />
 
@@ -292,7 +229,7 @@ app.events.emit('ping', {});`,
   <Mistake
     severity="error"
     title="Calling app.close() without a prior app.ready()"
-    symptom="destroy() executes against state that setup() never initialized."
+    symptom="destroy() runs against state that setup() never initialized."
     cause="Shutdown tests sometimes invoke close() directly without booting the app."
     fix="Always await app.ready() before app.close(), even in tests that never bind a port."
   />
@@ -300,51 +237,31 @@ app.events.emit('ping', {});`,
     severity="warn"
     title="Registering the same extension name twice"
     symptom="app.extend() throws NextRushError with code EXTENSION_ALREADY_REGISTERED."
-    cause="Extension names are unique per Application instance."
-    fix="Register each extension once or assign distinct names for intentionally separate instances."
+    cause="Extension names must be unique per Application instance."
+    fix="Register each extension once or assign distinct names for separate instances."
   />
   <Mistake
     severity="warn"
     title="Calling a missing public app.decorate()"
     symptom="Type error and runtime failure because app.decorate does not exist."
-    cause="Assuming ctx.decorate() inside setup() has a top-level mirror on Application."
+    cause="Assuming ctx.decorate() inside setup() has a public mirror on Application."
     fix="Wrap the decoration in an Extension and call ctx.decorate() inside setup()."
   />
 </MistakeList>
-
-## Key takeaways
-
-<CheckListCard tone="ok" pill="Summary">
-  <CheckItem>
-    Use middleware first (~99%), a registrar second (~0.9%), and an Extension only for true app-lifetime services (~0.1%).
-  </CheckItem>
-  <CheckItem>
-    `app.extend()` queues synchronously and throws `EXTENSION_ALREADY_REGISTERED` on duplicate names or `TypeError` when `setup()` is missing.
-  </CheckItem>
-  <CheckItem>
-    `app.ready()` is idempotent, awaits any in-flight `close()`, runs `setup(ctx)` in order, and freezes app configuration.
-  </CheckItem>
-  <CheckItem>
-    `ctx.decorate()` inside `setup()` is the only sanctioned way to attach typed properties onto `app`.
-  </CheckItem>
-  <CheckItem>
-    `app.close()` runs every `destroy()` in reverse order via `Promise.allSettled`.
-  </CheckItem>
-</CheckListCard>
 
 ## Continue learning
 
 <Cards>
   <Card title="Application" href="/docs/concepts/application">
-    app.use(), app.extend(), app.ready(), and app.close() on the Application class.
+    `app.use()`, `app.extend()`, `app.ready()`, and `app.close()` on `Application`.
   </Card>
   <Card title="Middleware" href="/docs/concepts/middleware">
     The onion execution model used for ~99% of framework capability.
   </Card>
   <Card title="@nextrush/events reference" href="/docs/reference/events">
-    Full EventEmitter and events() extension API.
+    Full `EventEmitter` and `events()` extension API.
   </Card>
   <Card title="Middleware internals" href="/docs/architecture/middleware-internals">
-    How the app-owned router mounts after extension setup() completes.
+    How the app-owned router mounts after extension `setup()` completes.
   </Card>
 </Cards>

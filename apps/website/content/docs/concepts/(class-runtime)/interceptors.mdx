@@ -4,9 +4,20 @@ description: Pure Class-Based execution wrapping with @UseInterceptor, Intercept
 keywords: [interceptors, UseInterceptor, Interceptor, InterceptorFn, timing, wrapping, nextrush/class]
 ---
 
-Cross-cutting logic like response timing, audit logging, and envelope shaping clutters every controller method when copy-pasted inline.
+<DocHero eyebrow="Two-sided handler wrapping">
+
+Cross-cutting logic like response timing, audit logging, and envelope shaping clutters controller methods when copy-pasted inline.
 
 In the `@ Class-Based` track (`nextrush/class`), **`@UseInterceptor`** (singular) wraps a handler on both sides: once before the controller method runs, and once after it returns.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Singular @UseInterceptor</DocHeroPill>
+  <DocHeroPill>Onion order</DocHeroPill>
+  <DocHeroPill>1-2 fast paths</DocHeroPill>
+  <DocHeroPill>Full DI support</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
@@ -266,7 +277,7 @@ export class ReportsController {
 <CheckListCard tone="ok" cols={2} pill="Summary">
   <CheckItem tone="ok">Always import singular `@UseInterceptor` from `nextrush/class`.</CheckItem>
   <CheckItem tone="ok">Interceptors run after guards and validation, wrapping the controller method in onion order.</CheckItem>
-  <CheckItem tone="ok">One- and two-interceptor routes use specialized compiled fast paths in `composeInterceptors()`.</CheckItem>
+  <CheckItem tone="ok">One- and two-interceptor routes use specialized fast paths in `composeInterceptors()`.</CheckItem>
   <CheckItem tone="ok">Always return the value from `next()` unless you intentionally replace the response payload.</CheckItem>
   <CheckItem tone="ok">Use `try/finally` for metrics on throwing handlers; delegate error formatting to `@UseFilter`.</CheckItem>
   <CheckItem tone="ok">On Stage 3 decorators, configure `interceptors: [...]` inside `defineController()`.</CheckItem>

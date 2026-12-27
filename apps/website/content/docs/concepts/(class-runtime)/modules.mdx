@@ -1,182 +1,102 @@
 ---
 title: Modules
-description: How @Module groups a feature's controllers and providers, enforces encapsulation via exports and imports at boot time, and supports DynamicModule configuration.
-keywords: [class, concepts, modules, dynamic-module, registerModule, encapsulation, nextrush]
+description: How @Module groups a feature's controllers and providers, enforces imports and exports at boot time, and supports DynamicModule setup.
+keywords: [class, concepts, modules, dynamic-module, registerModule, registerModuleAsync, encapsulation, nextrush]
 ---
 
-<DocHero eyebrow="Flat list, no boundary">
+<DocHero eyebrow="Explicit boundaries at boot">
 
-A small class-based app registers a flat array of controllers, and services register themselves via `@Service()`. That works until a "users" feature and a "billing" feature live side by side, each with its own controllers, services, and sub-dependencies. Without modules, the boundary exists only in folder layout.
+A flat controller array hides which feature owns each service. Once users, billing, and orders share a codebase, dependencies exist only in folder names.
+
+`@Module` replaces that guess with **boot-time encapsulation**. Providers stay private unless listed in `exports`, and `registerModule()` validates every cross-module edge before the first request arrives.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@Module</DocHeroPill>
+  <DocHeroPill>Explicit exports</DocHeroPill>
+  <DocHeroPill>DynamicModule</DocHeroPill>
+  <DocHeroPill>Boot-time checks</DocHeroPill>
+</div>
 
 </DocHero>
 
 ## What you'll learn
 
-<CheckListCard tone="ok" pill="Goals">
-  <CheckItem>
-    **Understand** why a flat controller list stops expressing feature boundaries as an app grows
-  </CheckItem>
-  <CheckItem>
-    **Understand** how `@Module` groups `controllers` and `providers` while `imports` and `exports` enforce encapsulation
-  </CheckItem>
-  <CheckItem>
-    **Recognize** what `registerModule` and `registerModuleAsync` do: walk the graph, check visibility, compile DI, and mount routes
-  </CheckItem>
-  <CheckItem>
-    **Choose** between standard modules, `@Module({ global: true })`, and `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`)
-  </CheckItem>
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> flat controller lists break down as feature teams grow</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `imports`, `exports`, and `global: true` enforce module visibility at boot</CheckItem>
+  <CheckItem tone="ok"><strong>What</strong> `registerModule()` and `registerModuleAsync()` do during startup</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to choose standard modules, global modules, or `DynamicModule`</CheckItem>
 </CheckListCard>
 
-## The problem
+## Core idea
 
-Without modules, every feature's controllers end up flattened into one list:
+One registration pass compiles the whole module graph into a shared DI container with zero per-request wrapper cost:
 
-```ts title="flat-controllers.ts"
-import { createApp, serve } from 'nextrush';
-import { Controller, Get, Service, registerControllers } from 'nextrush/class';
-
-@Service()
-class UserService {
-  findAll() {
-    return [{ id: 1, name: 'Alice' }];
-  }
-}
-
-@Controller('/users')
-class UserController {
-  static readonly inject = [UserService] as const;
-  constructor(private users: UserService) {}
-  @Get() findAll() { return this.users.findAll(); }
-}
-
-@Service()
-class BillingService {
-  total() {
-    return { amount: 4200 };
-  }
-}
-
-@Controller('/billing')
-class BillingController {
-  static readonly inject = [BillingService] as const;
-  constructor(private billing: BillingService) {}
-  @Get() total() { return this.billing.total(); }
-}
-
-const app = createApp();
-registerControllers(app, [UserController, BillingController]);
-serve(app, { port: 8080 });
-```
-
-<Callout type="warn" title="No declared relationship">
-  `UserController` and `BillingController` sit in the same array with no marker of ownership. When an "orders" feature later needs `UserService`, the dependency is invisible until you trace imports across files.
-</Callout>
-
-## Why this matters
-
-A boundary that exists only in folder names erodes as a team grows. Answering "which controllers belong to billing?" or "does orders depend on users?" requires reading source files instead of inspecting one declaration.
-
-## The solution
-
-NextRush's `@Module` decorator gives each feature an explicit boundary with a public surface:
-
-<StepFlow cols={4} label="Module registration stages">
-  <StepFlowItem step="01" title="Walk the graph" tone="info">
-    `registerModule()` visits `imports` depth-first, deduplicating diamond imports and guarding against cycles.
-  </StepFlowItem>
-  <StepFlowItem step="02" title="Register providers" tone="cls">
-    Each module registers its `providers` into the shared DI container using flat token bindings or bare classes.
-  </StepFlowItem>
-  <StepFlowItem step="03" title="Verify visibility" tone="warn">
-    `container.compile({ modules })` checks every injection edge against `imports`, `exports`, and `global: true`.
-  </StepFlowItem>
-  <StepFlowItem step="04" title="Mount routes" tone="ok">
-    Every controller's routes are mounted onto the app with zero per-request encapsulation overhead.
-  </StepFlowItem>
-</StepFlow>
-
-Think of a module as an encapsulated compartment. Providers listed in `exports` form its public API; everything else stays private to that module unless the module is marked `@Module({ global: true })`. If Module A tries to inject an unexported provider from Module B, boot fails immediately with `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`).
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-cls) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-cls) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-cls) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-cls-wash)', color: 'var(--ds-cls-text)' }}>@Module graph</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-info-wash)', color: 'var(--ds-info-text)' }}>DFS walk &amp; dedupe</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">Visibility check</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-ok-wash)', color: 'var(--ds-ok-text)' }}>Mounted routes</span>
+</div>
 
 ## Mental model
 
-<ModulesExplorer label="Walk the registration stages" />
+<StepFlow cols={4} label="Four-stage module bootstrap">
+  <StepFlowItem step="01" title="Walk the graph" tone="info">
+    `registerModule()` traverses `imports` depth-first, deduplicating diamonds and marking each class visited before recursing so cycles do not loop.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Register providers" tone="cls">
+    Bare classes keep their `@Service` scope (`singleton` default). Token bindings use `{ provide, useValue | useClass | useFactory, inject?, scope?, multi? }`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Check visibility" tone="warn">
+    `container.compile({ modules })` verifies every edge against `imports`, `exports`, and `global: true`. Missing exports throw `ModuleVisibilityError`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Mount routes" tone="ok">
+    Controllers mount onto the app router with the same dispatch path as `registerControllers()`. Encapsulation adds zero per-request cost.
+  </StepFlowItem>
+</StepFlow>
 
 <DiagramFrame
-  title="Module graph composing into the shared DI container"
   mode="mermaid"
   track="cls"
-  chart={`flowchart TD
-  AppModule((AppModule))
-
-  subgraph UserModule
-    direction TB
-    UserCtl([UserController])
-    UserSvc[(UserService)]
-  end
-
-  subgraph BillingModule
-    direction TB
-    BillingCtl([BillingController])
-    BillingSvc[(BillingService)]
-  end
-
-  Container[(Shared DI container)]
-
-  AppModule --> UserModule
-  AppModule --> BillingModule
-  UserSvc --> Container
-  BillingSvc --> Container
-`}
-  axFallback={`Flowchart showing AppModule importing UserModule and BillingModule. UserModule owns UserController and UserService; BillingModule owns BillingController and BillingService. Both services register into one shared DI container with boot-time visibility enforcement.`}
+  title="Module encapsulation and imports/exports resolution"
+  caption="BillingModule can inject UserService only because UserModule exports it and BillingModule imports UserModule."
+  legend={[
+    { label: 'Root module', tone: 'cls' },
+    { label: 'Exported provider', tone: 'ok' },
+    { label: 'Private provider', tone: 'warn' },
+    { label: 'Blocked edge', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    App["AppModule"]:::gate --> Billing["BillingModule"]:::gate
+    App --> Users["UserModule"]:::gate
+    Billing -->|imports| Users
+    subgraph UsersBox["UserModule boundary"]
+      US["UserService (exported)"]:::ok
+      UA["UserAuditRepo (private)"]:::warn
+    end
+    subgraph BillingBox["BillingModule boundary"]
+      BC["BillingController"]:::input
+      BS["BillingService"]:::input
+    end
+    Users --> UsersBox
+    Billing --> BillingBox
+    BS -->|"allowed: exported"| US
+    BS -.->|"DI_MODULE_VISIBILITY"| UA`}
+  axFallback={`AppModule imports BillingModule and UserModule. BillingModule imports UserModule. UserModule exports UserService and keeps UserAuditRepo private. BillingService can inject UserService, while injecting UserAuditRepo throws ModuleVisibilityError (DI_MODULE_VISIBILITY) at boot.`}
 />
-
-Read the arrows from `AppModule` into `UserModule` and `BillingModule` as `imports`. `AppModule` composes both features without owning their internals.
 
 ## Quick example
 
-The smallest module graph is one feature module imported by a root module. `registerModule` wires both in one call:
+One `registerModule()` call walks imports, checks visibility, compiles the container, and mounts routes under `/api`:
 
 ```ts title="app.ts"
-import { createApp, serve } from 'nextrush';
-import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
-
-@Service()
-class UserService {
-  findAll() {
-    return [{ id: 1, name: 'Alice' }];
-  }
-}
-
-@Controller('/users')
-class UserController {
-  static readonly inject = [UserService] as const;
-  constructor(private users: UserService) {}
-  @Get() findAll() { return this.users.findAll(); }
-}
-
-@Module({
-  controllers: [UserController],
-  providers: [UserService],
-})
-class UserModule {}
-
-@Module({ imports: [UserModule] })
-class AppModule {}
-
-const app = createApp();
-registerModule(app, AppModule, { prefix: '/api' });
-serve(app, { port: 8080 });
-```
-
-`AppModule` declares no controllers or providers of its own. One `registerModule` call registers `UserService`, compiles the container, and mounts `UserController` under `/api/users`.
-
-## How it works
-
-Here is a root module importing two sibling feature modules, with `UserModule` exporting `UserService` for reuse:
-
-```ts title="composing-features.ts"
-import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { Controller, Get, Module, Service, registerModule } from 'nextrush/class';
 
 @Service()
 class UserService {
@@ -186,216 +106,178 @@ class UserService {
 @Controller('/users')
 class UserController {
   static readonly inject = [UserService] as const;
-  constructor(private users: UserService) {}
+  constructor(private readonly users: UserService) {}
   @Get() findAll() { return this.users.findAll(); }
 }
 
-@Module({
-  controllers: [UserController],
-  providers: [UserService],
-  exports: [UserService],
-})
+@Module({ controllers: [UserController], providers: [UserService], exports: [UserService] })
 class UserModule {}
 
-@Service()
-class BillingService {
-  total() { return { amount: 4200 }; }
-}
-
-@Controller('/billing')
-class BillingController {
-  static readonly inject = [BillingService] as const;
-  constructor(private billing: BillingService) {}
-  @Get() total() { return this.billing.total(); }
-}
-
-@Module({
-  controllers: [BillingController],
-  providers: [BillingService],
-})
-class BillingModule {}
-
-@Module({ imports: [UserModule, BillingModule] })
+@Module({ imports: [UserModule] })
 class AppModule {}
 
 const app = createApp();
-registerModule(app, AppModule, { prefix: '/api' });
-serve(app, { port: 8080 });
+const reg = registerModule(app, AppModule, { prefix: '/api' });
+await reg.init();
+await serve(app, { port: 8080 });
 ```
 
-<GuideAccordion icon="list" iconColor="blue" title="Import graph walk and name collisions" defaultOpen>
-  `registerModule` visits `imports` depth-first, deduplicating repeated module references (diamond imports) and guarding against import cycles. If two distinct `@Module` classes share the same class name in the graph, boot throws `ModuleCollisionError` (`CLASS_MODULE_COLLISION`).
-</GuideAccordion>
+## Flat controllers vs `@Module`
 
-<GuideAccordion icon="terminal" iconColor="purple" title="Provider registration shape">
-  Bare classes use their `@Service` scope (default `singleton`). Token bindings use the flat `{ provide, useClass | useValue | useFactory, inject?, scope?, multi? }` shape.
-</GuideAccordion>
+<PatternCompare
+  title="Feature ownership and dependency visibility"
+  track="cls"
+  avoid={{
+    label: 'Flat array with implicit dependencies',
+    filename: 'flat.ts',
+    code: `registerControllers(app, [UserController, BillingController, OrderController]);`,
+    consequence: 'Any controller can inject any service across features. Ownership lives only in folders, hiding accidental coupling.',
+  }}
+  use={{
+    label: 'Explicit @Module boundary',
+    filename: 'app.ts',
+    code: `@Module({ imports: [UserModule], controllers: [BillingController], providers: [BillingService] })
+class BillingModule {}
 
-<GuideAccordion icon="shield" iconColor="green" title="Boot-time visibility enforcement">
-  `container.compile({ modules })` checks every dependency edge against `imports`, `exports`, and `@Module({ global: true })`. Any illegal cross-module injection throws `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`) before the first request is served.
-</GuideAccordion>
+registerModule(app, AppModule, { prefix: '/api' });`,
+    consequence: 'BillingModule sees only providers exported by UserModule. Private repositories stay locked at boot.',
+  }}
+/>
 
-<GuideAccordion icon="zap" iconColor="amber" title="Dynamic modules and async boot">
-  A module can expose static `forRoot()`, `forRootAsync()`, or `forFeature()` methods returning a `DynamicModule` (`{ module, imports?, controllers?, providers?, exports?, global? }`) or `Promise<DynamicModule>`. Use `await registerModuleAsync(app, AppModule)` when any module in the tree is async.
-</GuideAccordion>
+## Dynamic modules and inspection
 
-<GuideAccordion icon="alert-triangle" iconColor="red" title="Missing @Module fails loudly">
-  If the root or any entry in `imports` lacks `@Module` metadata and is not a `DynamicModule`, `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`).
-</GuideAccordion>
+Expose static `forRoot()`, `forRootAsync()`, or `forFeature()` returning a `DynamicModule` (or `Promise<DynamicModule>`) for parameterized setup. Call `await registerModuleAsync(app, AppModule)` whenever any module resolves asynchronously.
 
-## Configuration and inspection
+```ts title="bootstrap.ts"
+import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { Module, createToken, formatInspectionText, registerModuleAsync, type DynamicModule } from 'nextrush/class';
 
-`registerModule()` accepts `RegisterOptions` and returns a `RegisteredApplication` with lifecycle hooks (`init()` / `shutdown()` corresponding to `onInit` / `onShutdown` provider hooks) and `inspect()`:
+const DB_URL = createToken<string>('DB_URL');
 
-```ts title="registration-options.ts"
-import { Module, registerModule } from 'nextrush/class';
-import { createApp, serve } from 'nextrush';
+@Module({})
+class DatabaseModule {
+  static async forRootAsync(url: string): Promise<DynamicModule> {
+    return { module: DatabaseModule, providers: [{ provide: DB_URL, useValue: url }], exports: [DB_URL], global: true };
+  }
+}
 
-@Module({ imports: [] })
+@Module({ imports: [DatabaseModule.forRootAsync(Bun.env.DATABASE_URL ?? '')] })
 class AppModule {}
 
 const app = createApp();
-
-const reg = registerModule(app, AppModule, {
-  prefix: '/api',
-  strictScopes: 'error',
-});
-
-const report = reg.inspect();
+const reg = await registerModuleAsync(app, AppModule, { prefix: '/api', strictScopes: 'error' });
+console.log(formatInspectionText(reg.inspect()));
 await reg.init();
-
-serve(app, { port: 8080 });
+await serve(app, { port: 8080 });
 ```
 
 <TerminalRun
-  title="Inspect the compiled module graph"
-  cwd="~/app"
-  command="nextrush inspect"
-  output={`NextRush Inspection Report
-Modules:    AppModule -> UserModule, BillingModule
-Providers:  UserService (singleton, exported), BillingService (singleton, private)
-Scopes:     0 request-scope bubbles detected`}
+  command="bun run bootstrap.ts"
+  note="formatInspectionText(reg.inspect()) prints modules, route plans, and static checks."
+  defaultOpen
+  outputs={[{
+    label: 'Boot inspection output',
+    status: '0 issues',
+    statusTone: 'ok',
+    log: `NextRush Application Inspection
+  Modules: 3 | Providers: 2 | Routes: 2 | Request Slots: 0
+Modules:
+  - AppModule imports=[UserModule, BillingModule]
+  - UserModule exports=[UserService]
+  - BillingModule imports=[UserModule]
+Routes:
+  - GET    /api/users -> UserController.findAll (UserModule) [plan=tree, slots=0, scope=singleton]
+  - GET    /api/billing -> BillingController.total (BillingModule) [plan=tree, slots=0, scope=singleton]
+System Checks: 0 issues found.`,
+  }]}
 />
 
-For isolated unit and integration testing of a module graph, import `createTestModule()` from `@nextrush/testing` (it is not re-exported from `nextrush/class`).
+For isolated unit and integration tests, import `createTestModule()` from `@nextrush/testing` (it is not re-exported from `nextrush/class`).
 
-## Performance and security
+## Reference summary
 
-<ConceptCards cols={2}>
-  <ConceptCard title="Startup-only cost" tone="info" badge="O(V + E)">
-    The import graph is walked once at `registerModule` time. Request dispatch uses the same route table as `registerControllers()`.
-  </ConceptCard>
-  <ConceptCard title="Single container memory" tone="bun" badge="shared">
-    Providers follow standard DI scopes. A singleton registered by one module is constructed once and shared wherever exported.
-  </ConceptCard>
-  <ConceptCard title="Encapsulation boundary" tone="ok" badge="boot-time">
-    Internal services left out of `exports` cannot be injected by other modules; violations fail loudly with `ModuleVisibilityError`.
-  </ConceptCard>
-  <ConceptCard title="Not HTTP authorization" tone="warn" badge="use guards">
-    Module visibility is an architecture boundary at boot, not request authorization. Gate endpoints with [guards](/docs/concepts/guards).
-  </ConceptCard>
-</ConceptCards>
+<ApiTable
+  title="@Module and registerModule() contracts"
+  track="cls"
+  caption="Verified against packages/class/src/types.ts and packages/class/src/module-bootstrap.ts."
+  rows={[
+    { name: 'imports', type: 'readonly ModuleInput[]', defaultValue: '[]', behavior: 'Modules or DynamicModule objects whose exported providers this module can inject.' },
+    { name: 'providers', type: 'readonly ModuleProviderInput[]', defaultValue: '[]', behavior: 'Bare classes or flat { provide, useValue | useClass | useFactory, inject?, scope?, multi? } bindings.' },
+    { name: 'exports', type: 'readonly Token[]', defaultValue: '[]', behavior: 'Tokens made visible to importing modules. Unlisted tokens stay private.' },
+    { name: 'controllers', type: 'readonly Constructor[]', defaultValue: '[]', behavior: '@Controller() or defineController() classes mounted onto the app router.' },
+    { name: 'global', type: 'boolean', defaultValue: 'false', behavior: 'Exposes exported providers to every module without repeated imports.' },
+    { name: 'prefix', type: 'string', behavior: 'RegisterOptions path prefix prepended to mounted controller routes.' },
+    { name: 'strictScopes', type: "'bubble' | 'error'", defaultValue: "'bubble'", behavior: 'Throws at boot instead of bubbling a singleton to request scope.' },
+    { name: 'container', type: 'Container', behavior: 'Optional DI container instance to reuse instead of creating a new one.' },
+  ]}
+/>
 
 ## Trade-offs
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem>
-      Feature controllers and providers live under one declaration with boot-time `exports`/`imports` checks.
-    </CheckItem>
-    <CheckItem>
-      `global: true` cuts boilerplate for shared infrastructure; `DynamicModule` handles parameterized and async setup.
-    </CheckItem>
-    <CheckItem>
-      Diamond imports and import cycles are handled automatically.
-    </CheckItem>
+    <CheckItem tone="ok">One declaration groups controllers, private providers, and public exports.</CheckItem>
+    <CheckItem tone="ok">`DynamicModule` handles parameterized and async config without globals.</CheckItem>
+    <CheckItem tone="ok">Diamond imports register once and module cycles terminate safely.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="costs">
-    <CheckItem tone="warn" icon="alert">
-      Requires explicit `exports` and `imports` wiring between feature modules.
-    </CheckItem>
-    <CheckItem tone="warn" icon="alert">
-      Calling `container.resolve()` dynamically inside a request bypasses static graph visibility checks.
-    </CheckItem>
+    <CheckItem tone="warn" icon="alert">Cross-feature reuse requires explicit `exports` and `imports` wiring.</CheckItem>
+    <CheckItem tone="warn" icon="alert">Dynamic `container.resolve()` bypasses static visibility checks and uses the `full` plan.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
-    A flat `registerControllers(app, [...])` call is simpler for small apps with no distinct feature boundaries.
+    A flat `registerControllers(app, [...])` call fits small services with one or two controllers and no feature seams.
   </TradeoffCard>
-  <TradeoffCard kind="why">
-    Checking module visibility during `container.compile()` enforces strict boundaries without creating per-module child containers or adding per-request lookup overhead.
+  <TradeoffCard kind="chosen">
+    Boot-time checks in `container.compile({ modules })` enforce encapsulation in one shared container, avoiding per-request child-container lookups.
   </TradeoffCard>
 </TradeoffGrid>
 
 ## Decision guide
 
 <DecisionCards variant="stack">
-  <DecisionCard verdict="use" title="Use @Module when features have distinct ownership" bestFor="Multi-feature apps">
-    Group each feature's controllers and services together, compose them via `imports`, and export only the public facade.
+  <DecisionCard verdict="use" title="Use @Module for multi-feature apps" bestFor="Growing teams and domain seams">
+    Keep each feature's controllers and repositories private inside one module. Export only its public service facade.
   </DecisionCard>
-  <DecisionCard verdict="alt" title="Use @Module({ global: true }) sparingly" bestFor="Cross-cutting infrastructure">
-    Reserve `global: true` for logging, configuration, or CLS stores needed by nearly every module.
+  <DecisionCard verdict="alt" title="Use global: true sparingly" bestFor="Cross-cutting infrastructure">
+    Limit `global: true` to config, logging, or database tokens needed everywhere. Overuse recreates flat global coupling.
   </DecisionCard>
-  <DecisionCard verdict="avoid" title="Skip modules for single-controller apps" bestFor="Small services and prototypes">
-    A flat `registerControllers(app, [Ctrl])` call avoids unnecessary indirection.
+  <DecisionCard verdict="avoid" title="Skip modules for single-controller services" bestFor="Prototypes and micro-APIs">
+    Use `registerControllers(app, [HealthController])` until a second feature needs its own boundary.
   </DecisionCard>
 </DecisionCards>
 
 ## Common mistakes
 
 <MistakeList>
-  <Mistake
-    severity="warn"
-    title="Forgetting to export a provider before importing its module"
-    symptom="Boot throws ModuleVisibilityError naming both modules and the missing export."
-    cause="You added UserModule to BillingModule's imports, but omitted exports: [UserService] on UserModule."
-    fix="List every public provider in exports, or mark shared infrastructure @Module({ global: true })."
-  />
-  <Mistake
-    severity="warn"
-    title="Forgetting @Module on a class listed in imports"
-    symptom="registerModule throws ClassError (CLASS_MISSING_MODULE_METADATA) before routes mount."
-    cause="A plain class was passed where a module class or DynamicModule is required."
-    fix="Decorate every entry in imports (and the root module) with @Module, or return a DynamicModule."
-  />
-  <Mistake
-    severity="warn"
-    title="Using registerModule with an async DynamicModule"
-    symptom="registerModule receives a Promise instead of a module definition and async routes never mount."
-    cause="forRootAsync() returns a Promise<DynamicModule>."
-    fix="Call await registerModuleAsync(app, AppModule) whenever any module in the graph is async."
-  />
+  <Mistake severity="error" title="Injecting an unexported provider from another module" symptom="Boot throws ModuleVisibilityError (DI_MODULE_VISIBILITY) naming both modules and the token." cause="The provider is missing from exports or its owning module is absent from imports." fix="Export the token on the owning module and import that module in the consumer." />
+  <Mistake severity="error" title="Duplicate @Module class name or provider token" symptom="Boot throws ModuleCollisionError (CLASS_MODULE_COLLISION) or ClassError (CLASS_PROVIDER_TOKEN_COLLISION)." cause="Two distinct @Module classes share a name, or a non-multi token is declared twice." fix="Give each @Module a unique name. Export shared tokens from one owner or set multi: true." />
+  <Mistake severity="warn" title="Using nested provider syntax" symptom="Boot throws ClassError (CLASS_INVALID_PROVIDER) before routes mount." cause="Passing { provide, provider: { useClass } } instead of the flat shape." fix="Use { provide, useValue | useClass | useFactory, inject?, scope?, multi? }." />
+  <Mistake severity="warn" title="Passing a plain class in imports" symptom="registerModule() throws ClassError (CLASS_MISSING_MODULE_METADATA)." cause="An imported class lacks @Module metadata and is not a DynamicModule." fix="Decorate it with @Module(...) or return a DynamicModule object." />
+  <Mistake severity="warn" title="Calling registerModule() with an async DynamicModule" symptom="forRootAsync() returns a Promise<DynamicModule>, so sync registration misses its routes." cause="registerModule() does not await async module factories." fix="Call await registerModuleAsync(app, AppModule) whenever any module returns a Promise." />
 </MistakeList>
 
 ## Key takeaways
 
-<CheckListCard tone="ok" pill="Summary">
-  <CheckItem>
-    `@Module` groups a feature's `controllers` and `providers`; `imports` and `exports` enforce encapsulation at boot via `ModuleVisibilityError`.
-  </CheckItem>
-  <CheckItem>
-    `registerModule()` and `registerModuleAsync()` walk the graph, compile the DI container, and mount routes with zero runtime encapsulation cost.
-  </CheckItem>
-  <CheckItem>
-    Use `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) for parameterized or async setup, and `createTestModule()` from `@nextrush/testing` in tests.
-  </CheckItem>
-  <CheckItem>
-    Diamond imports register once; cycles are guarded; duplicate module names throw `ModuleCollisionError`.
-  </CheckItem>
-  <CheckItem>
-    Inspect the compiled graph, visibility, and allocation plans with `reg.inspect()` or `nextrush inspect`.
-  </CheckItem>
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">`exports` defines a module's public surface; unlisted providers stay private at boot.</CheckItem>
+  <CheckItem tone="ok">`registerModule()` compiles visibility once with zero per-request cost.</CheckItem>
+  <CheckItem tone="ok">Use `await registerModuleAsync()` for `Promise<DynamicModule>` graphs.</CheckItem>
+  <CheckItem tone="ok">Unique module names and single provider ownership fail loudly at startup.</CheckItem>
+  <CheckItem tone="ok">Hooks (`onInit`, `onShutdown`, `onRequestEnd`) run via `reg.init()` and `reg.shutdown()`.</CheckItem>
+  <CheckItem tone="ok">Inspect compiled graphs with `formatInspectionText(reg.inspect())`.</CheckItem>
 </CheckListCard>
 
 ## Continue learning
 
 <Cards>
   <Card title="Dependency injection & scopes" href="/docs/concepts/dependency-injection">
-    How the container resolves singleton, transient, and request-scoped providers (including onInit, onShutdown, and onRequestEnd).
+    Singleton, transient, and request scopes plus onInit, onShutdown, and onRequestEnd lifecycle hooks.
   </Card>
-  <Card title="Class-based development" href="/docs/guides/api-development/class-based">
-    Put modules to work by structuring a real app around feature modules.
+  <Card title="Guards" href="/docs/concepts/guards">
+    Module visibility is an architecture boundary, not HTTP auth. Protect routes with @UseGuard.
   </Card>
   <Card title="Modules reference" href="/docs/reference/class/modules">
-    Full @Module, registerModule, and provider-config signatures.
+    Complete @Module, DynamicModule, and RegisterOptions API reference.
   </Card>
 </Cards>

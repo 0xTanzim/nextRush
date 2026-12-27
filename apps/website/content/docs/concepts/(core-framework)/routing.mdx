@@ -6,9 +6,16 @@ keywords: [concepts, core, routing, segment trie, app.route, app.router, constra
 
 <DocHero eyebrow="Before you match a route">
 
-Every incoming request has to find the right handler. At twenty routes, almost any matcher feels fast. At two thousand routes, how you match decides whether every request stays flat or slows down quietly with each new feature.
+List-based routers scan regexes one by one and slow down quietly as your app grows.
 
-NextRush separates exact routes from dynamic ones. Static routes hit a per-method `Map` in constant time, and dynamic routes walk a **segment trie** bounded by URL depth.
+NextRush splits exact routes from dynamic ones: static paths hit a per-method **`Map` in `O(1)`**, while dynamic routes walk a **segment trie in `O(k)`** bounded by URL depth.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>O(1) static Maps</DocHeroPill>
+  <DocHeroPill>O(k) segment trie</DocHeroPill>
+  <DocHeroPill>6 inline constraints</DocHeroPill>
+  <DocHeroPill>405 allowedMethods()</DocHeroPill>
+</div>
 
 </DocHero>
 
@@ -207,13 +214,13 @@ Constraints verify **string shape only**. Still validate integer ranges, ownersh
   avoid={{
     label: 'Unconstrained param + manual regex',
     filename: 'src/users.ts',
-    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    return ctx.json({ error: 'Not found' }, 404);\n  }\n  return ctx.json({ id: Number(ctx.params.id) });\n});`,
+    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    ctx.json({ error: 'Not found' }, 404);\n    return;\n  }\n  ctx.json({ id: Number(ctx.params.id) });\n});`,
     consequence: 'Matches malformed URLs as valid hits, runs route middleware before rejecting, and mixes URL shape with handler logic.',
   }}
   use={{
     label: 'Vetted inline constraint',
     filename: 'src/users.ts',
-    code: `users.get('/:id<int>', (ctx) => {\n  return ctx.json({ id: Number(ctx.params.id) });\n});\nusers.get('/:slug<slug>', (ctx) => {\n  return ctx.json({ slug: ctx.params.slug });\n});`,
+    code: `users.get('/:id<int>', (ctx) => {\n  ctx.json({ id: Number(ctx.params.id) });\n});\nusers.get('/:slug<slug>', (ctx) => {\n  ctx.json({ slug: ctx.params.slug });\n});`,
     consequence: 'Rejects non-digits in linear time during trie traversal and lets sibling constraints coexist at the same depth.',
   }}
 />

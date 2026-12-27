@@ -4,9 +4,20 @@ description: Pure Class-Based error handling with @UseFilter, @Catch, and Except
 keywords: [exception filters, UseFilter, Catch, ExceptionFilter, errors, nextrush.error.v1, nextrush/class]
 ---
 
-Scattering `try/catch` blocks across controller methods causes inconsistent error shapes and risks leaking internal details when one catch is missed.
+<DocHero eyebrow="Scoped error boundaries">
 
-In the `@ Class-Based` track (`nextrush/class`), **`@UseFilter`** (singular) pairs with **`@Catch`** to intercept errors thrown by guards, validation, interceptors, or handlers and convert them into consistent `nextrush.error.v1` responses.
+Scattering `try/catch` blocks across controller methods causes inconsistent error shapes and leaks internal details when a catch block is missed.
+
+In the `@ Class-Based` track (`nextrush/class`), **`@UseFilter`** (singular) pairs with **`@Catch`** to turn guard, validation, interceptor, and handler throws into `nextrush.error.v1` responses.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Singular @UseFilter</DocHeroPill>
+  <DocHeroPill>Typed @Catch first</DocHeroPill>
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+  <DocHeroPill>Fail-closed prod</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
@@ -182,7 +193,7 @@ Inside `catch(error, ctx)`:
 @Catch(NextRushError)
 class DomainErrorFilter {
   catch(err: NextRushError, ctx: RouteContext) {
-    return ctx.json({ code: err.code, message: err.message }, err.status);
+    ctx.json({ code: err.code, message: err.message }, err.status);
   }
 }
 
@@ -280,7 +291,7 @@ export class BillingController {}`,
   <CheckItem tone="ok">Typed `@Catch(SpecificError)` filters run before catch-all `@Catch()` filters.</CheckItem>
   <CheckItem tone="ok">Unmatched filters return `undefined` to continue to the next filter or app boundary.</CheckItem>
   <CheckItem tone="ok">Use `toErrorEnvelope()` from `@nextrush/errors` to emit `nextrush.error.v1` safely.</CheckItem>
-  <CheckItem tone="ok">Assign `ctx.status = code` (property) or pass `ctx.json(body, code)`.</CheckItem>
+  <CheckItem tone="ok">Assign `ctx.status = code` (property) or pass `ctx.json(body, code)`. Never `return ctx.json(...)`.</CheckItem>
   <CheckItem tone="ok">On Stage 3 decorators, configure `filters: [...]` inside `defineController()`.</CheckItem>
 </CheckListCard>
 

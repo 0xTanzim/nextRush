@@ -6,9 +6,16 @@ keywords: [middleware, onion model, compose, next, auth, logging, error propagat
 
 <DocHero eyebrow="The onion model">
 
-Authentication, request IDs, timing, CORS, and access logs apply across many routes. Copying that setup into every handler creates duplication and lets new endpoints slip past security checks silently.
+Auth, request IDs, timing, and logs repeat across routes, and copying them into handlers lets endpoints slip past checks silently.
 
-NextRush wraps route handlers in **middleware**: async functions layered like an onion. Code above `await next()` runs on the way in, and code below it runs on the way back out.
+NextRush layers async middleware like an onion: code **above `await next()`** runs inbound, and code **below it** unwinds outbound in reverse order.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>(ctx, next) => await next()</DocHeroPill>
+  <DocHeroPill>Reverse unwinding</DocHeroPill>
+  <DocHeroPill>401/403 short-circuit</DocHeroPill>
+  <DocHeroPill>Scoped groups</DocHeroPill>
+</div>
 
 </DocHero>
 

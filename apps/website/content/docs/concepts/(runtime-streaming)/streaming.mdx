@@ -4,9 +4,29 @@ description: Stream Server-Sent Events and NDJSON over Web Streams with AbortSig
 keywords: [streaming, sse, ndjson, abortsignal, heartbeat, nextrush]
 ---
 
-NextRush streams Server-Sent Events (`ctx.sse`) and newline-delimited JSON (`ctx.ndjson`) over standard Web Streams. When a client closes the tab mid-response, `ctx.request.signal` aborts immediately so upstream model calls, database cursors, and timers stop without leaking memory.
+<DocHero eyebrow="Portable Web Streams">
 
-Hand-rolled SSE responses frequently break on multi-line payloads, proxy buffering, or CR/LF injection inside `id` and `event` fields. `@nextrush/stream` owns framing, sanitization, backpressure, and heartbeat comments in one portable package.
+NextRush streams Server-Sent Events (`ctx.sse`) and newline-delimited JSON (`ctx.ndjson`) over standard Web Streams. When a client closes the tab mid-response, `ctx.signal` aborts so upstream model calls, database cursors, and timers stop without leaking memory.
+
+Hand-rolled SSE responses often break on multi-line payloads, proxy buffering, or CR/LF injection inside `id` and `event` fields. `@nextrush/stream` owns framing, sanitization, backpressure, and heartbeat comments in one portable package.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>SSEStreamWriter.write()</DocHeroPill>
+  <DocHeroPill>Last-Event-ID resume</DocHeroPill>
+  <DocHeroPill>64 KiB backpressure</DocHeroPill>
+  <DocHeroPill>AbortSignal cleanup</DocHeroPill>
+</div>
+
+</DocHero>
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> `ctx.sse()` frames events, sanitizes `id`/`event` headers, and sets proxy-safe defaults</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> to resume dropped clients with `stream.lastEventId` and keep proxies open with `heartbeatMs`</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `stream.consume()` cancels upstream iterators when `AbortSignal` fires</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to pick SSE (`ctx.sse`) versus NDJSON (`ctx.ndjson`)</CheckItem>
+</CheckListCard>
 
 ## Stream tokens, disconnect, and resume live
 
@@ -46,13 +66,13 @@ Start the SSE stream, disconnect mid-flight to verify `AbortSignal` stops work c
     **Backpressure default:** Streams use a byte queuing strategy with `highWaterMark: 65536` (64 KiB) unless overridden.
   </CheckItem>
   <CheckItem tone="bun">
-    **Built-in resume:** `SSEWriter` reads the `Last-Event-ID` header automatically and exposes it on `stream.lastEventId`.
+    **Built-in resume:** `SSEStreamWriter` reads the `Last-Event-ID` header automatically and exposes it on `stream.lastEventId`.
   </CheckItem>
 </CheckListCard>
 
 ## Verified SSE and NDJSON handlers
 
-Use `stream.write()` on `SSEWriter` and `NDJSONWriter`. Objects passed to `data` are serialized with `JSON.stringify`; strings are written verbatim.
+Use `stream.write({ id, event, data })` on `SSEStreamWriter` and `stream.write(value)` on `NDJSONStreamWriter`. Objects passed to `data` serialize with `JSON.stringify`; strings write verbatim.
 
 <TrackCodeTabs title="src/stream.ts">
   <TrackPanel track="fn">
@@ -128,7 +148,7 @@ registerControllers(app, [StreamController]);
 
 <TerminalRun
   command='curl -N -H "Last-Event-ID: 1" http://localhost:8080/api/chat'
-  note="Passes Last-Event-ID so SSEWriter exposes stream.lastEventId === '1' and skips token 1."
+  note="Passes Last-Event-ID so SSEStreamWriter exposes stream.lastEventId === '1' and skips token 1."
   defaultOpen={true}
   outputs={[
     {

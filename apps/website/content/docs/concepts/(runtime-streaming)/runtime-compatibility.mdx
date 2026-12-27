@@ -4,9 +4,29 @@ description: Capability matrix and L1 vs L2 package boundaries across Bun, Node 
 keywords: [runtime, portability, bun, node, edge, lambda, deno, nextrush]
 ---
 
+<DocHero eyebrow="L1 portable core, L2 adapters">
+
 Core NextRush packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) contain zero `node:*` imports. CI verifies that rule against both TypeScript source and built `dist/` bundles.
 
-When a framework hides a single `node:fs` or `Buffer` import inside its core, your app compiles cleanly locally and crashes on Cloudflare Workers or Deno Deploy. NextRush splits portable Web-standard contracts (L1) from runtime-specific adapters and disk subpaths (L2).
+When a framework hides a single `node:fs` or `Buffer` import inside its core, your app compiles locally and crashes on Cloudflare Workers or Deno Deploy. NextRush splits portable Web-standard contracts (L1) from runtime-specific adapters and disk subpaths (L2).
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Zero node:* in L1</DocHeroPill>
+  <DocHeroPill>Bun-first order</DocHeroPill>
+  <DocHeroPill>capabilitiesFor()</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> NextRush separates L1 portable core packages from L2 runtime adapters</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> runtime priority flows from Bun to Node &gt;= 24, Edge, Lambda, and Deno</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> capabilities `capabilitiesFor()` reports for each platform</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to import dedicated subpaths like `@nextrush/cls/edge` or `@nextrush/form-data/disk`</CheckItem>
+</CheckListCard>
 
 ## Plug one `app.fetch` core into five runtimes
 
@@ -129,7 +149,7 @@ Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All five runtim
 app.post('/upload', async (ctx) => {
   const bytes = new Uint8Array(await ctx.request.arrayBuffer());
   await writeFile('/tmp/file.bin', bytes);
-  return ctx.json({ ok: true });
+  ctx.json({ ok: true });
 });`,
     consequence: 'Fails to bundle on Edge Workers, bypasses body size limits, and risks symlink TOCTOU writes.',
   }}
@@ -144,6 +164,22 @@ if (!caps.fileSystem) {
 }`,
     consequence: 'Same codebase bundles cleanly on Edge while gating disk paths to runtimes with real filesystems.',
   }}
+/>
+
+## Verify runtime detection with Bun
+
+<TerminalRun
+  command='bun -e "import { getRuntime, getRuntimeCapabilities } from \"@nextrush/runtime\"; console.log({ runtime: getRuntime(), caps: getRuntimeCapabilities() })"'
+  note="Prints the detected runtime and active capability flags from packages/runtime/src/detection.ts."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: 'Bun runtime output',
+      status: 'exit 0',
+      statusTone: 'ok',
+      json: '{"runtime":"bun","caps":{"nodeStreams":true,"webStreams":true,"fileSystem":true,"webSocket":true,"fetch":true,"cryptoSubtle":true,"secureServing":true,"http2":false}}',
+    },
+  ]}
 />
 
 ## Trade-offs of strict L1 portability

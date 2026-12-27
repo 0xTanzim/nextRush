@@ -4,59 +4,93 @@ description: Complete Class-Based request execution order and real DI lifecycle 
 keywords: [class lifecycle, pipeline, onInit, onShutdown, onRequestEnd, asyncDispose, dispose, nextrush/class]
 ---
 
-Without a clear execution order, teams guess whether middleware runs before guards, whether validation runs before interceptors, or when database clients shut down.
+<DocHero eyebrow="Fixed pipeline, explicit lifecycle hooks">
 
-In the `@ Class-Based` track (`nextrush/class`), every request follows one fixed pipeline, and container instances participate in three explicit lifecycle hooks: **`onInit`**, **`onShutdown`**, and **`onRequestEnd`** (plus standard **`Symbol.asyncDispose`** and **`Symbol.dispose`**).
+Without a fixed execution order, teams guess whether middleware runs before guards, whether validation runs before interceptors, or when database pools close.
+
+In `nextrush/class`, every request runs one deterministic pipeline, and container instances participate in three named hooks (`onInit`, `onShutdown`, and `onRequestEnd`) plus standard `Symbol.asyncDispose` and `Symbol.dispose`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Fixed 6-stage pipeline</DocHeroPill>
+  <DocHeroPill>onInit &amp; LIFO onShutdown</DocHeroPill>
+  <DocHeroPill>onRequestEnd cleanup</DocHeroPill>
+  <DocHeroPill>TeardownTimeoutError</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
 <CheckListCard tone="ok">
-  <CheckItem tone="ok"><strong>Exact</strong> request pipeline order: middleware -> `@UseGuard` -> `@Validate` -> `@UseInterceptor` -> handler -> `@UseFilter`</CheckItem>
+  <CheckItem tone="ok"><strong>Exact</strong> pipeline order: `@UseMiddleware` then `@UseGuard`, `@Validate`, `@UseInterceptor`, handler, and `@UseFilter`</CheckItem>
   <CheckItem tone="ok"><strong>How</strong> `onInit()` and `onShutdown()` manage singleton startup and LIFO teardown with timeout protection</CheckItem>
   <CheckItem tone="ok"><strong>How</strong> `onRequestEnd()`, `Symbol.asyncDispose`, and `Symbol.dispose` clean up request-scoped instances</CheckItem>
-  <CheckItem tone="ok"><strong>Which</strong> hooks actually exist in `@nextrush/di` and `nextrush/class` (and which ones are ignored)</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> lifecycle hooks `@nextrush/di` actually invokes (and which custom names it ignores)</CheckItem>
 </CheckListCard>
 
 ## Core idea
 
-Switch between **200 Full Ride**, **Guard 403 Deny**, and **Handler Throw 500** below to trace the exact stage sequence for a Class-Based route:
+Switch between **200 Full Ride**, **Guard 403 Deny**, and **Handler Throw 500** below to trace the exact stage sequence for a Class-Based route.
 
 <ClassPipelineVisualizer />
 
 <StepFlow cols={4} label="Class-Based request pipeline">
   <StepFlowItem step="01" title="Middleware" tone="fn">
-    `@UseMiddleware` (app -> controller -> route) runs outermost around the entire route execution.
+    `@UseMiddleware` (app, controller, route) wraps the entire route execution outermost.
   </StepFlowItem>
   <StepFlowItem step="02" title="Guard + Validate" tone="bun">
     `@UseGuard` gates access first; only authorized callers reach `@Validate` schema checks.
   </StepFlowItem>
   <StepFlowItem step="03" title="Interceptor + Handler" tone="warn">
-    `@UseInterceptor` wraps the controller method on entry and return (onion order).
+    `@UseInterceptor` wraps the controller method on entry and return in onion order.
   </StepFlowItem>
   <StepFlowItem step="04" title="Filter + Request End" tone="ok">
     Errors jump to `@UseFilter` (`@Catch`). In `finally`, request-scoped disposers run `onRequestEnd()` or `[Symbol.asyncDispose]()`.
   </StepFlowItem>
 </StepFlow>
 
+<DiagramFrame
+  title="Class-Based request and disposal flow"
+  mode="mermaid"
+  track="cls"
+  caption="Guards short-circuit with 403 before validation; errors route to @UseFilter; request-scoped disposers always run last."
+  legend={[
+    { label: 'Request entry', tone: 'muted' },
+    { label: 'Pipeline gate', tone: 'cls' },
+    { label: 'Error path', tone: 'err' },
+    { label: 'Cleanup', tone: 'ok' },
+  ]}
+  chart={`flowchart LR
+    R["Incoming Request"]:::input --> MW["@UseMiddleware"]:::gate
+    MW --> G["@UseGuard"]:::gate
+    G -->|Allow| V["@Validate"]:::gate
+    G -->|Deny| F403["403 Forbidden"]:::err
+    V --> I["@UseInterceptor + Handler"]:::gate
+    I -->|Throws| EF["@UseFilter"]:::err
+    I -->|OK| END["onRequestEnd()"]:::ok
+    EF --> END`}
+  axFallback={`Flowchart of nextrush/class request execution: Incoming Request -> @UseMiddleware -> @UseGuard (deny returns 403 Forbidden) -> @Validate -> @UseInterceptor and Handler (thrown error jumps to @UseFilter) -> onRequestEnd() runs in finally on both success and error paths.`}
+/>
+
 ## Real DI lifecycle hooks
 
-`@nextrush/di` (`packages/di/src/lifecycle.ts`) defines three named lifecycle hooks plus TC39 explicit resource disposal symbols. No other teardown method names are recognized by the container.
+`packages/di/src/lifecycle.ts` defines three named lifecycle hooks plus TC39 explicit resource disposal symbols. No other teardown method names are recognized by `@nextrush/di`.
 
 | Hook | Applies to | Runs when | Ordering | Error handling |
 | --- | --- | --- | --- | --- |
 | `onInit()` | Singletons | `registered.init()` / `app.ready()` | Instantiation order (deduplicated) | First thrown error aborts startup |
-| `onRequestEnd()` | Request / transient | Request settles (success or error) | Compiled slot order; transients LIFO | Collected into `AggregateError` or passed to `onDisposalError` |
-| `[Symbol.asyncDispose]()` | Request / transient | Request settles (checked if no `onRequestEnd`) | Same as `onRequestEnd()` | Same as `onRequestEnd()` |
-| `[Symbol.dispose]()` | Request / transient | Request settles (checked if no `onRequestEnd` / `asyncDispose`) | Same as `onRequestEnd()` | Same as `onRequestEnd()` |
-| `onShutdown()` | Singletons | `registered.shutdown(options?)` / `app.close()` | Reverse instantiation order (LIFO) | Continues shutting down remaining services; returns `Error[]` |
+| `onRequestEnd()` | Request / transient | Request settles (success or error) | Compiled slot order; transients LIFO | `AggregateError` or `onDisposalError` |
+| `[Symbol.asyncDispose]()` | Request / transient | Checked if `onRequestEnd` is absent | Same as `onRequestEnd()` | Same as `onRequestEnd()` |
+| `[Symbol.dispose]()` | Request / transient | Checked if neither above exists | Same as `onRequestEnd()` | Same as `onRequestEnd()` |
+| `onShutdown()` | Singletons | `registered.shutdown(options?)` / `app.close()` | Reverse instantiation order (LIFO) | Continues closing remaining services; returns `Error[]` |
 
 `ShutdownOptions.timeout` wraps each `onShutdown()` hook in a shared deadline timer and records a `TeardownTimeoutError` (`DI_TEARDOWN_TIMEOUT`) if a service hangs.
 
-## Runnable Class-Based example
+## Runnable Bun example
 
-This Bun example implements all three real hooks (`OnInit`, `OnShutdown`, and `OnRequestEnd`) across a singleton pool and a request-scoped unit of work:
+This example implements `OnInit`, `OnShutdown`, and `OnRequestEnd` across a singleton pool and a request-scoped unit of work.
 
-```ts
+```ts title="src/index.ts"
 import { serve } from '@nextrush/adapter-bun';
 import { createApp } from 'nextrush';
 import {
@@ -144,14 +178,21 @@ process.on('SIGINT', async () => {
 });
 ```
 
-> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. On native Stage 3 decorators, declare routes with `defineController()` instead.
+<DisclosureList label="Compiler and disposal notes">
+  <DisclosureItem title="Stage 3 decorators without experimentalDecorators" tone="warn">
+    Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. Use `defineController()` on native Stage 3 decorators.
+  </DisclosureItem>
+  <DisclosureItem title="Disposer precedence with Symbol.asyncDispose" tone="info">
+    `getPrototypeDisposerKind()` checks `onRequestEnd` first, then `Symbol.asyncDispose`, then `Symbol.dispose`. Only the highest-precedence hook on an instance runs when the request ends.
+  </DisclosureItem>
+</DisclosureList>
 
 <TerminalRun
   command="bun run src/index.ts"
-  note="Startup calls onInit() once; each request runs guard -> interceptor -> handler -> onRequestEnd(); SIGINT calls onShutdown() in LIFO order."
+  note="Startup invokes onInit(); each request ends with onRequestEnd(); SIGINT runs onShutdown() in LIFO order."
   outputs={[
     {
-      label: 'Startup and request logs',
+      label: 'Request log and JSON',
       status: '200 OK',
       statusTone: 'ok',
       request: 'GET /orders/ord_100\nx-client: web',
@@ -167,23 +208,6 @@ process.on('SIGINT', async () => {
   ]}
 />
 
-## Standard disposal with Symbol.asyncDispose
-
-If your request-scoped class already implements TC39 explicit resource management, `@nextrush/di` detects `[Symbol.asyncDispose]` and `[Symbol.dispose]` automatically when `onRequestEnd` is absent:
-
-```ts
-import { Injectable } from 'nextrush/class';
-
-@Injectable({ scope: 'request' })
-class TempScratchBuffer implements AsyncDisposable {
-  async [Symbol.asyncDispose](): Promise<void> {
-    // Release file handle or scratch buffer when the request ends.
-  }
-}
-```
-
-Precedence in `getPrototypeDisposerKind()` is strict: `onRequestEnd` first, then `Symbol.asyncDispose`, then `Symbol.dispose`. Only the highest-precedence hook on an instance is invoked.
-
 ## API reference
 
 <ApiTable
@@ -198,7 +222,7 @@ Precedence in `getPrototypeDisposerKind()` is strict: `onRequestEnd` first, then
     { name: 'isOnShutdown(value)', type: '(value: unknown) => value is OnShutdown', behavior: 'Type guard checking whether an object defines an onShutdown() method.', anchor: 'lc-is-shutdown' },
     { name: 'isOnRequestEnd(value)', type: '(value: unknown) => value is OnRequestEnd', behavior: 'Type guard checking whether an object defines an onRequestEnd() method.', anchor: 'lc-is-req-end' },
     { name: 'hasPrototypeOnRequestEnd(ctor)', type: '(ctor: Constructor) => boolean', behavior: 'Returns true if a class prototype defines onRequestEnd, Symbol.asyncDispose, or Symbol.dispose.', anchor: 'lc-has-proto' },
-    { name: 'TeardownTimeoutError', type: 'class extends DIError', behavior: 'Thrown/recorded with code DI_TEARDOWN_TIMEOUT when onShutdown() exceeds ShutdownOptions.timeout.', anchor: 'lc-timeout-err' },
+    { name: 'TeardownTimeoutError', type: 'class extends DIError', behavior: 'Recorded with code DI_TEARDOWN_TIMEOUT when onShutdown() exceeds ShutdownOptions.timeout.', anchor: 'lc-timeout-err' },
   ]}
 />
 
@@ -206,7 +230,7 @@ Precedence in `getPrototypeDisposerKind()` is strict: `onRequestEnd` first, then
   title="Request cleanup hook naming"
   track="cls"
   avoid={{
-    label: 'Implementing an unrecognized teardown method',
+    label: 'Unrecognized teardown method name',
     filename: 'src/uow.service.ts',
     code: `import { Injectable } from 'nextrush/class';
 
@@ -216,10 +240,10 @@ export class RequestUnitOfWork {
     // Never called by @nextrush/di.
   }
 }`,
-    consequence: 'Silently ignored at runtime, leaking per-request handles, timers, or database transactions.',
+    consequence: 'Silently ignored at runtime, leaking per-request handles, timers, or transactions.',
   }}
   use={{
-    label: 'Implementing OnRequestEnd (or Symbol.asyncDispose)',
+    label: 'OnRequestEnd or Symbol.asyncDispose',
     filename: 'src/uow.service.ts',
     code: `import { Injectable, type OnRequestEnd } from 'nextrush/class';
 
@@ -229,7 +253,7 @@ export class RequestUnitOfWork implements OnRequestEnd {
     // Invoked automatically after every request settles.
   }
 }`,
-    consequence: 'Detected at route compile time via getPrototypeDisposerKind() and invoked reliably on success or error.',
+    consequence: 'Detected at route compile time via getPrototypeDisposerKind() and called on both success and error paths.',
   }}
 />
 
@@ -237,73 +261,47 @@ export class RequestUnitOfWork implements OnRequestEnd {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem tone="ok">One fixed pipeline order eliminates guessing between guards, validation, interceptors, and filters.</CheckItem>
+    <CheckItem tone="ok">One fixed pipeline order removes guesswork between guards, validation, interceptors, and filters.</CheckItem>
     <CheckItem tone="ok">LIFO `onShutdown()` drains dependent services before shared pools close.</CheckItem>
     <CheckItem tone="ok">Routes with zero disposable services compile to a no-op disposer.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="costs">
-    Async `onRequestEnd()` hooks add promise work after response handling finishes.
+    Async `onRequestEnd()` hooks add promise work after response handling settles.
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
-    <CheckItem tone="info">Use `Symbol.asyncDispose` / `Symbol.dispose` if you want framework-agnostic cleanup methods.</CheckItem>
+    <CheckItem tone="info">Implement `Symbol.asyncDispose` or `Symbol.dispose` for framework-agnostic cleanup methods.</CheckItem>
     <CheckItem tone="info">Use `app.onClose()` for global shutdown callbacks outside the DI container.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="chosen">
-    Separating singleton (`onInit`/`onShutdown`) from per-request (`onRequestEnd`) hooks prevents accidental teardown of shared resources when one request finishes.
+    Separating singleton (`onInit`, `onShutdown`) from per-request (`onRequestEnd`) hooks prevents tearing down shared resources when one request finishes.
   </TradeoffCard>
 </TradeoffGrid>
-
-## Decision guide
-
-<DecisionCards variant="stack">
-  <DecisionCard verdict="use" pillLabel="Choose the matching hook for the lifetime">
-    <CheckItem tone="ok">Singleton boot and drain: implement `OnInit` and `OnShutdown`.</CheckItem>
-    <CheckItem tone="ok">Per-request cleanup: implement `OnRequestEnd`, `Symbol.asyncDispose`, or `Symbol.dispose`.</CheckItem>
-  </DecisionCard>
-  <DecisionCard verdict="alt" pillLabel="Configure ShutdownOptions.timeout in production">
-    <CheckItem tone="info">Pass `{ timeout: 5000 }` to `registered.shutdown()` so a stuck socket produces `TeardownTimeoutError` instead of hanging shutdown indefinitely.</CheckItem>
-  </DecisionCard>
-  <DecisionCard verdict="avoid" pillLabel="Avoid">
-    <CheckItem tone="warn" icon="alert">Writing unrecognized teardown method names or mixing plural decorator names into `nextrush/class` code.</CheckItem>
-  </DecisionCard>
-</DecisionCards>
 
 ## Common mistakes
 
 <MistakeList>
   <Mistake
     severity="error"
-    title="Using an unrecognized request teardown hook name"
+    title="Using an unrecognized teardown hook name"
     symptom="Per-request connections or transactions stay open after requests complete."
-    cause="packages/di only checks onRequestEnd, Symbol.asyncDispose, and Symbol.dispose for request-scoped cleanup."
+    cause="packages/di/src/lifecycle.ts only checks onRequestEnd, Symbol.asyncDispose, and Symbol.dispose."
     fix="Implement onRequestEnd() (or [Symbol.asyncDispose]() / [Symbol.dispose]())."
   />
   <Mistake
     severity="warn"
-    title="Assuming onRequestEnd() runs on singletons"
+    title="Expecting onRequestEnd() to run on singletons"
     symptom="Singleton cleanup logic never executes between requests."
-    cause="Singletons live for the entire process lifetime and only run onInit() and onShutdown()."
+    cause="Singletons live for the process lifetime and only invoke onInit() and onShutdown()."
     fix="Move per-request state into a scope: 'request' provider, or use onShutdown() for process shutdown."
   />
   <Mistake
     severity="warn"
     title="Omitting ShutdownOptions.timeout"
-    symptom="Process hangs indefinitely during rolling deploys when one dependency stalls."
-    cause="Without a timeout, runShutdownHooks() awaits each onShutdown() hook without a deadline."
+    symptom="Rolling deploys hang when one dependency stalls during close."
+    cause="Without a timeout, runShutdownHooks() awaits each onShutdown() call with no deadline."
     fix="Pass { timeout: 5000 } to registered.shutdown() and handle returned Error[] entries."
   />
 </MistakeList>
-
-## Key takeaways
-
-<CheckListCard tone="ok" cols={2} pill="Summary">
-  <CheckItem tone="ok">Request order is fixed: `@UseMiddleware` -> `@UseGuard` -> `@Validate` -> `@UseInterceptor` -> handler -> `@UseFilter`.</CheckItem>
-  <CheckItem tone="ok">Real lifecycle hooks are `onInit`, `onShutdown`, `onRequestEnd`, `Symbol.asyncDispose`, and `Symbol.dispose`.</CheckItem>
-  <CheckItem tone="ok">Use only recognized hooks: no custom dispose names are invoked by `@nextrush/di`.</CheckItem>
-  <CheckItem tone="ok">`onShutdown()` runs in reverse (LIFO) order and supports `ShutdownOptions.timeout`.</CheckItem>
-  <CheckItem tone="ok">Request disposer precedence is strict: `onRequestEnd`, then `Symbol.asyncDispose`, then `Symbol.dispose`.</CheckItem>
-  <CheckItem tone="ok">Always use singular decorators: `@UseGuard`, `@UseInterceptor`, `@UseFilter`, and `@UseMiddleware`.</CheckItem>
-</CheckListCard>
 
 ## Continue learning
 
@@ -312,12 +310,12 @@ export class RequestUnitOfWork implements OnRequestEnd {
     Compare singleton, request, and transient allocation across concurrent requests.
   </Card>
   <Card title="Guards" href="/docs/concepts/guards">
-    Deep dive into `@UseGuard`, `GuardContext`, and 403 short-circuit behavior.
+    Deep dive into @UseGuard, GuardContext, and 403 short-circuit behavior.
   </Card>
   <Card title="Interceptors" href="/docs/concepts/interceptors">
     Wrap authorized handlers for timing headers and response envelopes.
   </Card>
   <Card title="Exception filters" href="/docs/concepts/exception-filters">
-    Map thrown errors into redacted `nextrush.error.v1` responses with `@UseFilter`.
+    Map thrown errors into redacted nextrush.error.v1 responses with @UseFilter.
   </Card>
 </Cards>
