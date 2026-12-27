@@ -268,8 +268,8 @@
 
 /* Tailwind v4 alias bridge */
 @theme inline {
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-surface-page: var(--surface-page);
   --color-surface-sidebar: var(--surface-sidebar);
   --color-surface-card: var(--surface-card);
@@ -521,6 +521,11 @@ kbd {
 .code-showcase__copy {
   margin-left: auto;
 }
+[data-diagram-frame] .mermaid-diagram svg {
+  max-width: none;
+  margin: 0 auto;
+}
+
 .mermaid-diagram svg {
   display: block;
   margin: 1.5rem auto 0;
@@ -1077,7 +1082,7 @@ kbd {
     'sidebar sidebar main toc toc' !important;
   grid-template-columns:
     minmax(0, 1fr) var(--fd-sidebar-col)
-    minmax(0, calc(var(--fd-layout-width, 97rem) - var(--fd-sidebar-width) - var(--fd-toc-width)))
+    minmax(0, calc(var(--fd-layout-width, 104rem) - var(--fd-sidebar-width) - var(--fd-toc-width)))
     var(--fd-toc-width) minmax(0, 1fr) !important;
   grid-template-rows: var(--fd-nav-height) auto auto 1fr !important;
 }
@@ -1118,7 +1123,8 @@ kbd {
 
 #nd-page {
   width: 100%;
-  max-width: 68rem;
+  max-width: 62rem;
+  margin-inline: auto;
 }
 
 #nd-page h1 {
@@ -1126,116 +1132,142 @@ kbd {
   letter-spacing: -0.02em;
 }
 
+@media (min-width: 1024px) {
+  .ctx-anatomy-stage > .not-prose > .grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+  }
+}
+
 .prose {
-  max-width: var(--width-prose);
+  width: 100%;
+  max-width: 57rem;
+  margin-inline: auto;
   font-size: var(--text-body);
   line-height: var(--leading-body);
   color: var(--ds-text-secondary);
   letter-spacing: -0.003em;
 }
 
-.prose :where(p, li):not(.not-prose *) {
+.prose :where(p, ul, ol, blockquote):where(:not(.not-prose, .not-prose *)) {
+  max-width: 100%;
+}
+
+.prose :where(p, li):where(:not(.not-prose, .not-prose *)) {
   text-wrap: pretty;
 }
 
-.prose :where(p) {
+.prose :where(p:not(.not-prose, .not-prose *)) {
   margin-block: 1.15em;
 }
 
-.prose :where(strong) {
-  color: var(--ds-text-primary);
+.prose :where(strong:not(.not-prose, .not-prose *)) {
+  color: var(--ds-fg);
   font-weight: 600;
 }
 
-.prose :where(h1, h2, h3, h4) {
-  color: var(--ds-text-primary);
+.prose :where(h1, h2, h3, h4):where(:not(.not-prose, .not-prose *)) {
+  color: var(--ds-fg);
   letter-spacing: var(--tracking-heading);
   text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
-.prose :where(h2, h3) {
+.prose :where(h2, h3):where(:not(.not-prose, .not-prose *)) {
   scroll-margin-top: 6rem;
 }
 
-.prose :where(h2) {
+.prose :where(h2:not(.not-prose, .not-prose *)) {
   position: relative;
-  margin-block: 3.25rem 1rem;
+  margin-block: 3rem 1rem;
   font-size: 1.5rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.28;
   padding-top: 0;
   padding-bottom: 0;
 }
 
-.prose :where(h2)::before {
+.prose :where(h2:not(.not-prose, .not-prose *))::before {
   content: '';
   position: absolute;
-  inset-inline-start: -1.05rem;
-  top: 0.34em;
-  width: 2px;
-  height: 1.05em;
-  border-radius: 1px;
-  background: var(--brand-link);
+  inset-inline-start: -0.95rem;
+  top: 0.24em;
+  width: 3px;
+  height: 1em;
+  border-radius: 999px;
+  background: var(--ds-fn);
 }
 
 @media (max-width: 640px) {
-  .prose :where(h2)::before {
+  .prose :where(h2:not(.not-prose, .not-prose *))::before {
     display: none;
   }
 }
 
-.prose :where(h3) {
-  margin-block: 2.25rem 0.75rem;
+.prose :where(h3:not(.not-prose, .not-prose *)) {
+  margin-block: 2.35rem 0.75rem;
   font-size: var(--text-lg);
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
-.prose :where(h4) {
-  margin-block: 1.75rem 0.5rem;
+.prose :where(h4:not(.not-prose, .not-prose *)) {
+  margin-block: 1.65rem 0.5rem;
   font-size: var(--text-base);
   font-weight: 600;
 }
 
-.prose :where(ul, ol) {
+.prose :where(ul, ol):where(:not(.not-prose, .not-prose *)) {
   margin-block: 1.1em;
   padding-inline-start: 1.35em;
 }
 
-.prose :where(li) {
+.prose :where(li:not(.not-prose, .not-prose *)) {
   margin-block: 0.45em;
 }
 
-.prose :where(ul) > li::marker {
-  color: var(--ds-text-subtle);
+.prose :where(ul:not(.not-prose, .not-prose *)) > li::marker {
+  color: var(--ds-fg-subtle);
 }
 
-.prose :where(ol) > li::marker {
-  color: var(--ds-text-muted);
+.prose :where(ol:not(.not-prose, .not-prose *)) > li::marker {
+  color: var(--ds-fg-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.prose :where(blockquote) {
+.prose :where(blockquote:not(.not-prose, .not-prose *)) {
   margin-block: 1.75em;
-  border-left: 2px solid var(--border-strong);
+  border-left: 2px solid var(--ds-line-strong);
   border-radius: 0;
   background: transparent;
   padding: 0.1rem 0 0.1rem 1.15rem;
-  color: var(--ds-text-muted);
+  color: var(--ds-fg-muted);
   font-style: normal;
 }
 
-.prose :where(p, li) code {
+.prose :where(p, li):where(:not(.not-prose, .not-prose *)) :where(code:not(.not-prose, .not-prose *, pre *, .ds-inline-code-key)) {
   overflow-wrap: anywhere;
-  padding-block: 0.04em;
+  font-family: var(--ds-font-mono);
+  font-size: 0.85em;
+  font-weight: 500;
+  color: var(--ds-fg);
+  background: color-mix(in srgb, var(--ds-code) 92%, var(--ds-fg) 4%);
+  border: 1px solid color-mix(in srgb, var(--ds-fg) 8%, transparent);
+  border-radius: var(--ds-radius-xs);
+  padding: 0.08em 0.36em;
+}
+
+.dark .prose :where(p, li):where(:not(.not-prose, .not-prose *)) :where(code:not(.not-prose, .not-prose *, pre *, .ds-inline-code-key)) {
+  background: color-mix(in srgb, var(--ds-elevated) 88%, var(--ds-fg) 7%);
+  border-color: color-mix(in srgb, var(--ds-fg) 13%, transparent);
+  color: var(--ds-fg);
+}
+
+.prose :where(a:not(.not-prose, .not-prose *)) :where(code:not(.not-prose, .not-prose *, pre *)) {
+  color: inherit;
 }
 
 .prose td code {
   white-space: nowrap;
-}
-
-.prose :where(h1, h2, h3, h4) {
-  overflow-wrap: break-word;
 }
 
 @media (max-width: 639px) {
@@ -1288,11 +1320,11 @@ kbd {
   }
 }
 
-.prose :where(hr) {
+.prose :where(hr:not(.not-prose, .not-prose *)) {
   border: 0;
   height: 1px;
   margin-block: 3rem;
-  background: var(--border-default);
+  background: var(--ds-line);
 }
 
 .prose :where(.not-prose) :where(h2, h3, h4, p, ul, ol, blockquote),
@@ -1424,65 +1456,135 @@ kbd {
 }
 
 /* ============================================
-   Code Block Enhancements
+   Code Block Enhancements (Modern Editor Card)
    ============================================ */
 
 figure.shiki {
-  margin: 1.75rem 0;
-  background: var(--ink-code);
-  border: 1px solid color-mix(in srgb, var(--neutral-0) 10%, var(--ink-code));
-  border-radius: 0.9rem;
-  box-shadow: 0 18px 40px -24px rgba(10, 12, 15, 0.5);
+  margin: 1.5rem 0;
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line);
+  border-radius: 0.875rem;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-card) 90%, transparent),
+    0 2px 6px -2px color-mix(in srgb, var(--ds-fg) 6%, transparent),
+    0 12px 28px -18px color-mix(in srgb, var(--ds-fg) 12%, transparent);
+  overflow: hidden;
+  transition: border-color 180ms var(--ds-ease-out), box-shadow 180ms var(--ds-ease-out);
+}
+
+.dark figure.shiki {
+  background: var(--ds-code);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-fg) 7%, transparent),
+    0 4px 12px -4px rgba(0, 0, 0, 0.48),
+    0 18px 34px -20px rgba(0, 0, 0, 0.72);
+}
+
+figure.shiki:hover {
+  border-color: var(--ds-line-strong);
 }
 
 figure.shiki pre {
   background: transparent;
-  font-size: 0.85rem;
-  line-height: 1.75;
+  font-size: 0.84rem;
+  line-height: 1.72;
+  font-family: var(--ds-font-mono);
+  padding-block: 1rem;
+}
+
+figure.shiki pre code {
+  counter-reset: shiki-line;
+  display: grid;
+}
+
+figure.shiki pre code .line {
+  padding-inline: 0.5rem 1.25rem;
+  border-radius: 3px;
+  transition: background-color 120ms ease;
+}
+
+figure.shiki pre code .line::before {
+  counter-increment: shiki-line;
+  content: counter(shiki-line);
+  display: inline-block;
+  width: 1.75rem;
+  margin-right: 1rem;
+  text-align: right;
+  font-size: 0.72rem;
+  color: color-mix(in srgb, var(--ds-fg-subtle) 58%, transparent);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+figure.shiki pre code .line:hover {
+  background: color-mix(in srgb, var(--ds-fg) 3.5%, transparent);
+}
+
+.dark figure.shiki pre code .line:hover {
+  background: color-mix(in srgb, var(--ds-fg) 4.5%, transparent);
+}
+
+[data-track-panel] > figure.shiki {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+[data-track-panel]:not([hidden]) {
+  animation: ds-code-reveal 200ms var(--ds-ease-out) both;
+}
+
+@keyframes ds-code-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-track-panel]:not([hidden]) {
+    animation: none;
+  }
 }
 
 .light .shiki code span {
+  color: var(--shiki-light);
+  font-style: var(--shiki-light-font-style);
+}
+
+.dark .shiki code span {
   color: var(--shiki-dark);
   font-style: var(--shiki-dark-font-style);
 }
 
 figure.shiki > div:first-child:has(button) {
   height: auto;
-  padding: 0.55rem 1rem;
-  background: color-mix(in srgb, var(--neutral-0) 7%, var(--ink-code));
-  border-bottom-color: color-mix(in srgb, var(--neutral-0) 13%, var(--ink-code));
-  color: var(--editor-fg);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.8rem;
-}
-
-figure.shiki > div:first-child:has(button)::before {
-  content: '';
-  width: 3.1rem;
-  height: 0.7rem;
-  margin-right: 0.35rem;
-  flex-shrink: 0;
-  background-image:
-    radial-gradient(circle, #d96a63 0.3rem, transparent 0.35rem),
-    radial-gradient(circle, #d9a84e 0.3rem, transparent 0.35rem),
-    radial-gradient(circle, #5da271 0.3rem, transparent 0.35rem);
-  background-size: 1rem 0.7rem;
-  background-repeat: no-repeat;
-  background-position:
-    0 50%,
-    1.05rem 50%,
-    2.1rem 50%;
+  padding: 0.5rem 0.9rem;
+  background: var(--ds-code-head);
+  border-bottom: 1px solid var(--ds-line-subtle);
+  color: var(--ds-fg-muted);
+  font-family: var(--ds-font-mono);
+  font-size: 0.78rem;
 }
 
 figure.shiki button {
-  color: var(--editor-icon);
-  background: transparent;
-  border-radius: 0.375rem;
+  color: var(--ds-fg-muted);
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line);
+  border-radius: 0.45rem;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
 figure.shiki button:hover {
-  color: var(--neutral-0);
-  background: color-mix(in srgb, var(--neutral-0) 10%, transparent);
+  color: var(--ds-fg);
+  border-color: var(--ds-line-strong);
+  background: var(--ds-elevated);
 }
 
 figure.shiki > div.absolute:has(button) {
@@ -1493,8 +1595,8 @@ figure.shiki > div.absolute:has(button) {
 }
 
 [data-highlighted-line] {
-  background: color-mix(in srgb, var(--brand-500) 16%, transparent);
-  border-left: 2px solid var(--brand-solid);
+  background: color-mix(in srgb, var(--ds-fn) 12%, transparent);
+  border-left: 2px solid var(--ds-fn);
   margin: 0 -1rem;
   padding: 0 1rem;
 }
@@ -1507,7 +1609,7 @@ figure.shiki > div.absolute:has(button) {
 }
 
 [data-highlighted-chars] {
-  background: color-mix(in srgb, var(--brand-500) 32%, transparent);
+  background: color-mix(in srgb, var(--ds-fn) 22%, transparent);
   border-radius: 0.25rem;
   padding: 0.125rem 0.25rem;
 }
@@ -1523,32 +1625,71 @@ figure.shiki > div.absolute:has(button) {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--ds-line);
+  border-radius: 0.875rem;
+  background: var(--ds-card);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-card) 90%, transparent),
+    0 2px 6px -2px color-mix(in srgb, var(--ds-fg) 5%, transparent),
+    0 12px 26px -20px color-mix(in srgb, var(--ds-fg) 10%, transparent);
   font-size: 0.875rem;
-  line-height: 1.55;
+  line-height: 1.6;
+  overflow: hidden;
+  margin-block: 1.5rem;
+}
+
+.dark .prose table {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-fg) 6%, transparent),
+    0 4px 12px -4px rgba(0, 0, 0, 0.45);
 }
 
 .prose :where(thead th) {
-  background: transparent;
-  border-bottom: 1px solid var(--border-strong);
-  padding: 0.6rem 0.85rem;
+  background: color-mix(in srgb, var(--ds-page) 82%, var(--ds-code-head));
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--ds-line);
+  padding: 0.72rem 1.05rem;
   text-align: left;
-  font-weight: 500;
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  font-size: 0.69rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ds-text-muted);
+  color: var(--ds-fg-muted);
 }
 
 .prose :where(tbody td) {
-  border-bottom: 1px solid var(--border-subtle);
-  padding: 0.7rem 0.85rem;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 1px solid var(--ds-line-subtle);
+  padding: 0.9rem 1.05rem;
   vertical-align: top;
-  color: var(--ds-text-secondary);
+  color: var(--ds-fg-secondary);
+  transition: background-color 140ms ease;
 }
 
-.prose :where(tbody tr:hover) {
-  background: color-mix(in srgb, var(--surface-elevated) 55%, transparent);
+.prose :where(tbody td:first-child) {
+  color: var(--ds-fg);
+  font-weight: 500;
+}
+
+.prose :where(tbody td code) {
+  border: 0;
+  background: color-mix(in srgb, var(--ds-code) 78%, transparent);
+  padding: 0.1em 0.36em;
+  font-size: 0.82em;
+}
+
+.dark .prose :where(tbody td code) {
+  background: color-mix(in srgb, var(--ds-elevated) 85%, var(--ds-fg) 6%);
+}
+
+.prose :where(tbody tr:hover td) {
+  background: color-mix(in srgb, var(--ds-page) 78%, var(--ds-fn-wash));
 }
 
 .prose :where(tbody tr:last-child td) {
@@ -1644,7 +1785,7 @@ figure.shiki > div.absolute:has(button) {
    Callout Styles
    ============================================ */
 
-.prose details:not(.mistake) summary::after {
+.prose details:not(.mistake, .not-prose *) summary::after {
   content: 'Expand';
   margin-left: auto;
   flex-shrink: 0;
@@ -1652,7 +1793,7 @@ figure.shiki > div.absolute:has(button) {
   font-weight: 600;
   color: var(--brand-doc-link);
 }
-.prose details:not(.mistake)[open] summary::after {
+.prose details:not(.mistake, .not-prose *)[open] summary::after {
   content: 'Collapse';
 }
 
@@ -1897,6 +2038,16 @@ aside [data-radix-scroll-area-viewport] a:has(+ div) {
 [class*='[grid-area:toc]'] a[data-active='true'] {
   color: var(--ds-text-primary);
   font-weight: 500;
+}
+
+#nd-toc code,
+[class*='[grid-area:toc]'] code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: var(--ds-font-mono);
+  font-size: 0.92em;
+  color: inherit;
 }
 
 /* Deeper, more separated neutral levels for --color-fd-muted-foreground: no
@@ -3326,14 +3477,8 @@ a.primary-cta__button:focus-visible {
   .prose > div.relative.overflow-auto,
   .prose > [data-rehype-pretty-code-figure],
   .prose > .runtime-table {
-    width: min(64rem, calc(100vw - 6rem));
-  }
-}
-@media (min-width: 1024px) {
-  .prose > div.relative.overflow-auto,
-  .prose > [data-rehype-pretty-code-figure],
-  .prose > .runtime-table {
-    width: min(64rem, calc(100vw - var(--fd-sidebar-col, 212px) - var(--fd-toc-width, 0px) - 3rem));
+    width: 100%;
+    max-width: 100%;
   }
 }
 
@@ -3692,7 +3837,7 @@ a.doc-hero__cta--secondary:focus-visible {
    on the container, a bold cursor-hand summary, and a chevron that rotates
    on open. Scoped to prose content so Fumadocs' own details (sidebar, TOC)
    are untouched. */
-.prose details {
+.prose details:not(.not-prose, .not-prose *) {
   margin: 1rem 0;
   border: 1px solid var(--color-fd-border);
   border-radius: 0.625rem;
@@ -3704,10 +3849,10 @@ a.doc-hero__cta--secondary:focus-visible {
     transform 0.18s ease,
     background-color 0.18s ease;
 }
-.prose details + details {
+.prose details:not(.not-prose, .not-prose *) + details:not(.not-prose, .not-prose *) {
   margin-top: 0.5rem;
 }
-.prose details summary {
+.prose details:not(.not-prose, .not-prose *) summary {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -3720,10 +3865,10 @@ a.doc-hero__cta--secondary:focus-visible {
   transition: background 0.15s ease, color 0.15s ease;
   background: color-mix(in srgb, var(--brand-wash) 20%, transparent);
 }
-.prose details summary::-webkit-details-marker {
+.prose details:not(.not-prose, .not-prose *) summary::-webkit-details-marker {
   display: none;
 }
-.prose details summary::before {
+.prose details:not(.not-prose, .not-prose *) summary::before {
   content: '▸';
   flex-shrink: 0;
   font-size: 0.85rem;
@@ -3731,45 +3876,43 @@ a.doc-hero__cta--secondary:focus-visible {
   color: var(--brand-link);
   transition: transform 0.2s ease;
 }
-.prose details[open] summary::before {
+.prose details:not(.not-prose, .not-prose *)[open] summary::before {
   transform: rotate(90deg);
 }
-.prose details summary:hover {
+.prose details:not(.not-prose, .not-prose *) summary:hover {
   background: color-mix(in srgb, var(--brand-wash) 50%, transparent);
 }
-.prose details summary:focus-visible {
+.prose details:not(.not-prose, .not-prose *) summary:focus-visible {
   outline: 2px solid var(--brand-link);
   outline-offset: -2px;
 }
-.prose details:hover {
+.prose details:not(.not-prose, .not-prose *):hover {
   border-color: color-mix(in srgb, var(--brand-link) 40%, var(--color-fd-border));
   transform: translateY(-1px);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--brand-link) 7%, transparent);
 }
-/* Open — brand border + left accent + faint blue wash, so an open accordion stays marked
-   even after the pointer leaves (mirrors the GuideAccordion open state). */
-.prose details[open] {
+.prose details:not(.not-prose, .not-prose *)[open] {
   border-color: color-mix(in srgb, var(--brand-link) 45%, var(--color-fd-border));
   background: color-mix(in srgb, var(--brand-link) 4%, var(--color-fd-card));
   box-shadow: inset 3px 0 0 var(--brand-link);
   transform: none;
 }
-.prose details[open] summary {
+.prose details:not(.not-prose, .not-prose *)[open] summary {
   border-bottom: 1px solid color-mix(in srgb, var(--brand-link) 25%, var(--color-fd-border));
 }
-.prose details > *:not(summary) {
+.prose details:not(.not-prose, .not-prose *) > *:not(summary) {
   padding: 0.85rem 1.1rem;
 }
-.prose details > *:last-child {
+.prose details:not(.not-prose, .not-prose *) > *:last-child {
   padding-bottom: 1.1rem;
 }
 @media (prefers-reduced-motion: reduce) {
-  .prose details,
-  .prose details summary,
-  .prose details summary::before {
+  .prose details:not(.not-prose, .not-prose *),
+  .prose details:not(.not-prose, .not-prose *) summary,
+  .prose details:not(.not-prose, .not-prose *) summary::before {
     transition: none;
   }
-  .prose details:hover {
+  .prose details:not(.not-prose, .not-prose *):hover {
     transform: none;
     box-shadow: none;
   }
@@ -3924,6 +4067,11 @@ a.doc-hero__cta--secondary:focus-visible {
   outline: 2px solid var(--brand-focus);
   outline-offset: -2px;
 }
+[data-diagram-frame] .mermaid-diagram svg {
+  max-width: none;
+  margin: 0 auto;
+}
+
 .mermaid-diagram svg {
   display: block;
   margin: 1.5rem auto 0;
@@ -4047,7 +4195,7 @@ a.doc-hero__cta--secondary:focus-visible {
   font-size: 0.72em;
 }
 
-.prose :where(h1, h2, h3, h4) {
+.prose :where(h1, h2, h3, h4):where(:not(.not-prose, .not-prose *)) {
   overflow-wrap: break-word;
 }
 
@@ -4101,11 +4249,11 @@ a.doc-hero__cta--secondary:focus-visible {
   }
 }
 
-.prose :where(hr) {
+.prose :where(hr:not(.not-prose, .not-prose *)) {
   border: 0;
   height: 1px;
   margin-block: 3rem;
-  background: var(--border-default);
+  background: var(--ds-line);
 }
 
 .prose :where(.not-prose) :where(h2, h3, h4, p, ul, ol, blockquote),
@@ -4198,8 +4346,8 @@ a.doc-hero__cta--secondary:focus-visible {
    NextRush Visual Learning System v6.0 (OKLCH + P3)
    ============================================ */
 :root {
-  --ds-font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --ds-font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ds-font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ds-font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --ds-text-display: clamp(2.35rem, 5vw, 3.75rem);
   --ds-text-h1: clamp(1.95rem, 3.4vw, 2.65rem);
@@ -4507,10 +4655,116 @@ a.doc-hero__cta--secondary:focus-visible {
   }
 }
 
+.ds-pastel-card {
+  position: relative;
+  border-radius: 0.875rem;
+  border: 1px solid var(--ds-pastel-ring, var(--ds-line));
+  background-color: var(--ds-pastel-bg, var(--ds-card));
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ds-card) 58%, transparent) 0%,
+    transparent 62%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-card) 85%, transparent),
+    0 2px 6px -2px color-mix(in srgb, var(--ds-fg) 6%, transparent),
+    0 12px 26px -18px var(--ds-pastel-glow, color-mix(in srgb, var(--ds-fg) 10%, transparent));
+  transition:
+    transform 180ms var(--ds-ease-out),
+    box-shadow 180ms var(--ds-ease-out),
+    border-color 180ms var(--ds-ease-out);
+}
+
+.dark .ds-pastel-card {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ds-fg) 4.5%, transparent) 0%,
+    transparent 60%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-fg) 10%, transparent),
+    0 2px 8px -2px rgba(0, 0, 0, 0.42),
+    0 14px 28px -18px var(--ds-pastel-glow, rgba(0, 0, 0, 0.65));
+}
+
+.ds-pastel-card-lift:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ds-pastel-accent, var(--ds-line-strong)) 44%, var(--ds-line));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-card) 94%, transparent),
+    0 6px 16px -6px color-mix(in srgb, var(--ds-fg) 10%, transparent),
+    0 20px 36px -18px var(--ds-pastel-glow, color-mix(in srgb, var(--ds-fg) 14%, transparent));
+}
+
+.dark .ds-pastel-card-lift:hover {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-fg) 16%, transparent),
+    0 8px 20px -6px rgba(0, 0, 0, 0.58),
+    0 22px 40px -18px var(--ds-pastel-glow, rgba(0, 0, 0, 0.8));
+}
+
+@keyframes ds-mistake-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+details[open] > .ds-mistake-body {
+  animation: ds-mistake-reveal 220ms var(--ds-ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  details[open] > .ds-mistake-body {
+    animation: none;
+  }
+  .ds-pastel-card,
+  .ds-pastel-card-lift:hover {
+    transform: none;
+    transition: none;
+  }
+}
+
 .ds-v4 {
   font-family: var(--ds-font-sans);
   background-color: var(--ds-page);
   color: var(--ds-fg);
+}
+
+:root {
+  --ds-term-bg: oklch(0.155 0.006 250);
+  --ds-term-bar: oklch(0.195 0.007 250);
+  --ds-term-well: oklch(0.132 0.005 250);
+  --ds-term-line: oklch(0.285 0.008 250);
+  --ds-term-fg: oklch(0.925 0.006 250);
+  --ds-term-muted: oklch(0.675 0.012 250);
+  --ds-term-prompt: oklch(0.768 0.145 162);
+  --ds-term-cmd: oklch(0.79 0.118 228);
+  --ds-term-flag: oklch(0.82 0.125 82);
+  --ds-term-url: oklch(0.835 0.095 205);
+  --ds-term-method: oklch(0.785 0.145 48);
+  --ds-term-ok: oklch(0.775 0.148 150);
+  --ds-term-err: oklch(0.745 0.165 22);
+  --ds-term-warn: oklch(0.83 0.135 80);
+  --ds-term-key: oklch(0.79 0.105 232);
+  --ds-term-str: oklch(0.80 0.128 162);
+  --ds-term-num: oklch(0.82 0.135 76);
+  --ds-term-kw: oklch(0.77 0.13 292);
+}
+
+.ds-term-shell {
+  border-radius: 0.875rem;
+  border: 1px solid var(--ds-term-line);
+  background: var(--ds-term-bg);
+  color: var(--ds-term-fg);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ds-term-fg) 8%, transparent),
+    0 6px 18px -8px rgba(0, 0, 0, 0.36),
+    0 20px 38px -22px rgba(0, 0, 0, 0.45);
 }
 
 .ds-v4-grid-bg {
@@ -4601,10 +4855,16 @@ a.doc-hero__cta--secondary:focus-visible {
   font-family: var(--ds-font-mono);
   font-size: 0.84em;
   color: var(--ds-fg);
-  background: var(--ds-code);
-  border: 1px solid var(--ds-line-subtle);
+  background: color-mix(in srgb, var(--ds-code) 92%, var(--ds-fg) 4%);
+  border: 1px solid color-mix(in srgb, var(--ds-fg) 8%, transparent);
   border-radius: 5px;
   padding: 0.08rem 0.36rem;
+}
+
+.dark .ds-api,
+.dark .ds-inline-code {
+  background: color-mix(in srgb, var(--ds-elevated) 88%, var(--ds-fg) 7%);
+  border-color: color-mix(in srgb, var(--ds-fg) 13%, transparent);
 }
 
 .ds-inline-code-key {

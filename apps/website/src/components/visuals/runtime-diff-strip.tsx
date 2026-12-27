@@ -21,11 +21,11 @@ const RUNTIMES: readonly RuntimeSpec[] = [
     id: 'bun',
     label: 'Bun',
     priority: 'Primary',
-    adapterImport: "import { createApp } from 'nextrush';",
-    bootLine: 'export default { port: 3000, fetch: app.fetch };',
+    adapterImport: "import { serve } from '@nextrush/adapter-bun';",
+    bootLine: 'await serve(app, { port: 3000 });',
     filesystem: 'Native Bun.file() + node:fs',
     sse: 'Native ReadableStream',
-    subpath: 'nextrush',
+    subpath: '@nextrush/adapter-bun',
   },
   {
     id: 'node',
@@ -35,7 +35,7 @@ const RUNTIMES: readonly RuntimeSpec[] = [
     bootLine: 'await serve(app, { port: 3000 });',
     filesystem: 'node:fs/promises + DiskStorage',
     sse: 'Web Stream over http.Server',
-    subpath: 'nextrush',
+    subpath: 'nextrush / @nextrush/adapter-node',
   },
   {
     id: 'edge',

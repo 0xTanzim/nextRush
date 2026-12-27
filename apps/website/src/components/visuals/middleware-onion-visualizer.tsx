@@ -33,10 +33,10 @@ function buildOnionCode(order: OuterOrder, mode: OnionMode): readonly StageCodeL
         mode === '401'
           ? "  if (!ctx.get('authorization')) return ctx.json({ code: 'UNAUTHORIZED' }, 401);"
           : mode === 'hang'
-            ? '  // Missing await next() and missing return Response'
+            ? '  // No next() and no response written'
             : "  ctx.state.user = verifyToken(ctx.get('authorization'));",
     },
-    { n: 6, text: mode === 'hang' ? '  // Execution stops here' : '  await next();' },
+    { n: 6, text: mode === 'hang' ? '  return; // silent exit: handler never runs' : '  await next();' },
     { n: 7, text: '}' },
   ];
 }
@@ -279,15 +279,15 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
       ring: authRing,
       orbX: authX,
       orbY: 135,
-      title: 'Auth stalled without next() or Response',
-      caption: 'Omitting both await next() and return Response halts the chain.',
-      statusPill: 'CHAIN HALTED',
+      title: 'Auth returned without calling next() or writing a body',
+      caption: 'Skipping next() stops downstream rings early. On Web runtimes, status 404 becomes a JSON 404 envelope; any other status sends an empty response (default 200).',
+      statusPill: 'SILENT EXIT',
       statusTone: 'warn',
       telemetry: [
-        { label: 'Stalled at', value: 'Auth', tone: 'warn' },
+        { label: 'Stopped at', value: 'Auth', tone: 'warn' },
         { label: 'Handler', value: 'never runs', tone: 'err' },
-        { label: 'Unwind', value: 'blocked', tone: 'warn' },
-        { label: 'Fix', value: 'Call await next()' },
+        { label: 'Default wire', value: 'empty 200 (or 404)', tone: 'warn' },
+        { label: 'Fix', value: 'await next() or reply' },
       ],
       codeLines: [4, 5, 6],
     },
@@ -374,6 +374,7 @@ export function MiddlewareOnionVisualizer() {
 
   return (
     <VisualStage
+      layout="stacked"
       ruleSummary="Middleware executes inward before await next() and unwinds outward in reverse order. Registration order decides which layers observe 401 short-circuits."
       trackLabel="ƒ Functional · Middleware"
       trackTone="fn"
@@ -418,7 +419,7 @@ export function MiddlewareOnionVisualizer() {
       codeFile="src/middleware/pipeline.ts"
       codeLines={codeLines}
       activeCodeLines={current.codeLines}
-      invariantText="Only rings entered on the way in unwind on the way out. Mount Logger outermost so 401 responses are recorded."
+      invariantText="Only rings entered on the way in unwind on the way out. Omitting next() with no body exits early (empty 200, or 404 JSON on Web); omitting await before next() lets outbound code race async handlers."
       invariantActionLabel="Test Auth -> Logger 401"
       onInvariantAction={() => applyConfig('auth-first', '401')}
       controls={
@@ -465,7 +466,7 @@ export function MiddlewareOnionVisualizer() {
               }}
             >
               <Bug className="size-3.5" aria-hidden="true" />
-              Missing await next()
+              No next() (silent exit)
             </button>
           </fieldset>
 

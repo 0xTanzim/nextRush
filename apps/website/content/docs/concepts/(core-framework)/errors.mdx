@@ -1,49 +1,89 @@
 ---
 title: Error handling
 description: How NextRush normalizes thrown errors into the versioned nextrush.error.v1 envelope, with development diagnostics and fail-closed production redaction.
-keywords: [errors, nextrush.error.v1, NextRushError, toErrorEnvelope, setErrorHandler, redaction, functional]
+keywords: [errors, nextrush.error.v1, NextRushError, toErrorEnvelope, setErrorHandler, errorHandler, redaction, functional]
 ---
 
-When every route handler writes its own `try/catch` and custom JSON shape, clients have to guess how failures look per endpoint. One handler returns `{ error: 'not found' }`, another sends `{ message: String(err) }`, and the first forgotten catch leaks a database hostname or stack trace with status `500`. Automated clients and coding agents hit the same ambiguity and fail to recover cleanly.
+When every route writes its own `try/catch`, clients have to guess each error shape and one missed catch can leak a hostname or stack trace.
 
-NextRush fixes error formatting once at the framework boundary. Handlers and middleware throw errors instead of assembling failure payloads by hand. The framework catches them, logs server faults, and returns the versioned `nextrush.error.v1` JSON envelope.
+NextRush puts error formatting behind one boundary: throw an error, and the framework catches it, logs server faults, and returns a predictable `nextrush.error.v1` JSON envelope.
 
-## Inspect development vs production output
+## What you'll learn
 
-Toggle the throw origin between a handler and middleware, then flip the shield to **Production** to inspect how `500` faults drop `fix` hints and internal hostnames while keeping valid JSON and `traceId`:
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> per-handler `try/catch` blocks drift in shape and leak server internals</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> throwing `NextRushError` or `HttpError` feeds one `nextrush.error.v1` boundary</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> development diagnostics differ from fail-closed production redaction</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to use built-in HTTP errors, `app.setErrorHandler()`, or scoped `errorHandler()`</CheckItem>
+</CheckListCard>
+
+## Core idea
+
+A thrown error moves through one consistent path instead of being serialized inside every route handler:
+
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-info) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-info) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-info) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-fn-wash)', color: 'var(--ds-fn-text)' }}>throw NextRushError</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">Unwind pipeline</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-warn-wash)', color: 'var(--ds-warn-text)' }}>toErrorEnvelope()</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-ok-wash)', color: 'var(--ds-ok-text)' }}>nextrush.error.v1</span>
+</div>
+
+Note the real class hierarchy in `@nextrush/errors`: **`HttpError extends NextRushError extends Error`**.
+
+## Mental model
+
+Switch the throw origin between a handler and middleware, then flip to **Production** to watch `500` faults strip `fix` hints and internal hostnames while keeping valid JSON and `traceId`:
 
 <ErrorShieldVisualizer />
 
-## How the error boundary works
+<StepFlow cols={4} label="Error handling flow">
+  <StepFlowItem step="01" title="Throw" tone="fn">
+    A handler or middleware throws a `NextRushError`, calls `ctx.throw()`, or throws a plain `Error`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Unwind" tone="bun">
+    Execution unwinds through outer middleware until `errorHandler()` or the app boundary catches it.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Redact" tone="warn">
+    `toErrorEnvelope()` builds `nextrush.error.v1` and strips unsafe fields when `isProduction` is `true`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Respond" tone="ok">
+    NextRush logs server faults and writes the status and JSON envelope if `ctx.responded` is still `false`.
+  </StepFlowItem>
+</StepFlow>
 
-### Envelope contract and error hierarchy
+By default, `NextRushError` sets `status` to `500`, `code` to `'INTERNAL_ERROR'`, and `expose` to `status < 500`. Plain `Error` throws read an integer `status` from `400` to `599` (defaulting to `500`) so unexpected faults fail closed.
 
-`NextRushError` extends the standard `Error` class with HTTP metadata (`status`, `code`, `expose`) and diagnostic fields (`details`, `fix`, `hint`, `docs`, `severity`, `retryable`, `cause`, `requestId`, `traceId`, `timestamp`). Its constructor takes the message first and the options object second: `new NextRushError(message, options)`. By default, `status` is `500`, `code` is `'INTERNAL_ERROR'`, and `expose` is `status < 500`.
+## Error classes and helpers
 
-`HttpError` extends `NextRushError` and resolves default machine codes from `codeForStatus(status)` (`404` becomes `'NOT_FOUND'`, `429` becomes `'TOO_MANY_REQUESTS'`). Standard subclasses such as `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `TooManyRequestsError`, and `ValidationError` live in `nextrush` and `@nextrush/errors`, alongside factory helpers (`badRequest`, `notFound`, `conflict`, `serviceUnavailable`, `createError`) in `@nextrush/errors`.
+Pick the simplest built-in tool that describes what went wrong:
 
-For expected client errors (`expose: true` and `status < 500`), `NextRushError` temporarily sets `Error.stackTraceLimit = 0` inside its constructor to avoid capturing stack frames on routine misses and validation failures. Inside a route handler, `ctx.throw(status, message?)` and `ctx.assert(condition, status, message?)` provide concise shorthands for throwing an HTTP error.
+| Tool | When to use | Default behavior |
+| --- | --- | --- |
+| `NextRushError` | Custom domain errors needing a stable code or repair hint. | `new NextRushError(msg, opts)` adds `status`, `code`, `expose`, `details`, `fix`, `hint`, `docs`, `severity`, `retryable`, `cause`, and correlation fields. |
+| `HttpError` and subclasses | Standard HTTP failures like `400` or `404` from `@nextrush/errors`. | Maps statuses with `codeForStatus(status)`. Includes `NotFoundError`, `BadRequestError`, `notFound()`, and `createError()`. |
+| `ValidationError` | Invalid request bodies, params, or queries. | Adds an `issues` array with `path`, `message`, optional `rule`, and optional `expected` entries. |
+| `ctx.throw()` and `ctx.assert()` | Quick status errors inside a handler without extra imports. | Throws an `HttpError` with the given status and optional message. |
 
-When code throws a plain `Error` instead of a `NextRushError`, `toErrorEnvelope()` reads an integer `status` property between `400` and `599` if present (defaulting to `500`), marks `expose = status < 500`, and resolves `code` to `'INTERNAL_ERROR'` for any `5xx` status.
+## Development vs production
 
-### Development diagnostics vs production redaction
+`toErrorEnvelope(error, { isProduction, traceId })` keeps helpful debugging clues during development and protects internal details in production:
 
-`toErrorEnvelope(error, { isProduction, traceId })` applies strict rules based on `expose`, `status`, and `isProduction`:
+| Error type | Development | Production |
+| --- | --- | --- |
+| `4xx` (exposed) | Includes `message`, `details`, `fix`, `hint`, `docs`, `cause`, and `causeChain`. | Keeps `message`, `details`, `fix`, `hint`, and `docs`. Strips `cause` and `causeChain`. |
+| `5xx` (server fault) | Includes full diagnostics and optional `stack` when enabled. | Masks `message` as `'Internal Server Error'`. Strips `details`, `fix`, `hint`, `docs`, `cause`, `causeChain`, and `stack`. |
 
-- **Non-exposed or production `5xx` `NextRushError`:** when `error.expose` is `false`, or when `isProduction` is `true` and `error.status >= 500`, NextRush emits a redacted envelope containing `schema`, `error` (`error.name`), `code`, `message: 'Internal Server Error'`, and `status`, plus optional correlation fields (`severity`, `retryable`, `requestId`, `traceId`, `timestamp`). It omits `details`, `fix`, `hint`, `docs`, `cause`, and `causeChain`.
-- **Exposed `4xx` `NextRushError` in production:** `toErrorEnvelope()` preserves `message` and client-facing metadata (`details`, `fix`, `hint`, `docs`), while stripping `cause` and `causeChain`. Call `error.toResponse({ isProduction: true })` if you also want `details`, `fix`, `hint`, and `docs` stripped on `4xx` responses (it also replaces `error` with `'Internal Server Error'` for `5xx`).
-- **Plain `Error` instances:** `5xx` errors hide `error.name` (replacing it with the HTTP status text), hide `message` as `'Internal Server Error'`, and omit `causeChain`. Plain `4xx` errors include `causeChain` only when `isProduction` is not `true`.
-- **Stack traces in `errorHandler()`:** passing `includeStack: true` to `errorHandler()` only attaches `stack` outside production. When `isProduction` is `true`, the middleware ignores `includeStack`, logs a warning once, and omits `stack`.
+Both modes always keep `schema`, `error`, `code`, `status`, and correlation fields (`severity`, `retryable`, `requestId`, `traceId`, and `timestamp`).
 
-### Request and response wire contract
+## Quick example
 
-Errors flow through the same HTTP contract as successful responses. Params, headers, status codes, and JSON bodies map directly between the wire and your handler:
+Switch between Functional (`nextrush`) and Class-Based (`nextrush/class`). Both emit the same `nextrush.error.v1` envelope on Bun with `@nextrush/adapter-bun`.
 
-<ContractStrip />
-
-## Complete Bun-first example
-
-The example below defines a custom domain error, registers `app.setErrorHandler()` to attach a structured log and return a `nextrush.error.v1` envelope, and starts the server with `@nextrush/adapter-bun`:
+<TrackCodeTabs title="Domain errors and error boundaries">
+<TrackPanel track="fn">
 
 ```ts
 import { serve } from '@nextrush/adapter-bun';
@@ -119,52 +159,196 @@ app.get('/api/orders/debug/fail', () => {
 await serve(app, { port: 3000 });
 ```
 
-Follow three rules when customizing errors with `app.setErrorHandler()`:
+</TrackPanel>
+<TrackPanel track="cls">
 
-1. Call `app.setErrorHandler()` before `app.ready()` or `serve()`.
-2. Write the response inside the handler (`ctx.status = status; ctx.json(envelope)`). If the handler returns without committing a response, or throws an error itself, NextRush logs the failure and falls back to the default `toErrorEnvelope()` response.
-3. For universal Web Fetch callers using `app.fetch()`, `createApp({ fetch: { onError } })` runs only when `app.setErrorHandler()` is not registered.
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { readActiveTraceId, toErrorEnvelope } from '@nextrush/errors';
+import { BadRequestError, createApp, NextRushError } from 'nextrush';
+import {
+  Catch,
+  Controller,
+  Get,
+  Param,
+  UseFilter,
+  registerControllers,
+  type ExceptionFilter,
+  type RouteContext,
+} from 'nextrush/class';
 
-### Verify error envelopes with the CLI
+interface Order {
+  id: string;
+  totalCents: number;
+}
 
-Run the server with `bun run src/index.ts`, or test error status codes and envelopes in-memory without starting a listener:
+const orders = new Map<string, Order>([
+  ['ord_100', { id: 'ord_100', totalCents: 4900 }],
+]);
 
-```bash
-nextrush request /api/orders/missing --entry src/index.ts
-nextrush request /api/orders/debug/fail --trace --entry src/index.ts
+const isProduction = Bun.env.NODE_ENV === 'production';
+
+class OrderNotFoundError extends NextRushError {
+  constructor(orderId: string) {
+    super(`Order ${orderId} does not exist`, {
+      status: 404,
+      code: 'ORDER_NOT_FOUND',
+      fix: 'Verify the order ID or query GET /api/orders first.',
+      retryable: false,
+      severity: 'warn',
+    });
+  }
+}
+
+@Catch(OrderNotFoundError)
+class OrderNotFoundFilter implements ExceptionFilter<OrderNotFoundError> {
+  catch(error: OrderNotFoundError, ctx: RouteContext) {
+    const envelope = toErrorEnvelope(error, {
+      isProduction,
+      traceId: readActiveTraceId(ctx),
+    });
+    ctx.status = error.status;
+    ctx.json(envelope);
+  }
+}
+
+@Controller('/api/orders')
+@UseFilter(OrderNotFoundFilter)
+class OrdersController {
+  @Get('/')
+  list() {
+    return { orders: Array.from(orders.values()) };
+  }
+
+  @Get('/:id')
+  getOne(@Param('id') id: string) {
+    if (!id || id.length < 3) {
+      throw new BadRequestError('Order ID must be at least 3 characters', {
+        code: 'INVALID_ORDER_ID',
+        fix: 'Pass an ID such as ord_100.',
+      });
+    }
+
+    const order = orders.get(id);
+    if (!order) {
+      throw new OrderNotFoundError(id);
+    }
+
+    return order;
+  }
+
+  @Get('/debug/fail')
+  fail() {
+    throw new Error('ECONNREFUSED db-prod-01:5432');
+  }
+}
+
+const app = createApp({
+  env: isProduction ? 'production' : 'development',
+  logger: console,
+});
+
+registerControllers(app, [OrdersController]);
+
+await serve(app, { port: 3000 });
 ```
 
-## Error envelope contract
+`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. Native Stage 3 decorators throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` for parameter decorators; use `defineController()` if you stay on Stage 3.
 
-Every field below comes directly from `NextRushErrorEnvelope` in `@nextrush/types` and `NextRushError` serialization in `@nextrush/errors`:
+</TrackPanel>
+</TrackCodeTabs>
+
+Three rules apply to `app.setErrorHandler()`: register it before `app.ready()` or `serve()`; write the response inside it (returning without responding falls back to `toErrorEnvelope()`); and note that `createApp({ fetch: { onError } })` runs only when no `app.setErrorHandler()` is registered.
+
+Run the server with `bun run src/index.ts`, or test envelopes in memory with the CLI:
+
+```bash
+nextrush request GET /api/orders/missing --entry src/index.ts
+nextrush request GET /api/orders/debug/fail --trace --entry src/index.ts
+```
+
+## Performance
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Complexity" tone="fn" badge="O(1)">
+    One pipeline-edge `try/catch` adds no per-hop cost on healthy requests. Serialization is one `toJSON()` call on failure.
+  </ConceptCard>
+  <ConceptCard title="Memory" tone="info" badge="Zero-stack 4xx">
+    Exposed `4xx` `NextRushError` instances skip V8 stack capture because expected rejections are control flow, not bugs.
+  </ConceptCard>
+  <ConceptCard title="Scaling" tone="ok" badge="Per-failure">
+    Error formatting cost runs only when a request fails, never inside the hot path of `200` traffic.
+  </ConceptCard>
+</ConceptCards>
+
+## Security
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Fail-closed 5xx redaction" tone="err" badge="Production">
+    Every `5xx` and non-exposed error replaces its message with `'Internal Server Error'` and strips `details`, `fix`, `hint`, `docs`, `cause`, and `causeChain`.
+  </ConceptCard>
+  <ConceptCard title="Blocked stack traces" tone="err" badge="includeStack">
+    `errorHandler({ includeStack: true })` attaches stack lines only outside production. In production it ignores the flag and warns once.
+  </ConceptCard>
+  <ConceptCard title="Safe error messages" tone="warn" badge="4xx exposure">
+    Exposed `4xx` messages and `error.name` reach the client. Keep raw SQL, hostnames, and vendor secrets out of both.
+  </ConceptCard>
+  <ConceptCard title="Explicit isProduction" tone="ok" badge="Config">
+    Pass `isProduction: app.isProduction` to `errorHandler()` and `toErrorEnvelope()` because both default to `false`.
+  </ConceptCard>
+</ConceptCards>
+
+<details>
+  <summary>Under the hood: fast-path stacks, redaction, and class filters</summary>
+
+  - **Zero-stack 4xx fast path:** When `expose` is `true` and `status < 500`, `NextRushError` sets `Error.stackTraceLimit = 0` inside its constructor to skip stack capture on routine misses.
+  - **Cause depth and flattening:** Nested `cause` values cap at depth 5. `causeChain` flattens root, cause, suppressed, and aggregate entries, and is stripped in production.
+  - **Stricter 4xx redaction:** Call `error.toResponse({ isProduction: true })` to strip `details`, `fix`, `hint`, and `docs` from exposed `4xx` errors too, and mask `error` on `5xx` errors.
+  - **Plain Error coercion:** Plain `5xx` errors replace `error` with HTTP status text, mask `message` as `'Internal Server Error'`, force `code` to `'INTERNAL_ERROR'`, and omit `causeChain`.
+  - **Typed `@Catch()` filter order:** In `nextrush/class`, matching typed `@Catch(SpecificError)` filters run before catch-all `@Catch()` filters, even if the catch-all sits on the method. Returning any non-`undefined` value settles the response via `settlePlain()` and stops propagation to `app.setErrorHandler()`.
+  - **`@Validate` short-circuit envelope:** Without `@UseFilter` or `@UseMiddleware`, `@Validate` responds directly with `{ error, code: 'VALIDATION_ERROR', target, issues }` and omits `schema: 'nextrush.error.v1'`. Adding a filter or middleware throws `ValidationError` so it passes through `toErrorEnvelope()`.
+
+</details>
+
+## API reference
 
 <ApiTable
   title="nextrush.error.v1 (NextRushErrorEnvelope)"
   track="shared"
-  caption="Verified wire fields emitted by toErrorEnvelope() and NextRushError.toJSON()"
+  caption="Wire fields emitted by toErrorEnvelope() and NextRushError.toJSON()"
   rows={[
-    { name: 'schema', type: "'nextrush.error.v1'", defaultValue: "'nextrush.error.v1'", required: true, behavior: 'Pinned envelope version string for deterministic client and agent parsing.', anchor: 'env-schema' },
-    { name: 'error', type: 'string', required: true, behavior: 'Error class name on NextRushError and exposed plain errors; HTTP status text on plain 5xx errors.', anchor: 'env-error' },
-    { name: 'code', type: 'string', required: true, behavior: "Stable machine code such as ORDER_NOT_FOUND, NOT_FOUND, or INTERNAL_ERROR on 5xx plain errors.", anchor: 'env-code' },
-    { name: 'message', type: 'string', required: true, behavior: "Human-readable error message when exposed; replaced with 'Internal Server Error' when redacted.", anchor: 'env-message' },
-    { name: 'status', type: 'number', required: true, behavior: 'HTTP status code from NextRushError or validated integer 400 to 599 property; defaults to 500.', anchor: 'env-status' },
-    { name: 'details', type: 'Record<string, unknown>', behavior: 'Frozen structured metadata passed to NextRushError. Omitted when non-exposed or redacted.', anchor: 'env-details' },
-    { name: 'fix', type: 'string', behavior: 'Actionable remediation step. Omitted on non-exposed errors, production 5xx, and toResponse({ isProduction: true }).', anchor: 'env-fix' },
-    { name: 'hint', type: 'string', behavior: 'Short diagnostic clue complementing fix. Omitted on non-exposed errors and production 5xx.', anchor: 'env-hint' },
-    { name: 'docs', type: 'string', behavior: 'Link to documentation describing the error code. Omitted on non-exposed errors and production 5xx.', anchor: 'env-docs' },
-    { name: 'severity', type: "'fatal' | 'error' | 'warn' | 'info'", behavior: 'Optional severity level preserved even on redacted envelopes.', anchor: 'env-severity' },
-    { name: 'retryable', type: 'boolean', behavior: 'Signals whether retrying the request can succeed. Preserved on redacted envelopes.', anchor: 'env-retryable' },
-    { name: 'requestId', type: 'string', behavior: 'Optional request identifier carried across logs and responses. Preserved on redacted envelopes.', anchor: 'env-request-id' },
-    { name: 'traceId', type: 'string', behavior: 'Active trace identifier from readActiveTraceId(ctx) or error options. Preserved on redacted envelopes.', anchor: 'env-trace-id' },
-    { name: 'timestamp', type: 'string', behavior: 'Optional timestamp string attached to the error. Preserved on redacted envelopes.', anchor: 'env-timestamp' },
-    { name: 'cause', type: 'unknown', behavior: 'Serialized nested cause (capped at depth 5) on exposed NextRushError instances outside production.', anchor: 'env-cause' },
-    { name: 'causeChain', type: 'readonly ErrorChainEntry[]', behavior: 'Flattened root, cause, suppressed, and aggregate chain entries. Stripped in production.', anchor: 'env-cause-chain' },
+    { name: 'schema', type: "'nextrush.error.v1'", defaultValue: "'nextrush.error.v1'", required: true, behavior: 'Pinned version string for deterministic parsing.', anchor: 'env-schema' },
+    { name: 'error', type: 'string', required: true, behavior: 'Error name on NextRushError and exposed errors; HTTP status text on plain 5xx.', anchor: 'env-error' },
+    { name: 'code', type: 'string', required: true, behavior: "Stable code such as ORDER_NOT_FOUND, NOT_FOUND, or INTERNAL_ERROR on plain 5xx.", anchor: 'env-code' },
+    { name: 'message', type: 'string', required: true, behavior: "Exposed message, or 'Internal Server Error' when redacted.", anchor: 'env-message' },
+    { name: 'status', type: 'number', required: true, behavior: 'HTTP status from NextRushError or integer 400..599; defaults to 500.', anchor: 'env-status' },
+    { name: 'details', type: 'Record<string, unknown>', behavior: 'Frozen metadata on NextRushError. Omitted when redacted.', anchor: 'env-details' },
+    { name: 'fix', type: 'string', behavior: 'Actionable repair step. Omitted on non-exposed or production 5xx errors.', anchor: 'env-fix' },
+    { name: 'hint', type: 'string', behavior: 'Short diagnostic clue. Omitted on non-exposed or production 5xx errors.', anchor: 'env-hint' },
+    { name: 'docs', type: 'string', behavior: 'Link to error code docs. Omitted on non-exposed or production 5xx errors.', anchor: 'env-docs' },
+    { name: 'severity', type: "'fatal' | 'error' | 'warn' | 'info'", behavior: 'Severity level. Preserved on redacted envelopes.', anchor: 'env-severity' },
+    { name: 'retryable', type: 'boolean', behavior: 'Whether retrying can succeed. Preserved on redacted envelopes.', anchor: 'env-retryable' },
+    { name: 'requestId', type: 'string', behavior: 'Request ID for logs and responses. Preserved on redacted envelopes.', anchor: 'env-request-id' },
+    { name: 'traceId', type: 'string', behavior: 'Active trace ID from readActiveTraceId(ctx) or error options. Preserved.', anchor: 'env-trace-id' },
+    { name: 'timestamp', type: 'string', behavior: 'Timestamp string attached to the error. Preserved on redacted envelopes.', anchor: 'env-timestamp' },
+    { name: 'cause', type: 'unknown', behavior: 'Serialized cause (depth 5 cap) on exposed errors outside production.', anchor: 'env-cause' },
+    { name: 'causeChain', type: 'readonly ErrorChainEntry[]', behavior: 'Flattened cause entries. Stripped in production.', anchor: 'env-cause-chain' },
   ]}
 />
 
-`ValidationError` extends this envelope with an extra `issues` array containing `{ path, message, rule?, expected? }` entries so callers can highlight exact failing fields.
-
-## Common mistake vs recommended pattern
+<ApiTable
+  title="ErrorHandlerOptions"
+  track="fn"
+  caption="Options accepted by errorHandler(options) from @nextrush/errors"
+  rows={[
+    { name: 'includeStack', type: 'boolean', defaultValue: 'false', behavior: 'Adds stack lines outside production; ignored with a warning in production.', anchor: 'opt-include-stack' },
+    { name: 'validationErrorStatus', type: 'number', defaultValue: 'undefined', behavior: 'Overrides ValidationError status when 400 (integer 400..499 or RangeError).', anchor: 'opt-validation-status' },
+    { name: 'isProduction', type: 'boolean', defaultValue: 'false', behavior: 'Redacts 5xx errors, suppresses full 5xx logs, and blocks includeStack.', anchor: 'opt-is-production' },
+    { name: 'logger', type: '(error: Error, ctx: Context) => void', defaultValue: 'defaultLogger', behavior: 'Runs before checking ctx.responded. Default logs error for 5xx, warn below 500.', anchor: 'opt-logger' },
+    { name: 'transform', type: '(error: Error, ctx: Context) => Record<string, unknown>', defaultValue: 'undefined', behavior: 'Replaces toErrorEnvelope() with a custom object; includeStack still applies in dev.', anchor: 'opt-transform' },
+    { name: 'handlers', type: 'Map<new (...args: unknown[]) => Error, (error: Error, ctx: Context) => void>', defaultValue: 'undefined', behavior: 'Matches in insertion order with instanceof; first match skips default serialization.', anchor: 'opt-handlers' },
+  ]}
+/>
 
 <PatternCompare
   title="Error throwing and serialization in route handlers"
@@ -183,13 +367,85 @@ Every field below comes directly from `NextRushErrorEnvelope` in `@nextrush/type
   }}
 />
 
-## Trade-offs and boundaries
+## Trade-offs
 
-- **Uniform envelope vs raw SDK errors:** wrapping third-party errors in `NextRushError` gives callers stable `code` and `fix` fields, at the cost of extra mapping at your service boundary. Unwrapped errors still fail closed to `500 INTERNAL_ERROR`.
-- **Skipped stacks on `4xx`:** disabling stack capture for exposed `4xx` `NextRushError` instances avoids allocation overhead on frequent validation errors and misses, though you will not get a call stack when inspecting those expected errors.
-- **Name leakage on redacted `NextRushError`:** `toErrorEnvelope()` keeps `error.name` on redacted responses. Do not include internal vendor names or secrets in custom error class names.
-- **Committed responses cannot be rewritten:** if a handler calls `ctx.json()` or flushes headers before throwing, `ctx.responded` is already `true`. NextRush logs a warning and leaves the sent response untouched.
-- **Explicit `isProduction` flag:** `errorHandler()` and `toErrorEnvelope()` default `isProduction` to `false`. Always pass `isProduction: app.isProduction` when instantiating `errorHandler()` or calling `toErrorEnvelope()` yourself.
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">One `nextrush.error.v1` response shape across every route.</CheckItem>
+    <CheckItem tone="ok">Leak-safe default (`5xx` masked, stack traces blocked in production).</CheckItem>
+    <CheckItem tone="ok">Status and machine code travel on the error type instead of repeating at every call site.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    You learn a small error class hierarchy, and `throw` acts as normal control flow rather than only an unexpected crash.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Returning error values per handler stays explicit but reintroduces shape drift and leak risk.</CheckItem>
+    <CheckItem tone="info">In class-based apps, `@Catch()` exception filters give finer per-controller control.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    The same handler code runs across Bun, Node, Edge, Lambda, and Deno. One catch-and-serialize boundary keeps error behavior identical on every runtime with zero handler boilerplate.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use built-in HTTP errors when">
+    <CheckItem tone="ok">You are returning standard failures like `NotFoundError`, `BadRequestError`, or `ValidationError`.</CheckItem>
+    <CheckItem tone="ok">You want consistent status codes and `nextrush.error.v1` bodies with zero extra wiring.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Choose custom subclasses or scoped boundaries when">
+    <CheckItem tone="info">Callers need a domain `code`, `fix` hint, `severity`, or `retryable` flag on `NextRushError`.</CheckItem>
+    <CheckItem tone="info">You need `app.setErrorHandler()` once globally, or `errorHandler()` scoped to a router with `handlers` or `transform`.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid in route handlers">
+    <CheckItem tone="warn" icon="alert">Throwing bare `Error` for expected `4xx` misses (turns them into masked `500` faults) or hand-rolling failure JSON with `ctx.json()`.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Forgetting isProduction: app.isProduction"
+    symptom="stack and causeChain appear in error responses outside local dev."
+    cause="errorHandler() and toErrorEnvelope() default isProduction to false."
+    fix="Pass isProduction: app.isProduction explicitly."
+  />
+  <Mistake
+    severity="warn"
+    title="Mounting errorHandler() after routes"
+    symptom="Route throws bypass your custom errorHandler() completely."
+    cause="Middleware catches only errors thrown downstream of it."
+    fix="Mount errorHandler() before routes, or register app.setErrorHandler() globally."
+  />
+  <Mistake
+    severity="warn"
+    title="Throwing after ctx.responded is true"
+    symptom="The client keeps the earlier response and the server logs a warning."
+    cause="Headers or body were already sent before the throw happened."
+    fix="Either respond or throw on one code path, never both."
+  />
+  <Mistake
+    severity="error"
+    title="Putting secrets in error.name or message"
+    symptom="Hostnames or internal strings reach clients on 4xx or redacted errors."
+    cause="toErrorEnvelope() keeps error.name on NextRushError and message on exposed 4xx errors."
+    fix="Keep error messages descriptive and generic; log internal context on the server."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Throw typed errors instead of building failure JSON inside route handlers.</CheckItem>
+  <CheckItem tone="ok">`HttpError` extends `NextRushError`, which extends `Error`.</CheckItem>
+  <CheckItem tone="ok">Exposed `4xx` errors skip V8 stack capture for cheap control flow.</CheckItem>
+  <CheckItem tone="ok">Production redacts `5xx` messages, `fix`, `cause`, `causeChain`, and `stack`.</CheckItem>
+  <CheckItem tone="ok">Always pass `isProduction: app.isProduction` to `errorHandler()` and `toErrorEnvelope()`.</CheckItem>
+  <CheckItem tone="ok">Register `app.setErrorHandler()` before `app.ready()` or `serve()`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 

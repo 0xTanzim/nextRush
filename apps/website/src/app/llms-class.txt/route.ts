@@ -16,6 +16,9 @@ const CLASS_SLUGS = new Set([
   'concepts/interceptors',
   'concepts/lifecycle',
   'concepts/modules',
+  'concepts/routing',
+  'concepts/middleware',
+  'concepts/context',
   'concepts/errors',
 ]);
 
@@ -35,7 +38,7 @@ export async function GET() {
 
   for (const page of pages) {
     try {
-      sections.push(await getLLMText(page));
+      sections.push(await getLLMText(page, 'cls'));
     } catch {
       sections.push(`# ${page.data.title}\n\nSource: ${toAbsoluteUrl(page.url)}`);
     }

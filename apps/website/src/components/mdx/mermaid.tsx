@@ -88,12 +88,14 @@ export function Mermaid({
   label,
   track,
   bare = false,
+  zoom = 'fit',
   onError,
 }: {
   readonly chart: string;
   readonly label?: string;
   readonly track?: 'fn' | 'cls' | 'shared';
   readonly bare?: boolean;
+  readonly zoom?: 'fit' | '100' | '125';
   readonly onError?: (message: string | null) => void;
 }) {
   const mounted = useSyncExternalStore(
@@ -227,10 +229,13 @@ export function Mermaid({
                 )
               : cardBg;
 
+        const computedSans =
+          getComputedStyle(document.body).fontFamily.trim() || 'Inter, system-ui, sans-serif';
+
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
-          fontFamily: 'var(--font-sans), system-ui, sans-serif',
+          fontFamily: computedSans,
           theme: 'base',
           themeVariables: {
             darkMode: isDark,
@@ -261,12 +266,40 @@ export function Mermaid({
           },
         });
 
-        const { svg } = await mermaid.render(safeRenderId, chart.replaceAll('\\n', '\n'));
+        const inputFill = resolveDsColorToHex(rootStyle, '--ds-elevated', isDark ? [36, 36, 42] : [241, 238, 235], cardBg);
+        const inputStroke = resolveDsColorToHex(rootStyle, '--ds-line-strong', isDark ? [92, 92, 102] : [180, 174, 168], cardBg);
+        const gateFill = resolveDsColorToHex(rootStyle, '--ds-fn-wash', isDark ? [48, 32, 22] : [254, 241, 232], cardBg);
+        const gateStroke = resolveDsColorToHex(rootStyle, '--ds-fn', isDark ? [244, 122, 47] : [241, 105, 19], cardBg);
+        const gateText = resolveDsColorToHex(rootStyle, '--ds-fn-text', isDark ? [255, 184, 138] : [140, 52, 8], cardBg);
+        const okFill = resolveDsColorToHex(rootStyle, '--ds-ok-wash', isDark ? [22, 44, 28] : [234, 247, 238], cardBg);
+        const okStroke = resolveDsColorToHex(rootStyle, '--ds-ok', isDark ? [76, 201, 108] : [27, 128, 54], cardBg);
+        const okText = resolveDsColorToHex(rootStyle, '--ds-ok-text', isDark ? [127, 224, 151] : [18, 92, 38], cardBg);
+        const errFill = resolveDsColorToHex(rootStyle, '--ds-err-wash', isDark ? [50, 26, 24] : [253, 236, 236], cardBg);
+        const errStroke = resolveDsColorToHex(rootStyle, '--ds-err', isDark ? [240, 106, 90] : [201, 42, 42], cardBg);
+        const errText = resolveDsColorToHex(rootStyle, '--ds-err-text', isDark ? [251, 162, 151] : [155, 28, 28], cardBg);
+
+        const rawChart = chart.replaceAll('\\n', '\n');
+        const semanticClasses = [
+          /:::input\b/.test(rawChart) && !/classDef\s+input\b/.test(rawChart)
+            ? `classDef input fill:${inputFill},stroke:${inputStroke},color:${fgText}`
+            : '',
+          /:::gate\b/.test(rawChart) && !/classDef\s+gate\b/.test(rawChart)
+            ? `classDef gate fill:${gateFill},stroke:${gateStroke},color:${gateText}`
+            : '',
+          /:::ok\b/.test(rawChart) && !/classDef\s+ok\b/.test(rawChart)
+            ? `classDef ok fill:${okFill},stroke:${okStroke},color:${okText}`
+            : '',
+          /:::err\b/.test(rawChart) && !/classDef\s+err\b/.test(rawChart)
+            ? `classDef err fill:${errFill},stroke:${errStroke},color:${errText}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const finalChart = semanticClasses ? `${rawChart}\n${semanticClasses}` : rawChart;
+
+        const { svg } = await mermaid.render(safeRenderId, finalChart);
         if (cancelled) return;
-        const normalizedSvg = svg.replace(
-          /max-width:\s*[^;"]+;?/g,
-          'width:100%;height:auto;',
-        );
+        const normalizedSvg = svg.replace(/max-width:\s*[^;"]+;?/g, '');
         svgCache.set(cacheKey, normalizedSvg);
         setSvgState({ key: cacheKey, svg: normalizedSvg });
         setErrorState(null);
@@ -303,6 +336,13 @@ export function Mermaid({
     );
   }
 
+  const svgScaleClass =
+    bare && zoom === '100'
+      ? '[&>svg]:mx-auto [&>svg]:h-auto [&>svg]:w-auto [&>svg]:max-w-none'
+      : bare && zoom === '125'
+        ? '[&>svg]:mx-auto [&>svg]:h-auto [&>svg]:w-[125%] [&>svg]:min-w-[1000px] [&>svg]:max-w-none'
+        : '[&>svg]:mx-auto [&>svg]:h-auto [&>svg]:w-full [&>svg]:max-w-full';
+
   return (
     <div
       ref={frameRef}
@@ -313,7 +353,7 @@ export function Mermaid({
         loading
       ) : (
         <div
-          className="[&>svg]:mx-auto [&>svg]:h-auto [&>svg]:max-w-full"
+          className={svgScaleClass}
           dangerouslySetInnerHTML={{ __html: renderedSvg }}
         />
       )}

@@ -164,6 +164,10 @@ const VISUAL_LLM_SPECS: ReadonlyArray<readonly [RegExp, string]> = [
     '> **CLI Contract:** NextRush CLI supports human-readable `--plain` tables and deterministic JSON output (`nextrush.dev.v1`, `nextrush.routes.v1`, `nextrush.error.v1`, `nextrush.diff.v1`) with real non-zero exit codes on errors.',
   ],
   [
+    /<TerminalRun\b[\s\S]*?\/>/g,
+    '> **Run Command:** Execute the example with Bun and inspect the expected JSON output and status codes.',
+  ],
+  [
     /<CodeWorkbench\b[^>]*\/>/g,
     '> **Pure Track Contract:** Choose either `ƒ Functional` (`createApp`, `createRouter`, `(ctx, next)`) or `@ Class-Based` (`nextrush/class`, `@Controller`, `static readonly inject`). Keep each project on one pure track.',
   ],
@@ -231,15 +235,250 @@ function extractDiagramFallbacks(rawMarkdown: string): string[] {
   return results;
 }
 
-function sanitizeLLMMarkdown(markdown: string): string {
-  const segments = markdown.split(/(```[\s\S]*?```)/g);
+const VERDICT_LLM_LABELS: Readonly<Record<string, string>> = {
+  use: 'Use when',
+  avoid: 'Avoid when',
+  alt: 'Alternative',
+};
+
+function readJsxAttr(attrs: string, name: string): string | undefined {
+  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\\{\`([\\s\\S]*?)\`\\})`);
+  const match = attrs.match(re);
+  const value = match?.[1] ?? match?.[2] ?? match?.[3];
+  return value?.replace(/\s+/g, ' ').trim() || undefined;
+}
+
+function normalizeInlineBlockBody(body: string): string {
+  return body.replace(/\s+/g, ' ').trim();
+}
+
+function convertVisualBlocksToMarkdown(input: string): string {
+  let next = input;
+
+  next = next.replace(
+    /^[ \t]*<ConceptCard\b([^>]*?)(?:\/>|>([\s\S]*?)<\/ConceptCard>)[ \t]*$/gm,
+    (_m, attrs: string, body = '') => {
+      const title = readJsxAttr(attrs, 'title') ?? 'Concept';
+      const badge = readJsxAttr(attrs, 'badge');
+      const code = readJsxAttr(attrs, 'code');
+      const cleanBody = normalizeInlineBlockBody(body);
+      const badgePrefix = badge ? `[${badge}] ` : '';
+      const codeSuffix = code ? ` (\`${code}\`)` : '';
+      return `- **${badgePrefix}${title}**${codeSuffix}${cleanBody ? `: ${cleanBody}` : ''}`;
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<StepFlowItem\b([^>]*?)(?:\/>|>([\s\S]*?)<\/StepFlowItem>)[ \t]*$/gm,
+    (_m, attrs: string, body = '') => {
+      const step = readJsxAttr(attrs, 'step');
+      const title = readJsxAttr(attrs, 'title') ?? 'Step';
+      const cleanBody = normalizeInlineBlockBody(body);
+      const prefix = step ? `${step}. ` : '- ';
+      return `${prefix}**${title}**${cleanBody ? `: ${cleanBody}` : ''}`;
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<CheckItem\b([^>]*?)(?:\/>|>([\s\S]*?)<\/CheckItem>)[ \t]*$/gm,
+    (_m, _attrs: string, body = '') => {
+      const cleanBody = normalizeInlineBlockBody(body);
+      return cleanBody ? `- ${cleanBody}` : '';
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<TradeoffCard\b([^>]*?)(?:\/>|>([\s\S]*?)<\/TradeoffCard>)[ \t]*$/gm,
+    (_m, attrs: string, body = '') => {
+      const kind = readJsxAttr(attrs, 'kind') ?? 'benefits';
+      const label =
+        readJsxAttr(attrs, 'label') ??
+        (kind === 'costs'
+          ? 'Costs'
+          : kind === 'alternatives'
+            ? 'Alternatives'
+            : kind === 'chosen'
+              ? 'Why NextRush chose this'
+              : 'Benefits');
+      const cleanBody = normalizeInlineBlockBody(body);
+      return `**${label}:**\n${cleanBody}`;
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<DecisionCard\b([^>]*?)(?:\/>|>([\s\S]*?)<\/DecisionCard>)[ \t]*$/gm,
+    (_m, attrs: string, body = '') => {
+      const verdictKey = readJsxAttr(attrs, 'verdict') ?? 'use';
+      const pillLabel = readJsxAttr(attrs, 'pillLabel');
+      const verdictLabel = pillLabel ?? VERDICT_LLM_LABELS[verdictKey] ?? 'Use when';
+      const title = readJsxAttr(attrs, 'title');
+      const bestFor = readJsxAttr(attrs, 'bestFor');
+      const cleanBody = normalizeInlineBlockBody(body);
+      const heading = title ? ` ${title}` : '';
+      const bestForSuffix = bestFor ? ` (best for: \`${bestFor}\`)` : '';
+      return `- **[${verdictLabel}]${heading}**${bestForSuffix}${cleanBody ? `: ${cleanBody}` : ''}`;
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<DisclosureItem\b([^>]*?)(?:\/>|>([\s\S]*?)<\/DisclosureItem>)[ \t]*$/gm,
+    (_m, attrs: string, body = '') => {
+      const title = readJsxAttr(attrs, 'title') ?? 'Note';
+      const cleanBody = normalizeInlineBlockBody(body);
+      return `- **${title}**${cleanBody ? `: ${cleanBody}` : ''}`;
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<\/?(?:CheckListCard|TradeoffGrid|ConceptCards|StepFlow|DecisionCards|DisclosureList)\b[^>]*>[ \t]*$/gm,
+    '',
+  );
+
+  return next;
+}
+
+export type LLMTrackFilter = 'fn' | 'cls';
+
+const TRACK_PANEL_LABELS: Readonly<Record<LLMTrackFilter, string>> = {
+  fn: '### Functional (nextrush)',
+  cls: '### Class-Based (nextrush/class)',
+};
+
+function stripFrontmatter(raw: string): string {
+  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, '');
+}
+
+export function estimateReadingMinutes(rawMarkdown: string): number {
+  const withoutFrontmatter = stripFrontmatter(rawMarkdown);
+  const cleaned = withoutFrontmatter
+    .replace(/^\s*(?:import|export)\s.+$/gm, ' ')
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, ' $1 ')
+    .replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?\/?>/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#>*_`|~=-]+/g, ' ');
+  const words = cleaned.match(/\S+/g)?.length ?? 0;
+  return Math.max(2, Math.ceil(words / 220));
+}
+
+function stripIndentPrefix(line: string, indent: string): string {
+  if (!indent || !line.startsWith(indent)) return line;
+  return line.slice(indent.length);
+}
+
+function processTrackTags(markdown: string, trackFilter?: LLMTrackFilter): string {
+  if (!markdown.includes('<TrackCodeTabs') && !markdown.includes('<TrackPanel')) {
+    return markdown;
+  }
+
+  const lines = markdown.split(/\r?\n/);
+  const output: string[] = [];
+  let inFence: { readonly char: '`' | '~'; readonly length: number } | null = null;
+  let activePanel: {
+    readonly track: LLMTrackFilter;
+    readonly drop: boolean;
+    readonly indent: string;
+  } | null = null;
+
+  for (const line of lines) {
+    if (inFence) {
+      const candidate = activePanel ? stripIndentPrefix(line, activePanel.indent) : line;
+      if (!activePanel?.drop) {
+        output.push(candidate);
+      }
+      const closeMatch = candidate.match(/^\s*(`{3,}|~{3,})\s*$/);
+      if (
+        closeMatch &&
+        closeMatch[1][0] === inFence.char &&
+        closeMatch[1].length >= inFence.length
+      ) {
+        inFence = null;
+      }
+      continue;
+    }
+
+    const strippedForCheck = activePanel ? stripIndentPrefix(line, activePanel.indent) : line;
+
+    const singleLinePanel = strippedForCheck.match(
+      /^\s*<TrackPanel\b([^>]*)>([\s\S]*?)<\/TrackPanel\s*>\s*$/,
+    );
+    if (singleLinePanel) {
+      const rawTrack = readJsxAttr(singleLinePanel[1] ?? '', 'track');
+      if (rawTrack === 'fn' || rawTrack === 'cls') {
+        if (trackFilter === undefined || trackFilter === rawTrack) {
+          if (trackFilter === undefined) {
+            output.push('', TRACK_PANEL_LABELS[rawTrack], '');
+          }
+          const body = (singleLinePanel[2] ?? '').trim();
+          if (body) output.push(body);
+          output.push('');
+        }
+        continue;
+      }
+    }
+
+    if (/^\s*<\/?TrackCodeTabs\b[^>]*\/?>\s*$/.test(line)) {
+      continue;
+    }
+
+    if (/^\s*<TrackPanel\b[^>]*\/>\s*$/.test(line)) {
+      continue;
+    }
+
+    const openPanelMatch = line.match(/^([ \t]*)<TrackPanel\b([^>]*)>\s*$/);
+    if (openPanelMatch) {
+      const rawTrack = readJsxAttr(openPanelMatch[2] ?? '', 'track');
+      if (rawTrack === 'fn' || rawTrack === 'cls') {
+        const drop = trackFilter !== undefined && trackFilter !== rawTrack;
+        activePanel = { track: rawTrack, drop, indent: openPanelMatch[1] ?? '' };
+        if (!drop && trackFilter === undefined) {
+          output.push('', TRACK_PANEL_LABELS[rawTrack], '');
+        }
+        continue;
+      }
+    }
+
+    if (/^\s*<\/TrackPanel\s*>\s*$/.test(line)) {
+      if (activePanel !== null) {
+        const wasDropped = activePanel.drop;
+        activePanel = null;
+        if (!wasDropped) {
+          output.push('');
+        }
+        continue;
+      }
+      continue;
+    }
+
+    const fenceMatch = strippedForCheck.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      inFence = {
+        char: fenceMatch[1][0] as '`' | '~',
+        length: fenceMatch[1].length,
+      };
+      if (!activePanel?.drop) {
+        output.push(strippedForCheck);
+      }
+      continue;
+    }
+
+    if (!activePanel?.drop) {
+      output.push(strippedForCheck);
+    }
+  }
+
+  return output.join('\n');
+}
+
+export function sanitizeLLMMarkdown(markdown: string, trackFilter?: LLMTrackFilter): string {
+  const withTracksProcessed = processTrackTags(markdown, trackFilter);
+  const segments = withTracksProcessed.split(/(```[\s\S]*?```)/g);
 
   const sanitized = segments.map((segment, index) => {
     if (index % 2 === 1 && segment.startsWith('```')) {
       return segment;
     }
 
-    let next = segment;
+    let next = convertVisualBlocksToMarkdown(segment);
     for (const [pattern, replacement] of VISUAL_LLM_SPECS) {
       next = next.replace(pattern, `\n\n${replacement}\n\n`);
     }
@@ -276,15 +515,22 @@ function extractVisualContracts(rawMarkdown: string): string {
   return matched.join('\n\n');
 }
 
-export async function getLLMText(page: InferPageType<typeof source>) {
-  let processed = await page.data.getText('processed');
+export async function getLLMText(
+  page: InferPageType<typeof source>,
+  trackFilter?: LLMTrackFilter,
+) {
   const raw = await page.data.getText('raw');
+  const hasTrackPanels = raw.includes('<TrackPanel') || raw.includes('<TrackCodeTabs');
 
-  if (!processed.trim()) {
-    processed = raw;
+  let base: string;
+  if (hasTrackPanels) {
+    base = stripFrontmatter(raw);
+  } else {
+    const processed = await page.data.getText('processed');
+    base = processed.trim() ? processed : stripFrontmatter(raw);
   }
 
-  const cleaned = sanitizeLLMMarkdown(processed);
+  const cleaned = sanitizeLLMMarkdown(base, trackFilter);
   const contracts = extractVisualContracts(raw);
   const contractSection =
     contracts && !cleaned.includes('Visual Contract (')

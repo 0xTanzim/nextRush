@@ -100,18 +100,21 @@ const CONTEXT_PARTS: readonly ContextPart[] = [
       { label: 'Type', value: 'Web Response' },
       { label: 'Portable', value: 'all 5 runtimes', tone: 'bun' },
     ],
-    codeLines: [6],
+    codeLines: [6, 7, 8],
   },
 ] as const;
 
 const CTX_CODE: readonly StageCodeLine[] = [
-  { n: 1, text: "api.post('/api/orders/:id', async (ctx) => {" },
-  { n: 2, text: '  const orderId = ctx.params.id;' },
+  { n: 1, text: 'const order = async (ctx) => {' },
+  { n: 2, text: '  const id = ctx.params.id;' },
   { n: 3, text: '  const { currency } = ctx.query;' },
   { n: 4, text: "  const reqId = ctx.get('x-request-id');" },
   { n: 5, text: '  const body = await ctx.readBody();' },
-  { n: 6, text: '  return ctx.json({ orderId, currency, reqId, body }, 201);' },
-  { n: 7, text: '});' },
+  { n: 6, text: '  return ctx.json(' },
+  { n: 7, text: '    { id, currency, reqId, body }, 201' },
+  { n: 8, text: '  );' },
+  { n: 9, text: '};' },
+  { n: 10, text: "api.post('/api/orders/:id', order);" },
 ] as const;
 
 export function ContextAnatomyVisualizer() {
@@ -135,7 +138,8 @@ export function ContextAnatomyVisualizer() {
   }, [playing, speed, stepIdx]);
 
   return (
-    <VisualStage
+    <div className="ctx-anatomy-stage">
+      <VisualStage
       ruleSummary="Context exposes route params, lazy query parsing, normalized header lookups via ctx.get(), bounded JSON reading, and Web Response builders."
       trackLabel="ƒ Functional · Context"
       trackTone="fn"
@@ -235,6 +239,7 @@ export function ContextAnatomyVisualizer() {
           </div>
         </div>
       }
-    />
+      />
+    </div>
   );
 }

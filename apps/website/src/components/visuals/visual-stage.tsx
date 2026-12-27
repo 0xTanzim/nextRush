@@ -74,7 +74,9 @@ export function VisualStage({
   invariantText,
   invariantActionLabel,
   onInvariantAction,
+  layout = 'split',
 }: {
+  readonly layout?: 'split' | 'stacked';
   readonly ruleSummary: string;
   readonly trackLabel: string;
   readonly trackTone: 'fn' | 'cls' | 'bun';
@@ -138,6 +140,113 @@ export function VisualStage({
 
       {controls ? <div>{controls}</div> : null}
 
+      {layout === 'stacked' ? (
+        <div className="space-y-3.5">
+          <div
+            className="flex min-w-0 flex-col justify-start overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-3 sm:p-4"
+            style={{ boxShadow: 'var(--ds-inner-well)' }}
+          >
+            {canvas}
+          </div>
+
+          <div className="grid min-w-0 items-start gap-3.5 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+            <div
+              aria-live="polite"
+              className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-elevated)] p-3.5"
+              style={{ boxShadow: 'var(--ds-shadow-l2)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--ds-fg-muted)]">
+                  Step {stepIndex + 1} / {totalSteps}
+                </span>
+                <span
+                  className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
+                  style={{ backgroundColor: statusStyle.bg, color: statusStyle.fg }}
+                >
+                  {statusPill}
+                </span>
+              </div>
+
+              <h3 className="mt-1.5 text-sm font-semibold tracking-tight text-[var(--ds-fg)]">
+                {stepTitle}
+              </h3>
+
+              {telemetry.length > 0 ? (
+                <dl className="mt-2.5 grid grid-cols-2 gap-1.5">
+                  {telemetry.map((field) => (
+                    <div
+                      key={field.label}
+                      className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-2.5 py-1.5"
+                    >
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                        {field.label}
+                      </dt>
+                      <dd
+                        className="mt-0.5 truncate font-mono text-[11.5px] font-semibold"
+                        style={{ color: toneColor(field.tone) }}
+                      >
+                        {field.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+
+              <p className="mt-2 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
+                {stepCaption}
+              </p>
+
+              {inspectorDetail ? <div className="mt-2.5">{inspectorDetail}</div> : null}
+            </div>
+
+            <div
+              className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
+              style={{ boxShadow: 'var(--ds-inner-well)' }}
+            >
+              <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
+                <span>{codeFile}</span>
+                <span>{onCodeLineSelect ? 'Click a line to route' : 'Synced source'}</span>
+              </div>
+              <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
+                {codeLines.map((line) => {
+                  const active = activeCodeLines.includes(line.n);
+                  const interactive = Boolean(onCodeLineSelect && line.clickable);
+                  if (interactive) {
+                    return (
+                      <button
+                        key={`${codeFile}-${line.n}`}
+                        type="button"
+                        onClick={() => onCodeLineSelect?.(line.n)}
+                        className={`ds-focus flex min-h-6 w-full min-w-max cursor-pointer items-center gap-2 px-3 text-left transition-colors hover:bg-[var(--ds-elevated)] ${active ? 'ds-code-line-active' : ''}`}
+                      >
+                        <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                          {line.n}
+                        </span>
+                        <code className="whitespace-pre pr-3">
+                          <HighlightedLine text={line.text || ' '} />
+                        </code>
+                      </button>
+                    );
+                  }
+                  return (
+                    <div
+                      key={`${codeFile}-${line.n}`}
+                      className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
+                    >
+                      <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                        {line.n}
+                      </span>
+                      <code className="whitespace-pre pr-3">
+                        <HighlightedLine text={line.text || ' '} />
+                      </code>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="grid min-w-0 items-start gap-3.5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)]">
         <div
           className="flex min-w-0 flex-col justify-start overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-3 sm:p-4"
@@ -243,6 +352,7 @@ export function VisualStage({
           </div>
         </div>
       </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-2">
         <div className="flex items-center gap-1.5">

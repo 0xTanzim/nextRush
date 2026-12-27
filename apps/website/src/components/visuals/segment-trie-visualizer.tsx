@@ -791,11 +791,10 @@ function buildTrieScenario(rawPath: string): TrieScenario {
 }
 
 const PRESETS = [
-  { path: '/api/users/42/posts', tag: '4-hop <int>' },
-  { path: '/api/users/me', tag: 'Static wins' },
-  { path: '/api/users/abc', tag: 'Gate reject' },
-  { path: '/assets/logo.svg', tag: 'Wildcard *' },
-  { path: '/billing/invoice', tag: '1-hop 404' },
+  { path: '/api/users/42/posts', tag: '4-hop' },
+  { path: '/api/users/me', tag: 'static' },
+  { path: '/api/users/abc', tag: 'reject' },
+  { path: '/assets/logo.svg', tag: 'wild' },
 ] as const;
 
 export function SegmentTrieVisualizer() {
@@ -804,6 +803,7 @@ export function SegmentTrieVisualizer() {
   const [stepIdx, setStepIdx] = useState(() => scenario.steps.length - 1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
+  const [showCompare, setShowCompare] = useState(false);
 
   const safeIdx = Math.min(stepIdx, scenario.steps.length - 1);
   const currentStep = scenario.steps[safeIdx] ?? scenario.steps[0];
@@ -880,6 +880,7 @@ export function SegmentTrieVisualizer() {
 
   return (
     <VisualStage
+      layout="stacked"
       ruleSummary="Segment Trie splits a URL on '/' and performs one map lookup per segment in O(depth). Priority order is #1 static, #2 :param<int>, #3 wildcard *."
       trackLabel="ƒ Functional · Router"
       trackTone="fn"
@@ -957,12 +958,24 @@ export function SegmentTrieVisualizer() {
         </div>
       }
       inspectorDetail={
-        <LookupTraceCompare
-          trieLookups={currentStep.hopNumber}
-          flatChecks={flatScanCount(currentStep.routeScan)}
-          rows={currentStep.routeScan}
-          onSelectLine={handleCodeLineSelect}
-        />
+        <div className="space-y-2">
+          <button
+            type="button"
+            aria-expanded={showCompare}
+            onClick={() => setShowCompare((open) => !open)}
+            className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 font-mono text-[11px] font-medium text-[var(--ds-fg-secondary)] transition-colors hover:border-[var(--ds-line-strong)] hover:text-[var(--ds-fg)]"
+          >
+            {showCompare ? 'Hide flat-scan comparison' : `Compare trie (${currentStep.hopNumber} hops) vs flat scan (${flatScanCount(currentStep.routeScan)} checks)`}
+          </button>
+          {showCompare ? (
+            <LookupTraceCompare
+              trieLookups={currentStep.hopNumber}
+              flatChecks={flatScanCount(currentStep.routeScan)}
+              rows={currentStep.routeScan}
+              onSelectLine={handleCodeLineSelect}
+            />
+          ) : null}
+        </div>
       }
       canvas={
         <div className="space-y-2.5">
@@ -1029,8 +1042,8 @@ export function SegmentTrieVisualizer() {
 
           <div className="ds-thin-scroll w-full overflow-x-auto rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-2">
             <svg
-              viewBox="0 0 896 400"
-              className="block h-auto w-full min-w-[700px]"
+              viewBox="0 0 896 360"
+              className="block h-auto w-full"
               role="img"
               aria-label={`Segment Trie tree at ${ghost ? `missing segment ${ghost.missingSegment}` : activeNode.label}`}
             >

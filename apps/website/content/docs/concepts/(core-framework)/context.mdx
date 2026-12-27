@@ -1,46 +1,381 @@
 ---
-title: Context Anatomy
-description: Interactive visual breakdown of NextRush Context (ctx) — path params, lazy query parsing, case-insensitive ctx.get(), bounded body reads, and Web Response helpers.
-keywords: [context, ctx, request, response, headers, params, nextrush]
+title: Context
+description: How NextRush wraps request inputs, bounded body reads, per-request state, and Web Response helpers in one fresh ctx object per request.
+keywords: [context, ctx, request, response, headers, params, readBody, state, nextrush]
 ---
 
-Every middleware and route handler receives one fresh `ctx` object per request. It unpacks incoming HTTP inputs lazily and gives you compact helpers that produce standard Web `Response` objects.
+Every HTTP handler needs the same things: what the client sent, a place to pass data between middleware, and a way to write a response. Classic Node APIs split those across `req` and `res`, then leave middleware attaching untyped properties like `req.user` along the way.
 
-## Click each slice of an HTTP request to trace `ctx`
+NextRush replaces that split with one fresh `ctx` object per request. Expensive fields materialize lazily on first read, and response writes serialize into a standard Web `Response` across Bun, Node >= 24, Edge, Lambda, and Deno.
 
-Step through the anatomy below or click any row directly to see the exact `ctx` property and synced code line:
+## What you'll learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> NextRush replaces Node's `req`/`res` split with one fresh `ctx` per request</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `ctx.params`, `ctx.query`, `ctx.get()`, `ctx.readBody()`, and `ctx.state` behave</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> lazy parsing skips work for fields a handler never reads</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to use `ctx`, `ctx.state`, or the platform `ctx.raw` escape hatch</CheckItem>
+</CheckListCard>
+
+## Core idea
+
+One request-scoped envelope carries everything from incoming HTTP bytes to the outgoing Web `Response`:
+
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-info) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-info) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-info) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-info-wash)', color: 'var(--ds-info-text)' }}>Web Request</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-fn-wash)', color: 'var(--ds-fn-text)' }}>Fresh lazy ctx</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">ctx.state &amp; handler</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-ok-wash)', color: 'var(--ds-ok-text)' }}>Web Response</span>
+</div>
+
+## Mental model
+
+Click each slice of a request below to trace how raw HTTP input maps to `ctx` properties and handler lines:
 
 <ContextAnatomyVisualizer />
 
-## Two subtle rules that save hours
+<StepFlow cols={2} label="Four-part Context mental model">
+  <StepFlowItem step="01" title="Request inputs" tone="fn">
+    Read `ctx.method`, `ctx.path`, `ctx.params`, `ctx.query`, and `ctx.get('header')`. Query, headers, and IP materialize lazily on first read.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Body reading" tone="bun">
+    Register `bodyParser()` from `@nextrush/body-parser` and call `await ctx.readBody<T>()`. Oversized payloads reject with `413`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Per-request state" tone="info">
+    Store auth users, tenant IDs, or request IDs on `ctx.state`. Each request gets its own bag (never shared across concurrent traffic).
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Response helpers" tone="ok">
+    Assign `ctx.status = 201`, queue headers with `ctx.set()`, and finish with `ctx.json()`, `ctx.send()`, `ctx.html()`, or `ctx.redirect()`.
+  </StepFlowItem>
+</StepFlow>
 
-- **Use `ctx.get(name)` for headers:** `ctx.headers` is a plain object record — calling `ctx.headers.get(...)` throws. `ctx.get('x-request-id')` is case-insensitive and portable across every runtime.
-- **Keep body reads bounded:** NextRush reads JSON bodies through a bounded stream reader rather than unbounded `request.arrayBuffer()`, rejecting oversized payloads with `413` before memory spikes.
+<DiagramFrame
+  mode="mermaid"
+  track="fn"
+  title="Per-request Context lifecycle"
+  caption="Adapters build one fresh ctx per request and materialize heavy fields only when read."
+  legend={[
+    { label: 'Adapter boundary', tone: 'muted' },
+    { label: 'Lazy context', tone: 'fn' },
+    { label: 'Web Response', tone: 'ok' },
+  ]}
+  chart={`flowchart LR
+    R["Web Request / Socket"]:::input --> C["Fresh lazy ctx"]:::gate
+    C --> M["Middleware & Handler"]:::gate
+    M --> W["Web Response"]:::ok
+    C -.-> L["Lazy: query, headers, ip, readBody()"]:::input`}
+  axFallback={`Per-request flow: incoming Web Request or runtime socket -> adapter creates one fresh lazy ctx -> middleware and route handler read inputs, update ctx.state, and call response helpers -> adapter emits a standard Web Response. Query parsing, header record materialization, IP lookup, and deferred readBody() run only when accessed.`}
+/>
 
-## Pure Functional example
+## Quick example
 
-```ts
+This example registers `bodyParser({ lazy: true })` so JSON parsing runs only when a handler reads the body. Switch tabs to compare Functional (`nextrush`) and Class-Based (`nextrush/class`) on Bun via `@nextrush/adapter-bun`.
+
+<TrackCodeTabs title="Reading inputs and writing responses">
+<TrackPanel track="fn">
+
+```ts title="server.ts"
 import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { bodyParser } from '@nextrush/body-parser';
+
+interface OrderInput {
+  sku: string;
+  qty: number;
+}
 
 const app = createApp();
 
+app.use(bodyParser({ lazy: true, limit: '256kb' }));
+
+app.use(async (ctx, next) => {
+  const requestId = ctx.get('x-request-id') ?? crypto.randomUUID();
+  ctx.state.requestId = requestId;
+  ctx.set('x-request-id', requestId);
+  await next();
+});
+
 app.post('/api/orders/:id', async (ctx) => {
   const orderId = ctx.params.id;
-  const currency = ctx.query.currency ?? 'USD';
-  const requestId = ctx.get('x-request-id');
-  const body = await ctx.jsonBody();
+  const currency = typeof ctx.query.currency === 'string' ? ctx.query.currency : 'USD';
+  const payload = await ctx.readBody<OrderInput | undefined>();
 
-  return ctx.status(201).json({ orderId, currency, requestId, body });
+  ctx.assert(payload && typeof payload.sku === 'string' && payload.qty > 0, 400, 'Invalid order');
+
+  ctx.status = 201;
+  ctx.set('location', `/api/orders/${orderId}`);
+  ctx.json({
+    orderId,
+    currency,
+    requestId: ctx.state.requestId,
+    item: { sku: payload.sku, qty: payload.qty },
+  });
 });
+
+await serve(app, { port: 3000 });
 ```
+
+</TrackPanel>
+<TrackPanel track="cls">
+
+```ts title="server.ts"
+import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { bodyParser } from '@nextrush/body-parser';
+import {
+  Body,
+  Controller,
+  Ctx,
+  Header,
+  Param,
+  Post,
+  Query,
+  registerControllers,
+  type RouteContext,
+} from 'nextrush/class';
+
+interface OrderInput {
+  sku: string;
+  qty: number;
+}
+
+@Controller('/api/orders')
+class OrdersController {
+  @Post('/:id')
+  createOrder(
+    @Param('id') orderId: string,
+    @Query('currency') rawCurrency: string | undefined,
+    @Header('x-request-id') reqId: string | undefined,
+    @Body() payload: OrderInput | undefined,
+    @Ctx() ctx: RouteContext,
+  ) {
+    if (!payload || typeof payload.sku !== 'string' || payload.qty <= 0) {
+      return ctx.json({ code: 'BAD_REQUEST', message: 'Invalid order' }, 400);
+    }
+
+    const requestId = reqId ?? crypto.randomUUID();
+    const currency = typeof rawCurrency === 'string' ? rawCurrency : 'USD';
+    ctx.set('x-request-id', requestId);
+    ctx.set('location', `/api/orders/${orderId}`);
+    ctx.status = 201;
+    return { orderId, currency, requestId, item: { sku: payload.sku, qty: payload.qty } };
+  }
+}
+
+const app = createApp();
+app.use(bodyParser({ lazy: true, limit: '256kb' }));
+registerControllers(app, [OrdersController]);
+
+await serve(app, { port: 3000 });
+```
+
+Parameter decorators require `experimentalDecorators: true` in `tsconfig.json`. For native Stage 3 decorators with no parameter decorators, use `defineController()`.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+Run `bun server.ts` and test with:
+
+```bash
+curl -i -X POST 'http://localhost:3000/api/orders/42?currency=EUR' \
+  -H 'content-type: application/json' \
+  -d '{"sku":"PRO-1","qty":2}'
+```
+
+## Core `Context` API surface
+
+Verified members from `Context` in `@nextrush/types`:
+
+<ApiTable
+  title="Core Context members"
+  track="fn"
+  caption="Every member below is scoped to a single request and never reused across concurrent requests."
+  rows={[
+    { name: 'method', type: 'HttpMethod', behavior: 'Readonly uppercase HTTP method from the incoming request.' },
+    { name: 'path', type: 'string', behavior: 'Readonly canonicalized path after router normalization. Use for route and policy checks.' },
+    { name: 'originalPath', type: 'string | undefined', behavior: 'Readonly raw request path before router canonicalization.' },
+    { name: 'url', type: 'string', behavior: 'Readonly request target (path plus query string), memoized per request.' },
+    { name: 'params', type: 'RouteParams', defaultValue: '{}', behavior: 'Matched path parameters like :id as strings. Empty frozen object before a route matches.' },
+    { name: 'query', type: 'QueryParams', defaultValue: '{}', behavior: 'Lazily parsed query string map (string, string[], or undefined). Skipped when never read.' },
+    { name: 'headers', type: 'IncomingHeaders', behavior: 'Readonly plain object record built lazily on first read. Has no .get() method.' },
+    { name: 'get(field)', type: 'string | undefined', behavior: 'Case-insensitive header lookup that reads directly from incoming Headers without building the record.' },
+    { name: 'ip', type: 'string', defaultValue: "''", behavior: 'Lazily resolved client IP. Uses socket peer on Bun/Deno or proxy rules when configured.' },
+    { name: 'body', type: 'unknown', defaultValue: 'undefined', behavior: 'Parsed request body set by bodyParser() or populated once readBody() resolves.' },
+    { name: 'readBody<T>()', type: 'Promise<T>', behavior: 'Reads and caches the body once across eager and lazy bodyParser() modes. Resolves to ctx.body if no parser ran.' },
+    { name: 'status', type: 'number', defaultValue: '200', behavior: 'Mutable HTTP response status property. Do not call it as a function.' },
+    { name: 'set(field, value)', type: 'void', behavior: 'Queues a response header (string, number, or string[]) with CRLF safety checks.' },
+    { name: 'json(data, statusOrOptions?)', type: 'void', behavior: 'Serializes JSON with Content-Type: application/json. Explicit status must be an integer in 200-599.' },
+    { name: 'send(data, statusOrOptions?)', type: 'void', behavior: 'Sends text, binary bytes, or a stream and detects Content-Type automatically.' },
+    { name: 'html(content, statusOrOptions?)', type: 'void', behavior: 'Sends an HTML string with Content-Type: text/html; charset=utf-8.' },
+    { name: 'redirect(url, status?)', type: 'void', defaultValue: '302', behavior: 'Sets Location header and sends a plain-text redirect body.' },
+    { name: 'responded', type: 'boolean', defaultValue: 'false', behavior: 'Readonly flag that turns true once a response body commits. Later write calls return early.' },
+    { name: 'state', type: 'ContextState', defaultValue: '{}', behavior: 'Lazily allocated per-request scratch bag (Record<string | symbol, unknown>) shared by middleware and handler.' },
+    { name: 'cookies', type: 'CookieCapability', behavior: 'Always present; throws CapabilityNotInitializedError on use until cookies() middleware activates it.' },
+    { name: 'throw(status, message?)', type: 'never', behavior: 'Throws an HttpError with the given status and optional message.' },
+    { name: 'assert(cond, status, message?)', type: 'asserts cond', behavior: 'Calls ctx.throw(status, message) when cond is falsy.' },
+    { name: 'raw', type: 'RawHttp', behavior: 'Platform escape hatch: { req, res }. On Bun, Deno, and Edge, res is undefined.' },
+    { name: 'runtime', type: 'Runtime', behavior: 'Active runtime identifier (such as bun, node, deno, or edge).' },
+    { name: 'platform', type: 'PlatformId | undefined', behavior: 'Named deployment platform (for example cloudflare-workers or lambda) when known.' },
+  ]}
+/>
+
+## Class-track context boundaries
+
+| Boundary | Behavior |
+| --- | --- |
+| **Read-only `GuardContext`** | Exposes `ctx.body` only (no `readBody()`, `set()`, `json()`, or `status`). Guards see `undefined` when `bodyParser({ lazy: true })` is active. |
+| **Mixing param decorators** | Once you add `@Param`, `@Query`, `@Header`, or `@Body`, undecorated arguments receive `undefined`. Add `@Ctx()` explicitly to read `RouteContext`. |
+
+## Performance
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Lazy fields" tone="fn" badge="On demand">
+    `ctx.query`, `ctx.headers`, and `ctx.ip` parse only when accessed. Routes that never read them pay zero work.
+  </ConceptCard>
+  <ConceptCard title="Zero-alloc header read" tone="info" badge="ctx.get()">
+    `ctx.get(name)` reads case-insensitively straight from incoming `Headers` without building a plain object record.
+  </ConceptCard>
+  <ConceptCard title="Single bounded read" tone="ok" badge="readBody()">
+    Concurrent `ctx.readBody()` calls share one cached promise and reject oversized bodies with `413`.
+  </ConceptCard>
+</ConceptCards>
+
+## Security
+
+<ConceptCards cols={2}>
+  <ConceptCard title="CRLF-safe headers" tone="ok" badge="ctx.set()">
+    Response headers pass CRLF safety checks automatically to prevent header injection.
+  </ConceptCard>
+  <ConceptCard title="Bounded body streaming" tone="ok" badge="HTTP 413">
+    `ctx.readBody()` streams through `readStreamBounded()` instead of calling unbounded `arrayBuffer()`.
+  </ConceptCard>
+  <ConceptCard title="Untrusted ctx.state" tone="warn" badge="Validate">
+    Validate request inputs before copying them into `ctx.state`, and never dump raw `ctx.headers`, `ctx.body`, or `ctx.state` into logs.
+  </ConceptCard>
+  <ConceptCard title="Explicit cookies capability" tone="err" badge="Fail fast">
+    `ctx.cookies` is always defined, yet throws `CapabilityNotInitializedError` until `cookies()` middleware activates it.
+  </ConceptCard>
+</ConceptCards>
+
+<PatternCompare
+  title="Reading headers and request bodies safely"
+  track="fn"
+  avoid={{
+    label: 'Calling .get() on ctx.headers and unbounded reads',
+    filename: 'unsafe-handler.ts',
+    code: `app.post('/webhooks', async (ctx) => {\n  const sig = ctx.headers.get('x-signature'); // TypeError!\n  const bytes = await ctx.raw.req.arrayBuffer(); // unbounded\n  const payload = JSON.parse(new TextDecoder().decode(bytes));\n  ctx.json({ sig, payload });\n});`,
+    consequence: 'ctx.headers is a plain object record with no .get() method, so it throws at runtime. arrayBuffer() buffers arbitrary payloads in RAM before checks run.',
+  }}
+  use={{
+    label: 'Case-insensitive ctx.get() and bounded ctx.readBody()',
+    filename: 'safe-handler.ts',
+    code: `app.post('/webhooks', async (ctx) => {\n  const sig = ctx.get('x-signature');\n  const payload = await ctx.readBody<Record<string, unknown>>();\n  ctx.json({ sig, payload });\n});`,
+    consequence: 'ctx.get() normalizes header casing with zero record allocation. ctx.readBody() streams through readStreamBounded() and rejects payloads over the limit with 413.',
+  }}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">One portable contract across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+    <CheckItem tone="ok">Lazy getters skip query, header-record, and IP parsing when unused.</CheckItem>
+    <CheckItem tone="ok">Built-in `ctx.throw()`, `ctx.assert()`, and `ctx.set()` remove repetitive boilerplate.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Handlers depend on NextRush's `Context` shape instead of raw Node `req`/`res`, though `ctx.raw` remains available when needed.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Raw Web `Request`/`Response` works directly on Edge/Bun yet lacks `ctx.params`, `ctx.state`, and `ctx.readBody()` caching.</CheckItem>
+    <CheckItem tone="info">In class-based apps, parameter decorators (`@Param`, `@Query`, `@Body`) hide direct `ctx` access until you add `@Ctx()`.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    One fresh, lazy `Context` object bridges Node sockets and Web runtimes under a single predictable type without sacrificing hot-path speed.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use cross-runtime ctx API when">
+    <CheckItem tone="ok">Writing everyday HTTP logic with `ctx.params`, `ctx.query`, `ctx.get()`, `ctx.readBody()`, `ctx.set()`, and `ctx.json()`.</CheckItem>
+    <CheckItem tone="ok">You want identical handler code running unchanged across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Use ctx.state when">
+    <CheckItem tone="info">Passing verified per-request data (authenticated user, tenant record, request ID) from middleware to downstream handlers.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid ctx.raw unless">
+    <CheckItem tone="warn" icon="alert">You genuinely need a host-specific API with no `ctx` equivalent. Remember `ctx.raw.res` is `undefined` on Bun, Deno, and Edge.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling ctx.headers.get()"
+    symptom="Runtime throws TypeError: ctx.headers.get is not a function."
+    cause="ctx.headers is a plain object record, not a Web Headers instance."
+    fix="Use ctx.get('authorization') for case-insensitive lookups across every runtime."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling ctx.status(201) as a function"
+    symptom="Runtime throws TypeError because ctx.status is a number property."
+    cause="Mixing Express-style res.status(201) with NextRush's mutable property."
+    fix="Write ctx.status = 201 or pass status directly: ctx.json(data, 201)."
+  />
+  <Mistake
+    severity="warn"
+    title="Writing after ctx.responded is true"
+    symptom="Later ctx.json() or ctx.send() calls appear ignored."
+    cause="Once a response body commits, ctx.responded turns true and writes return early."
+    fix="Check if (ctx.responded) return inside error hooks and cleanup logic."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling ctx.readBody() without bodyParser()"
+    symptom="await ctx.readBody() resolves to undefined."
+    cause="Adapters never parse request bodies on their own."
+    fix="Mount bodyParser() from @nextrush/body-parser before your routes."
+  />
+  <Mistake
+    severity="error"
+    title="Using ctx.cookies before mounting cookies()"
+    symptom="Calling .get() or .set() throws CapabilityNotInitializedError even though if (ctx.cookies) passed."
+    cause="The cookie capability object always exists but stays uninitialized until middleware runs."
+    fix="Register cookies() middleware before reading or setting cookies."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">One fresh `ctx` object is created per request; never share it across traffic.</CheckItem>
+  <CheckItem tone="ok">Use `ctx.get('header')`, never `ctx.headers.get()`.</CheckItem>
+  <CheckItem tone="ok">`ctx.status` is a mutable property (`ctx.status = 201`), not a method.</CheckItem>
+  <CheckItem tone="ok">Call `await ctx.readBody()` with `bodyParser()` for bounded, cached body reads.</CheckItem>
+  <CheckItem tone="ok">Store verified per-request handoffs on `ctx.state` without logging secrets.</CheckItem>
+  <CheckItem tone="ok">Prefer the portable `ctx` API over `ctx.raw` (`res` is `undefined` on Bun, Deno, and Edge).</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Error Shield" href="/docs/concepts/errors">
-    See how uncaught throws inside a handler turn into safe `nextrush.error.v1` JSON.
+  <Card title="Middleware" href="/docs/concepts/middleware">
+    See how middleware shares `ctx.state`, short-circuits early, and unwinds around `await next()`.
   </Card>
-  <Card title="SSE Streaming" href="/docs/concepts/streaming">
-    Stream chunked responses using `ctx.sse()` and `ctx.request.signal`.
+  <Card title="Routing" href="/docs/concepts/routing">
+    Learn how the Segment Trie fills `ctx.params` and canonicalizes `ctx.path`.
+  </Card>
+  <Card title="Error handling" href="/docs/concepts/errors">
+    Turn `ctx.throw()` and `ctx.assert()` into safe `nextrush.error.v1` JSON responses.
+  </Card>
+  <Card title="Streaming" href="/docs/concepts/streaming">
+    Use `ctx.stream()`, `ctx.sse()`, and `ctx.ndjson()` with `writer.signal` for disconnect handling.
   </Card>
 </Cards>

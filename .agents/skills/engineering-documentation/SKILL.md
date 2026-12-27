@@ -27,8 +27,9 @@ Split a page when it crosses ~260 lines or combines two jobs (for example, deep 
 
 Write like a senior systems engineer explaining code at a whiteboard:
 
-- Vary sentence length. Pair short statements with one tighter analytical sentence so paragraphs breathe.
-- Use plain verbs and concrete mechanisms (`splits on /`, `returns HTTP 400`, `calls onDispose()`).
+- Vary sentence length and keep prose paragraphs to 2-3 short lines in plain English (Next.js docs clarity).
+- Convert plain bullet walls, rules, and trade-off lists into colored visual blocks (`<ConceptCards>`, `<StepFlow>`, or `<DecisionCards>`).
+- Use plain verbs and concrete mechanisms (`splits on /`, `returns HTTP 400`, `calls onRequestEnd()`).
 - Prefer active voice and sentence-case headings that state intent (avoid generic headings such as `Overview`, `Details`, or `Notes`).
 - Use straight quotes (`'`, `"`) and ASCII punctuation. Never use em dashes or en dashes; use colons, commas, semicolons, or parentheses.
 - Never use promotional filler, forced metaphors, or `not X, but Y` contrast clichés. Enforce the word list in `apps/website/scripts/verify/lint-check.ts` (`FORBIDDEN_WORDS`).

@@ -1,30 +1,56 @@
 ---
 title: NextRush in one page
-description: Visual map of NextRush covering the request flight, L2 adapters to L1 core architecture, runtime priority from Bun to Deno, and separated Functional vs Class-Based tracks.
+description: Visual map of NextRush covering the request flight, L2 adapters to L1 core architecture, Context anatomy, opt-in packages, runtime priority from Bun to Deno, and separated Functional vs Class-Based tracks.
 keywords: [overview, architecture, mental model, nextrush, bun, web standards, functional, class-based]
 ---
 
-Express asks you to wire body parsing, types, and error shapes by hand on every project. Fastify solves throughput but binds your app to Node.js. NestJS gives you structure, yet forces decorators, modules, and container ceremony before your first route answers.
+Express leaves body parsing, types, and error shapes to you on every project. Fastify solves throughput but binds your app to Node.js. NestJS adds structure, yet demands decorators and modules before your first route responds.
 
-NextRush takes a different path. One small Web-Standard core handles routing, middleware, and structured errors across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom and you see every layer a request touches.
+NextRush keeps one small Web-Standard core across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom and you see every layer a request touches.
 
 ## Follow one request through every layer
 
-Step through the live pipeline below on Bun, Node, Edge, Lambda, or Deno. Toggle the 401 auth rejection to watch the middleware layer return early and skip both the Segment Trie router and route handler.
+Step through the live pipeline on Bun, Node, Edge, Lambda, or Deno. Toggle the 401 auth rejection to watch middleware return early and skip routing and handlers.
 
 <MotionStage />
 
-That pipeline stays identical whether an app has five routes or five hundred:
+<StepFlow cols={5} label="Request pipeline steps">
+  <StepFlowItem step="01" title="Runtime ingress" tone="bun">
+    The adapter turns a native socket or event into a Web `Request`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Middleware in" tone="fn">
+    Global layers attach request IDs, check auth, and call `await next()`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Segment Trie" tone="info">
+    The router matches method and path segments in URL-depth steps.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Route handler" tone="ok">
+    Your handler validates input, runs logic, writes output, or throws.
+  </StepFlowItem>
+  <StepFlowItem step="05" title="Middleware out" tone="cls">
+    Outer layers unwind in reverse to add headers or `nextrush.error.v1` JSON.
+  </StepFlowItem>
+</StepFlow>
 
-1. The runtime adapter converts native socket or event input into a Web `Request`.
-2. Global middleware runs inbound logic (`requestId`, auth, rate limits) before calling `await next()`.
-3. The Segment Trie router matches the HTTP method and path segments in URL-depth steps.
-4. Your route handler validates input, runs domain logic, and writes a response or throws a `NextRushError`.
-5. Outbound middleware unwinds in reverse order to set timing headers or format `nextrush.error.v1` JSON.
+## Middleware, registrars, and extensions
+
+Three primitives attach behavior to `createApp()`. Each runs on a different schedule, so keep them separate in your head.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Middleware" tone="fn" badge="Per request" code="app.use()">
+    Runs on every matching request inside the onion pipeline. Use it for logging, auth checks, CORS, and error handling.
+  </ConceptCard>
+  <ConceptCard title="Registrar" tone="cls" badge="Once at boot" code="registerControllers()">
+    Wires class controllers, modules, and DI providers into routes before serving traffic. Runs once during startup.
+  </ConceptCard>
+  <ConceptCard title="Extension" tone="bun" badge="Lifecycle" code="app.extend()">
+    Runs `setup` during `app.ready()` and `destroy` during shutdown. Use it for stateful resources such as pools or sockets.
+  </ConceptCard>
+</ConceptCards>
 
 ## How the architecture separates runtimes from core logic
 
-NextRush draws a hard import boundary between runtime adapters (L2) and the portable core (L1). Packages inside L1 (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) never import `node:*`, `process`, `Buffer`, `Deno`, or `Bun`. Only L2 adapters talk to platform APIs.
+L1 portable core packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) never import `node:*`, `process`, `Buffer`, `Deno`, or `Bun`. Only L2 adapters talk to platform APIs.
 
 <DiagramFrame
   title="L2 runtime adapters feeding the L1 portable core"
@@ -70,37 +96,77 @@ createApp() -> Middleware onion -> Segment Trie router -> Route handler -> error
   caption="Swap the L2 entrypoint to move runtimes; L1 handlers and middleware stay unchanged."
 />
 
-That split keeps cold starts small and stops accidental lock-in. Edge bundles never pull in Node filesystem code. Unit tests run directly against `app.fetch(new Request(...))` without opening a TCP port.
+Edge bundles never pull in Node filesystem code. Unit tests call `app.fetch(new Request(...))` directly without opening a port.
+
+## What `ctx` gives every handler
+
+Every route handler and middleware receives a `Context` object. It wraps reading input, writing responses, and passing per-request state.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Read request input" tone="info" badge="Input">
+    Use `ctx.params`, `ctx.query`, `ctx.get(header)`, and `await ctx.readBody()` (or `ctx.body` after body parsing). Read headers with `ctx.get()`, not `ctx.headers.get()`.
+  </ConceptCard>
+  <ConceptCard title="Write responses" tone="ok" badge="Output">
+    Set `ctx.status = 201` as a property, then call `ctx.json(data, status?)`, `ctx.send(data)`, or `ctx.set(header, value)`.
+  </ConceptCard>
+  <ConceptCard title="Share state and flow" tone="warn" badge="Pipeline">
+    Store per-request values on `ctx.state`. Call `await next()` (or `ctx.next()`) to pass control downstream.
+  </ConceptCard>
+</ConceptCards>
 
 ## Run one core across five runtimes
 
-Runtime priority across these docs follows one fixed order: **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**. Click each target below to compare the 3-line boot entrypoint and platform capabilities.
+Runtime priority in these docs follows one fixed order: **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**. Click each target to inspect its 3-line entrypoint and capabilities.
 
 <RuntimeDiffStrip />
 
-One detail matters when reading package imports: the top-level `nextrush` meta-package re-exports `serve`, `listen`, and `createHandler` from `@nextrush/adapter-node` for Node >= 24 convenience. On Bun, export `{ port, fetch: app.fetch }` directly (or install `@nextrush/adapter-bun` for graceful shutdown helpers). On Edge and Lambda, import the dedicated adapter entrypoint so bundlers drop unused platform code.
+The top-level `nextrush` package re-exports `serve`, `listen`, and `createHandler` from `@nextrush/adapter-node` for Node >= 24 (`node:http`). On Bun, import `serve` or `listen` from `@nextrush/adapter-bun` so NextRush runs on native `Bun.serve()` with graceful shutdown, load shedding, and native route acceleration. On Edge and Lambda, import the matching adapter package so bundlers drop unused platform code.
+
+## Opt-in packages around the core
+
+Install each capability only when your app needs it. Base `nextrush` stays small until you add middleware or extensions.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Body parsing" tone="info" badge="Input" code="@nextrush/body-parser">
+    Parses JSON, form, and raw request payloads with bounded size limits before handlers run.
+  </ConceptCard>
+  <ConceptCard title="CORS" tone="ok" badge="Browser" code="@nextrush/cors">
+    Adds origin checks, credential rules, and `OPTIONS` preflight handling.
+  </ConceptCard>
+  <ConceptCard title="Security headers" tone="warn" badge="Security" code="@nextrush/helmet">
+    Sets hardened HTTP response headers such as CSP and HSTS with safe defaults.
+  </ConceptCard>
+  <ConceptCard title="Validation" tone="fn" badge="Schema" code="@nextrush/validation">
+    Validates params, query, and body with Standard Schema libraries like Zod or Valibot.
+  </ConceptCard>
+  <ConceptCard title="WebSockets" tone="bun" badge="Realtime" code="@nextrush/websocket">
+    Adds room-aware WebSocket support as an opt-in extension outside the base core.
+  </ConceptCard>
+  <ConceptCard title="Zero-dep DI" tone="cls" badge="Internal only" code="@nextrush/di">
+    Uses zero external deps (no `tsyringe`, no `reflect-metadata`). Metadata lives in `WeakMap` stores and `static readonly inject`.
+  </ConceptCard>
+</ConceptCards>
 
 ## Pick one pure programming track
 
-NextRush supports two first-class ways to organize routes and business logic. Both mount onto the same `createApp()` pipeline and emit the same `nextrush.error.v1` error envelope, so you can stay on one track or mix them intentionally inside a single process.
+Choose one style per project so code stays consistent for humans and AI agents. Both tracks mount onto `createApp()` and emit the same `nextrush.error.v1` envelope.
 
 | Need | Track | Entrypoint | AI context bundle |
 | --- | --- | --- | --- |
 | Minimal API, zero decorators, explicit wiring | **`ƒ Functional`** | `nextrush` | `/llms-functional.txt` |
 | Controllers, DI scopes, guards, and filters | **`@ Class-Based`** | `nextrush/class` | `/llms-class.txt` |
 
-The functional track imports zero DI or decorator code. Class-based features live behind optional peer packages (`@nextrush/class` and `@nextrush/di`) inside `nextrush/class`, so functional apps never pay for abstractions they do not use.
-
-Explore how each pure project layout organizes files, ownership, and imports:
+The functional track imports zero DI or decorator code. Class packages (`@nextrush/class` and `@nextrush/di`) live behind optional peers on `nextrush/class`.
 
 <ProjectExplorer initialTrack="fn" />
 
 ### ƒ Functional track (Bun primary)
 
-Pure functional code uses `createApp`, `createRouter`, `errorHandler`, and explicit `(ctx, next)` middleware. Run this file directly with `bun run src/index.ts`.
+Pure functional code uses `createApp`, `createRouter`, `errorHandler`, and `(ctx, next)` middleware. Run it directly with `bun run src/index.ts`.
 
 ```ts title="src/index.ts (ƒ Functional)"
 import { createApp, createRouter, errorHandler, NotFoundError } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
 
 const users = createRouter().get('/:id<int>', (ctx) => {
   const id = Number(ctx.params.id);
@@ -117,20 +183,18 @@ app.use(async (ctx, next) => {
 });
 app.route('/api/users', users);
 
-export default {
-  port: 3000,
-  fetch: app.fetch,
-};
+await serve(app, { port: 3000 });
 ```
 
-Register `errorHandler()` before every other middleware so it catches errors thrown downstream. The `<int>` constraint rejects `/api/users/abc` inside the router before your handler executes.
+Mount `errorHandler()` first so it catches errors thrown downstream. The `<int>` constraint rejects `/api/users/abc` inside the router before your handler runs.
 
 ### @ Class-Based track (Bun primary)
 
-The class track groups routes into controllers and injects dependencies with `static readonly inject`. NextRush does not require `reflect-metadata` or `emitDecoratorMetadata`.
+The class track groups routes into controllers and declares dependencies with `static readonly inject`. No `reflect-metadata` or `emitDecoratorMetadata` is required.
 
 ```ts title="src/main.ts (@ Class-Based)"
 import { createApp, errorHandler } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
 import {
   Controller,
   Get,
@@ -161,19 +225,26 @@ const app = createApp();
 app.use(errorHandler());
 registerControllers(app, [UsersController], { providers: [UsersService] });
 
-export default {
-  port: 3000,
-  fetch: app.fetch,
-};
+await serve(app, { port: 3000 });
 ```
 
-Parameter decorators (`@Param`, `@Body`, `@Query`, `@Header`, `@Ctx`) require `"experimentalDecorators": true` in `tsconfig.json`. If you want zero-config TypeScript execution on Stage 3 decorators or Bun strip-types, register the same controller with `defineController()` from `nextrush/class`.
+Parameter decorators (`@Param`, `@Body`, `@Query`, `@Header`, `@Ctx`) require `"experimentalDecorators": true` in `tsconfig.json`. For zero-config Stage 3 decorators or Bun strip-types, register the controller with `defineController()` from `nextrush/class`.
 
-## Honest boundaries and trade-offs
+## When to choose NextRush
 
-NextRush focuses on the HTTP core, routing, middleware composition, DI, and runtime adapters. It does not ship an ORM, a managed auth server, or a built-in session store. Pair it with Drizzle or Prisma for databases, and with Standard Schema validators such as Zod or Valibot for request payloads.
+Match the tool to your constraints before adopting any framework.
 
-If you need one single-file micro-router with zero optional subsystems, a smaller edge-only library can cut a few kilobytes. If you want an opinionated full-stack platform with queues and cron built in, pick one. NextRush pays off when you want strict TypeScript boundaries, predictable runtime portability from Bun to Deno, and clear control over every byte on the hot path.
+<DecisionCards cols={3}>
+  <DecisionCard verdict="use" title="One typed API across runtimes" bestFor="Bun, Node, Edge">
+    Pick NextRush when you want explicit control over every layer, strict TypeScript boundaries, and portable `app.fetch` handlers from Bun to Deno.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Bring your own data and schemas" bestFor="Drizzle, Prisma, Zod">
+    NextRush skips bundled ORMs, auth servers, and session stores. Pair it with your database client and Standard Schema validators.
+  </DecisionCard>
+  <DecisionCard verdict="avoid" title="Tiny router or batteries-included suite" bestFor="Single-file or full-stack">
+    A minimal edge-only router cuts a few kilobytes for single-file proxies. Full-stack platforms fit better when you want built-in queues and cron.
+  </DecisionCard>
+</DecisionCards>
 
 ## Where to go next
 

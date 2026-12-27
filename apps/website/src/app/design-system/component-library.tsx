@@ -201,7 +201,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     id: 'code',
     role: 'Inline Code',
     token: '--ds-text-code',
-    meta: '0.8125rem / Geist Mono',
+    meta: '0.8125rem / JetBrains Mono',
     sample: 'ctx.params.id',
     className: 'ds-api',
     style: { fontSize: 'var(--ds-text-code)' },
@@ -210,7 +210,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     id: 'metric',
     role: 'Mono Metric',
     token: '--ds-text-metric',
-    meta: '1.5rem / Geist Mono',
+    meta: '1.5rem / JetBrains Mono',
     sample: '0.42ms · 128,450 req/s',
     className: 'font-mono font-semibold text-[var(--ds-fg)]',
     style: { fontSize: 'var(--ds-text-metric)', lineHeight: 1.2 },
@@ -240,7 +240,12 @@ const CALLOUTS = [
     id: 'info',
     title: 'Info',
     icon: Info,
-    body: 'ctx.next() remains supported as an alias; use (ctx, next) => await next() as the canonical pattern.',
+    body: (
+      <>
+        <code className="ds-api">ctx.next()</code> remains supported as an alias; use{' '}
+        <code className="ds-api">(ctx, next) =&gt; await next()</code> as the canonical pattern.
+      </>
+    ),
     wash: 'var(--ds-info-wash)',
     border: 'var(--ds-info-border)',
     text: 'var(--ds-info-text)',
@@ -249,7 +254,12 @@ const CALLOUTS = [
     id: 'tip',
     title: 'Tip',
     icon: Lightbulb,
-    body: 'Run nextrush routes --plain or JSON output for deterministic route checks in CI and AI agents.',
+    body: (
+      <>
+        Run <code className="ds-api">nextrush routes --plain</code> or JSON output for deterministic
+        route checks in CI and AI agents.
+      </>
+    ),
     wash: 'var(--ds-ok-wash)',
     border: 'var(--ds-ok-border)',
     text: 'var(--ds-ok-text)',
@@ -258,7 +268,12 @@ const CALLOUTS = [
     id: 'gotcha',
     title: 'Gotcha',
     icon: AlertTriangle,
-    body: 'Class decorators require experimentalDecorators: true. Zero reflect-metadata dependency is required.',
+    body: (
+      <>
+        Class decorators require <code className="ds-api">experimentalDecorators: true</code>. Zero{' '}
+        <code className="ds-api">reflect-metadata</code> dependency is required.
+      </>
+    ),
     wash: 'var(--ds-warn-wash)',
     border: 'var(--ds-warn-border)',
     text: 'var(--ds-warn-text)',
@@ -267,7 +282,12 @@ const CALLOUTS = [
     id: 'security',
     title: 'Security',
     icon: ShieldAlert,
-    body: 'Production mode strips fix hints, stack traces, and internal hostnames inside nextrush.error.v1.',
+    body: (
+      <>
+        Production mode strips fix hints, stack traces, and internal hostnames inside{' '}
+        <code className="ds-api">nextrush.error.v1</code>.
+      </>
+    ),
     wash: 'var(--ds-err-wash)',
     border: 'var(--ds-err-border)',
     text: 'var(--ds-err-text)',
@@ -276,7 +296,12 @@ const CALLOUTS = [
     id: 'breaking',
     title: 'Breaking',
     icon: AlertCircle,
-    body: 'L1 core packages forbid node:* imports; use @nextrush/form-data/disk only in Bun or Node runtimes.',
+    body: (
+      <>
+        L1 core packages forbid <code className="ds-api">node:*</code> imports; use{' '}
+        <code className="ds-api">@nextrush/form-data/disk</code> only in Bun or Node runtimes.
+      </>
+    ),
     wash: 'var(--ds-cls-wash)',
     border: 'var(--ds-cls-border)',
     text: 'var(--ds-cls-text)',
@@ -364,60 +389,60 @@ const ARCH_AX_FALLBACK = `NextRush L2 -> L1 request boundary:
 
 const CREATE_APP_API_ROWS: readonly ApiMemberRow[] = [
   {
-    name: 'basePath',
-    type: 'string',
-    defaultValue: "'/'",
-    behavior: 'Mounts every route and nested router under a normalized URL prefix.',
-    anchor: 'api-basePath',
+    name: 'env',
+    type: "'development' | 'production' | 'test'",
+    defaultValue: "'development'",
+    behavior: 'Environment mode driving app.isProduction and error redaction posture.',
+    anchor: 'api-env',
   },
   {
-    name: 'caseSensitive',
-    type: 'boolean',
+    name: 'proxy',
+    type: 'false | number | string[]',
     defaultValue: 'false',
-    behavior: 'Matches literal path segments with exact ASCII case when enabled.',
-    anchor: 'api-caseSensitive',
+    behavior: 'Proxy-trust spec for ctx.ip resolution. true and 0 throw at construction via validateProxyTrust().',
+    anchor: 'api-proxy',
   },
   {
-    name: 'strictTrailingSlash',
-    type: 'boolean',
-    defaultValue: 'false',
-    behavior: 'Treats /users and /users/ as distinct routes instead of normalizing.',
-    anchor: 'api-strictTrailingSlash',
+    name: 'logger',
+    type: 'Logger',
+    defaultValue: 'NOOP_LOGGER',
+    behavior: 'Custom logger implementing Logger. Pass console in development or a structured logger in production.',
+    anchor: 'api-logger',
   },
   {
-    name: 'bodyLimit',
+    name: 'router',
+    type: 'Router',
+    required: false,
+    behavior: 'Router owned by the app. nextrush injects one automatically; pass explicitly when using @nextrush/core.',
+    anchor: 'api-router',
+  },
+  {
+    name: 'container',
+    type: 'Container',
+    required: false,
+    behavior: 'Per-app DI container exposed via ExtensionContext.container. Injected by nextrush/class; omitted in functional apps.',
+    anchor: 'api-container',
+  },
+  {
+    name: 'fetch',
+    type: 'UniversalFetchOptions',
+    required: false,
+    behavior: 'Options for universal app.fetch dispatches (timeouts and unhandled error handling across Web runtimes).',
+    anchor: 'api-fetch',
+  },
+  {
+    name: 'maxBodySize',
     type: 'number',
-    defaultValue: '1_048_576',
-    behavior: 'Maximum request payload size in bytes enforced by readStreamBounded().',
-    anchor: 'api-bodyLimit',
-  },
-  {
-    name: 'trustProxy',
-    type: 'boolean | number',
-    defaultValue: 'false',
-    behavior: 'Controls whether Forwarded and X-Forwarded-* headers resolve client IP and proto.',
-    anchor: 'api-trustProxy',
-  },
-  {
-    name: 'debug',
-    type: 'boolean',
-    defaultValue: 'false',
-    behavior: 'Includes fix hints and diagnostic fields in nextrush.error.v1; never enable in prod.',
-    anchor: 'api-debug',
-  },
-  {
-    name: 'onError',
-    type: '(err: unknown, ctx: Context) => Response | Promise<Response>',
     required: false,
-    behavior: 'Overrides default error serialization while keeping traceId correlation intact.',
-    anchor: 'api-onError',
+    behavior: 'Positive safe integer byte limit applied to Web context body reads via WebBodySource / readStreamBounded().',
+    anchor: 'api-maxBodySize',
   },
   {
-    name: 'notFound',
-    type: '(ctx: Context) => Response | Promise<Response>',
+    name: 'telemetry',
+    type: 'TelemetryAttachment',
     required: false,
-    behavior: 'Custom handler invoked when Segment Trie finds no matching route.',
-    anchor: 'api-notFound',
+    behavior: 'Attaches a TelemetryObserver (or { observer, shutdown }) for lifecycle and request observability.',
+    anchor: 'api-telemetry',
   },
 ];
 
@@ -604,7 +629,7 @@ export function ComponentLibrary() {
       />
 
       <ApiTable
-        title="createApp(options?: AppOptions)"
+        title="createApp(options?: ApplicationOptions)"
         track="shared"
         caption="Configuration options accepted by createApp()"
         rows={CREATE_APP_API_ROWS}
@@ -713,7 +738,7 @@ export function ComponentLibrary() {
               12-role typography scale specimen
             </h3>
             <p className="mt-0.5 text-xs text-[var(--ds-fg-muted)]">
-              Geist and Geist Mono only. Every row binds directly to CSS tokens.
+              Inter and JetBrains Mono. Every row binds directly to CSS tokens.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -785,19 +810,29 @@ export function ComponentLibrary() {
             return (
               <div
                 key={item.id}
-                className="flex gap-3 rounded-xl border-l-[3px] px-3.5 py-2.5 text-xs leading-relaxed"
+                className="ds-pastel-card flex items-start gap-3 rounded-xl border px-3.5 py-3 text-xs leading-relaxed"
                 style={{
+                  '--ds-card-tint': item.text,
                   backgroundColor: item.wash,
-                  borderLeftColor: item.text,
-                }}
+                  borderColor: item.border,
+                } as React.CSSProperties}
               >
-                <Icon
-                  className="mt-0.5 size-4 shrink-0"
-                  style={{ color: item.text }}
+                <span
+                  className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full border"
+                  style={{
+                    backgroundColor: 'var(--ds-card)',
+                    borderColor: item.border,
+                    color: item.text,
+                  }}
                   aria-hidden="true"
-                />
+                >
+                  <Icon className="size-3.5" aria-hidden="true" />
+                </span>
                 <div className="min-w-0">
-                  <span className="font-mono font-bold uppercase tracking-wider" style={{ color: item.text }}>
+                  <span
+                    className="font-mono text-[10.5px] font-bold uppercase tracking-wider"
+                    style={{ color: item.text }}
+                  >
                     {item.title}
                   </span>
                   <p className="mt-0.5 text-[var(--ds-fg-secondary)]">{item.body}</p>

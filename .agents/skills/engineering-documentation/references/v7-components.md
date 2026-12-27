@@ -16,6 +16,11 @@ Keep all props inline in MDX so diffs stay readable and static extractors captur
 | `<LookupTraceCompare>` | `trieLookups`, `flatChecks`, `rows` (`{ line, pattern, handler, status }[]`), `onSelectLine?` | Trie lookup hops vs linear scan checks. `status`: `'matched' \| 'checked' \| 'rejected' \| 'skipped'`. |
 | `<InstallPill>` | `pkg?` (default `'nextrush'`), `defaultMode?` (`'add' \| 'create'`) | Package-manager switcher ordered `bun`, `pnpm`, `npm`, `yarn`. |
 | `<ProjectExplorer>` | `initialTrack?` (`'fn' \| 'cls'`, default `'fn'`) | Interactive file-tree and snippet explorer comparing project layouts. |
+| `<ConceptCards>` / `<ConceptCard>` | Grid: `cols?` (`2 \| 3`, default `2`). Card: `title`, `tone?` (`'fn' \| 'cls' \| 'bun' \| 'ok' \| 'warn' \| 'err' \| 'info'`, default `'info'`), `badge?`, `code?` | Color-coded rule, safety, or concept cards with a 3px left accent rail, tinted header, and icon. |
+| `<StepFlow>` / `<StepFlowItem>` | Flow: `cols?` (`2 \| 3 \| 4 \| 5`, default `3`), `label?`. Item: `step`, `title`, `tone?` (default `'bun'`) | Calm, non-animated numbered step cards (`01 -> 02 -> 03`) with desktop chevrons on 2-3 cols. |
+| `<DecisionCards>` / `<DecisionCard>` | Grid: `cols?` (`2 \| 3`, default `2`). Card: `verdict?` (`'use' \| 'avoid' \| 'alt'`, default `'use'`), `title`, `bestFor?` | Trade-off cards with a 3px top rail and non-color verdict pill (`Use when`, `Avoid when`, `Alternative`). |
+
+All six visual-block components are Server Components using `--ds-*` OKLCH tokens. `sanitizeLLMMarkdown()` in `apps/website/src/lib/source.ts` converts them to Markdown bullets and numbered items for `/llms-*.txt`.
 
 ## Mandatory `axFallback` on `<DiagramFrame>`
 
@@ -47,8 +52,8 @@ Embed directly inside MDX with no props (all exported from `apps/website/src/mdx
 | `<MiddlewareOnionVisualizer />` | Inbound and outbound middleware unwinding, registration order, and 401 short-circuits. |
 | `<ErrorShieldVisualizer />` | Dev diagnostics vs prod redaction and CLI error verification command. |
 | `<ContextAnatomyVisualizer />` | Route params, lazy query parsing, `ctx.get()`, bounded JSON reading, Web Response builders. |
-| `<ClassPipelineVisualizer />` | `nextrush/class` order: Middleware -> `@UseGuards` -> Interceptor -> Handler -> `@Catch`. |
-| `<DiScopeVisualizer />` | Singleton vs request-scoped DI lifetime and `onDispose()` cleanup. |
+| `<ClassPipelineVisualizer />` | `nextrush/class` order: Middleware -> `@UseGuard` -> `@UseInterceptor` -> Handler -> `@UseFilter`. |
+| `<DiScopeVisualizer />` | Singleton vs request-scoped DI lifetime and `onRequestEnd()` cleanup. |
 | `<ValidationGateVisualizer />` | Standard Schema (Zod/Valibot) pre-handler gate returning HTTP 400 `VALIDATION_ERROR`. |
 | `<SseStreamVisualizer />` | Web-Standard SSE token streaming, `Last-Event-ID` resume, and `AbortSignal` abort. |
 | `<RuntimeAdapterVisualizer />` | Runtime sockets forwarding standard Web `Request` objects to `app.fetch`. |

@@ -23,11 +23,13 @@ const FUNCTIONAL_FILES: readonly ExplorerFileNode[] = [
     folder: 'src',
     name: 'index.ts',
     role: 'App bootstrap',
-    ownership: 'Creates createApp(), wires global middleware, mounts routers, and calls serve().',
+    ownership:
+      'Creates createApp(), wires global middleware, mounts routers, and boots Bun via @nextrush/adapter-bun.',
     importsFrom: ['src/routes/users.ts', 'src/middleware/auth.ts'],
     importedBy: [],
     snippet: [
-      "import { createApp, serve } from 'nextrush';",
+      "import { createApp } from 'nextrush';",
+      "import { serve } from '@nextrush/adapter-bun';",
       "import { requireAuth } from './middleware/auth';",
       "import { usersRouter } from './routes/users';",
       '',
@@ -103,11 +105,13 @@ const CLASS_FILES: readonly ExplorerFileNode[] = [
     folder: 'src',
     name: 'main.ts',
     role: 'Bootstrap entrypoint',
-    ownership: 'Registers decorated controllers on a NextRush app via registerControllers().',
+    ownership:
+      'Registers decorated controllers on a NextRush app via registerControllers() and boots Bun via @nextrush/adapter-bun.',
     importsFrom: ['src/users/users.controller.ts'],
     importedBy: [],
     snippet: [
-      "import { createApp, serve } from 'nextrush';",
+      "import { createApp } from 'nextrush';",
+      "import { serve } from '@nextrush/adapter-bun';",
       "import { registerControllers } from 'nextrush/class';",
       "import { UsersController } from './users/users.controller';",
       '',

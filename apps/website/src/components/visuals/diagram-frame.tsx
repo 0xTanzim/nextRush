@@ -7,6 +7,8 @@ import {
   Copy,
   Eye,
   FileText,
+  Maximize2,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Mermaid } from '@/components/mdx/mermaid';
@@ -57,9 +59,11 @@ export function DiagramFrame({
   readonly axFallback?: string;
 }) {
   const [zoom, setZoom] = useState<DiagramZoom>('fit');
+  const [modalZoom, setModalZoom] = useState<DiagramZoom>('100');
   const [view, setView] = useState<'diagram' | 'source'>('diagram');
   const [axOpen, setAxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const diagramKey = `${mode}:${track ?? 'shared'}:${chart ?? ''}`;
   const [errorEntry, setErrorEntry] = useState<{
     readonly key: string;
@@ -113,11 +117,27 @@ export function DiagramFrame({
             }
           : null;
 
+  const openFullscreen = useCallback(() => {
+    setModalZoom('100');
+    dialogRef.current?.showModal();
+  }, []);
+
+  const closeFullscreen = useCallback(() => {
+    dialogRef.current?.close();
+  }, []);
+
   const zoomWidthClass =
-    zoom === '125' ? 'min-w-[125%]' : zoom === '100' ? 'min-w-[680px]' : 'w-full';
+    zoom === '125' ? 'w-full min-w-full' : zoom === '100' ? 'w-max min-w-full' : 'w-full';
 
   return (
-    <figure className="not-prose my-5 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]">
+    <figure
+      data-diagram-frame=""
+      className="not-prose ds-pastel-card my-5 overflow-hidden"
+      style={{
+        ['--ds-pastel-bg' as string]: 'var(--ds-card)',
+        ['--ds-pastel-ring' as string]: 'var(--ds-line)',
+      }}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-[var(--ds-fg)]">{title}</span>
@@ -207,6 +227,18 @@ export function DiagramFrame({
             </button>
           ) : null}
 
+          {view === 'diagram' && mode === 'mermaid' && chart ? (
+            <button
+              type="button"
+              onClick={openFullscreen}
+              aria-label={`Open ${title} fullscreen`}
+              className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 font-mono text-[11px] font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+            >
+              <Maximize2 className="size-3" aria-hidden="true" />
+              Expand
+            </button>
+          ) : null}
+
           {axFallback ? (
             <button
               type="button"
@@ -244,6 +276,7 @@ export function DiagramFrame({
                 label={title}
                 track={track}
                 bare
+                zoom={zoom}
                 onError={handleMermaidError}
               />
             ) : (
@@ -296,6 +329,80 @@ export function DiagramFrame({
       <span className="sr-only" aria-live="polite">
         {copied ? 'Mermaid source copied to clipboard.' : ''}
       </span>
+
+      {mode === 'mermaid' && chart ? (
+        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+        <dialog
+          ref={dialogRef}
+          aria-label={`${title} fullscreen diagram`}
+          onClick={(e) => {
+            if (e.target === dialogRef.current) closeFullscreen();
+          }}
+          className="m-auto w-[min(94vw,1280px)] max-w-none overflow-hidden rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-0 text-[var(--ds-fg)] backdrop:bg-[color-mix(in_srgb,var(--ds-fg)_45%,transparent)] backdrop:backdrop-blur-[2px]"
+          style={{ boxShadow: 'var(--ds-shadow-l4)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-[var(--ds-fg)]">{title}</span>
+              {trackBadge ? (
+                <span
+                  className="rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-semibold"
+                  style={{
+                    backgroundColor: trackBadge.bg,
+                    color: trackBadge.fg,
+                    borderColor: trackBadge.bd,
+                  }}
+                >
+                  {trackBadge.text}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <fieldset className="m-0 inline-flex items-center rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] p-0.5">
+                <legend className="sr-only">Fullscreen diagram zoom</legend>
+                {(['fit', '100', '125'] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={modalZoom === level}
+                    onClick={() => setModalZoom(level)}
+                    className="ds-focus min-h-7 cursor-pointer rounded-md px-2.5 font-mono text-[11px] font-medium transition-colors"
+                    style={{
+                      backgroundColor: modalZoom === level ? 'var(--ds-card)' : 'transparent',
+                      color: modalZoom === level ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
+                    }}
+                  >
+                    {level === 'fit' ? 'Fit' : `${level}%`}
+                  </button>
+                ))}
+              </fieldset>
+
+              <button
+                type="button"
+                onClick={closeFullscreen}
+                aria-label="Close fullscreen diagram"
+                className="ds-focus inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            data-diagram-frame=""
+            className="ds-thin-scroll max-h-[80vh] overflow-auto bg-[var(--ds-code)] p-6"
+          >
+            <Mermaid
+              chart={chart}
+              label={`${title} expanded`}
+              track={track}
+              bare
+              zoom={modalZoom}
+            />
+          </div>
+        </dialog>
+      ) : null}
     </figure>
   );
 }

@@ -18,12 +18,17 @@ import {
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { useState, useSyncExternalStore } from 'react';
+import { Mistake, MistakeList } from '@/components/mdx/tutorial';
 import {
   type AnatomyCallout,
   AnatomyCanvas,
+  CheckItem,
+  CheckListCard,
   ClassPipelineVisualizer,
   CodeWorkbench,
   ContractStrip,
+  DecisionCard,
+  DecisionCards,
   ErrorShieldVisualizer,
   HighlightedBlock,
   MotionStage,
@@ -32,6 +37,9 @@ import {
   ProseSpecimen,
   SearchPreview,
   TerminalPreview,
+  TerminalRun,
+  TradeoffCard,
+  TradeoffGrid,
 } from '@/components/visuals';
 import { ComponentLibrary } from './component-library';
 import { SimulationLab } from './simulation-lab';
@@ -80,13 +88,34 @@ const HUE_STRIP = [
   { label: 'Class', h: '286°', color: 'var(--ds-cls)' },
 ] as const;
 
+const TERMINAL_TOKENS = [
+  { token: '--ds-term-bg', role: 'Obsidian shell' },
+  { token: '--ds-term-bar', role: 'Chrome bar' },
+  { token: '--ds-term-well', role: 'JSON output well' },
+  { token: '--ds-term-line', role: 'Hairline border' },
+  { token: '--ds-term-fg', role: 'Primary output' },
+  { token: '--ds-term-muted', role: 'Labels / notes' },
+  { token: '--ds-term-prompt', role: 'Prompt glyph ($)' },
+  { token: '--ds-term-cmd', role: 'Command verb' },
+  { token: '--ds-term-flag', role: 'Flags (-i, -H)' },
+  { token: '--ds-term-url', role: 'Target URL' },
+  { token: '--ds-term-method', role: 'HTTP method' },
+  { token: '--ds-term-ok', role: '2xx status' },
+  { token: '--ds-term-err', role: '4xx / 5xx status' },
+  { token: '--ds-term-warn', role: '3xx / warning' },
+  { token: '--ds-term-key', role: 'JSON key' },
+  { token: '--ds-term-str', role: 'JSON string' },
+  { token: '--ds-term-num', role: 'JSON number' },
+  { token: '--ds-term-kw', role: 'true / false / null' },
+] as const;
+
 const FUNCTIONAL_SNIPPET = `import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const users = createRouter();
 
 users.get('/:id<int>', (ctx) => {
-  return ctx.json({ id: ctx.params.id });
+  ctx.json({ id: ctx.params.id });
 });
 
 app.route('/users', users);`;
@@ -107,7 +136,7 @@ const ANATOMY_LINES = [
   'const app = createApp({ maxBodySize: 512_000 });',
   "app.get('/api/users/:id<int>', (ctx) => {",
   "  const reqId = ctx.get('x-request-id') ?? 'anon';",
-  '  return ctx.json({ id: Number(ctx.params.id), reqId }, 200);',
+  '  ctx.json({ id: Number(ctx.params.id), reqId }, 200);',
   '});',
   'export default { port: 3000, fetch: app.fetch };',
 ] as const;
@@ -141,7 +170,7 @@ const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
     id: 'an-4',
     pin: 4,
     line: 6,
-    title: 'Explicit Web Response return',
+    title: 'Explicit status and JSON write',
     badge: 'Handler',
     detail: 'Sets status and Content-Type deterministically without hidden mutation.',
   },
@@ -177,7 +206,7 @@ const SECTION_PAGES: Record<
     { n: '07', title: 'Compare', desc: 'Capability matrix and reproducible benchmark results from this repo.', wide: false },
   ],
   functional: [
-    { n: '01', title: 'App and context', desc: 'createApp(), ctx.get(), bounded ctx.body(), and Web Response returns.', wide: true },
+    { n: '01', title: 'App and context', desc: 'createApp(), ctx.get(), bounded ctx.readBody(), and explicit ctx.json() writes.', wide: true },
     { n: '02', title: 'Segment Trie routing', desc: 'Static > :param<int> > * priority with zero regex backtracking.', wide: false },
     { n: '03', title: 'Middleware onion', desc: 'Explicit (ctx, next) inbound/outbound flow and 401 short-circuits.', wide: false },
     { n: '04', title: 'Validation gate', desc: 'Standard Schema validation with 422 field pointers before handlers.', wide: false },
@@ -187,7 +216,7 @@ const SECTION_PAGES: Record<
   class: [
     { n: '01', title: 'Controllers and routing', desc: 'Pure nextrush/class decorators with @Controller, @Get, and @Param.', wide: true },
     { n: '02', title: 'Static inject DI', desc: 'Zero reflect-metadata dependency injection via static readonly inject.', wide: false },
-    { n: '03', title: 'DI lifetimes', desc: 'Singleton, Request, and Transient scopes with automatic onRequestEnd().', wide: false },
+    { n: '03', title: 'DI lifetimes', desc: 'Singleton, Request, and Transient scopes with automatic onDispose().', wide: false },
     { n: '04', title: 'Guards and 403 detours', desc: '@UseGuard execution order before interceptors and handlers.', wide: false },
     { n: '05', title: 'Interceptors and filters', desc: 'Wrap handler return values and catch throws with @UseFilter.', wide: false },
     { n: '06', title: 'Testing modules', desc: 'createTestModule() overrides for fast isolated unit and integration runs.', wide: false },
@@ -541,6 +570,85 @@ export function DesignSystemPreview() {
               </div>
             ))}
           </div>
+
+          <div
+            className="mt-4 rounded-2xl border p-5"
+            style={{
+              backgroundColor: 'var(--ds-term-bg)',
+              borderColor: 'var(--ds-term-line)',
+            }}
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold" style={{ color: 'var(--ds-term-fg)' }}>
+                  TerminalRun obsidian tokens (--ds-term-*) &amp; pastel surface utilities
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--ds-term-muted)' }}>
+                  18 dedicated OKLCH tokens power authentic dark CLI frames in both light and dark modes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+                <code
+                  className="rounded-md border px-2 py-1"
+                  style={{
+                    backgroundColor: 'var(--ds-term-well)',
+                    borderColor: 'var(--ds-term-line)',
+                    color: 'var(--ds-term-key)',
+                  }}
+                >
+                  .ds-pastel-card
+                </code>
+                <code
+                  className="rounded-md border px-2 py-1"
+                  style={{
+                    backgroundColor: 'var(--ds-term-well)',
+                    borderColor: 'var(--ds-term-line)',
+                    color: 'var(--ds-term-str)',
+                  }}
+                >
+                  .ds-pastel-card-lift
+                </code>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {TERMINAL_TOKENS.map((item) => (
+                <button
+                  key={item.token}
+                  type="button"
+                  onClick={() => copyText(`var(${item.token})`, item.token)}
+                  aria-label={`Copy ${item.token}`}
+                  className="ds-focus flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors"
+                  style={{
+                    backgroundColor: 'var(--ds-term-well)',
+                    borderColor: 'var(--ds-term-line)',
+                  }}
+                >
+                  <span
+                    className="size-4 shrink-0 rounded border"
+                    style={{
+                      backgroundColor: `var(${item.token})`,
+                      borderColor: 'var(--ds-term-line)',
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0">
+                    <code
+                      className="block truncate font-mono text-[10px] font-medium"
+                      style={{ color: 'var(--ds-term-fg)' }}
+                    >
+                      {copiedKey === item.token ? 'Copied' : item.token.replace('--ds-term-', '')}
+                    </code>
+                    <span
+                      className="block truncate text-[10px]"
+                      style={{ color: 'var(--ds-term-muted)' }}
+                    >
+                      {item.role}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
         <section id="motion" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">
@@ -609,13 +717,13 @@ export function DesignSystemPreview() {
 
             <div className="grid gap-5 md:grid-cols-2">
               <article
-                className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
+                className="ds-pastel-card ds-pastel-card-lift flex min-w-0 flex-col rounded-2xl border"
                 style={{
+                  '--ds-card-tint': 'var(--ds-fn)',
+                  backgroundColor: 'var(--ds-card)',
                   borderColor: 'var(--ds-fn-border)',
-                  boxShadow: 'var(--ds-shadow-l3)',
-                }}
+                } as React.CSSProperties}
               >
-                <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-fn)' }} aria-hidden="true" />
                 <div className="flex flex-1 flex-col p-5">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span
@@ -637,8 +745,7 @@ export function DesignSystemPreview() {
                     <code className="ds-api">(ctx, next)</code>. Paired with{' '}
                     <code className="ds-chip bg-[var(--ds-fn-wash)] text-[var(--ds-fn-text)]">
                       /llms-functional.txt
-                    </code>
-                    .
+                    </code>.
                   </p>
                   <div
                     className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
@@ -666,13 +773,13 @@ export function DesignSystemPreview() {
               </article>
 
               <article
-                className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
+                className="ds-pastel-card ds-pastel-card-lift flex min-w-0 flex-col rounded-2xl border"
                 style={{
+                  '--ds-card-tint': 'var(--ds-cls)',
+                  backgroundColor: 'var(--ds-card)',
                   borderColor: 'var(--ds-cls-border)',
-                  boxShadow: 'var(--ds-shadow-l3)',
-                }}
+                } as React.CSSProperties}
               >
-                <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-cls)' }} aria-hidden="true" />
                 <div className="flex flex-1 flex-col p-5">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span
@@ -693,8 +800,7 @@ export function DesignSystemPreview() {
                     <code className="ds-api">static readonly inject</code>. Paired with{' '}
                     <code className="ds-chip bg-[var(--ds-cls-wash)] text-[var(--ds-cls-text)]">
                       /llms-class.txt
-                    </code>
-                    .
+                    </code>.
                   </p>
                   <div
                     className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
@@ -758,20 +864,94 @@ export function DesignSystemPreview() {
             title="Bounded body parsing in L1 handlers"
             track="fn"
             avoid={{
-              label: 'Unbounded request.arrayBuffer()',
+              label: 'Unbounded raw req.arrayBuffer()',
               filename: 'src/upload.ts',
-              code: `app.post('/upload', async (ctx) => {\n  const buf = await ctx.req.arrayBuffer();\n  return ctx.json({ bytes: buf.byteLength });\n});`,
-              consequence: 'Bypasses bodyLimit and allows an attacker to exhaust runtime memory.',
+              code: `app.post('/upload', async (ctx) => {\n  const buf = await ctx.raw.req.arrayBuffer();\n  ctx.json({ bytes: buf.byteLength });\n});`,
+              consequence: 'Bypasses maxBodySize and allows an attacker to exhaust runtime memory.',
             }}
             use={{
-              label: 'Streamed limit via ctx.body()',
+              label: 'Streamed limit via ctx.readBody()',
               filename: 'src/upload.ts',
-              code: `app.post('/upload', async (ctx) => {\n  const data = await ctx.body();\n  return ctx.json({ ok: true, size: data.size });\n});`,
-              consequence: 'Enforces app bodyLimit via readStreamBounded() and returns HTTP 413 cleanly.',
+              code: `app.post('/upload', async (ctx) => {\n  const data = await ctx.readBody();\n  ctx.json({ ok: true, size: data.size });\n});`,
+              consequence: 'Enforces app maxBodySize via readStreamBounded() and returns HTTP 413 cleanly.',
             }}
           />
 
           <ContractStrip />
+
+          <div className="mt-10 space-y-6">
+            <div className="max-w-2xl">
+              <h3 className="text-xl font-semibold tracking-tight text-[var(--ds-fg)]">
+                Locked docs primitives (Core Concepts baseline)
+              </h3>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                Live previews of the tactile pastel cards and obsidian terminal used across{' '}
+                <code className="ds-api">routing</code>, <code className="ds-api">errors</code>,{' '}
+                <code className="ds-api">middleware</code>, and{' '}
+                <code className="ds-api">context</code>.
+              </p>
+            </div>
+
+            <TerminalRun
+              command="bun server.ts"
+              note="Real obsidian CLI frame with ANSI shell tokens and collapsible JSON output."
+              defaultOpen
+              outputs={[
+                {
+                  label: 'GET /api/health',
+                  status: '200 OK',
+                  statusTone: 'ok',
+                  request: 'curl -i http://localhost:3000/api/health',
+                  log: 'GET /api/health -> 200 (0.4ms)',
+                  json: '{\n  "ok": true,\n  "runtime": "bun"\n}',
+                },
+                {
+                  label: 'GET /api/v1/me',
+                  status: '401 Unauthorized',
+                  statusTone: 'err',
+                  request: 'curl -i http://localhost:3000/api/v1/me',
+                  log: 'GET /api/v1/me -> 401 (0.2ms)',
+                  json: '{\n  "code": "UNAUTHORIZED",\n  "message": "Missing bearer token"\n}',
+                },
+              ]}
+            />
+
+            <CheckListCard tone="ok" pill="Summary" cols={2}>
+              <CheckItem tone="ok">
+                Static routes resolve in O(1) via a Map before walking the Segment Trie.
+              </CheckItem>
+              <CheckItem tone="ok">
+                Dynamic constraints reject malformed segments cleanly during traversal.
+              </CheckItem>
+            </CheckListCard>
+
+            <TradeoffGrid>
+              <TradeoffCard kind="benefits">
+                Zero per-request regex backtracking and predictable tail latency on large APIs.
+              </TradeoffCard>
+              <TradeoffCard kind="costs">
+                Route tables compile once at startup; mutating routes after ready() throws APP_FROZEN.
+              </TradeoffCard>
+            </TradeoffGrid>
+
+            <DecisionCards variant="stack">
+              <DecisionCard verdict="use" pillLabel="Use the built-in router when">
+                You want static, constrained param, wildcard, and mounted sub-router support out of the box.
+              </DecisionCard>
+              <DecisionCard verdict="avoid" pillLabel="Avoid custom matching until">
+                A benchmark on your own route table proves routing is your actual bottleneck.
+              </DecisionCard>
+            </DecisionCards>
+
+            <MistakeList>
+              <Mistake
+                title="Calling next() twice in middleware"
+                symptom="Rejects with MIDDLEWARE_MULTIPLE_NEXT during request dispatch."
+                cause="A branch calls await next() and falls through to another await next()."
+                fix="Always return immediately after short-circuiting or writing a response."
+              />
+            </MistakeList>
+          </div>
         </section>
 
         <section id="components" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">

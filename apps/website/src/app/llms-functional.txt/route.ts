@@ -35,7 +35,7 @@ export async function GET() {
 
   for (const page of pages) {
     try {
-      sections.push(await getLLMText(page));
+      sections.push(await getLLMText(page, 'fn'));
     } catch {
       sections.push(`# ${page.data.title}\n\nSource: ${toAbsoluteUrl(page.url)}`);
     }

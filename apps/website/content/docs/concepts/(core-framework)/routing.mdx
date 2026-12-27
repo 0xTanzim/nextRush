@@ -1,215 +1,402 @@
 ---
 title: Routing
-description: How NextRush matches URLs using static hash maps and a segment trie, deterministic priority rules, vetted zero-ReDoS constraints, 405 handling, and path safety.
-keywords: [routing, segment trie, params, constraints, allowedMethods, nextrush]
+description: How NextRush maps URLs to handlers using static Maps and a segment trie, so matching cost tracks URL depth instead of route count.
+keywords: [concepts, core, routing, segment trie, app.route, app.router, constraints, nextrush]
 ---
 
-Most naive routers store routes in an array and loop through regular expressions on every request. At twenty routes, nobody notices. At two thousand routes, every incoming request pays a linear scan before your handler runs, registration order quietly decides which route wins, and an unanchored regex can trigger catastrophic backtracking under crafted input.
+Every incoming request has to find the right handler. At twenty routes, almost any matcher feels fast. At two thousand routes, how you match decides whether every request stays flat or slows down quietly with each new feature.
 
-NextRush separates exact matches from dynamic ones. Static routes resolve through a per-method `Map` in constant time, and dynamic routes walk a segment trie where lookup work tracks URL segment depth rather than total route count.
+NextRush separates exact routes from dynamic ones. Static routes hit a per-method `Map` in constant time, and dynamic routes walk a **segment trie** bounded by URL depth.
 
-## Watch the segment trie route live
+## What you'll learn
 
-Click any node on the tree, test `/api/users/me` against `/api/users/:id<int>`, or enter `/api/users/abc` to see the `<int>` constraint gate reject the request before a handler runs.
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> linear, list-based routing slows down as an app grows</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> NextRush matches routes with a segment trie, and how that differs from a radix tree</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `app.route()` and `app.router` fit together without confusing the two</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> static lookups, inline constraints, and `allowedMethods()` apply</CheckItem>
+</CheckListCard>
+
+## Why list routing breaks
+
+Most routers keep routes in an array and test regexes one by one. At twenty routes it feels instant; at two thousand, every request pays a linear scan, registration order silently picks winners, and a loose regex can stall the event loop.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Walk the URL itself" tone="info">
+    Matches one path segment at a time instead of scanning every route.
+  </ConceptCard>
+  <ConceptCard title="Cost tracks depth" tone="fn">
+    Lookup speed depends on URL segments, not total route count.
+  </ConceptCard>
+  <ConceptCard title="Siblings are free" tone="ok">
+    A thousand sibling routes cost the same to match as one.
+  </ConceptCard>
+</ConceptCards>
+
+## Core idea
+
+A **segment trie** is a tree keyed by whole URL segments, not individual characters.
+
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-info) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-info) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-info) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-bun-wash)', color: 'var(--ds-bun-text)' }}>GET</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/api</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/users</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-fn-wash)', color: 'var(--ds-fn-text)' }}>:id&lt;int&gt; (42)</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/posts</span>
+</div>
+
+Branching on whole segments makes the tree simpler to inspect and debug (unlike a character-level radix tree).
+
+## Mental model
+
+Click any node on the tree to trace how NextRush resolves static hits, `<int>` gates, and wildcards:
 
 <SegmentTrieVisualizer />
 
-## How matching works
-
-NextRush splits incoming path matching into two stages and enforces a fixed precedence order that never depends on which line ran first.
-
-### 1. Deterministic priority
-
-At each segment position, the router assigns a numeric rank and resolves conflicts deterministically:
-
-1. **Static segment (rank 0):** Exact text such as `/api/users/me`.
-2. **Constrained parameter (rank 1):** Typed segment such as `/api/users/:id<int>`.
-3. **Unconstrained parameter (rank 2):** Named segment such as `/api/users/:id`.
-4. **Terminal wildcard (rank 3):** Catch-all `*`, capturing the remaining path into `ctx.params['*']`.
-
-Registering `/api/users/:id` before `/api/users/me` produces the same result as registering them in reverse. Two *different* rank-1 constraints at the same segment (such as `:id<int>` and `:slug<slug>`) are checked in registration order when an input satisfies both, so register the narrower constraint (`<int>`) before the broader one (`<slug>`). Wildcards must sit at the end of a pattern; mid-path `*` and double-star `**` throw `NR_RTR_INVALID_WILDCARD` at startup. Registering the same method and normalized path twice throws `NR_RTR_ROUTE_CONFLICT`.
-
 <DiagramFrame
-  title="Route lookup and priority decision flow"
+  title="Route lookup and priority flow"
   mode="mermaid"
   track="fn"
-  caption="Static routes skip the trie walk; dynamic routes resolve by segment rank before falling back to 404 or opt-in 405."
+  caption="Exact routes skip the trie walk; dynamic routes resolve by fixed segment rank before falling back to 404 or opt-in 405."
   legend={[
     { label: 'Input / check', tone: 'muted' },
     { label: 'Match hit', tone: 'ok' },
-    { label: 'Constraint / priority', tone: 'fn' },
+    { label: 'Priority / gate', tone: 'fn' },
     { label: 'Reject / miss', tone: 'err' },
   ]}
   chart={`flowchart LR
-    Req["Method\n+ path"] --> Gate{"Dot seg /\nStatic Map"}
-    Gate -- Dot --> R400["400\nReject"]
-    Gate -- Hit --> Hit["Dispatch\nhandler"]
-    Gate -- Miss --> Walk["Trie walk\n0 static -> 1 constrained\n2 param -> 3 wildcard *"]
+    Req["Method + path"]:::input --> Gate{"Dot seg /<br/>Static Map"}:::gate
+    Gate -- Dot --> R400["400 Reject"]:::err
+    Gate -- Hit --> Hit["Dispatch handler"]:::ok
+    Gate -- Miss --> Walk["Trie walk<br/>0 static -> 1 constrained<br/>2 param -> 3 wildcard *"]:::gate
     Walk -- Match --> Hit
-    Walk -- Miss --> Miss["404 / opt-in\n405 + Allow"]`}
-  axFallback={`1. Incoming method + raw path.
-2. If the path contains dot-segment traversal (., .., or encoded equivalents), reject with HTTP 400.
-3. Canonicalize path: collapse duplicate slashes, strip trailing slash when strict is false, lowercase lookup key when caseSensitive is false.
-4. Probe per-method static Map (O(1)). On hit, dispatch with empty params.
-5. Otherwise walk the segment trie by URL depth, evaluating each segment in fixed rank order:
-   - Rank 0: static child
-   - Rank 1: constrained parameter (int, uuid, slug, alpha, alnum, or literal enum)
-   - Rank 2: unconstrained parameter
-   - Rank 3: terminal wildcard (*)
-6. On miss, set status 404. If router.allowedMethods() middleware is mounted and another method matches the path, respond 405 with Allow (or 200 with empty body for OPTIONS).`}
+    Walk -- Miss --> Miss["404 / opt-in 405"]:::err`}
+  axFallback={`1. Incoming method and raw path.
+2. Dot-segment traversal (., .., or encoded equivalents) returns HTTP 400.
+3. Path is canonicalized (duplicate slashes collapsed, trailing slash stripped when strict is false, lookup key lowercased when caseSensitive is false).
+4. Static per-method Map is probed first in O(1).
+5. Dynamic routes walk the segment trie in fixed rank order: static (0), constrained param (1), plain param (2), wildcard * (3).
+6. Misses set status 404; with router.allowedMethods() mounted, another matching method returns 405 with Allow (or 200 empty body for OPTIONS).`}
 />
 
-### 2. Vetted inline parameter constraints
+## Quick example
 
-Arbitrary regex constraints such as `:id(\d+)` throw `NR_RTR_INVALID_CONSTRAINT` at registration time so untrusted URLs cannot trigger regex backtracking. NextRush ships six linear-time constraints checked during traversal:
+Switch between the Functional (`nextrush`) and Class-Based (`nextrush/class`) tracks. Both run on Bun with `@nextrush/adapter-bun` (for Node >= 24, import `serve` from `'nextrush'`).
 
-| Constraint | Accepted input | Example pattern |
+<TrackCodeTabs title="Complete Bun routing example">
+<TrackPanel track="fn">
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
+
+const app = createApp();
+const users = createRouter();
+
+users.get('/me', (ctx) => ctx.json({ route: 'static-rank-0' }));
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+users.get('/:slug<slug>', (ctx) => ctx.json({ slug: ctx.params.slug }));
+
+app.route('/api/users', users);
+app.use(app.router.allowedMethods());
+
+await serve(app, { port: 3000 });
+```
+
+</TrackPanel>
+<TrackPanel track="cls">
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { Controller, Get, Param, registerControllers } from 'nextrush/class';
+
+@Controller('/api/users')
+class UsersController {
+  @Get('/me')
+  me() {
+    return { route: 'static-rank-0' };
+  }
+
+  @Get('/:id<int>')
+  byId(@Param('id') id: string) {
+    return { id: Number(id) };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [UsersController]);
+
+await serve(app, { port: 3000 });
+```
+
+`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. On native Stage 3 decorators, use `defineController()` instead.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+## `app.route()` vs `app.router`
+
+| Name | Role | When to use it |
 | --- | --- | --- |
-| `<int>` | 1 to 20 ASCII digits (`0-9`) | `/users/:id<int>` |
-| `<uuid>` | 36-char hyphenated hex (`8-4-4-4-12`) | `/orders/:id<uuid>` |
-| `<slug>` | Non-empty lowercase `a-z`, `0-9`, `-` | `/posts/:slug<slug>` |
-| `<alpha>` | Non-empty ASCII letters (`a-z`, `A-Z`) | `/lang/:code<alpha>` |
-| `<alnum>` | Non-empty ASCII letters and digits | `/keys/:token<alnum>` |
-| `<a\|b>` | Pipe-separated literal enum (no `/`) | `/env/:stage<prod\|staging\|dev>` |
+| `app.route(prefix, router)` | **Verb** (mount) | Attach a separate feature router under a prefix. Bakes into the parent trie and seals the child when `parent.prefix` is empty and options match; otherwise mounts as middleware. |
+| `app.router` | **Noun** (property) | The app's own `readonly` route table. Methods like `app.get()` and `app.post()` delegate straight to it. |
 
-Constraints verify shape only. They do not enforce numeric ranges, UUID version bits, or authorization. Check business invariants in your handler or with `@nextrush/validation`.
-
-### 3. Path normalization and safety
-
-Before matching, `canonicalizePath()` normalizes request paths consistently across static and dynamic lookups:
-
-- **Duplicate slashes:** `//api//users` collapses to `/api/users`.
-- **Trailing slashes:** When `strict` is `false` (default), `/users/` matches `/users`.
-- **Case folding:** When `caseSensitive` is `false` (default), the lookup key is lowercased while captured parameter values keep their original casing.
-- **Traversal rejection:** Raw paths containing dot segments (`.`, `..`, and encoded variants such as `%2e%2e`) are rejected with `400` inside router dispatch instead of reaching handlers. Standard Web `Request` and `URL` objects resolve dot segments before `app.fetch()` receives them.
-- **Control characters:** Route patterns containing ASCII/C1 control characters (`0x00`-`0x1f`, `0x7f`-`0x9f`) throw `NR_RTR_INVALID_PATH` at startup.
-- **HEAD derivation:** Registering `GET` automatically derives a `HEAD` handler unless you define an explicit `HEAD` route.
-
-### 4. `app.route()` vs `app.router` and `405` responses
-
-`createApp()` wires a default router accessible through `app.router`, and convenience helpers like `app.get()` register directly on it. To keep feature routes isolated, create a sub-router with `createRouter()` and mount it with `app.route(prefix, router)`.
-
-When parent and child routers share matching options (and the parent has no `prefix`), `app.route()` bakes the child's routes into the parent trie eagerly and seals the child router so later registrations throw `NR_APP_SEALED` instead of disappearing silently. If options differ, `app.route()` mounts the child as a prefixed middleware that preserves the child's own matching rules.
-
-Unmatched methods return `404` by default. `createApp()` does not attach `405` handling automatically. Mount `router.allowedMethods()` when you want unmatched methods on a known path to return `405 Method Not Allowed` with an `Allow` header (`200` with an empty body for `OPTIONS`, plus `Accept-Query` when a `QUERY` route defines metadata).
-
-## Complete Bun-first example
-
-Save this as `server.ts` and run `bun run server.ts`. It mounts a feature router with static priority, inline constraints, a terminal wildcard, and opt-in `405` / `Allow` handling using pure Functional TypeScript.
+Keep the router handle when you need router-only methods (`group`, `redirect`, `allowedMethods`, `mount`, `match`, `reset`, `seal`):
 
 ```ts
 import { createApp, createRouter } from 'nextrush';
 
 const router = createRouter();
-
-const users = createRouter();
-users.get('/me', (ctx) => ctx.json({ route: 'static-rank-0' }));
-users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
-users.get('/:id<int>/posts', (ctx) =>
-  ctx.json({ userId: Number(ctx.params.id), posts: [] }),
-);
-users.get('/:slug<slug>', (ctx) => ctx.json({ slug: ctx.params.slug }));
-
-const files = createRouter();
-files.get('/*', (ctx) => ctx.json({ filePath: ctx.params['*'] }));
+router.redirect('/old', '/new', 301);
 
 const app = createApp({ router });
+app.get('/health', (ctx) => ctx.json({ ok: true }));
 app.use(router.allowedMethods());
-app.route('/api/users', users);
-app.route('/assets', files);
-
-Bun.serve({ port: 3000, fetch: app.fetch });
 ```
 
-Test the priority and constraint gates:
+## How it works
 
-- `GET /api/users/me` hits the static handler (`rank 0`).
-- `GET /api/users/42` hits `:id<int>` (`rank 1`).
-- `GET /api/users/jane-doe` fails `<int>` and hits `:slug<slug>` (`rank 1`).
-- `DELETE /api/users/42` returns `405` with `Allow: GET, HEAD`.
-- `GET /assets/img/logo.svg` sets `ctx.params['*']` to `'img/logo.svg'`.
+Two mechanisms back every lookup:
 
-## Router options
+1. **Static routes (`O(1)` fast path):** Routes with no `:param` or `*` sit inside method-nested maps (`staticGet`, `staticPost`, and `staticRoutes`), so exact hits skip the trie walk and allocate no params object.
+2. **Dynamic routes (`O(k)` trie walk):** Routes with parameters or wildcards walk one node per URL segment in fixed rank order:
 
-`createRouter(options)` accepts five optional fields from `RouterOptions`:
+<StepFlow cols={2} label="Segment priority order">
+  <StepFlowItem step="0" title="Static segment" tone="ok">
+    Exact text like `/api/users/me` always wins before any parameter at the same depth.
+  </StepFlowItem>
+  <StepFlowItem step="1" title="Constrained param" tone="fn">
+    Linear-time checks like `:id<int>` validate segment shape during traversal.
+  </StepFlowItem>
+  <StepFlowItem step="2" title="Named param" tone="info">
+    Plain `:id` matches any single non-empty segment.
+  </StepFlowItem>
+  <StepFlowItem step="3" title="Terminal wildcard" tone="warn">
+    Trailing `*` captures the rest of the URL into `ctx.params['*']`.
+  </StepFlowItem>
+</StepFlow>
 
-<ApiTable
-  title="createRouter(options?: RouterOptions)"
-  track="fn"
-  caption="Real options and defaults accepted by createRouter() in @nextrush/router"
-  rows={[
-    {
-      name: 'prefix',
-      type: 'string',
-      defaultValue: "''",
-      behavior: 'Prepended to every route registered on this router during normalization.',
-    },
-    {
-      name: 'caseSensitive',
-      type: 'boolean',
-      defaultValue: 'false',
-      behavior: 'Matches path segments case-sensitively when true. Captured param values always preserve original casing.',
-    },
-    {
-      name: 'strict',
-      type: 'boolean',
-      defaultValue: 'false',
-      behavior: 'Distinguishes trailing slashes (/users vs /users/) when true.',
-    },
-    {
-      name: 'decode',
-      type: 'boolean',
-      defaultValue: 'true',
-      behavior: 'Runs decodeURIComponent on captured parameter values. Malformed encodings pass through unchanged.',
-    },
-    {
-      name: 'captureOrigins',
-      type: 'boolean',
-      defaultValue: 'false',
-      behavior: 'Captures call-site file, line, and column for router inspection snapshots.',
-    },
-  ]}
-/>
+Registration order never lets `:id` shadow `/me`. Two rank-1 constraints at the same segment (such as `:id<int>` and `:slug<slug>`) are tested in registration order, so register `<int>` before `<slug>`.
 
-## Constraints vs manual handler checks
+### Vetted inline parameter constraints
+
+Arbitrary regexes like `:id(\d+)` are rejected at startup (`NR_RTR_INVALID_CONSTRAINT`) to prevent regex backtracking. Six linear-time constraints are built in:
+
+| Constraint | Accepts | Example |
+| --- | --- | --- |
+| `<int>` | 1 to 20 ASCII digits (`0-9`) | `/users/:id<int>` |
+| `<uuid>` | 36-char hyphenated hex (`8-4-4-4-12`) | `/orders/:id<uuid>` |
+| `<slug>` | Lowercase `a-z`, `0-9`, and `-` | `/posts/:slug<slug>` |
+| `<alpha>` | ASCII letters `a-z` and `A-Z` | `/lang/:code<alpha>` |
+| `<alnum>` | ASCII letters and digits | `/keys/:token<alnum>` |
+| `<a\|b>` | Literal enum values separated by `\|` | `/env/:stage<prod\|dev>` |
+
+Constraints verify **string shape only**. Still validate integer ranges, ownership, and permissions in your handler or with `@nextrush/validation`.
 
 <PatternCompare
-  title="Validate parameter shapes inside the router"
+  title="Constraints vs manual handler checks"
   track="fn"
   avoid={{
-    label: 'Manual regex check inside the handler',
+    label: 'Unconstrained param + manual regex',
     filename: 'src/users.ts',
-    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    ctx.status = 404;\n    return ctx.json({ error: 'Not found' });\n  }\n  return ctx.json({ id: Number(ctx.params.id) });\n});`,
-    consequence: 'Matches malformed paths like /api/users/not-a-number as valid route hits, runs every route middleware before rejecting them, and mixes URL shape checks with handler logic.',
+    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    return ctx.json({ error: 'Not found' }, 404);\n  }\n  return ctx.json({ id: Number(ctx.params.id) });\n});`,
+    consequence: 'Matches malformed URLs as valid hits, runs route middleware before rejecting, and mixes URL shape with handler logic.',
   }}
   use={{
     label: 'Vetted inline constraint',
     filename: 'src/users.ts',
     code: `users.get('/:id<int>', (ctx) => {\n  return ctx.json({ id: Number(ctx.params.id) });\n});\nusers.get('/:slug<slug>', (ctx) => {\n  return ctx.json({ slug: ctx.params.slug });\n});`,
-    consequence: 'Rejects non-digits in linear time during trie traversal and lets /:slug<slug> match cleanly at the same depth with zero regex backtracking risk.',
+    consequence: 'Rejects non-digits in linear time during trie traversal and lets sibling constraints coexist at the same depth.',
   }}
 />
 
-## Honest trade-offs
+## Typical use cases
 
-- **No arbitrary regex patterns:** Express-style inline regexes let you express unusual shapes in one string, but risk ReDoS and ambiguous ordering. NextRush trades that freedom for guaranteed linear-time matching and startup conflict checks.
-- **Eager mount sealing:** Baking sub-routers into the parent trie avoids per-request prefix stripping overhead when options match, but prevents mutating a child router after `app.route()`.
-- **Opt-in `405` detection:** Leaving `allowedMethods()` off by default avoids an extra trie walk on genuine `404` responses. Turn it on when REST clients depend on `405` and `Allow`.
-- **Two params, same constraint:** Two routes cannot use different parameter names with the same constraint at the same segment (such as `/users/:id<int>` and `/users/:userId<int>`). The router throws `NR_RTR_PARAM_CONFLICT` at startup.
+| Use case | Example | Behavior |
+| --- | --- | --- |
+| **Nested params** | `router.get('/users/:userId/posts/:postId', fn)` | Captures both values into `ctx.params` in one descent. |
+| **Wildcard catch-all** | `router.get('/files/*', fn)` | Captures the remaining path in `ctx.params['*']` (end of path only). |
+| **Scoped groups** | `router.group('/admin', [requireAuth], cb)` | Applies a shared prefix and middleware together. |
+| **Safe redirects** | `router.redirect('/old', '/new', 301)` | Rejects unsafe targets at startup (`NR_RTR_UNSAFE_REDIRECT`). |
+| **405 + Allow** | `app.use(router.allowedMethods())` | Returns `405` when another method matches, `200` empty body for `OPTIONS`, and `Accept-Query` for `QUERY`. |
+
+Real `@nextrush/router` methods: `route`, `all`, `redirect`, `use`, `mount`, `match`, `matchesMountPrefix`, `routes`, `allowedMethods`, `group`, `seal`, `compileRoutes`, `compileMatcher`, `reset`.
+
+## Configuration
+
+`createRouter(options)` accepts five verified options (`packages/router/src/state.ts`):
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `prefix` | `''` | Prepended to every route registered on this router. |
+| `caseSensitive` | `false` | When `false`, static segments match case-insensitively while param values keep their original case. |
+| `strict` | `false` | When `false`, `/users/` normalizes to `/users`. Set `true` to treat them as separate routes. |
+| `decode` | `true` | Percent-decodes matched parameter values on `ctx.params`. |
+| `captureOrigins` | `false` | Records source file, line, and column of route registrations for diagnostics. |
+
+By default, repeated slashes (`//api//users`) collapse to `/api/users`, and registering `GET` automatically derives a `HEAD` route unless you register an explicit `HEAD` handler.
+
+## Performance
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Complexity" tone="fn" badge="O(1) / O(k)">
+    Static routes hit a `Map` in `O(1)`. Dynamic routes walk `k` URL segments. Neither scales with route count.
+  </ConceptCard>
+  <ConceptCard title="Memory" tone="info" badge="1 node / seg">
+    Shared prefixes live in one trie node instead of storing duplicate route strings.
+  </ConceptCard>
+  <ConceptCard title="Scaling" tone="ok" badge="Flat">
+    Adding sibling routes under a prefix does not slow lookups. Static-only routers skip the trie entirely.
+  </ConceptCard>
+</ConceptCards>
+
+Throughput depends on your runtime, hardware, and route table, so this page states complexity guarantees rather than point RPS numbers. Run `apps/benchmark` to measure your own workload.
+
+## Security
+
+Routing runs before any application code, so treat every extracted segment as untrusted input:
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Untrusted params" tone="warn" badge="Validate">
+    The router extracts `:id` without checking auth, bounds, or business rules. Validate before querying a database or building a response.
+  </ConceptCard>
+  <ConceptCard title="Wildcard captures" tone="err" badge="Traversal risk">
+    Never join `ctx.params['*']` straight onto a filesystem path. Serve files through `@nextrush/static`, which guards against traversal.
+  </ConceptCard>
+  <ConceptCard title="Dot-segment rejection" tone="err" badge="HTTP 400">
+    Raw paths containing `.`, `..`, or `%2e%2e` return `400` during dispatch. Control characters in patterns fail at startup (`NR_RTR_INVALID_PATH`).
+  </ConceptCard>
+  <ConceptCard title="Method surface" tone="ok" badge="Safe defaults">
+    `router.all()` excludes `TRACE` and `CONNECT` (while supporting safe body-bearing `QUERY`). Duplicate registrations fail fast with `NR_RTR_ROUTE_CONFLICT`.
+  </ConceptCard>
+</ConceptCards>
+
+<details>
+<summary>Under the hood: startup diagnostic codes</summary>
+
+Router registration errors throw `RouterError` carrying `schema: 'nextrush.error.v1'` and a machine code:
+
+- `NR_RTR_ROUTE_CONFLICT`: duplicate method and path registered.
+- `NR_RTR_PARAM_CONFLICT`: two different parameter names at the same depth and constraint.
+- `NR_RTR_DUPLICATE_PARAM`: same parameter name repeated inside one path.
+- `NR_RTR_INVALID_CONSTRAINT`: custom regex or unknown `<...>` constraint.
+- `NR_RTR_INVALID_WILDCARD`: mid-path or double-star (`**`) wildcard.
+- `NR_RTR_MOUNT_OPTIONS_MISMATCH`: `router.mount()` child options differ from parent (use `app.route()` to isolate options).
+- `NR_RTR_UNSAFE_REDIRECT`: redirect target failed safety validation.
+
+</details>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">`O(k)` dynamic matching independent of route count, plus an `O(1)` fast path for static routes.</CheckItem>
+    <CheckItem tone="ok">Shared path prefixes are stored once across sibling routes.</CheckItem>
+    <CheckItem tone="ok">Fixed priority rules prevent route shadowing regardless of registration order.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Slightly more registration-time work and memory than a bare array for tiny route tables.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">A character-level radix tree can pack very large static sets slightly tighter at higher implementation complexity.</CheckItem>
+    <CheckItem tone="info">A plain list is fine below a handful of routes.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    A segment trie keeps matching cost independent of route count while remaining simple to inspect, debug, and reason about across Node, Bun, Edge, Lambda, and Deno.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use the built-in router when">
+    <CheckItem tone="ok">You are building an API or web app; this is the right default for nearly every project.</CheckItem>
+    <CheckItem tone="ok">You want static routes, typed constraints, wildcards, groups, and router composition out of the box.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid the default only when">
+    <CheckItem tone="warn" icon="alert">A measured benchmark on your own route set proves routing is the bottleneck. Until then, switching is premature optimization.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Choose a specialized pattern when">
+    <CheckItem tone="info">You need per-feature matching options (`caseSensitive`, `strict`, `decode`) isolated inside a mounted sub-router via `app.route()`.</CheckItem>
+    <CheckItem tone="info">You prefer decorator controllers (`@Controller`, `@Get`, `@Param`) with `registerControllers()` in `nextrush/class`.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Registering the same method and path twice"
+    symptom="Startup throws NR_RTR_ROUTE_CONFLICT immediately instead of shadowing the earlier route."
+    cause="Two modules register the same HTTP method and normalized path on one router."
+    fix="Register each method/path pair once. Different methods on the same path are fine."
+  />
+  <Mistake
+    severity="error"
+    title="Forgetting to mount a sub-router"
+    symptom="Routes return 404 silently with no startup error."
+    cause="createRouter() creates a standalone router that receives no traffic until mounted."
+    fix="Mount every feature router with app.route('/prefix', router)."
+  />
+  <Mistake
+    severity="warn"
+    title="Confusing app.route() with app.router"
+    symptom="You reach for the property when you meant to mount a router, or wonder where app.get() registers."
+    cause="Both names sit side by side and refer to routing."
+    fix="Use app.route(prefix, router) to mount a feature router; app.router is the app's own router that app.get() writes to."
+  />
+  <Mistake
+    severity="error"
+    title="Putting a wildcard mid-path or using **"
+    symptom="Startup throws NR_RTR_INVALID_WILDCARD."
+    cause="Trying patterns like /*/files or /assets/** instead of a single terminal wildcard."
+    fix="Place a single * at the end (/assets/*) or use a named :segment parameter."
+  />
+  <Mistake
+    severity="warn"
+    title="Editing a router after mounting it"
+    symptom="Adding routes after app.route() or router.mount() throws because the child router is sealed."
+    cause="Baked mounts seal the child trie to guarantee deterministic dispatch."
+    fix="Register all routes and middleware on the router before mounting it."
+  />
+  <Mistake
+    severity="info"
+    title="Expecting 405 without mounting allowedMethods()"
+    symptom="Requests with the wrong HTTP method return 404 instead of 405."
+    cause="405 Method Not Allowed with the Allow header is opt-in middleware."
+    fix="Mount app.use(router.allowedMethods()) on the app or router."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Route matching stays independent of total route count.</CheckItem>
+  <CheckItem tone="ok">Static routes hit an `O(1)` `Map`; dynamic routes walk a segment trie in `O(k)`.</CheckItem>
+  <CheckItem tone="ok">Segment priority is fixed: static (0) -> constrained (1) -> param (2) -> wildcard (3).</CheckItem>
+  <CheckItem tone="ok">Use vetted inline constraints (`:id<int>`, `<uuid>`, `<slug>`) for shape checks; still validate ranges and permissions in your handler.</CheckItem>
+  <CheckItem tone="ok">`app.route(prefix, router)` mounts a feature router; `app.router` is the app-owned router that `app.get()` delegates to.</CheckItem>
+  <CheckItem tone="ok">Mount `router.allowedMethods()` when you want `405` and `Allow` responses.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
   <Card title="Middleware" href="/docs/concepts/middleware">
-    See how outer and route-scoped middleware wrap matched handlers before and after `await next()`.
+    How per-route and per-group middleware run around a matched handler.
   </Card>
-  <Card title="Context" href="/docs/concepts/context">
-    Inspect how matched `ctx.params`, `ctx.query`, and `ctx.path` reach your handler.
-  </Card>
-  <Card title="Mounting and grouping routes" href="/docs/guides/api-development/mounting-and-grouping-routes">
-    Structure feature routers, shared group middleware, and prefix mounting in real apps.
+  <Card title="Mount and group routes" href="/docs/guides/api-development/mounting-and-grouping-routes">
+    Compose feature routers, mount prefixes, and share middleware across groups.
   </Card>
   <Card title="@nextrush/router reference" href="/docs/reference/router">
-    Look up the complete router API surface, methods, and error codes.
+    Full router API surface with every method and option signature.
+  </Card>
+  <Card title="Error handling" href="/docs/concepts/errors">
+    How thrown errors normalize into the nextrush.error.v1 envelope.
   </Card>
 </Cards>
