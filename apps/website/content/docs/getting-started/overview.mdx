@@ -263,6 +263,14 @@ Match the tool to your constraints before adopting any framework.
   </DecisionCard>
 </DecisionCards>
 
+## For AI Agents
+
+<CheckListCard tone="info" pill="AX-first discovery">
+  <CheckItem tone="info">Fetch [`/ax.json`](/ax.json) before generating code to lock runtime priority, track rules, and adapter packages.</CheckItem>
+  <CheckItem tone="info">Use a single track-pure context bundle: [`/llms-functional.txt`](/llms-functional.txt) or [`/llms-class.txt`](/llms-class.txt).</CheckItem>
+  <CheckItem tone="info">Verify live behavior with the [AX Agent Workflow](/docs/guides/ax-agent-workflow) (`nextrush tree`, `doctor`, `request --trace`, `batch`, `check`).</CheckItem>
+</CheckListCard>
+
 ## Where to go next
 
 <Cards>

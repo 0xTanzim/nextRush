@@ -92,7 +92,7 @@ export default function SkillsPage() {
                     </span>
                     {pkg ? (
                       <span className="rounded-full bg-fd-primary/12 px-2.5 py-0.5 text-xs font-medium text-fd-primary ring-1 ring-fd-primary/20">
-                        @nextrush/{pkg}
+                        {pkg.startsWith('@') || pkg.startsWith('nextrush') ? pkg : `@nextrush/${pkg}`}
                       </span>
                     ) : null}
                     {tags.slice(0, 3).map((tag) => (

@@ -60,7 +60,7 @@ export default async function SkillPage(props: PageProps<'/skills/[slug]'>) {
             </span>
             {pkg ? (
               <span className="rounded-full bg-fd-secondary px-3 py-1 text-xs font-medium text-fd-muted-foreground">
-                @nextrush/{pkg}
+                {pkg.startsWith('@') || pkg.startsWith('nextrush') ? pkg : `@nextrush/${pkg}`}
               </span>
             ) : null}
           </div>

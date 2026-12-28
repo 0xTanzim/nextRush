@@ -142,6 +142,14 @@ On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-b
   <CheckItem tone="ok">Core packages contain zero `node:*` imports, keeping portability verified across runtimes.</CheckItem>
 </CheckListCard>
 
+## For AI Agents
+
+<CheckListCard tone="info" pill="AX-first discovery">
+  <CheckItem tone="info">Read [`/ax.json`](/ax.json) for runtime priority, adapter mappings, 17 CLI commands, and negative constraints.</CheckItem>
+  <CheckItem tone="info">Load one pure track bundle: [`/llms-functional.txt`](/llms-functional.txt) or [`/llms-class.txt`](/llms-class.txt).</CheckItem>
+  <CheckItem tone="info">Follow the [AX Agent Workflow](/docs/guides/ax-agent-workflow) verification loop (`tree` → `doctor` → `request --trace` → `batch` → `check`).</CheckItem>
+</CheckListCard>
+
 ## Continue your path
 
 <Cards>

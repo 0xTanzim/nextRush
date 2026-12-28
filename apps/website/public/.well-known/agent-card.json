@@ -1,11 +1,17 @@
 {
   "name": "NextRush Documentation",
-  "version": "1.0.0",
-  "description": "Agent-accessible documentation for the NextRush framework. Provides documentation, skills discovery, and API catalog via agent-friendly endpoints.",
+  "version": "4.4.0",
+  "description": "Agent-accessible documentation for the NextRush framework. Provides AX manifest, track-pure LLM bundles, application-developer skills discovery, and API catalog via agent-friendly endpoints.",
   "supportedInterfaces": [
     {
       "type": "documentation",
       "url": "https://nextrush.dev/docs",
+      "transport": "HTTPS",
+      "protocols": ["HTTP/2", "HTTP/3"]
+    },
+    {
+      "type": "ax-manifest",
+      "url": "https://nextrush.dev/ax.json",
       "transport": "HTTPS",
       "protocols": ["HTTP/2", "HTTP/3"]
     }
@@ -16,6 +22,7 @@
       "format": "text/markdown"
     },
     "discovery": {
+      "axManifest": true,
       "agentSkills": true,
       "apiCatalog": true,
       "dnsAid": true
@@ -24,9 +31,21 @@
   "skills": [
     {
       "id": "nextrush",
-      "name": "NextRush Framework",
-      "description": "Build backend applications with NextRush framework. Develop routes, middleware, server actions, and use NextRush APIs.",
+      "name": "NextRush App-Builder Skill Hub",
+      "description": "Consumer-first hub skill for application developers building APIs, SaaS backends, Auth, CRUD, Realtime, and Edge/Lambda/Next.js apps. Locks one track (nextrush-functional or nextrush-class) and links /ax.json.",
       "url": "/.well-known/agent-skills/nextrush/SKILL.md"
+    },
+    {
+      "id": "nextrush-functional",
+      "name": "NextRush Functional Track",
+      "description": "Build Bun-first, pure Functional NextRush apps with createApp(), createRouter(), Auth & Security, CRUD/DB/Pagination, Config/Health, File Uploads & OpenAPI, streaming, and nextrush.error.v1 (opt-in RFC 9457).",
+      "url": "/.well-known/agent-skills/nextrush-functional/SKILL.md"
+    },
+    {
+      "id": "nextrush-class",
+      "name": "NextRush Class-Based Track",
+      "description": "Build Bun-first, pure Class-Based NextRush apps with nextrush/class modules, controllers, static readonly inject DI, singular decorators, Auth & Security, CRUD/DB/Pagination, Config/Health, File Uploads & OpenAPI, and nextrush.error.v1 (opt-in RFC 9457).",
+      "url": "/.well-known/agent-skills/nextrush-class/SKILL.md"
     }
   ]
 }

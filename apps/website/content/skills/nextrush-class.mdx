@@ -1,0 +1,114 @@
+---
+title: NextRush Class-Based Skill
+description: >
+  Pure Class-Based skill for application developers building Bun-first
+  APIs, SaaS backends, Auth, CRUD, Realtime, and Edge/Lambda/Next.js apps with
+  nextrush/class controllers, modules, and zero-reflect-metadata DI.
+skillName: nextrush-class
+package: nextrush/class
+difficulty: intermediate
+tags:
+  - class-based
+  - dependency-injection
+  - bun-first
+  - app-development
+  - security
+---
+
+## What Is This?
+
+The **nextrush-class** skill helps **application developers** build APIs,
+SaaS backends, Auth, CRUD services, Realtime streams, and Edge/Lambda/Next.js
+apps on the pure Class-Based NextRush track (`nextrush/class`, `@Controller`,
+`@Service`, `@Module`, `registerControllers()`). It uses NextRush's
+zero-dependency `WeakMap` DI with `static readonly inject` and zero
+`reflect-metadata`.
+
+## Real-World App Recipes Included
+
+- **Auth & Security** — stateless Bearer APIs with `helmet()` + `cors()` + `rateLimit()`, or cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
+- **CRUD, DB & Pagination** — controller/service/repository layering, validation decorators, and pagination patterns.
+- **Config, Logging & Health** — injected config tokens, structured logs, and health endpoints.
+- **File Uploads & OpenAPI** — bounded multipart handling and OpenAPI documentation.
+- **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes plus opt-in `application/problem+json` filter wrappers.
+
+## Install or Download
+
+```bash
+npx skills add 0xTanzim/nextrush --skill nextrush-class
+```
+
+Download from GitHub or [`/skills.json`](/skills.json) for **Claude**,
+**ChatGPT**, **Cursor**, **GitHub Copilot**, **Codex**, and **Gemini CLI**.
+
+## Key Rules
+
+- Declare constructor dependencies with `static readonly inject = [...] as const`.
+- Use singular decorators: `@UseGuard`, `@UseInterceptor`, `@UseFilter` — never plural NestJS names.
+- Never import `reflect-metadata` or enable `emitDecoratorMetadata`.
+- Register `app.use(errorHandler())` before `registerControllers()`.
+- Use `helmet()` + `cors()` + `rateLimit()` for stateless Bearer APIs; never call bare `security()` without `csrf` options (`secret` >= 32 chars, `getSessionIdentifier` or `sessionBinding: 'none'`, and `allowedOrigins` when `originCheck` is enabled).
+- Import `@nextrush/cls/edge` on Edge Workers instead of default `@nextrush/cls`.
+
+## Quick Start (Bun-first, Stateless API)
+
+```typescript
+import { serve } from '@nextrush/adapter-bun';
+import { cors } from '@nextrush/cors';
+import { helmet } from '@nextrush/helmet';
+import { rateLimit } from '@nextrush/rate-limit';
+import { createApp, errorHandler } from 'nextrush';
+import { Controller, Get, Param, registerControllers, Service } from 'nextrush/class';
+
+@Service()
+class UsersService {
+  findById(id: number) {
+    return { id, track: 'class' };
+  }
+}
+
+@Controller('/api/users')
+class UsersController {
+  static readonly inject = [UsersService] as const;
+  constructor(private readonly users: UsersService) {}
+
+  @Get('/:id<int>')
+  getById(@Param('id') id: string) {
+    return this.users.findById(Number(id));
+  }
+}
+
+const app = createApp();
+app.use(errorHandler());
+app.use(helmet());
+app.use(cors());
+app.use(rateLimit());
+registerControllers(app, [UsersController], { providers: [UsersService] });
+
+await serve(app, { port: 3000 });
+```
+
+For cookie-auth browser apps, configure `security()` with explicit `csrf` options
+(and mount `cors()` separately if cross-origin access is needed):
+
+```typescript
+import { security } from '@nextrush/security';
+
+app.use(
+  security({
+    csrf: {
+      secret: csrfSecret, // >= 32 random chars from runtime config
+      sessionBinding: 'none', // or getSessionIdentifier: (ctx) => ctx.state.sessionId
+      allowedOrigins: ['https://app.example.com'],
+    },
+  }),
+);
+```
+
+## Related Resources
+
+- Class-Based context bundle: [`/llms-class.txt`](/llms-class.txt)
+- AX manifest: [`/ax.json`](/ax.json)
+- Skills catalog: [`/skills.json`](/skills.json)
+- Skill hub: [`nextrush`](/skills/nextrush)
+- Source: [`skills/nextrush-class/`](https://github.com/0xTanzim/nextRush/tree/main/skills/nextrush-class)

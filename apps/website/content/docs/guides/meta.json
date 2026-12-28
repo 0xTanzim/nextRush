@@ -10,7 +10,8 @@
     "communication",
     "testing",
     "security",
-    "background-jobs"
+    "background-jobs",
+    "ax-agent-workflow"
   ],
   "references": ["../recipes", "../getting-started", "../production"]
 }

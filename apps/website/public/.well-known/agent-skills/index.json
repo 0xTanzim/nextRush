@@ -4,9 +4,23 @@
     {
       "name": "nextrush",
       "type": "skill-md",
-      "description": "Build backend applications with NextRush framework. Use when developing routes, middleware, server actions, or working with NextRush APIs.",
+      "description": "Hub skill for building TypeScript APIs, SaaS backends, and multi-runtime apps with NextRush. Routes to pure nextrush-functional or nextrush-class with Bun-first defaults, security rules, and nextrush.error.v1.",
       "url": "/.well-known/agent-skills/nextrush/SKILL.md",
-      "digest": "sha256:70cadc70d323e7dec27e973465e1872f95db199d134b850210cdd761cfd2eabe"
+      "digest": "sha256:032e0471201359695677516f1c126cfb174c175a7ae6a2c816e5b29481137097"
+    },
+    {
+      "name": "nextrush-functional",
+      "type": "skill-md",
+      "description": "Pure Functional NextRush skill (createApp, createRouter, zero DI, Bun-first adapters, Standard Schema validation, streaming, real-boundary tests).",
+      "url": "/.well-known/agent-skills/nextrush-functional/SKILL.md",
+      "digest": "sha256:67bdc36d15ee2694c879191526a94b1e8225f70dab424734932fb4671b3f1628"
+    },
+    {
+      "name": "nextrush-class",
+      "type": "skill-md",
+      "description": "Pure Class-Based NextRush skill (nextrush/class, @Module, @Controller, static readonly inject with zero reflect-metadata, singular decorators, @nextrush/cls, createTestModule).",
+      "url": "/.well-known/agent-skills/nextrush-class/SKILL.md",
+      "digest": "sha256:b15d00858d47b1240a5f16f91015de441c6f059a77e8a8f5615758bdb96fbf9d"
     }
   ]
 }

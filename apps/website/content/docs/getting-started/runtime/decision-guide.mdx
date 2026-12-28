@@ -41,6 +41,8 @@ Only the server import and boot call change when you move across targets. Your r
 
 ## Runtime priority matrix
 
+Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `node:http` servers, so graceful shutdown, load shedding, and native route acceleration stay wired.
+
 | Priority | Runtime | Entrypoint | Best for | Key caveat |
 | --- | --- | --- | --- | --- |
 | **#1 Primary** | **Bun** | `@nextrush/adapter-bun` (`serve`) or `Bun.serve` | Fast local dev, low memory startup, single-binary deploys | Verify native addon compatibility before migrating C++ deps |
