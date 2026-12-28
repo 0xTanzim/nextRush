@@ -109,21 +109,21 @@ export function RuntimeDiffStrip() {
         </fieldset>
       </div>
 
-      <div className="ds-thin-scroll overflow-x-auto border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code)] px-4 py-3 font-mono text-xs leading-6">
-        <div className="flex min-w-max items-center gap-2.5">
-          <span className="w-3 shrink-0 select-none text-[var(--ds-fg-subtle)]">1</span>
+      <div className="ds-thin-scroll overflow-x-auto border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code)] py-2.5 font-mono text-xs leading-6">
+        <div className="flex min-w-max items-center gap-3 px-4">
+          <span className="w-3 shrink-0 select-none text-right text-[var(--ds-fg-subtle)]">1</span>
           <code className="whitespace-pre">
             <HighlightedLine text={active.adapterImport} />
           </code>
         </div>
-        <div className="flex min-w-max items-center gap-2.5 text-[var(--ds-fg-muted)]">
-          <span className="w-3 shrink-0 select-none text-[var(--ds-fg-subtle)]">2</span>
+        <div className="flex min-w-max items-center gap-3 px-4 text-[var(--ds-fg-muted)]">
+          <span className="w-3 shrink-0 select-none text-right text-[var(--ds-fg-subtle)]">2</span>
           <code className="whitespace-pre">
             <HighlightedLine text="const app = createApp().get('/health', (ctx) => ctx.json({ ok: true }));" />
           </code>
         </div>
-        <div className="ds-code-line-active flex min-w-max items-center gap-2.5">
-          <span className="w-3 shrink-0 select-none text-[var(--ds-fn-text)]">3</span>
+        <div className="ds-code-line-active flex min-w-max items-center gap-3 px-4">
+          <span className="w-3 shrink-0 select-none text-right font-semibold text-[var(--ds-fn-text)]">3</span>
           <code className="whitespace-pre">
             <HighlightedLine text={active.bootLine} />
           </code>

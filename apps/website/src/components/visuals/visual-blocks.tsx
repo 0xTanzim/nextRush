@@ -12,7 +12,7 @@ import {
   ShieldAlert,
   Zap,
 } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import { Children, type CSSProperties, isValidElement, type ReactNode } from 'react';
 
 export type VisualBlockTone = 'fn' | 'cls' | 'bun' | 'ok' | 'warn' | 'err' | 'info';
 export type DecisionVerdict = 'use' | 'avoid' | 'alt';
@@ -130,7 +130,7 @@ function pastelVars(style: ToneStyle): CSSProperties {
 }
 
 const BODY_PROSE_CLASS =
-  'text-[14px] leading-relaxed text-[var(--ds-fg-secondary)] [&_a]:font-medium [&_a]:text-[var(--ds-link)] [&_a]:underline [&_a]:decoration-[color-mix(in_srgb,var(--ds-link)_40%,transparent)] [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-[color-mix(in_srgb,var(--ds-code)_84%,transparent)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.84em] [&_code]:text-[var(--ds-fg)] [&_p]:m-0 [&_p+p]:mt-2 [&_strong]:font-semibold [&_strong]:text-[var(--ds-fg)]';
+  'text-[14px] leading-relaxed text-[var(--ds-fg-secondary)] [&_a]:font-medium [&_a]:text-[var(--ds-link)] [&_a]:underline [&_a]:decoration-[color-mix(in_srgb,var(--ds-link)_40%,transparent)] [&_a]:underline-offset-2 [&_code]:rounded-md [&_code]:border [&_code]:border-[var(--ds-line-subtle)] [&_code]:bg-[color-mix(in_srgb,var(--ds-code)_72%,transparent)] [&_code]:px-1.5 [&_code]:py-[1px] [&_code]:font-mono [&_code]:text-[0.82em] [&_code]:font-medium [&_code]:text-[var(--ds-fg)] [&_p]:m-0 [&_p+p]:mt-2 [&_strong]:font-semibold [&_strong]:text-[var(--ds-fg)]';
 
 export function CheckListCard({
   tone = 'ok',
@@ -224,6 +224,39 @@ export function TradeoffCard({
   );
 }
 
+function estimateTextLength(node: ReactNode): number {
+  if (typeof node === 'string') return node.replace(/\s+/g, ' ').trim().length;
+  if (typeof node === 'number') return String(node).length;
+  if (!node || typeof node === 'boolean') return 0;
+  if (Array.isArray(node)) {
+    let total = 0;
+    for (const child of node) {
+      total += estimateTextLength(child);
+    }
+    return total;
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return estimateTextLength(node.props.children);
+  }
+  return 0;
+}
+
+function resolveCardCols(requestedCols: 2 | 3 | 4 | 5, children: ReactNode): 2 | 3 {
+  if (requestedCols === 2 || requestedCols === 4) return 2;
+
+  const lengths: number[] = [];
+  for (const child of Children.toArray(children)) {
+    if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+    lengths.push(estimateTextLength(child.props.children));
+  }
+
+  if (lengths.length === 0) return 3;
+  const maxLen = Math.max(...lengths);
+  const avgLen = lengths.reduce((sum, len) => sum + len, 0) / lengths.length;
+
+  return maxLen > 120 || avgLen > 95 ? 2 : 3;
+}
+
 export function ConceptCards({
   cols = 2,
   children,
@@ -231,8 +264,11 @@ export function ConceptCards({
   readonly cols?: 2 | 3;
   readonly children: ReactNode;
 }) {
+  const resolvedCols = resolveCardCols(cols, children);
   const gridClass =
-    cols === 3 ? 'grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-3.5 sm:grid-cols-2';
+    resolvedCols === 3
+      ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
+      : 'grid gap-4 sm:grid-cols-2';
 
   return <div className={`not-prose my-5 ${gridClass}`}>{children}</div>;
 }
@@ -297,19 +333,16 @@ export function StepFlow({
   readonly label?: string;
   readonly children: ReactNode;
 }) {
+  const resolvedCols = resolveCardCols(cols, children);
   const gridClass =
-    cols === 2
-      ? 'grid gap-5 sm:grid-cols-2 [&>li:nth-child(2n)>[data-flow-chevron]]:hidden'
-      : cols === 4
-        ? 'grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4'
-        : cols === 5
-          ? 'grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3'
-          : 'grid gap-5 md:grid-cols-3 [&>li:nth-child(3n)>[data-flow-chevron]]:hidden';
+    resolvedCols === 2
+      ? 'grid gap-4 sm:grid-cols-2 [&>li:nth-child(2n)>[data-flow-chevron]]:hidden'
+      : 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>li:nth-child(3n)>[data-flow-chevron]]:hidden';
 
   return (
     <ol
       aria-label={label}
-      data-cols={cols}
+      data-cols={resolvedCols}
       className={`group/flow not-prose my-5 ml-0 mr-0 list-none p-0 ${gridClass}`}
       style={{ padding: 0, marginInline: 0 }}
     >
@@ -355,7 +388,7 @@ export function StepFlowItem({
       <span
         aria-hidden="true"
         data-flow-chevron=""
-        className="pointer-events-none absolute -right-[18px] top-1/2 hidden -translate-y-1/2 items-center justify-center text-[var(--ds-fg-muted)] group-last/step:hidden group-data-[cols=2]/flow:sm:flex group-data-[cols=3]/flow:md:flex"
+        className="pointer-events-none absolute -right-4 top-1/2 hidden -translate-y-1/2 items-center justify-center text-[var(--ds-fg-muted)] group-last/step:hidden group-data-[cols=2]/flow:sm:flex group-data-[cols=3]/flow:lg:flex"
       >
         <ChevronRight className="size-4" />
       </span>
