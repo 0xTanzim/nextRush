@@ -123,13 +123,17 @@ export function readBodyTextMapped<T>(
 
   const onReadError = getOnReadError(limit);
   const fastCtx = ctx as {
+    bodyLength?: number;
     _readTextFastWithin?: (
       limit: number,
       transform: (text: string) => T | PromiseLike<T>,
       onReadError: (err: unknown) => never
     ) => Promise<T> | undefined;
   };
-  const headerLength = parseContentLength(readHeader(ctx, 'content-length'));
+  const hasLockedLength = 'bodyLength' in fastCtx;
+  const headerLength = hasLockedLength
+    ? fastCtx.bodyLength
+    : parseContentLength(readHeader(ctx, 'content-length'));
   if (headerLength !== undefined && headerLength > limit) {
     return Promise.reject(Errors.entityTooLarge(headerLength, limit));
   }

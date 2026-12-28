@@ -204,7 +204,8 @@ function parseAndCheckJson(
   }
 
   if (
-    checkDepth &&
+    maxDepth !== undefined &&
+    maxDepth < Infinity &&
     reviver !== undefined &&
     typeof parsed === 'object' &&
     parsed !== null
