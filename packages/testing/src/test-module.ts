@@ -112,11 +112,15 @@ export class TestModuleRef {
       }
     }
 
-    const req = new Request(url.toString(), {
+    const reqInit: RequestInit & { duplex?: 'half' } = {
       method: upperMethod,
       headers,
       body: initBody,
-    });
+    };
+    if (initBody instanceof ReadableStream) {
+      reqInit.duplex = 'half';
+    }
+    const req = new Request(url.toString(), reqInit);
     const response = await this.app.fetch(req);
 
     const contentType = response.headers.get('content-type') ?? '';

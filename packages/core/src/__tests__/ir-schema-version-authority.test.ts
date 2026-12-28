@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CURRENT_IR_SCHEMA_VERSION } from '@nextrush/stage-meta';
 import type { CompiledAppIR, GlobalStackStages } from '@nextrush/types';
-import { runIrPasses } from '../compiler/pass-manager.js';
-import { verifyIR } from '../compiler/verify-ir.js';
-import { irSchemaVersionMismatch } from '../compiler/ir-schema.js';
+import { assertIrSchema, irSchemaVersionMismatch } from '../compiler/ir-schema.js';
+import { createPlanBuilder } from '../compiler/plan-builder.js';
 
 function irWithVersion(irSchemaVersion: unknown): CompiledAppIR {
   return {
@@ -42,17 +41,11 @@ describe('IR schema version authority', () => {
     }
   });
 
-  it('keeps the pass manager and the invariant verifier on the same expected version', () => {
+  it('keeps assertIrSchema and createPlanBuilder on the same expected version', () => {
     const stale = irWithVersion(CURRENT_IR_SCHEMA_VERSION + 1);
+    const pattern = new RegExp(`expected ${String(CURRENT_IR_SCHEMA_VERSION)}`);
 
-    let passManagerMessage = '';
-    try {
-      runIrPasses(stale, [], { app: {} as never, stackStages });
-    } catch (err) {
-      passManagerMessage = (err as Error).message;
-    }
-    expect(passManagerMessage).toContain(`expected ${String(CURRENT_IR_SCHEMA_VERSION)}`);
-
-    expect(() => verifyIR(stale)).toThrow(new RegExp(`expected ${String(CURRENT_IR_SCHEMA_VERSION)}`));
+    expect(() => assertIrSchema(stale)).toThrow(pattern);
+    expect(() => createPlanBuilder(stale, stackStages)).toThrow(pattern);
   });
 });

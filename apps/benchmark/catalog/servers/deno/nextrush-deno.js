@@ -70,6 +70,7 @@ app.setErrorHandler((_err, ctx) => {
 const server = await serve(app, {
   port: PORT,
   host: LISTEN_HOST,
+  maxBodySize: MAX_BODY_BYTES,
 });
 
 Deno.addSignalListener('SIGTERM', async () => {

@@ -11,6 +11,7 @@ describe('Public API surface (runtime exports)', () => {
     const actualExports = Object.keys(errorsApi).sort();
 
     const expectedRuntime = [
+      'HTTP_STATUS_MESSAGES',
       'HttpError',
       'NextRushError',
       'StructuredError',

@@ -110,6 +110,11 @@ function kindContentType(flags: number): string {
  * Shared empty params object built on {@link NULL_PROTO} to stay in fast-property mode.
  */
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
+let unsafeNativeTargetRequests: WeakMap<Request, string> | undefined;
+
+export function markUnsafeNativeTargetRequest(request: Request, rawSegment: string): void {
+  (unsafeNativeTargetRequests ??= new WeakMap()).set(request, rawSegment);
+}
 
 /**
  * O(1) fast path for uppercase `'GET'` and `'POST'`; normalizes all other methods.
@@ -301,7 +306,15 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._resFlags = flags;
     this._req = request;
     this._method = method;
-    this.path = hasKnownTarget ? knownPath : TARGET_SLOT.path;
+    const unsafeSeg =
+      !hasKnownTarget && unsafeNativeTargetRequests !== undefined
+        ? unsafeNativeTargetRequests.get(request)
+        : undefined;
+    this.path = hasKnownTarget
+      ? knownPath
+      : unsafeSeg !== undefined
+        ? `${TARGET_SLOT.path.endsWith('/') ? TARGET_SLOT.path : `${TARGET_SLOT.path}/`}${unsafeSeg}`
+        : TARGET_SLOT.path;
     this._resBody = null;
     this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
     this.status = 200;

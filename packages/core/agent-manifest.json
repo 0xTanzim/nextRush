@@ -6,6 +6,7 @@
   "source": "packages/core",
   "entrypoints": [
     ".",
+    "./compiler",
     "./manifest"
   ],
   "dependencies": {

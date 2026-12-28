@@ -14,6 +14,10 @@ export function matchingOptionsOf(target: unknown): RouterMatchingOptions | unde
   if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
     return undefined;
   }
+  const direct = (target as { readonly matchingOptions?: RouterMatchingOptions | null }).matchingOptions;
+  if (direct !== null && direct !== undefined && typeof direct === 'object') {
+    return direct;
+  }
   const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
   if (typeof provider !== 'function') return undefined;
   const fragment = (provider as () => { data?: RouterMatchingOptions } | undefined).call(target);

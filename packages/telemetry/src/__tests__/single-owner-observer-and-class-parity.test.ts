@@ -29,10 +29,11 @@ describe('Single-owner TelemetryObserver and TELEMETRY_CARRIER_KEY contract', ()
     expect(stageMetaExports.TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
   });
 
-  it('exposes typed irPass, shutdown, flush, and mountEndpoints hooks directly on TelemetryObserver', () => {
+  it('exposes typed observePlan, shutdown, flush, and mountEndpoints hooks directly on TelemetryObserver without legacy irPass', () => {
     const tel = createTelemetry({ serviceName: 'typed-hooks' });
     const observer = tel.observer as unknown as Record<string, unknown>;
-    expect(typeof observer.irPass).toBe('function');
+    expect(typeof observer.observePlan).toBe('function');
+    expect('irPass' in observer).toBe(false);
     expect(typeof observer.shutdown).toBe('function');
     expect(typeof observer.flush).toBe('function');
     expect(typeof observer.mountEndpoints).toBe('function');

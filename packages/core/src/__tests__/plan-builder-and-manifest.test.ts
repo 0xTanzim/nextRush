@@ -28,8 +28,6 @@ import {
   type PlanObserver,
 } from '../compiler/plan-builder';
 import { buildAppManifest, projectCompiledManifest } from '../manifest';
-import { verifyIR } from '../compiler/verify-ir';
-import { telemetryPlanObserver } from '../compiler/telemetry-plan-observer';
 import * as coreRoot from '../index';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
@@ -980,61 +978,6 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     expect(compiled.directStaticGet).toBeUndefined();
   });
 
-  it('hardens legacy telemetryPlanObserver metadata reads and syncs unwrapped stackStages when stackStages is omitted', () => {
-    const preFn = tagStage(async (_c, next) => next(), StageKind.BEFORE);
-    const wrappedPreFn = tagStage(async (_c, next) => next(), StageKind.BEFORE);
-    const preStage: StageIR = { kind: StageKind.BEFORE, name: 'pre', fn: preFn };
-    const handler: Middleware = () => RESOLVED_PROMISE;
-    const route = makeRoute({
-      stages: [preStage, { kind: StageKind.HANDLER, name: 'h', fn: handler }],
-      handler,
-    });
-    const stackStages: GlobalStackStages = {
-      guardPreStages: [],
-      rootPreStages: [preStage],
-      postStages: [],
-      fallbackStages: [preStage],
-    };
-
-    const throwingObs = {
-      irPass(ir: CompiledAppIR) {
-        const badRoute = { ...ir.routes[0]! };
-        Object.defineProperty(badRoute, 'metadata', {
-          get() {
-            throw new Error('getter explosion');
-          },
-          enumerable: true,
-        });
-        return { ir: { ...ir, routes: [badRoute] } };
-      },
-    };
-    expectErrorCode(() => {
-      runPlanObservers(makeIr([route], [preStage]), [telemetryPlanObserver], {
-        app: { _telemetryObserver: throwingObs },
-        stackStages,
-      });
-    }, 'NR_IR_INVARIANT_VIOLATION');
-
-    const syncObs = {
-      irPass(ir: CompiledAppIR) {
-        const nextPre = { ...preStage, fn: wrappedPreFn };
-        return {
-          ir: {
-            ...ir,
-            fallbackStages: [nextPre],
-            routes: [{ ...ir.routes[0]!, stages: [nextPre, ir.routes[0]!.stages[1]!] }],
-          },
-        };
-      },
-    };
-    const sealed = runPlanObservers(makeIr([route], [preStage]), [telemetryPlanObserver], {
-      app: { _telemetryObserver: syncObs },
-      stackStages,
-    });
-    expect(sealed.stackStages.rootPreStages[0]!.fn).toBe(wrappedPreFn);
-    expect(sealed.stackStages.fallbackStages[0]!.fn).toBe(wrappedPreFn);
-  });
-
   it('assigns identical originStageId to shared global stages across fallbackStages and routes in manifest', () => {
     const app = createApp({ router: createCompilableTestRouter() });
     app.use(async (_ctx, next) => next());
@@ -1610,69 +1553,37 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
       handler: classSecHandler,
     });
 
-    const validFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
-    Object.defineProperty(validFused, CLASS_OBSERVED_KEY, { value: true });
-    recordWrappedStageOrigins(validFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
-    const validRoute = makeRoute({
-      caps: 0,
-      executionTier: 'tier1-direct',
-      stages: [
-        {
-          kind: StageKind.HANDLER,
-          name: 'h',
-          fn: validFused,
-          effects: StageEffects.ENFORCES_AUTHN,
-          securityCapabilities: ['authn'],
-        },
-      ],
-      handler: validFused,
-    });
-    expect(() => verifyIR(makeIr([validRoute]), { prevIr: makeIr([classSecRoute]) })).not.toThrow();
+    const validBuilder = createPlanBuilder(makeIr([classSecRoute]), EMPTY_STACK);
+    validBuilder.wrapHandler(0, (h) => {
+      const validFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await h(ctx, next); });
+      Object.defineProperty(validFused, CLASS_OBSERVED_KEY, { value: true });
+      recordWrappedStageOrigins(validFused, [h, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+      return validFused;
+    }, { subsumedPreStages: [classSecMw] });
+    expect(() => validBuilder.seal()).not.toThrow();
 
-    const getterFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
-    Object.defineProperty(getterFused, CLASS_OBSERVED_KEY, { get: () => true });
-    recordWrappedStageOrigins(getterFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
-    const getterRoute = makeRoute({
-      caps: 0,
-      executionTier: 'tier1-direct',
-      stages: [
-        {
-          kind: StageKind.HANDLER,
-          name: 'h',
-          fn: getterFused,
-          effects: StageEffects.ENFORCES_AUTHN,
-          securityCapabilities: ['authn'],
-        },
-      ],
-      handler: getterFused,
-    });
+    const getterBuilder = createPlanBuilder(makeIr([classSecRoute]), EMPTY_STACK);
     const getterErr = expectErrorCode(
-      () => verifyIR(makeIr([getterRoute]), { prevIr: makeIr([classSecRoute]) }),
+      () => getterBuilder.wrapHandler(0, (h) => {
+        const getterFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await h(ctx, next); });
+        Object.defineProperty(getterFused, CLASS_OBSERVED_KEY, { get: () => true });
+        recordWrappedStageOrigins(getterFused, [h, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+        return getterFused;
+      }, { subsumedPreStages: [classSecMw] }),
       'NR_IR_INVARIANT_VIOLATION'
     );
     expect(getterErr.message).toContain('IR-INV-08');
 
     const inheritedProto = Object.create(Function.prototype) as Record<PropertyKey, unknown>;
     inheritedProto[CLASS_OBSERVED_KEY] = true;
-    const inheritedFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
-    Object.setPrototypeOf(inheritedFused, inheritedProto);
-    recordWrappedStageOrigins(inheritedFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
-    const inheritedRoute = makeRoute({
-      caps: 0,
-      executionTier: 'tier1-direct',
-      stages: [
-        {
-          kind: StageKind.HANDLER,
-          name: 'h',
-          fn: inheritedFused,
-          effects: StageEffects.ENFORCES_AUTHN,
-          securityCapabilities: ['authn'],
-        },
-      ],
-      handler: inheritedFused,
-    });
+    const inheritedBuilder = createPlanBuilder(makeIr([classSecRoute]), EMPTY_STACK);
     const inheritedErr = expectErrorCode(
-      () => verifyIR(makeIr([inheritedRoute]), { prevIr: makeIr([classSecRoute]) }),
+      () => inheritedBuilder.wrapHandler(0, (h) => {
+        const inheritedFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await h(ctx, next); });
+        Object.setPrototypeOf(inheritedFused, inheritedProto);
+        recordWrappedStageOrigins(inheritedFused, [h, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+        return inheritedFused;
+      }, { subsumedPreStages: [classSecMw] }),
       'NR_IR_INVARIANT_VIOLATION'
     );
     expect(inheritedErr.message).toContain('IR-INV-08');

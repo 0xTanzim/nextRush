@@ -15,6 +15,7 @@ import {
   nameMiddleware,
   setTraceContext,
 } from '../core/endpoints.js';
+import { applyTelemetryIRPass } from '../core/ir-pass.js';
 import {
   computeErrorFingerprint,
   createTelemetry,
@@ -212,7 +213,7 @@ describe('createTelemetry direct API branches', () => {
     edgeTel.observer.onRequestEnd(ov4, 200, 0, 0, false);
     await edgeTel.flush(5);
     edgeTel.observer.onRouteMatched?.(vipC, 2, '/vip', 0);
-    const irOut = edgeTel.observer.irPass?.(
+    const irOut = applyTelemetryIRPass(
       {
         irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
         routes: [
@@ -236,27 +237,33 @@ describe('createTelemetry direct API branches', () => {
       } as never,
       edgeTel.observer,
       {
-        guardPreStages: [[{ kind: StageKind.GUARD, fn: async (_c: unknown, n: () => Promise<void>) => n() }]],
-        rootPreStages: [{ kind: StageKind.BEFORE, fn: async (_c: unknown, n: () => Promise<void>) => n() }],
-        postStages: [],
-        fallbackStages: [],
-      } as never
-    );
-    expect(irOut?.envelopeHooks).toBeDefined();
-    if (irOut) {
-      const dummyCtx = makeCtx('GET', '/vip');
-      const liveTok = edgeTel.observer.onRequestStart(dummyCtx, 0);
-      (dummyCtx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
-        observer: edgeTel.observer,
-        token: liveTok,
-      };
-      await irOut.stackStages?.rootPreStages[0]?.fn(dummyCtx, async () => {});
-      await irOut.stackStages?.guardPreStages[0]?.[0]?.fn(dummyCtx, async () => {});
-      for (const st of irOut.ir.routes[0]?.stages ?? []) {
-        await st.fn(dummyCtx, async () => {});
+        childStageSpansMode: 'all',
+        serverTiming: true,
+        stackStages: {
+          guardPreStages: [[{ kind: StageKind.GUARD, fn: async (_c: unknown, n: () => Promise<void>) => n() }]],
+          rootPreStages: [{ kind: StageKind.BEFORE, fn: async (_c: unknown, n: () => Promise<void>) => n() }],
+          postStages: [],
+          fallbackStages: [],
+        } as never,
+        envelopeHooks: {
+          runInContext: edgeTel.observer.runInContext,
+          isSampled: () => true,
+        },
       }
-      edgeTel.observer.onRequestEnd(liveTok, 200, 0, 0, false);
+    );
+    expect(irOut.envelopeHooks).toBeDefined();
+    const dummyCtx = makeCtx('GET', '/vip');
+    const liveTok = edgeTel.observer.onRequestStart(dummyCtx, 0);
+    (dummyCtx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
+      observer: edgeTel.observer,
+      token: liveTok,
+    };
+    await irOut.stackStages?.rootPreStages[0]?.fn(dummyCtx, async () => {});
+    await irOut.stackStages?.guardPreStages[0]?.[0]?.fn(dummyCtx, async () => {});
+    for (const st of irOut.ir.routes[0]?.stages ?? []) {
+      await st.fn(dummyCtx, async () => {});
     }
+    edgeTel.observer.onRequestEnd(liveTok, 200, 0, 0, false);
     const recCtx = makeCtx('GET', '/recent');
     (recCtx as { query: Record<string, string> }).query = { limit: '5' };
     await getTelemetryInternal(edgeTel)?.recentTracesHandler()(recCtx, async () => undefined);

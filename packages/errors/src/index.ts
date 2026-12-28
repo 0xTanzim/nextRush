@@ -1,4 +1,10 @@
-export { HttpError, NextRushError, getHttpStatusMessage, type ErrorSeverity } from './base';
+export {
+  HTTP_STATUS_MESSAGES,
+  HttpError,
+  NextRushError,
+  getHttpStatusMessage,
+  type ErrorSeverity,
+} from './base';
 
 export {
   CAUGHT_ERROR_KEY,
@@ -16,10 +22,10 @@ export { describeThrown, toError, unwrapErrorChain, type ErrorChainEntry } from 
 export {
   isNextRushError,
   toErrorEnvelope,
-  toOperatorErrorRecord,
   type ErrorEnvelopeOptions,
-  type OperatorErrorContext,
 } from './envelope';
+
+export { toOperatorErrorRecord, type OperatorErrorContext } from './operator';
 
 export { readActiveTraceId } from './trace-context';
 

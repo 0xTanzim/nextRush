@@ -194,3 +194,82 @@ export function isPrivateOrMetadataHost(
 
   return false;
 }
+
+export function isValidCidrOrIp(entry: unknown): entry is string {
+  if (typeof entry !== 'string') return false;
+  const trimmed = entry.trim();
+  if (trimmed.length === 0 || trimmed.includes('%')) return false;
+  const slash = trimmed.indexOf('/');
+  if (slash === -1) {
+    return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined;
+  }
+  const ipPart = trimmed.slice(0, slash);
+  const prefixPart = trimmed.slice(slash + 1);
+  if (prefixPart.length === 0 || !/^\d{1,3}$/.test(prefixPart)) return false;
+  if (prefixPart.length > 1 && prefixPart.charCodeAt(0) === 48) return false;
+  const prefix = Number(prefixPart);
+  if (parseIpv4Int(ipPart) !== undefined) return prefix >= 0 && prefix <= 32;
+  if (parseIpv6Groups(ipPart) !== undefined) return prefix >= 0 && prefix <= 128;
+  return false;
+}
+
+export function isValidClientIp(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed.includes('%')) return undefined;
+  return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined
+    ? trimmed
+    : undefined;
+}
+
+function formatIpv6Canonical(groups: readonly number[]): string {
+  let bestStart = -1;
+  let bestLen = 0;
+  let curStart = -1;
+  let curLen = 0;
+  for (let i = 0; i < 8; i++) {
+    if (groups[i] === 0) {
+      if (curStart === -1) curStart = i;
+      curLen++;
+      if (curLen > bestLen) {
+        bestStart = curStart;
+        bestLen = curLen;
+      }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+  if (bestLen < 2) {
+    let out = (groups[0] ?? 0).toString(16);
+    for (let i = 1; i < 8; i++) out += `:${(groups[i] ?? 0).toString(16)}`;
+    return out;
+  }
+  const head = groups.slice(0, bestStart).map((g) => g.toString(16)).join(':');
+  const tail = groups.slice(bestStart + bestLen).map((g) => g.toString(16)).join(':');
+  return `${head}::${tail}`;
+}
+
+export function normalizeCanonicalIp(ip: string): string {
+  let normalized = ip.trim();
+  if (normalized.length === 0 || normalized.includes('%')) return '';
+  if (normalized.startsWith('[') && normalized.endsWith(']')) {
+    normalized = normalized.slice(1, -1);
+  }
+  const portMatch = /^\[?([^\]]+)\]:(\d+)$/.exec(normalized);
+  if (portMatch?.[1] && isValidIpv4(portMatch[1])) {
+    normalized = portMatch[1];
+  } else {
+    const barePort = /^(.+):(\d+)$/.exec(normalized);
+    if (barePort?.[1] && isValidIpv4(barePort[1])) normalized = barePort[1];
+  }
+  if (normalized.includes(':')) {
+    const groups = parseIpv6Groups(normalized);
+    if (groups === undefined) return '';
+    const mapped = extractMappedIpv4Int(groups);
+    if (mapped !== undefined) {
+      return `${String((mapped >>> 24) & 0xff)}.${String((mapped >>> 16) & 0xff)}.${String((mapped >>> 8) & 0xff)}.${String(mapped & 0xff)}`;
+    }
+    return formatIpv6Canonical(groups);
+  }
+  return isValidIpv4(normalized) ? normalized : '';
+}

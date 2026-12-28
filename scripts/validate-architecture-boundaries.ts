@@ -49,7 +49,8 @@ const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 const TYPES_TOKEN_ALLOWLIST = new Set<string>();
 
 const LOC_BUDGETS: readonly { readonly dir: string; readonly maxLines: number }[] = [
-  { dir: 'packages/http-codec/src', maxLines: 1000 },
+  // Raised for 8-family SSOT consolidation (Wave 0).
+  { dir: 'packages/http-codec/src', maxLines: 1450 },
   { dir: 'packages/schema/src', maxLines: 250 },
 ];
 
@@ -57,9 +58,14 @@ const DUPLICATE_HELPER_NAMES = [
   'describeThrown',
   'toError',
   'escapeHtml',
-  'hasControlChar',
   'hasCtlChar',
   'isForbiddenProtoKey',
+  'hasForbiddenProtoKeyDeep',
+  'ensureBootSetupAls',
+  'ensureObserveAls',
+  'getDecoder',
+  'STATUS_TEXT',
+  'safeDecodeSegmentAlias',
   'isWildcardShadowing',
   'normalizeExplainPath',
   'serializeCookie',
@@ -77,6 +83,14 @@ const DUPLICATE_HELPER_NAMES = [
   'isMutationMethod',
   'markSkipOnBodyless',
 ] as const;
+
+const BANNED_HELPER_OWNERS: Readonly<Record<string, string>> = {
+  ensureBootSetupAls: '@nextrush/http-codec/als (createLazyAls)',
+  ensureObserveAls: '@nextrush/http-codec/als (createLazyAls)',
+  getDecoder: '@nextrush/http-codec/text (getCachedDecoder)',
+  STATUS_TEXT: '@nextrush/errors (HTTP_STATUS_MESSAGES)',
+  safeDecodeSegmentAlias: '@nextrush/http-codec/text (safeDecodeSegment)',
+};
 
 const DUPLICATE_HELPER_ALLOWLIST = new Set<string>([
   // Express-compat serializer intentionally diverges (signed-cookie API surface).
@@ -2092,7 +2106,7 @@ function findHelperDefinitions(
   const files: string[] = [];
   walkFiles(path.join(repoRoot, 'packages'), 'packages', files);
   const defRe = new RegExp(
-    `(?:export\\s+)?(?:async\\s+)?function\\s+${helperName}\\s*\\(`
+    `(?:export\\s+)?(?:(?:async\\s+)?function\\s+${helperName}\\s*\\(|const\\s+${helperName}\\s*(?::[^=]+)?=)`
   );
   const hits: string[] = [];
   for (const rel of files) {
@@ -2110,6 +2124,15 @@ export function checkDuplicateHelpers(repoRoot: string): ArchitectureViolation[]
     const defs = findHelperDefinitions(repoRoot, name).filter((file) => {
       return !DUPLICATE_HELPER_ALLOWLIST.has(`${file}::${name}`);
     });
+    const bannedOwner = BANNED_HELPER_OWNERS[name];
+    if (bannedOwner !== undefined && defs.length > 0) {
+      violations.push({
+        rule: 'no-duplicate-helpers',
+        file: defs.join(', '),
+        detail: `Helper "${name}" was consolidated into ${bannedOwner}; remove this local copy`,
+      });
+      continue;
+    }
     if (defs.length < 2) continue;
     violations.push({
       rule: 'no-duplicate-helpers',

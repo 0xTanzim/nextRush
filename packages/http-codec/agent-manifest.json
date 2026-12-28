@@ -6,8 +6,10 @@
   "source": "packages/http-codec",
   "entrypoints": [
     ".",
+    "./als",
     "./encoding",
     "./http",
+    "./json",
     "./metadata",
     "./net",
     "./symbols",

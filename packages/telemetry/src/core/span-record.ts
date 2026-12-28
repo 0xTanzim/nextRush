@@ -1,3 +1,4 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import { getTraceContext } from './endpoints';
@@ -329,7 +330,7 @@ export function executeWithSpanSync<T>(
   let ended = false;
 
   const setBoundedAttr = (key: string, value: string | number | boolean): void => {
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+    if (isForbiddenProtoKey(key)) return;
     if (Object.hasOwn(attrs, key)) {
       attrs[key] = value;
       return;

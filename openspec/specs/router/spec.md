@@ -1003,3 +1003,16 @@ Route registration SHALL NOT eagerly compile a route executor closure during rou
 - **GIVEN** a router where `router.compileMatcher()` and `router.match('GET', '/ping')` have been called
 - **WHEN** the caller registers `router.use(authGuard)` and later calls `router.reset()`
 - **THEN** `router.routes()` executes `authGuard` before the handler, and after `reset()` `router.match('GET', '/ping')` returns `null`
+
+### Requirement: Router exposes O(1) matching options, child-router tracking, and `MountDelta` without invoking `compileRoutes()`
+`Router` SHALL expose O(1) `matchingOptions` (preserving HTTP `router.options(path, ...)` verb method) and `childRouters` without invoking `compileRoutes()`, return `MountDelta` from `copyRoutes()`/`mount()`, move `[INSPECT_PROVIDER]` and `captureSourceOrigin()` to `@nextrush/router/ax` without altering matching semantics, and decouple `accept-query.ts` from default route registration.
+
+#### Scenario: Mounting 50 child routers executes zero `compileRoutes()` calls during `app.route()` and preserves exact `caseSensitive`/`strict`/`decode` semantics
+- **GIVEN** a root `Application` with `caseSensitive: true, strict: true` and 50 child routers (10 routes each), including one child router with differing options (`strict: false`)
+- **WHEN** all 50 child routers are mounted via `app.route(...)` and `app.ready()` / `app.compile()` completes
+- **THEN** `app.route()` executes `0` `compileRoutes()` calls (using `Router.matchingOptions` and `MountDelta`), `app.ready()` seals child routers via `childRouters` without invoking `compileRoutes()` per child, `compileApp()` compiles routes at most once, and both matching-option and differing-option (`unbaked-mount`) routers behave identically to prior routing semantics
+
+#### Scenario: Plain `GET /` application does not pull `acceptQuery` or `Router[INSPECT_PROVIDER]` into its default bundle while `@nextrush/router/ax` preserves full introspection
+- **GIVEN** a plain application using `createRouter()` without `acceptQuery()` and an AX consumer importing `@nextrush/router/ax`
+- **WHEN** the plain app is bundled and the AX consumer inspects the router
+- **THEN** `accept-query.ts` and `captureSourceOrigin()` are absent from the plain bundle, while `@nextrush/router/ax` still reports complete route, mount, and group inspection data

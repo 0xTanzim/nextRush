@@ -80,7 +80,7 @@ describe('locked Content-Length authority and reviver maxDepth enforcement', () 
 
   it('enforces maxDepth for any reviver expansion across seeded depths', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: 10 }), async (extraDepth) => {
+      fc.property(fc.integer({ min: 1, max: 10 }), async (extraDepth) => {
         const maxDepth = 5;
         const mw = json({
           maxDepth,

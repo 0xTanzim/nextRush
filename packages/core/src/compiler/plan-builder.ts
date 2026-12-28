@@ -1,6 +1,6 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
 import { isMutatingMethod } from '@nextrush/http-codec/http';
-import { isPlainMetadataContainer } from '@nextrush/http-codec/metadata';
+import { isForbiddenProtoKey, isPlainMetadataContainer } from '@nextrush/http-codec/metadata';
 import { freezeStandardSchemaWrapper, isStandardSchema } from '@nextrush/schema';
 import {
   CLASS_OBSERVED_KEY,
@@ -26,7 +26,7 @@ import {
   StageKind,
   stageWrapsOrigin,
 } from '@nextrush/stage-meta';
-import { verifyRouteSecurityPolicy } from '@nextrush/stage/exec';
+import { verifyRouteSecurityPolicy } from '@nextrush/stage/policy';
 import type {
   CompiledAppIR,
   CompiledRouteIR,
@@ -174,26 +174,15 @@ function isClassObs(fn: unknown): boolean {
   }
 }
 
-const isUnsafeKey = (k: string) => k === '__proto__' || k === 'constructor' || k === 'prototype';
 const MAX_META_CLONE_DEPTH = 64;
 
 const DATE_MUTATORS: readonly string[] = [
   'setTime',
-  'setMilliseconds',
-  'setUTCMilliseconds',
-  'setSeconds',
-  'setUTCSeconds',
-  'setMinutes',
-  'setUTCMinutes',
-  'setHours',
-  'setUTCHours',
-  'setDate',
-  'setUTCDate',
-  'setMonth',
-  'setUTCMonth',
-  'setFullYear',
-  'setUTCFullYear',
   'setYear',
+  ...['Milliseconds', 'Seconds', 'Minutes', 'Hours', 'Date', 'Month', 'FullYear'].flatMap((u) => [
+    `set${u}`,
+    `setUTC${u}`,
+  ]),
 ];
 
 function freezeCollectionMutators(target: object, methods: readonly string[], label: string): object {
@@ -272,7 +261,7 @@ function clonePlainValue(
     const d = gopd(v, k);
     if (!d) continue;
     if (d.get || d.set) failIrInv(8, label);
-    if (typeof k === 'string' && isUnsafeKey(k)) continue;
+    if (typeof k === 'string' && isForbiddenProtoKey(k)) continue;
     if (!d.enumerable) continue;
     Object.defineProperty(out, k, {
       value: clonePlainValue(d.value, label, visiting, freeze, depth + 1),
@@ -285,7 +274,7 @@ function clonePlainValue(
   return freeze ? F(out) : out;
 }
 
-function clonePlainMeta(meta: unknown, label: string, patch?: Record<string, unknown>, freeze = false): RouteMetadata {
+export function clonePlainMeta(meta: unknown, label: string, patch?: Record<string, unknown>, freeze = false): RouteMetadata {
   let out: Record<string, unknown> = {};
   if (meta !== undefined) {
     try {
@@ -335,7 +324,7 @@ function freezeMap<T>(v: unknown, map: (x: unknown) => T | undefined, keys?: rea
   const out: Record<string, T> = {};
   let n = 0;
   for (const k of ks) {
-    if (isUnsafeKey(k)) continue;
+    if (isForbiddenProtoKey(k)) continue;
     const val = map(readOwnProp(v, k));
     if (val !== undefined) { out[k] = val; n++; }
   }
@@ -502,6 +491,161 @@ function checkStage(stage: StageIR, label: string, isFb: boolean): { effects: nu
   }
   if (isFb && (kind === StageKind.HANDLER || kind === StageKind.FILTER)) failIrInv(1, label);
   return { effects: claimed | cEff, caps: cCaps };
+}
+
+export function verifyStageList(
+  list: readonly StageIR[],
+  label: string,
+  isFb: boolean,
+  seenStages: Set<object>,
+  capsSet?: Set<SecurityCapability>,
+  onStageMeta?: (meta: unknown, stageLabel: string) => void
+): { hCount: number; hFn: unknown; onion: boolean } {
+  const useSet = isFb || list.length > 2;
+  if (useSet) seenStages.clear();
+  else if (list.length === 2 && list[0] === list[1]) failIrInv(1, label);
+  let hCount = 0, hFn: unknown, seenH = false, onion = false, seenAz = false, maxKind = -1;
+  for (const s of list) {
+    if (useSet) { if (seenStages.has(s)) failIrInv(1, label); seenStages.add(s); }
+    const { effects, caps } = checkStage(s, label, isFb);
+    if (capsSet) for (const c of caps) capsSet.add(c);
+    if (s.kind !== StageKind.ONION && s.kind !== StageKind.AFTER) {
+      if (maxKind > s.kind) failIrInv(1, label);
+      maxKind = s.kind;
+    }
+    if (
+      (seenH && ((effects & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 || caps.length > 0)) ||
+      (seenAz && isAn(effects, caps))
+    ) failIrInv(8, label);
+    if (isAz(effects, caps)) seenAz = true;
+    if (onStageMeta !== undefined) {
+      const sm = readSafeMeta(s, label);
+      if (sm !== undefined) onStageMeta(sm, label);
+    }
+    if (!isFb) {
+      if (s.kind === StageKind.HANDLER) { hCount++; hFn = s.fn; seenH = true; }
+      else if (s.kind === StageKind.FILTER) { if (!seenH) failIrInv(1, label); }
+      else if (s.kind !== StageKind.AFTER && seenH) failIrInv(1, label);
+      if (s.kind === StageKind.ONION) onion = true;
+    }
+    F(s);
+  }
+  return { hCount, hFn, onion };
+}
+
+export function verifyRouteSafetyFloor(
+  r: CompiledRouteIR,
+  label: string,
+  seenIds: Set<number> | undefined,
+  seenKeys: Set<string> | undefined,
+  keyCtx: { readonly caseSensitive: boolean; readonly strict: boolean },
+  guards: GlobalStackModel['guardSegments'] | undefined
+): void {
+  if (seenIds !== undefined && r.id !== 0 && r.id !== 1) {
+    if (seenIds.has(r.id)) failIrInv(1, label);
+    seenIds.add(r.id);
+  }
+  if (seenKeys !== undefined) {
+    const rk = routeIdentityKey(r.method, r.pattern, keyCtx);
+    if (seenKeys.has(rk)) failIrInv(1, label);
+    seenKeys.add(rk);
+  }
+  if (!isValidRouteCapsMask(r.caps) || !isValidExecutionTier(r.executionTier)) failIrInv(3, label);
+  for (const p of r.params) {
+    if (
+      p.segmentIndex < 0 ||
+      p.segmentIndex >= r.staticSegments.length ||
+      (!r.isWildcard && r.staticSegments[p.segmentIndex] !== null)
+    ) {
+      failIrInv(2, label);
+    }
+    if (p.constraint !== undefined) {
+      if (p.constraint.kind === 'enum') F(p.constraint.values);
+      F(p.constraint);
+    }
+    F(p);
+  }
+  if (r.isAnyMethod === true && r.allowHeader.length === 0) failIrInv(4, label);
+  if (r.mountPrefix !== undefined && r.mountPrefix !== '/') {
+    let w = keyCtx.caseSensitive ? r.mountPrefix : r.mountPrefix.toLowerCase();
+    while (w.length > 1 && w.endsWith('/')) w = w.slice(0, -1);
+    const pat = keyCtx.caseSensitive ? r.pattern : r.pattern.toLowerCase();
+    if (pat !== w && !pat.startsWith(`${w}/`)) failIrInv(9, label);
+  }
+  if (guards !== undefined && guards.length >= 2) {
+    let owners = 0;
+    for (const g of guards) if (guardOwnsRoute(g.assignment, r) && ++owners > 1) failIrInv(7, label);
+  }
+}
+
+export function verifyRouteHandlerParity(
+  r: CompiledRouteIR,
+  hCount: number,
+  hFn: unknown,
+  onion: boolean,
+  label: string
+): void {
+  if (hCount !== 1) failIrInv(1, label);
+  if (
+    typeof r.handler === 'function' &&
+    hFn !== r.handler &&
+    !stageWrapsOrigin(hFn, r.handler) &&
+    !stageWrapsOrigin(r.handler, hFn)
+  ) {
+    failIrInv(8, label);
+  }
+  const onionCap = (r.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
+  if (
+    (onionCap && r.executionTier !== 'tier1-onion') ||
+    (r.executionTier === 'route-first-lean' && (onionCap || onion))
+  ) {
+    failIrInv(3, label);
+  }
+}
+
+export function verifyAndFreezeRouteMeta(
+  r: CompiledRouteIR,
+  label: string,
+  checkMetaCycle: (m: unknown, l: string) => void,
+  capsSet?: Set<SecurityCapability>
+): RouteMetadata | undefined {
+  const rm = readSafeMeta(r, label);
+  if (rm === undefined) return undefined;
+  const pol = readPolicy(rm, false);
+  if (
+    capsSet !== undefined &&
+    pol !== undefined &&
+    pol !== 'public' &&
+    !verifyRouteSecurityPolicy({
+      policy: pol,
+      capabilities: capsSet,
+      isMutation: isMutatingMethod(r.method),
+    }).ok
+  ) {
+    failIrInv(8, label);
+  }
+  if (readOwnProp(rm as object, 'trace') === false && (r.caps & RouteCaps.HAS_TELEMETRY) !== 0) {
+    failIrInv(10, label);
+  }
+  checkMetaCycle(rm, label);
+  return clonePlainMeta(rm, label, undefined, true);
+}
+
+export function createMetaCycleChecker(): (m: unknown, l: string) => void {
+  let visiting: Set<object> | undefined;
+  let visited: Set<object> | undefined;
+  return (m: unknown, l: string) => {
+    visiting ??= new Set();
+    visited ??= new Set();
+    checkCycle(m, visiting, visited, l);
+  };
+}
+
+export function freezeRouteArrays(r: CompiledRouteIR, st: readonly StageIR[]): void {
+  F(st);
+  F(r.params);
+  F(r.staticSegments);
+  if (r.acceptQuery !== undefined) F(r.acceptQuery);
 }
 
 function wrapStage(s: StageIR, oid: number, route: CompiledRouteIR | undefined, fn: StageWrapperFn): StageIR {
@@ -975,73 +1119,22 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
       if (options?.syncDispatchSafe === true && (hasTelemetry || hasFb)) failIrInv(5);
 
       const seenIds = new Set<number>(), seenKeys = new Set<string>(), seenStages = new Set<object>();
-      let visiting: Set<object> | undefined, visited: Set<object> | undefined;
+      const checkMetaCycle = createMetaCycleChecker();
       const guards = model?.guardSegments, keyCtx = { caseSensitive, strict };
       const effModel = model !== undefined && stackDirty
         ? { ...model, guardSegments: model.guardSegments.map((seg, i) => ({ ...seg, preStages: guardPre[i] ?? seg.preStages })), rootPreStages: rootPre, postStages: post, fallbackStages: fallback, hasGlobalFallback: hasFb }
         : model;
 
-      const verifyList = (list: readonly StageIR[], label: string, isFb: boolean, capsSet?: Set<SecurityCapability>) => {
-        const useSet = isFb || list.length > 2;
-        if (useSet) seenStages.clear();
-        else if (list.length === 2 && list[0] === list[1]) failIrInv(1, label);
-        let hCount = 0, hFn: unknown, seenH = false, onion = false, seenAz = false, maxKind = -1;
-        for (const s of list) {
-          if (useSet) { if (seenStages.has(s)) failIrInv(1, label); seenStages.add(s); }
-          const { effects, caps } = checkStage(s, label, isFb);
-          if (capsSet) for (const c of caps) capsSet.add(c);
-          if (s.kind !== StageKind.ONION && s.kind !== StageKind.AFTER) {
-            if (maxKind > s.kind) failIrInv(1, label);
-            maxKind = s.kind;
-          }
-          if (
-            (seenH && ((effects & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 || caps.length > 0)) ||
-            (seenAz && isAn(effects, caps))
-          ) failIrInv(8, label);
-          if (isAz(effects, caps)) seenAz = true;
-          const sm = readSafeMeta(s, label);
-          if (sm !== undefined) { visiting ??= new Set(); visited ??= new Set(); checkCycle(sm, visiting, visited, label); }
-          if (!isFb) {
-            if (s.kind === StageKind.HANDLER) { hCount++; hFn = s.fn; seenH = true; }
-            else if (s.kind === StageKind.FILTER) { if (!seenH) failIrInv(1, label); }
-            else if (s.kind !== StageKind.AFTER && seenH) failIrInv(1, label);
-            if (s.kind === StageKind.ONION) onion = true;
-          }
-          F(s);
-        }
-        return { hCount, hFn, onion };
-      };
+      const verifyList = (list: readonly StageIR[], label: string, isFb: boolean, capsSet?: Set<SecurityCapability>) =>
+        verifyStageList(list, label, isFb, seenStages, capsSet, checkMetaCycle);
 
       for (let ri = 0; ri < routes.length; ri++) {
         const r = routes[ri]!, label = `${r.method} ${r.pattern}`;
-        if (r.id !== 0 && r.id !== 1) { if (seenIds.has(r.id)) failIrInv(1); seenIds.add(r.id); }
-        const rk = routeIdentityKey(r.method, r.pattern, keyCtx);
-        if (seenKeys.has(rk)) failIrInv(1);
-        seenKeys.add(rk);
-        if (!isValidRouteCapsMask(r.caps) || !isValidExecutionTier(r.executionTier)) failIrInv(3, label);
-        for (const p of r.params) {
-          if (p.segmentIndex < 0 || p.segmentIndex >= r.staticSegments.length || (!r.isWildcard && r.staticSegments[p.segmentIndex] !== null)) failIrInv(2, label);
-          if (p.constraint !== undefined) { if (p.constraint.kind === 'enum') F(p.constraint.values); F(p.constraint); }
-          F(p);
-        }
-        if (r.isAnyMethod === true && r.allowHeader.length === 0) failIrInv(4, label);
-        if (r.mountPrefix !== undefined && r.mountPrefix !== '/') {
-          let w = caseSensitive ? r.mountPrefix : r.mountPrefix.toLowerCase();
-          while (w.length > 1 && w.endsWith('/')) w = w.slice(0, -1);
-          const pat = caseSensitive ? r.pattern : r.pattern.toLowerCase();
-          if (pat !== w && !pat.startsWith(`${w}/`)) failIrInv(9, label);
-        }
-        if (guards && guards.length >= 2) {
-          let owners = 0;
-          for (const g of guards) if (guardOwnsRoute(g.assignment, r) && ++owners > 1) failIrInv(7, label);
-        }
+        verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards);
         const st = routeStages[ri] ?? r.stages;
         const capsSet = policyChanged[ri] === 1 ? new Set<SecurityCapability>() : undefined;
         const { hCount, hFn, onion } = verifyList(st, label, false, capsSet);
-        if (hCount !== 1) failIrInv(1, label);
-        if (typeof r.handler === 'function' && hFn !== r.handler && !stageWrapsOrigin(hFn, r.handler) && !stageWrapsOrigin(r.handler, hFn)) failIrInv(8, label);
-        const onionCap = (r.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
-        if ((onionCap && r.executionTier !== 'tier1-onion') || (r.executionTier === 'route-first-lean' && (onionCap || onion))) failIrInv(3, label);
+        verifyRouteHandlerParity(r, hCount, hFn, onion, label);
         if (effModel !== undefined) {
           const exp = resolveRoutePreStages(r, effModel);
           if (st.length < exp.length + 1 || !exp.every((es, idx) => {
@@ -1049,21 +1142,8 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
             return a !== undefined && a.kind === es.kind && stageWrapsOrigin(a.fn, es.fn) && (a.effects ?? 0) === (es.effects ?? 0) && Boolean(a.skipOnBodyless) === Boolean(es.skipOnBodyless);
           })) failIrInv(12, label);
         }
-        const rm = readSafeMeta(r, label);
-        let frozenMeta: RouteMetadata | undefined;
-        if (rm !== undefined) {
-          const pol = readPolicy(rm, false);
-          if (policyChanged[ri] === 1 && pol !== undefined && pol !== 'public' && !verifyRouteSecurityPolicy({ policy: pol, capabilities: capsSet!, isMutation: isMutatingMethod(r.method) }).ok) failIrInv(8, label);
-          if (readOwnProp(rm as object, 'trace') === false && (r.caps & RouteCaps.HAS_TELEMETRY) !== 0) failIrInv(10, label);
-          visiting ??= new Set();
-          visited ??= new Set();
-          checkCycle(rm, visiting, visited, label);
-          frozenMeta = clonePlainMeta(rm, label, undefined, true);
-        }
-        F(st);
-        F(r.params);
-        F(r.staticSegments);
-        if (r.acceptQuery !== undefined) F(r.acceptQuery);
+        const frozenMeta = verifyAndFreezeRouteMeta(r, label, checkMetaCycle, capsSet);
+        freezeRouteArrays(r, st);
         routes[ri] = F(
           routeStages[ri] !== undefined
             ? (frozenMeta !== undefined ? { ...r, stages: st, metadata: frozenMeta } : { ...r, stages: st })

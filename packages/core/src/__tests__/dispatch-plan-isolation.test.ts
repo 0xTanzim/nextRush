@@ -26,7 +26,7 @@ import { SKIP_ON_BODYLESS } from '@nextrush/stage-meta';
 import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
 import { compose, composePipeline } from '@nextrush/stage/exec';
-import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
+import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
 import { compileSlotWithPrefix } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 import { withCompileContract } from './_shared/compilable-test-router';
@@ -454,8 +454,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(adminCalls).toBe(1);
   });
 
-  it('always passes cursorNext as arg 2 on unrolled (len <= 4) and cursor (len >= 5) even for default-param fn.length === 1', async () => {
-    expect(typeof createFourMiddlewareRunner).toBe('function');
+  it('always passes cursorNext as arg 2 on short (len <= 4) and longer (len >= 5) stacks even for default-param fn.length === 1', async () => {
     for (const len of [2, 4, 5, 8, 35]) {
       const trace: string[] = [];
       let defaultedCalled = false;
@@ -1314,15 +1313,17 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(structuralEvents).toEqual(['pre-mw', 'panel-handler']);
     expect(structuralRoutesCalls).toBe(0);
 
-    const fourRunner = createFourMiddlewareRunner(
-      (_ctx, next) => next(),
-      (_ctx, next) => next(),
-      (_ctx, next) => next(),
-      async (_ctx, next) => {
-        await next().catch((err: unknown) => {
-          expect((err as Error).message).toBe('outer-sync-boom');
-        });
-      },
+    const fourRunner = composePipeline(
+      [
+        (_ctx, next) => next(),
+        (_ctx, next) => next(),
+        (_ctx, next) => next(),
+        async (_ctx, next) => {
+          await next().catch((err: unknown) => {
+            expect((err as Error).message).toBe('outer-sync-boom');
+          });
+        },
+      ],
       false,
       false
     );

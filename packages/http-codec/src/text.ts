@@ -121,6 +121,78 @@ export function safeDecodeURIComponent(str: string): string {
   }
 }
 
+export function safeDecodeSegment(seg: string): string | undefined {
+  if (!seg.includes('%')) return undefined;
+  try {
+    const decoded = decodeURIComponent(seg);
+    return decoded === seg ||
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\')
+      ? undefined
+      : decoded;
+  } catch {
+    return undefined;
+  }
+}
+
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === SLASH) start++;
+  while (end > start && value.charCodeAt(end - 1) === SLASH) end--;
+  return start === 0 && end === value.length ? value : value.slice(start, end);
+}
+
+export function joinNormalizedPath(base: string, sub: string): string {
+  const b = trimSlashes(base);
+  const s = trimSlashes(sub);
+  if (b.length === 0 && s.length === 0) return '/';
+  if (b.length === 0) return `/${s}`;
+  if (s.length === 0) return `/${b}`;
+  return `/${b}/${s}`;
+}
+
+const MAX_DECODER_CACHE = 16;
+let utf8Decoder: TextDecoder | undefined;
+const decoderCache = new Map<string, TextDecoder>();
+
+export function setBoundedLru<K, V>(
+  cache: Map<K, V>,
+  key: K,
+  value: V,
+  maxEntries: number,
+): void {
+  if (maxEntries <= 0) return;
+  if (cache.has(key)) {
+    cache.delete(key);
+    cache.set(key, value);
+    return;
+  }
+  while (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+export function getCachedDecoder(encoding = 'utf-8'): TextDecoder {
+  if (encoding === 'utf-8' || encoding === 'utf8') {
+    return (utf8Decoder ??= new TextDecoder('utf-8'));
+  }
+  const cached = decoderCache.get(encoding);
+  if (cached !== undefined) {
+    decoderCache.delete(encoding);
+    decoderCache.set(encoding, cached);
+    return cached;
+  }
+  const decoder = new TextDecoder(encoding);
+  setBoundedLru(decoderCache, encoding, decoder, MAX_DECODER_CACHE);
+  return decoder;
+}
+
 const SIZE_LIMIT_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
 const SIZE_UNITS: Readonly<Record<string, number>> = {
   b: 1,
@@ -257,10 +329,6 @@ export function hasCtlChar(value: string, allowHtab = false): boolean {
     }
   }
   return false;
-}
-
-export function hasControlChar(value: string): boolean {
-  return hasCtlChar(value);
 }
 
 function safeDecodeSegments(value: string): string | undefined {

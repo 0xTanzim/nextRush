@@ -328,6 +328,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
 
   it('keeps a boot-claimed router sealed when router.mount() succeeds but post-mount route diff throws', async () => {
     const root = createRouter();
+    Object.defineProperty(root, 'matchingOptions', { value: undefined, configurable: true });
     const origCompile = root.compileRoutes.bind(root);
     let mountDone = false;
     const origMount = root.mount.bind(root);

@@ -119,7 +119,7 @@ describe('Wave 1 — @nextrush/router AX & RouterError', () => {
     expect(userRoute?.middleware.some((m) => m.name === 'jwtAuth' && m.state === 'declared')).toBe(true);
 
     const provider = (root as unknown as Record<symbol, unknown>)[INSPECT_PROVIDER];
-    expect(typeof provider).toBe('function');
+    expect(provider).toBeUndefined();
 
     root.reset();
     const afterReset = inspectRouter(root);

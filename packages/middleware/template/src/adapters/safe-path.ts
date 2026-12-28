@@ -1,4 +1,4 @@
-import { hasTraversalSegment } from '@nextrush/http-codec/text';
+import { hasTraversalSegment, setBoundedLru } from '@nextrush/http-codec/text';
 import { realpath } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 
@@ -57,12 +57,5 @@ export function setBoundedTemplateCache<K, V>(
   value: V,
   maxSize = MAX_ADAPTER_CACHE_SIZE
 ): void {
-  if (maxSize <= 0) return;
-  if (cache.has(key)) {
-    cache.delete(key);
-  } else if (cache.size >= maxSize) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(key, value);
+  setBoundedLru(cache, key, value, maxSize);
 }

@@ -1,7 +1,9 @@
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
 import type { Application } from '@nextrush/core';
-import { NextRushError } from '@nextrush/errors';
-import { decodeTextBytes } from '@nextrush/runtime';
+import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
+import { readStreamBounded } from '@nextrush/http-codec/text';
+import { decodeTextBytes, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
+import type { ProxyTrust } from '@nextrush/types';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse } from './direct';
 import { azure, type AzureEvent, type AzureResult } from './mappers/azure';
@@ -12,14 +14,82 @@ import {
   isTextualContentType,
   normalizeAzureUrl,
 } from './mappers/_shared';
-import { base64ToBytes, bytesToBase64 } from './mappers/_v2';
+import {
+  appendPlatformHop,
+  base64ToBytes,
+  bytesToBase64,
+  readPlatformSourceIp,
+} from './mappers/_v2';
 import type { AzureCookieLike, AzureHttpRequestLike, AzureHttpResponseLike } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
-export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEvent> {
+const DEFAULT_AZURE_MAX_BODY_SIZE = 1_048_576;
+
+function payloadTooLargeError(maxBytes: number, actualBytes: number): NextRushError {
+  return new NextRushError(
+    `Request body exceeds maximum allowed size of ${String(maxBytes)} bytes (received at least ${String(actualBytes)} bytes).`,
+    {
+      code: 'PAYLOAD_TOO_LARGE',
+      status: 413,
+      expose: true,
+      retryable: false,
+      fix: `Send a request body no larger than ${String(maxBytes)} bytes or raise maxBodySize.`,
+      details: { maxBytes, actualBytes },
+    }
+  );
+}
+
+function isReadableStreamLike(value: unknown): value is ReadableStream<Uint8Array> {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    typeof (value as { getReader?: unknown }).getReader === 'function'
+  );
+}
+
+async function readAzureBodyBytes(
+  req: AzureHttpRequestLike,
+  contentLengthHeader: string | null | undefined,
+  maxBodySize: number
+): Promise<Uint8Array> {
+  if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
+    const trimmed = contentLengthHeader.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const declared = Number(trimmed);
+      if (Number.isFinite(declared) && declared > maxBodySize) {
+        throw payloadTooLargeError(maxBodySize, declared);
+      }
+    }
+  }
+  if (isReadableStreamLike(req.body)) {
+    return readStreamBounded(req.body, maxBodySize, payloadTooLargeError);
+  }
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.byteLength > maxBodySize) {
+    throw payloadTooLargeError(maxBodySize, bytes.byteLength);
+  }
+  return bytes;
+}
+
+function readAzurePlatformPeerIp(
+  req: AzureHttpRequestLike,
+  headers: Headers,
+  proxy: ProxyTrust
+): string {
+  const socketPeer = readPlatformSourceIp(req.socket?.remoteAddress);
+  if (socketPeer !== '') return socketPeer;
+  if (proxy === false) return '';
+  return readPlatformSourceIp(headers.get('x-azure-clientip') ?? undefined);
+}
+
+export async function toAzureEvent(
+  req: AzureHttpRequestLike,
+  maxBodySize = DEFAULT_AZURE_MAX_BODY_SIZE
+): Promise<AzureEvent> {
   const headers = Object.create(null) as Record<string, string | undefined>;
   let contentType = '';
   let contentEncoding: string | undefined;
+  let contentLength: string | undefined;
   for (const [name, value] of req.headers) {
     const lower = name.toLowerCase();
     if (lower === 'content-type') {
@@ -28,6 +98,9 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
     } else if (lower === 'content-encoding') {
       contentEncoding = contentEncoding === undefined ? value : `${contentEncoding},${value}`;
       headers['content-encoding'] = contentEncoding;
+    } else if (lower === 'content-length') {
+      headers[name] = value;
+      contentLength = value;
     } else {
       headers[name] = value;
     }
@@ -40,7 +113,7 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
   let isBase64Encoded = false;
 
   if (!bodilessMethod) {
-    const bytes = new Uint8Array(await req.arrayBuffer());
+    const bytes = await readAzureBodyBytes(req, contentLength, maxBodySize);
     if (bytes.length > 0) {
       const isText =
         isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding ?? null);
@@ -131,7 +204,15 @@ export function createAzureHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {}
 ): (req: AzureHttpRequestLike, ctx?: unknown) => Promise<AzureHttpResponseLike> {
-  const engine = createEdgeFetchHandler(app, {
+  const memoizedSource = typeof app === 'function' ? memoizeAppSource(app) : app;
+  const syncApp = resolveAppSourceSync(memoizedSource);
+  let resolvedProxy: ProxyTrust | undefined =
+    syncApp !== undefined ? (syncApp.options.proxy ?? false) : undefined;
+  let resolvedMaxBodySize: number | undefined =
+    options.maxBodySize ??
+    (syncApp !== undefined ? (syncApp.options.maxBodySize ?? DEFAULT_AZURE_MAX_BODY_SIZE) : undefined);
+
+  const engine = createEdgeFetchHandler(memoizedSource, {
     platform: 'azure',
     cloudflare: false,
     requirePlatformPeerIp: true,
@@ -142,11 +223,32 @@ export function createAzureHandler(
     if (ctx !== null && typeof ctx === 'object' && 'callbackWaitsForEmptyEventLoop' in ctx) {
       (ctx as { callbackWaitsForEmptyEventLoop: boolean }).callbackWaitsForEmptyEventLoop = false;
     }
+    if ((resolvedProxy === undefined || resolvedMaxBodySize === undefined) && typeof memoizedSource === 'function') {
+      const resolvedApp = await memoizedSource();
+      resolvedProxy ??= resolvedApp.options.proxy ?? false;
+      resolvedMaxBodySize ??= resolvedApp.options.maxBodySize ?? DEFAULT_AZURE_MAX_BODY_SIZE;
+    }
+    const maxBodySize = resolvedMaxBodySize ?? DEFAULT_AZURE_MAX_BODY_SIZE;
+    const proxy = resolvedProxy ?? false;
+    let built: { request: Request; platformPeerIp: string };
+    try {
+      built = await toAzureRequest(req, maxBodySize, proxy);
+    } catch (err: unknown) {
+      if (err instanceof NextRushError && err.status === 413) {
+        return {
+          status: err.status,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+          body: JSON.stringify(toErrorEnvelope(err)),
+        };
+      }
+      throw err;
+    }
     const out = await dispatchToPlatformResponse(
       engine,
-      await toAzureRequest(req),
+      built.request,
       ctx,
-      options.waitUntilTimeout
+      options.waitUntilTimeout,
+      built.platformPeerIp
     );
     return {
       status: out.status,
@@ -157,7 +259,11 @@ export function createAzureHandler(
   };
 }
 
-async function toAzureRequest(req: AzureHttpRequestLike): Promise<Request> {
+async function toAzureRequest(
+  req: AzureHttpRequestLike,
+  maxBodySize: number,
+  proxy: ProxyTrust
+): Promise<{ request: Request; platformPeerIp: string }> {
   if (typeof req.method !== 'string') {
     throw new NextRushError(
       '[nextrush/serverless] The azure mapper received an event with no method. This usually means ' +
@@ -176,20 +282,25 @@ async function toAzureRequest(req: AzureHttpRequestLike): Promise<Request> {
   }
 
   const headers = buildServerlessHeaders('azure', req.headers);
+  const platformPeerIp = readAzurePlatformPeerIp(req, headers, proxy);
+  appendPlatformHop(headers, platformPeerIp);
 
   const method = req.method.toUpperCase();
   const bodilessMethod = method === 'GET' || method === 'HEAD';
   let body: BodyInit | undefined;
   if (!bodilessMethod) {
-    const bytes = new Uint8Array(await req.arrayBuffer());
+    const bytes = await readAzureBodyBytes(req, headers.get('content-length'), maxBodySize);
     if (bytes.length > 0) body = bytes as unknown as BodyInit;
   }
 
-  return buildServerlessRequest('azure', normalizeAzureUrl(req.url), {
-    method,
-    headers,
-    ...(body !== undefined ? { body } : {}),
-  });
+  return {
+    request: buildServerlessRequest('azure', normalizeAzureUrl(req.url), {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+    }),
+    platformPeerIp,
+  };
 }
 
 /**

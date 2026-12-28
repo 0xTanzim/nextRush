@@ -8,10 +8,7 @@ import {
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
-  createFourMiddlewareRunner,
   createSingleMiddlewareRunner,
-  createThreeMiddlewareRunner,
-  createTwoMiddlewareRunner,
 } from './middleware-fastpaths.js';
 
 export { stampMiddlewareMeta, type StampMiddlewareMetaOptions } from '@nextrush/stage-meta';
@@ -130,40 +127,6 @@ function buildComposed(
     const only = stack[0];
     if (only) {
       return createSingleMiddlewareRunner(only, warnDoubleResponse, terminalLast);
-    }
-  }
-
-  if (len === 2) {
-    const first = stack[0];
-    const second = stack[1];
-    if (first && second) {
-      return createTwoMiddlewareRunner(first, second, warnDoubleResponse, terminalLast);
-    }
-  }
-
-  if (len === 3) {
-    const first = stack[0];
-    const second = stack[1];
-    const third = stack[2];
-    if (first && second && third) {
-      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse, terminalLast);
-    }
-  }
-
-  if (len === 4) {
-    const first = stack[0];
-    const second = stack[1];
-    const third = stack[2];
-    const fourth = stack[3];
-    if (first && second && third && fourth) {
-      return createFourMiddlewareRunner(
-        first,
-        second,
-        third,
-        fourth,
-        warnDoubleResponse,
-        terminalLast
-      );
     }
   }
 

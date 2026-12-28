@@ -48,6 +48,8 @@ export interface ServeOptions {
   shutdownTimeout?: number;
   logger?: Logger;
   gracefulShutdown?: boolean | GracefulShutdownOptions;
+  excludePaths?: ReadonlySet<string> | readonly string[];
+  websocket?: unknown;
 }
 
 export type { GracefulShutdownOptions, LoadSheddingOptions };
@@ -184,6 +186,7 @@ export function buildBunNativeRoutes(
       fallbackFetch !== undefined
         ? (req, srv) => fallbackFetch(req, srv as ReturnType<typeof Bun.serve> | undefined)
         : undefined,
+    excludePaths: options.excludePaths,
     makeContext: (req, srv, knownMethod, knownPath) => {
       const maxBodySize = readLimit();
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
@@ -338,6 +341,9 @@ export async function serve(
   }
   if (options.reusePort !== undefined) {
     (bunOptions as unknown as Record<string, unknown>).reusePort = options.reusePort;
+  }
+  if (options.websocket !== undefined) {
+    (bunOptions as unknown as Record<string, unknown>).websocket = options.websocket;
   }
 
   bunOptions.error = createServerErrorHandler(app.logger, onError);

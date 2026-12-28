@@ -14,9 +14,11 @@ import {
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { StageKind } from '@nextrush/stage-meta';
 import type {
   Middleware as CoreMiddleware,
+  HostInspectionPort,
   TelemetryObserver,
 } from '@nextrush/types';
 import {
@@ -868,8 +870,11 @@ function finalizeRegistration<TApp extends AppLike>(
         name: `nextrush:class-observe#${String(nextPassId)}`,
         order: 50,
         observe(builder, context) {
-          const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
-            ._telemetryObserver;
+          const portFn = (context.app as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
+          const obs: TelemetryObserver | undefined =
+            typeof portFn === 'function'
+              ? (portFn as () => HostInspectionPort).call(context.app).telemetryObserver
+              : undefined;
           if (obs === undefined) return;
           ensureLateServiceTracing(obs);
           const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();

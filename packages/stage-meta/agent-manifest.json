@@ -5,7 +5,8 @@
   "description": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
   "source": "packages/stage-meta",
   "entrypoints": [
-    "."
+    ".",
+    "./ext"
   ],
   "dependencies": {
     "@nextrush/http-codec": "workspace:*",

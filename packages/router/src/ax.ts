@@ -23,6 +23,40 @@ import type {
 } from '@nextrush/types';
 import { matchesPatternCaseInsensitive } from './explain-pattern';
 import type { Router, RouterLedgerSnapshot } from './router';
+import {
+  ROUTER_LEDGER,
+  routerOriginHook,
+  type RouterInternalLedger,
+} from './router-internals';
+
+function captureSourceOrigin(): SourceOrigin | undefined {
+  const stack = new Error().stack;
+  if (!stack) return undefined;
+  const lines = stack.split('\n');
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (
+      !line ||
+      line.includes('packages/router/src/') ||
+      line.includes('packages/router/dist/') ||
+      line.includes('@nextrush/router')
+    ) {
+      continue;
+    }
+    const match =
+      /\(([^()]+):(\d+):(\d+)\)\s*$/.exec(line) ?? /at\s+([^()\s]+):(\d+):(\d+)\s*$/.exec(line);
+    if (match?.[1] && match[2] && match[3]) {
+      return {
+        file: match[1],
+        line: Number(match[2]),
+        column: Number(match[3]),
+      };
+    }
+  }
+  return undefined;
+}
+
+routerOriginHook.capture = captureSourceOrigin;
 
 export interface InspectedRoute {
   readonly method: HttpMethod | '*';
@@ -93,17 +127,39 @@ function identifyMiddleware(
 
 function readLedger(router: Router): RouterLedgerSnapshot {
   const carrier = router as unknown as {
+    readonly matchingOptions?: {
+      readonly prefix: string;
+      readonly caseSensitive: boolean;
+      readonly strict: boolean;
+      readonly decode: boolean;
+    };
+    [ROUTER_LEDGER]?: () => RouterInternalLedger;
     [INSPECT_PROVIDER]?: () => AXFragment;
   };
+  if (typeof carrier[ROUTER_LEDGER] === 'function') {
+    const ledger = carrier[ROUTER_LEDGER]();
+    const opts = carrier.matchingOptions;
+    return {
+      prefix: opts?.prefix ?? '',
+      caseSensitive: opts?.caseSensitive ?? false,
+      strict: opts?.strict ?? false,
+      decode: opts?.decode ?? true,
+      routerMiddleware: ledger.routerMiddleware,
+      mounts: ledger.mounts,
+      groups: ledger.groups,
+      routes: router.compileRoutes(),
+    };
+  }
   const fragment = carrier[INSPECT_PROVIDER]?.();
   if (fragment?.data && typeof fragment.data === 'object') {
     return fragment.data as RouterLedgerSnapshot;
   }
+  const opts = carrier.matchingOptions;
   return {
-    prefix: '',
-    caseSensitive: false,
-    strict: false,
-    decode: true,
+    prefix: opts?.prefix ?? '',
+    caseSensitive: opts?.caseSensitive ?? false,
+    strict: opts?.strict ?? false,
+    decode: opts?.decode ?? true,
     routerMiddleware: [],
     mounts: [],
     groups: [],

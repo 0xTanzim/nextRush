@@ -344,20 +344,35 @@ export function claimRoutedRouter(
   control.call(router).claimForMount?.(prefix, operation, owner);
 }
 
+export interface MountDeltaCollector {
+  patterns: string[];
+  ordinals?: number[];
+}
+
+export function supportsMountDelta(router: unknown): boolean {
+  return (
+    router !== null &&
+    typeof router === 'object' &&
+    typeof (router as { readonly matchingOptions?: unknown }).matchingOptions === 'object'
+  );
+}
+
 export function mountAsApp(
   router: Routable,
   path: string | readonly string[],
   child: Routable,
-  owner: object
+  owner: object,
+  delta?: MountDeltaCollector
 ): void {
   const c = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
     | (() => { withMountOwner?: <T>(o: object, fn: () => T) => T })
     | undefined;
   const run = () => {
-    (router as unknown as { mount(p: string | readonly string[], r: Routable): void }).mount(
-      path,
-      child
-    );
+    (
+      router as unknown as {
+        mount(p: string | readonly string[], r: Routable, d?: MountDeltaCollector): void;
+      }
+    ).mount(path, child, delta);
   };
   const w = typeof c === 'function' ? c.call(router).withMountOwner : undefined;
   if (typeof w === 'function') w(owner, run);

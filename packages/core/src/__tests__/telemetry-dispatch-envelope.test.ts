@@ -606,18 +606,13 @@ describe('telemetry envelope carrier lifecycle', () => {
       onRequestStart: () => ({
         traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) },
       }),
-      irPass: (ir) => ({
-        ir,
-        routeCount: 1,
-        tracedRouteCount: 1,
-        envelopeHooks: {
-          isSampled: () => false,
-        },
-      }),
+      observePlan: (builder: { setEnvelopeHooks(h: { isSampled(): boolean }): unknown }) => {
+        builder.setEnvelopeHooks({ isSampled: () => false });
+      },
       onRequestEnd(_token, status) {
         ends.push(status);
       },
-    });
+    } as Parameters<typeof app.setTelemetryObserver>[0]);
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/quiet'));
     expect(res.status).toBe(204);
@@ -1051,16 +1046,13 @@ describe('telemetry envelope carrier lifecycle', () => {
     });
     unsampledApp.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) } }),
-      irPass: (ir) => ({
-        ir,
-        routeCount: 1,
-        tracedRouteCount: 1,
-        envelopeHooks: { isSampled: () => false },
-      }),
+      observePlan: (builder: { setEnvelopeHooks(h: { isSampled(): boolean }): unknown }) => {
+        builder.setEnvelopeHooks({ isSampled: () => false });
+      },
       onRequestEnd(_token, status) {
         unsampledEnds.push(status);
       },
-    });
+    } as Parameters<typeof unsampledApp.setTelemetryObserver>[0]);
     await unsampledApp.ready();
     const uCtx = createMockContext({ method: 'GET', path: '/unsampled-release', url: '/unsampled-release' });
     (uCtx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = unsampledSignal;

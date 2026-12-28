@@ -61,6 +61,11 @@ export class NodeBodySource extends AbstractBodySource {
     return this._lazyContentType ?? undefined;
   }
 
+  protected override _getContentEncoding(): string | undefined {
+    const raw = this.req.headers['content-encoding'];
+    return Array.isArray(raw) ? raw.join(', ') : raw;
+  }
+
   protected override _oversizedError(limit: number, actual: number): BodyTooLargeError {
     const res = this.res;
     if (res !== undefined && !res.headersSent && !(this.req.httpVersionMajor >= 2)) {

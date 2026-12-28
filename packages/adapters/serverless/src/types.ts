@@ -28,6 +28,7 @@ export type ServerlessHandler<Event, Result, Ctx = unknown> = (
 export interface ServerlessHandlerOptions {
   readonly timeout?: number;
   readonly waitUntilTimeout?: number;
+  readonly maxBodySize?: number;
   readonly onError?: (error: Error, ctx: Context) => Response | Promise<Response>;
 }
 

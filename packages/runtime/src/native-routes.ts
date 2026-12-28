@@ -16,6 +16,7 @@ import { DeadlineScheduler } from './deadline-scheduler';
 import { createServiceUnavailableResponse } from './load-shedder';
 import { parseTargetInto, TARGET_SLOT } from './request-target';
 import { jsonErrorResponse } from './response-builder';
+import { markUnsafeNativeTargetRequest } from './web-context-base';
 
 type NativeContext = Context & {
   getResponse(): Response;
@@ -33,6 +34,7 @@ export interface NativeRouteTableOptions {
   onError(err: unknown, ctx: Context): Promise<Response>;
   onFormatterError?: (formatterErr: unknown, originalErr: unknown) => void;
   fallbackFetch?: NativeRouteHandlerFn;
+  excludePaths?: ReadonlySet<string> | readonly string[];
   timeout?: number;
   scheduler?: DeadlineScheduler;
 }
@@ -292,8 +294,11 @@ function isUnsafeNativeParam(v: string): boolean {
   let end = len;
   for (let i = 0; i < len; i++) {
     const c = v.charCodeAt(i);
+    if (c === 0x23) {
+      end = i;
+      break;
+    }
     if (c === 0x5c || c === 0x00) return true;
-    if (c === 0x23 && end === len) end = i;
   }
   if (end === 1) return v.charCodeAt(0) === 0x2e;
   if (end === 2) return v.charCodeAt(0) === 0x2e && v.charCodeAt(1) === 0x2e;
@@ -409,13 +414,12 @@ function isSafeDirectHandlerBypass(
   return onlyStage.fn === route.handler;
 }
 
-export function createNativeRouteHandler(
+function createNativeRouteHandlerInternal(
   route: CompiledRouteIR,
   options: NativeRouteTableOptions,
   compiled?: CompiledApp,
   scheduler?: DeadlineScheduler
 ): NativeRouteHandlerFn {
-  freezeCompiledSlotTable(compiled);
   const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const activeScheduler = scheduler ?? (timeoutMs > 0 ? new DeadlineScheduler() : undefined);
   const rawSlot = route.id >= 2 ? compiled?.slotsById?.[route.id] : undefined;
@@ -447,6 +451,11 @@ export function createNativeRouteHandler(
         const value = rawParams[name];
         if (value === undefined) continue;
         if (typeof value === 'string' && isUnsafeNativeParam(value)) {
+          if (fallbackFetch !== undefined) {
+            const hashIdx = value.indexOf('#');
+            markUnsafeNativeTargetRequest(req, hashIdx === -1 ? value : value.slice(0, hashIdx));
+            return fallbackFetch(req, server);
+          }
           return jsonErrorResponse(400, 'Bad Request');
         }
         safeParams[name] = value;
@@ -461,9 +470,18 @@ export function createNativeRouteHandler(
       }
     }
 
+    const rawMethod = req.method;
+    const reqMethod = (
+      rawMethod === route.method
+        ? route.method
+        : rawMethod === 'HEAD'
+          ? 'HEAD'
+          : rawMethod.toUpperCase()
+    ) as HttpMethod;
+
     const ctx = hasParams
-      ? (options.makeContext(req, server, route.method, knownPath) as NativeContext)
-      : (options.makeContext(req, server, route.method, route.pattern) as NativeContext);
+      ? (options.makeContext(req, server, reqMethod, knownPath) as NativeContext)
+      : (options.makeContext(req, server, reqMethod, route.pattern) as NativeContext);
     if (safeParams !== undefined) {
       ctx.params = safeParams;
     }
@@ -522,11 +540,27 @@ export function createNativeRouteHandler(
   };
 }
 
+export function createNativeRouteHandler(
+  route: CompiledRouteIR,
+  options: NativeRouteTableOptions,
+  compiled?: CompiledApp,
+  scheduler?: DeadlineScheduler
+): NativeRouteHandlerFn {
+  freezeCompiledSlotTable(compiled);
+  return createNativeRouteHandlerInternal(route, options, compiled, scheduler);
+}
+
 export function buildNativeRouteTable(
   compiled: CompiledApp,
   options: NativeRouteTableOptions
 ): NativeRouteTable | undefined {
   freezeCompiledSlotTable(compiled);
+  const excluded =
+    options.excludePaths === undefined
+      ? undefined
+      : options.excludePaths instanceof Set
+        ? options.excludePaths
+        : new Set(options.excludePaths);
   const explicitHeadPatterns = new Set<string>();
   for (const route of compiled.ir.routes) {
     if (route.method === 'HEAD' && !route.autoHead) explicitHeadPatterns.add(route.pattern);
@@ -548,6 +582,7 @@ export function buildNativeRouteTable(
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
     if (!isNativeRouteEligible(route)) continue;
+    if (excluded?.has(route.pattern)) continue;
     if ((familySizes.get(`${route.method} ${shapeOf(route.pattern)}`) ?? 0) > 1) continue;
     if (route.params.length > 0 && options.fallbackFetch === undefined) continue;
     if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
@@ -557,7 +592,7 @@ export function buildNativeRouteTable(
       methodTable = Object.create(null) as Record<string, NativeRouteHandlerFn>;
       routesTable[route.pattern] = methodTable;
     }
-    methodTable[route.method] = createNativeRouteHandler(route, options, compiled, serverDeadlines);
+    methodTable[route.method] = createNativeRouteHandlerInternal(route, options, compiled, serverDeadlines);
     loweredCount++;
   }
   if (loweredCount === 0) return undefined;

@@ -1,14 +1,22 @@
 import type { Context, ResponseBody } from '@nextrush/types';
+import { HeaderValidationError } from '@nextrush/errors';
+import { assertHeaderSafe as assertHeaderSafeCodec } from '@nextrush/http-codec/http';
 import {
   GET_RESPONSE_HEADER_KEY,
   OUTGOING_RESPONSE,
   REMOVE_RESPONSE_HEADER_KEY,
 } from '@nextrush/http-codec/symbols';
-import { assertHeaderSafe } from '@nextrush/runtime';
 import { UnsupportedExpressApiError } from './errors';
 import { serializeCookie, type ExpressCookieOptions } from './cookie-serialize';
 import { isUnsupportedResponseApi, RESPONSE_OVERLAY } from './surface';
 import { isSafeStateKey, projectState } from './state';
+
+const createHeaderValidationError = (_kind: 'field' | 'value', message: string): Error =>
+  new HeaderValidationError(message);
+
+function assertHeaderSafe(name: string, value: string | number | readonly string[]): void {
+  assertHeaderSafeCodec(name, value, createHeaderValidationError);
+}
 
 interface NodeRes {
   statusCode?: number;

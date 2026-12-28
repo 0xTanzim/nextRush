@@ -10,6 +10,11 @@ export type AddRouteFn = (
   innerMountPrefix?: string
 ) => void;
 
+export interface MountDelta {
+  patterns: string[];
+  ordinals?: number[];
+}
+
 export const composeMountPrefix = (
   outer: string | undefined,
   inner: string | undefined

@@ -1,4 +1,9 @@
-import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import {
+  CURRENT_IR_SCHEMA_VERSION,
+  ROUTE_PATH_RESTORE_KEY,
+  RouteCaps,
+  StageKind,
+} from '@nextrush/stage-meta';
 import type {
   CompiledApp,
   CompiledAppIR,
@@ -12,13 +17,23 @@ import type {
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { methodToId } from '@nextrush/http-codec/http';
 import { DEFAULT_PLAN_OBSERVERS } from './telemetry-plan-observer';
-import { runPlanObservers, type PlanObserver } from './plan-builder';
+import {
+  createMetaCycleChecker,
+  freezeRouteArrays,
+  runPlanObservers,
+  verifyAndFreezeRouteMeta,
+  verifyRouteHandlerParity,
+  verifyRouteSafetyFloor,
+  verifyStageList,
+  type PlanObserver,
+} from './plan-builder';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
   buildCompiledDispatchPlan,
   isBodylessMethod,
   type CompiledRouteBuildEntry,
+  type GlobalStackModel,
 } from './dispatch-plan';
 import { compileSlotWithPrefix, compileStageExecutor, rejectSyncError, resetRouteMiss404 } from '@nextrush/stage/exec';
 import {
@@ -41,6 +56,41 @@ export interface CompilableApplication extends ApplicationPipelineState {
 }
 
 const EMPTY_STAGE_LIST: readonly StageIR[] = [];
+
+function verifyCompiledAppFast(
+  routes: CompiledRouteIR[],
+  fallbackStages: readonly StageIR[],
+  stackModel: GlobalStackModel,
+  keyCtx: { readonly caseSensitive: boolean; readonly strict: boolean }
+): void {
+  const seenIds = routes.length > 1 ? new Set<number>() : undefined;
+  const seenKeys = routes.length > 1 ? new Set<string>() : undefined;
+  const seenStages = new Set<object>();
+  const checkMetaCycle = createMetaCycleChecker();
+  const guards = stackModel.guardSegments;
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i]!;
+    const label = `${r.method} ${r.pattern}`;
+    verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards);
+    const { hCount, hFn, onion } = verifyStageList(
+      r.stages,
+      label,
+      false,
+      seenStages,
+      undefined,
+      checkMetaCycle
+    );
+    verifyRouteHandlerParity(r, hCount, hFn, onion, label);
+    const frozenMeta = verifyAndFreezeRouteMeta(r, label, checkMetaCycle);
+    freezeRouteArrays(r, r.stages);
+    routes[i] = Object.freeze(frozenMeta !== undefined ? { ...r, metadata: frozenMeta } : r);
+  }
+  if (fallbackStages.length > 0) {
+    verifyStageList(fallbackStages, 'fallback', true, seenStages, undefined, checkMetaCycle);
+  }
+  Object.freeze(routes);
+  Object.freeze(fallbackStages);
+}
 
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;
@@ -170,42 +220,60 @@ export function compileApp(
     strict: routerOpts?.strict === true,
     caseSensitive: routerOpts?.caseSensitive === true,
   };
-  const stackStagesInput: GlobalStackStages = {
-    guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
-    rootPreStages: stackModel.rootPreStages,
-    postStages: stackModel.postStages,
-    fallbackStages: stackModel.fallbackStages,
-  };
   const registeredObservers = app._planObservers;
   const extraObservers = options?.extraObservers;
-  const observers =
+  const hasObservers =
     (registeredObservers !== undefined && registeredObservers.length > 0) ||
-    (extraObservers !== undefined && extraObservers.length > 0)
+    (extraObservers !== undefined && extraObservers.length > 0);
+  let ir: CompiledAppIR;
+  let effectiveHasTelemetry: boolean;
+  let envelopeHooks: TelemetryEnvelopeHooks | undefined;
+  let diagnostics: readonly import('@nextrush/types').IrDiagnostic[] | undefined;
+
+  if (!hasObservers && !hasTelemetry) {
+    verifyCompiledAppFast(compiledRoutes, fallbackStages, stackModel, {
+      caseSensitive: rawIr.caseSensitive,
+      strict: rawIr.strict,
+    });
+    ir = Object.freeze(rawIr);
+    effectiveHasTelemetry = false;
+  } else {
+    const stackStagesInput: GlobalStackStages = {
+      guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
+      rootPreStages: stackModel.rootPreStages,
+      postStages: stackModel.postStages,
+      fallbackStages: stackModel.fallbackStages,
+    };
+    const observers = hasObservers
       ? [...DEFAULT_PLAN_OBSERVERS, ...(registeredObservers ?? []), ...(extraObservers ?? [])]
       : DEFAULT_PLAN_OBSERVERS;
-  const sealedPlan = runPlanObservers(rawIr, observers, {
-    app,
-    stackStages: stackStagesInput,
-    stackModel,
-    hasGlobalFallback: stackModel.hasGlobalFallback,
-  });
-  const ir: CompiledAppIR = sealedPlan.ir;
-  const effectiveHasTelemetry = ir.hasTelemetry;
-  const envelopeHooks: TelemetryEnvelopeHooks | undefined = sealedPlan.envelopeHooks;
-  const stackStagesChanged = sealedPlan.stackStages !== stackStagesInput;
-  if (stackStagesChanged) {
-    const wrapped = sealedPlan.stackStages;
-    stackModel = {
-      ...stackModel,
-      guardSegments: stackModel.guardSegments.map((seg, i) => ({
-        ...seg,
-        preStages: [...(wrapped.guardPreStages[i] ?? seg.preStages)],
-      })),
-      rootPreStages: [...wrapped.rootPreStages],
-      postStages: [...wrapped.postStages],
-      fallbackStages: [...wrapped.fallbackStages],
-      hasGlobalFallback: wrapped.fallbackStages.length > 0,
-    };
+    const sealedPlan = runPlanObservers(rawIr, observers, {
+      app,
+      stackStages: stackStagesInput,
+      stackModel,
+      hasGlobalFallback: stackModel.hasGlobalFallback,
+    });
+    ir = sealedPlan.ir;
+    effectiveHasTelemetry = ir.hasTelemetry;
+    envelopeHooks = sealedPlan.envelopeHooks;
+    if (sealedPlan.diagnostics.length > 0) {
+      diagnostics = sealedPlan.diagnostics;
+    }
+    const stackStagesChanged = sealedPlan.stackStages !== stackStagesInput;
+    if (stackStagesChanged) {
+      const wrapped = sealedPlan.stackStages;
+      stackModel = {
+        ...stackModel,
+        guardSegments: stackModel.guardSegments.map((seg, i) => ({
+          ...seg,
+          preStages: [...(wrapped.guardPreStages[i] ?? seg.preStages)],
+        })),
+        rootPreStages: [...wrapped.rootPreStages],
+        postStages: [...wrapped.postStages],
+        fallbackStages: [...wrapped.fallbackStages],
+        hasGlobalFallback: wrapped.fallbackStages.length > 0,
+      };
+    }
   }
 
   const postHasPreStages =
@@ -409,7 +477,5 @@ export function compileApp(
       finalizeTelemetryCarrier(ctx, statusCode, error);
     },
   };
-  return sealedPlan.diagnostics.length > 0
-    ? { ...compiledApp, diagnostics: sealedPlan.diagnostics }
-    : compiledApp;
+  return diagnostics !== undefined ? { ...compiledApp, diagnostics } : compiledApp;
 }

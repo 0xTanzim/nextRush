@@ -159,6 +159,7 @@
       "responsibility": "Core functionality for NextRush framework - Application, Context, Middleware",
       "entrypoints": [
         ".",
+        "./compiler",
         "./manifest"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
@@ -222,7 +223,10 @@
         ".",
         "./capabilities",
         "./catalog",
-        "./structured"
+        "./http",
+        "./operator",
+        "./structured",
+        "./validation"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",
       "public_api": [
@@ -289,8 +293,10 @@
       "responsibility": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
       "entrypoints": [
         ".",
+        "./als",
         "./encoding",
         "./http",
+        "./json",
         "./metadata",
         "./net",
         "./symbols",
@@ -415,7 +421,8 @@
       "entrypoints": [
         ".",
         "./exec",
-        "./meta"
+        "./meta",
+        "./policy"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage"
     },
@@ -424,7 +431,8 @@
       "version": "1.0.0",
       "responsibility": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
       "entrypoints": [
-        "."
+        ".",
+        "./ext"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage-meta"
     },

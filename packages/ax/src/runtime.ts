@@ -1,6 +1,7 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
-import type { Context, SecurityProfile } from '@nextrush/types';
+import type { Context, HostInspectionPort, SecurityProfile } from '@nextrush/types';
 import type {
   BatchRunReport,
   BatchStep,
@@ -12,11 +13,9 @@ import type {
   VerificationReceipt,
 } from './types';
 import { AX_OVERRIDES_USED_KEY } from './symbols';
-import {
-  compileApp,
-  type Application,
-  type ApplicationPipelineState,
-  type CompilableApplication,
+import type {
+  Application,
+  ApplicationPipelineState,
 } from '@nextrush/core';
 import { createAxTracePass, isSensitiveHeader, redactHeaders } from './trace-pass';
 import { buildApplicationModel, buildApplicationModelInternal } from './model';
@@ -216,15 +215,17 @@ async function executeTracedRequest(
   hops: TraceHop[],
   showSecrets: boolean,
 ): Promise<Response> {
-  const appInternal = app as unknown as Partial<CompilableApplication> & {
+  const appInternal = app as unknown as {
     ready?: () => Promise<unknown>;
   };
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  if (!Array.isArray(appInternal._segments)) {
+  const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
+  if (typeof portFn !== 'function') {
     return await app.request(pathOrUrl, init);
   }
+  const port = (portFn as () => HostInspectionPort).call(app);
 
   const url =
     pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
@@ -234,25 +235,28 @@ async function executeTracedRequest(
 
   const entrySlots = new Map<number, number>();
   const orderedHops: (TraceHop | undefined)[] = [];
-  const compiled = compileApp(appInternal as CompilableApplication, {
-    runnerManagedErrors: true,
-    extraObservers: [
-      createAxTracePass({
-        onStageStart(index) {
-          entrySlots.set(index, orderedHops.length);
-          orderedHops.push(undefined);
+  const compiled = port.compileWithObservers(
+    [
+      createAxTracePass(
+        {
+          onStageStart(index) {
+            entrySlots.set(index, orderedHops.length);
+            orderedHops.push(undefined);
+          },
+          onStageEnd(hop) {
+            const slot = entrySlots.get(hop.index);
+            if (slot !== undefined) {
+              orderedHops[slot] = hop;
+            } else {
+              orderedHops.push(hop);
+            }
+          },
         },
-        onStageEnd(hop) {
-          const slot = entrySlots.get(hop.index);
-          if (slot !== undefined) {
-            orderedHops[slot] = hop;
-          } else {
-            orderedHops.push(hop);
-          }
-        },
-      }, { showSecrets }),
+        { showSecrets }
+      ),
     ],
-  });
+    { runnerManagedErrors: true }
+  );
 
   const overrideState = getOverrideState(app);
   const overrideDi = getOverrideDi(app);

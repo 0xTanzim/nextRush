@@ -18,7 +18,6 @@ import {
   collectCollapsedDuplicatePaths,
   escapeHtml,
   formatBytes,
-  hasControlChar,
   hasCtlChar,
   hasDotDotSegment,
   hasDotSegment,
@@ -201,7 +200,7 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
     expect(hasDotSegment('/a/%2e/b')).toBe(true);
     expect(hasDotSegment('/a/..')).toBe(true);
     expect(hasDotSegment('/a/b')).toBe(false);
-    expect(hasControlChar('a\nb')).toBe(true);
+    expect(hasCtlChar('a\nb')).toBe(true);
     expect(hasCtlChar('ok')).toBe(false);
     expect(hasCtlChar('a\x00b')).toBe(true);
     expect(hasCtlChar('a\nb')).toBe(true);

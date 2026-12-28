@@ -133,12 +133,13 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     await tel.shutdown();
   });
 
-  it('preserves IR pass symbol and onMetricRecord when wrapping observer with createDiagnosticsBridge', async () => {
+  it('preserves observePlan and onMetricRecord without legacy irPass when wrapping observer with createDiagnosticsBridge', async () => {
     const tel = createTelemetry({ serviceName: 'm2-diag', sampling: { ratio: 0 } });
     const bridge = createDiagnosticsBridge();
     const wrapped = bridge.wrapObserver(tel.observer);
 
-    expect(typeof wrapped.irPass).toBe('function');
+    expect(typeof (wrapped as unknown as { observePlan?: unknown }).observePlan).toBe('function');
+    expect('irPass' in wrapped).toBe(false);
     expect(typeof wrapped.onMetricRecord).toBe('function');
 
     await tel.shutdown();

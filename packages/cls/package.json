@@ -38,6 +38,7 @@
     "lint": "oxlint src"
   },
   "dependencies": {
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/stage-meta": "workspace:*"
   },
   "peerDependencies": {

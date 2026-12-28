@@ -1,11 +1,12 @@
 import { CAUGHT_ERROR_KEY } from '@nextrush/errors/structured';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { monotonicNowMs } from '@nextrush/http-codec/time';
 import { ROUTE_PREFIX_KEY, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
-import type { Context, GlobalStackStages, Middleware, RouteHandler } from '@nextrush/types';
+import type { Context, HostInspectionPort, Middleware, RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { applyTelemetryIRPass, applyTelemetryPlanObserver, type TelemetryPlanBuilderLike } from './ir-pass';
+import { applyTelemetryPlanObserver, type TelemetryPlanBuilderLike } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -1038,17 +1039,6 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       return sampled === true;
     },
   };
-  const optionsClosedIrPass = (
-    ir: Parameters<typeof applyTelemetryIRPass>[0],
-    obs: Parameters<typeof applyTelemetryIRPass>[1],
-    stackStages?: GlobalStackStages,
-  ): ReturnType<typeof applyTelemetryIRPass> =>
-    applyTelemetryIRPass(ir, obs ?? observer, {
-      childStageSpansMode: irPassConfig.childStageSpansMode,
-      serverTiming: irPassConfig.serverTiming,
-      ...(stackStages !== undefined ? { stackStages } : {}),
-      envelopeHooks: irPassEnvelopeHooks,
-    });
 
   const instance: TelemetryInstance = {
     observer,
@@ -1423,17 +1413,17 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   (observer as unknown as {
     observePlan?: (builder: TelemetryPlanBuilderLike, context: { readonly app: unknown }) => void;
   }).observePlan = (builder, context) => {
+    const portFn = (context.app as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
     const activeObserver =
-      (context.app as { readonly _telemetryObserver?: TelemetryObserver })._telemetryObserver ??
-      observer;
+      (typeof portFn === 'function'
+        ? (portFn as () => HostInspectionPort).call(context.app).telemetryObserver
+        : undefined) ?? observer;
     applyTelemetryPlanObserver(builder, activeObserver, {
       childStageSpansMode: irPassConfig.childStageSpansMode,
       serverTiming: irPassConfig.serverTiming,
       envelopeHooks: irPassEnvelopeHooks,
     });
   };
-  observer.irPass = (inputIr, obs, stack) =>
-    optionsClosedIrPass(inputIr, obs, stack);
   observer.shutdown = () => instance.shutdown();
   observer.flush = () => instance.flush().then(() => undefined);
   observer.mountEndpoints = () => undefined;

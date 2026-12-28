@@ -11,6 +11,7 @@ export type { AcceptQueryOptions } from './accept-query';
 
 export { canonicalizePath, hasDotSegment } from './canonicalize';
 export type { CanonicalPathResult, CanonicalPaths } from './canonicalize';
+export type { MountDelta } from './composition';
 
 export type { RouteGroup } from './group-router';
 

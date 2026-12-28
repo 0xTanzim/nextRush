@@ -785,3 +785,19 @@ Application boot and compilation SHALL preserve exact registration ordering acro
 - **GIVEN** a parent application router with `caseSensitive: false` and a standard child `createRouter({ caseSensitive: true })` implementing `compileRoutes()` and `compileMatcher()`
 - **WHEN** the child router is mounted via `app.route('/Exact', child)` and receives `GET /Exact/Item` and `GET /exact/item`
 - **THEN** mounting succeeds without error, `/Exact/Item` resolves to `200` with stripped and restored `ctx.path`, and `/exact/item` returns `404` preserving the child router's `caseSensitive: true` contract
+
+### Requirement: Cold compiler observers, inline contracts, and telemetry envelopes load only when needed via `@nextrush/core/compiler` and typed `HostInspectionPort`
+`@nextrush/core` SHALL keep `PlanBuilder`, `inline-contract`, and `telemetry-envelope` off the default plain-application compile path by isolating them under `@nextrush/core/compiler` while exposing a typed `HostInspectionPort` contract in `@nextrush/types` for `@nextrush/class`, `@nextrush/ax`, `@nextrush/telemetry`, and `@nextrush/middleware/openapi` (replacing direct access to underscored internal fields `_segments`, `_compiledApp`, `_telemetryObserver`, and `Object.create(app)`).
+
+#### Scenario: `@nextrush/class`, `@nextrush/telemetry`, `@nextrush/ax`, and `@nextrush/middleware/openapi` operate through `HostInspectionPort` while plain apps pay zero `PlanBuilder` cost
+- **GIVEN** (a) a plain `createApp()` with `GET /` and zero observers/telemetry, and (b) a `@nextrush/class` + `@nextrush/telemetry` + `@nextrush/openapi` application
+- **WHEN** both applications compile and handle requests
+- **THEN** the plain app compiles without instantiating `PlanBuilder`, cloning metadata, or loading `telemetry-envelope`, while the class/telemetry/openapi app observes full route metadata, late handler wrapping (`addPlanObserver`), span instrumentation (`observePlan`), and complete OpenAPI route discovery through `HostInspectionPort`
+
+### Requirement: Bodyless-skip global middleware (`bodyParser()`) preserves `directGet` static dispatch
+When compiling dispatch plans, `compileApp()` SHALL evaluate `directGet` / `directStaticGet` eligibility against global pre-stages that actually run on `GET`/`HEAD` requests (`!hasBodylessGlobalPre`) rather than disabling `directGet` whenever any global pre-stage exists (`hasGlobalPre` / `anyBodylessSkip`).
+
+#### Scenario: Global `app.use(bodyParser())` keeps `GET /ping` on the direct static `GET` fast path while still parsing `POST /items`
+- **GIVEN** an application registering `app.use(bodyParser())`, `app.get('/ping', (ctx) => ctx.json({ ok: true }))`, and `app.post('/items', (ctx) => ctx.json({ got: ctx.body }))`
+- **WHEN** the application compiles and handles both `GET /ping` and `POST /items` with `{"name":"a"}`
+- **THEN** `compiled.directStaticGet` remains active for `GET /ping`, `GET /ping` responds `200 {"ok":true}` without executing `bodyParser()`, and `POST /items` parses JSON and responds `200 {"got":{"name":"a"}}`

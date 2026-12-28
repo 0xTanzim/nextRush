@@ -1,3 +1,5 @@
+import { getCachedDecoder } from '@nextrush/http-codec/text';
+
 const DECODER_LABELS: Readonly<Record<string, string>> = {
   'utf-8': 'utf-8',
   utf8: 'utf-8',
@@ -11,33 +13,8 @@ const DECODER_LABELS: Readonly<Record<string, string>> = {
   ascii: 'ascii',
 };
 
-const MAX_DECODER_CACHE = 16;
-
-const UTF8_DECODER = new TextDecoder('utf-8');
-
-const decoderCache = new Map<string, TextDecoder>();
-
-export function getDecoder(label: string): TextDecoder {
-  if (label === 'utf-8') return UTF8_DECODER;
-
-  const cached = decoderCache.get(label);
-  if (cached !== undefined) {
-    decoderCache.delete(label);
-    decoderCache.set(label, cached);
-    return cached;
-  }
-
-  const decoder = new TextDecoder(label);
-  if (decoderCache.size >= MAX_DECODER_CACHE) {
-    const oldest = decoderCache.keys().next();
-    if (oldest.done !== true) decoderCache.delete(oldest.value);
-  }
-  decoderCache.set(label, decoder);
-  return decoder;
-}
-
 function decoderFor(charset: string): TextDecoder {
-  return getDecoder(DECODER_LABELS[charset.toLowerCase()] ?? 'utf-8');
+  return getCachedDecoder(DECODER_LABELS[charset.toLowerCase()] ?? 'utf-8');
 }
 
 const UTF8_BOM = '\uFEFF';

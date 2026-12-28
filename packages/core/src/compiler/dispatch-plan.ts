@@ -1,4 +1,4 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID } from '@nextrush/stage-meta';
+import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, StageKind, UNMATCHED_ROUTE_ID } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
@@ -136,7 +136,9 @@ export function buildCompiledDispatchPlan(
     if (compiled.id >= 2) {
       slotsById[compiled.id] = fullSlot;
       if (hasGlobalPre) {
-        baseSlotsById[compiled.id] = { route: compiled, exec: baseSlotExec };
+        baseSlotsById[compiled.id] = directHandlerOnly
+          ? { route: compiled, exec: baseSlotExec, directHandlerOnly: true }
+          : { route: compiled, exec: baseSlotExec };
       }
     } else {
       const routeKey = `${compiled.method}\0${compiled.pattern}`;
@@ -175,8 +177,25 @@ export function buildCompiledDispatchPlan(
       if (len > staticGetMaxLen) staticGetMaxLen = len;
       staticGetLenMask |= 1 << (len & 31);
       staticGet.set(key, slot);
-      if (slot.directHandlerOnly === true && slot.route.stages.length === 1) {
-        const directFn = slot.route.stages[0]!.fn;
+      if (slot.directHandlerOnly === true) {
+        const stages = slot.route.stages;
+        let directFn: RouteHandler | undefined;
+        if (stages.length === 1) {
+          directFn = stages[0]!.fn;
+        } else if (stages.length > 1) {
+          const lastIdx = stages.length - 1;
+          const lastStage = stages[lastIdx]!;
+          if (lastStage.kind === StageKind.HANDLER && lastStage.fn === slot.route.handler) {
+            let allSkip = true;
+            for (let i = 0; i < lastIdx; i++) {
+              if (stages[i]!.skipOnBodyless !== true) {
+                allSkip = false;
+                break;
+              }
+            }
+            if (allSkip) directFn = lastStage.fn;
+          }
+        }
         if (typeof directFn === 'function') {
           if (len > directGetMaxLen) directGetMaxLen = len;
           directGetLenMask |= 1 << (len & 31);
@@ -370,32 +389,37 @@ export function buildCompiledDispatchPlan(
   };
 
   let rawDispatch = withPublishedPath(fullDispatch);
+  let getMissFallbackDispatch = fullDispatch;
   const anyBodylessSkip = hasAnyBodylessSkip(stackModel);
   if (anyBodylessSkip) {
     const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
       preStages: filterBodylessStages(seg.preStages),
       assignment: seg.assignment,
     }));
-    const bodylessDispatch = withPublishedPath(
-      compileVariant(
-        bodylessGuards,
-        filterBodylessStages(stackModel.rootPreStages),
-        filterBodylessStages(stackModel.postStages)
-      )
+    const bodylessInner = compileVariant(
+      bodylessGuards,
+      filterBodylessStages(stackModel.rootPreStages),
+      filterBodylessStages(stackModel.postStages)
     );
+    getMissFallbackDispatch = bodylessInner;
+    const bodylessDispatch = withPublishedPath(bodylessInner);
     const publishedFull = rawDispatch;
     rawDispatch = (ctx: Context): Promise<void> =>
       isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : publishedFull(ctx);
   }
 
+  const hasBodylessGlobalPre =
+    stackModel.rootPreStages.some((s) => s.skipOnBodyless !== true) ||
+    stackModel.guardSegments.some((seg) => seg.preStages.some((s) => s.skipOnBodyless !== true));
+  const hasBodylessPost = stackModel.postStages.some((s) => s.skipOnBodyless !== true);
+
   const directGet =
-    !hasGlobalPre &&
+    !hasBodylessGlobalPre &&
     !hasUnsafeStatic &&
-    !anyBodylessSkip &&
-    stackModel.postStages.length === 0 &&
+    !hasBodylessPost &&
     baseOverflowSlots.size === 0;
 
-  const isPureDirectGet = directGet && matcher !== null && stackModel.guardSegments.length === 0;
+  const isPureDirectGet = directGet && matcher !== null && !hasBodylessGlobalPre;
 
   const rawDispatchDirectGetMiss = (ctx: Context): Promise<void> => {
     const prePath = ctx.path;
@@ -418,7 +442,7 @@ export function buildCompiledDispatchPlan(
       (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
       return RESOLVED_PROMISE;
     }
-    return fullDispatch(ctx);
+    return getMissFallbackDispatch(ctx);
   };
 
   const getMissDispatch = isPureDirectGet ? rawDispatchDirectGetMiss : rawDispatch;

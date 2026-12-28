@@ -4,11 +4,13 @@ import {
   createLoadShedder,
   createServerErrorHandler,
   createWebRunner,
+  DEFAULT_BODY_LIMIT,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   drainAndCloseServer,
   getActiveAxCapture,
   normalizeStartupError,
+  resolveBodyLimit,
   ServerStartError,
   wireGracefulShutdown,
   wrapWithLoadShedder,
@@ -37,6 +39,7 @@ export interface ServeOptions {
   };
   shutdownTimeout?: number;
   timeout?: number;
+  maxBodySize?: number;
   logger?: Logger;
   reusePort?: boolean;
   loadShedding?: boolean | LoadSheddingOptions;
@@ -56,14 +59,29 @@ export interface ServerInstance {
 
 
 
+function resolveEffectiveDenoBodyLimit(
+  caller: string,
+  requested: number | undefined,
+  appCeiling: number | undefined
+): number {
+  const validated = assertValidMaxBodySize(requested, caller);
+  return validated !== undefined
+    ? resolveBodyLimit(appCeiling, validated)
+    : (appCeiling ?? DEFAULT_BODY_LIMIT);
+}
+
 function createDenoHandler(
   app: Application,
   options: HandlerOptions,
-  trustedContentLength: boolean
+  trustedContentLength: boolean,
+  caller = 'createHandler'
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
-  const maxBodySize =
-    assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
+  const maxBodySize = resolveEffectiveDenoBodyLimit(
+    caller,
+    options.maxBodySize,
+    app.options.maxBodySize
+  );
 
   return createWebRunner(app, {
     label: 'deno',
@@ -91,6 +109,7 @@ export async function serve(
   if (typeof axCapture === 'function') {
     return axCapture(app);
   }
+  const explicitMaxBodySize = assertValidMaxBodySize(options.maxBodySize, 'serve');
   const {
     port = 8080,
     onListen,
@@ -122,9 +141,10 @@ export async function serve(
     {
       timeout,
       logger: options.logger,
-      maxBodySize: app.options.maxBodySize,
+      maxBodySize: explicitMaxBodySize,
     },
-    true
+    false,
+    'serve'
   );
   const disposeBaseHandler = (): void => {
     (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();

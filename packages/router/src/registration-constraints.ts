@@ -7,11 +7,12 @@ import type {
   RouteMetadata,
 } from '@nextrush/types';
 import {
+  ACCEPT_QUERY_FACTORY,
   ACCEPT_QUERY_GUARD,
   ACCEPT_QUERY_OPTIONS,
-  createAcceptQueryGuard,
+  type AcceptQueryGuardFactory,
   type AcceptQueryOptions,
-} from './accept-query';
+} from './accept-query-symbols';
 import { RouterError } from './errors';
 import { allocRouteId, type RouteIdTable } from './route-id';
 import { mergeContributions, readContribution } from './route-metadata';
@@ -36,6 +37,7 @@ export function collectRouteHandlers(
   let acceptQueryAllowEmptyBody = false;
   let firstAcceptQueryInFunctions = -1;
   let hasAcceptQueryMiddleware = false;
+  let acceptQueryFactory: AcceptQueryGuardFactory | undefined;
 
   for (const mw of middleware) {
     const carrier = mw as unknown as Partial<Record<symbol, unknown>>;
@@ -43,6 +45,9 @@ export function collectRouteHandlers(
     if (contribution) contributions.push(contribution);
     if (carrier[ACCEPT_QUERY_GUARD] === true) {
       hasAcceptQueryMiddleware = true;
+      if (acceptQueryFactory === undefined && typeof carrier[ACCEPT_QUERY_FACTORY] === 'function') {
+        acceptQueryFactory = carrier[ACCEPT_QUERY_FACTORY] as AcceptQueryGuardFactory;
+      }
       const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
       if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
       continue;
@@ -57,6 +62,9 @@ export function collectRouteHandlers(
       const carrier = routeEntry as unknown as Partial<Record<symbol, unknown>>;
       if (carrier[ACCEPT_QUERY_GUARD] === true) {
         hasAcceptQueryMiddleware = true;
+        if (acceptQueryFactory === undefined && typeof carrier[ACCEPT_QUERY_FACTORY] === 'function') {
+          acceptQueryFactory = carrier[ACCEPT_QUERY_FACTORY] as AcceptQueryGuardFactory;
+        }
         if (firstAcceptQueryInFunctions === -1) {
           firstAcceptQueryInFunctions = functions.length;
         }
@@ -81,10 +89,11 @@ export function collectRouteHandlers(
 
   if (
     hasAcceptQueryMiddleware &&
+    acceptQueryFactory !== undefined &&
     mergedMetadata?.acceptQuery !== undefined &&
     mergedMetadata.acceptQuery.length > 0
   ) {
-    const guard = createAcceptQueryGuard(mergedMetadata.acceptQuery, {
+    const guard = acceptQueryFactory(mergedMetadata.acceptQuery, {
       allowEmptyBody: acceptQueryAllowEmptyBody,
     });
     const insertAt =

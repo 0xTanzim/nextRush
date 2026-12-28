@@ -339,8 +339,8 @@ describe('validate-architecture-boundaries', () => {
   it('enforces LOC budgets for packages/http-codec/src and packages/schema/src excluding __tests__', () => {
     withTempRepo((root) => {
       const lines = (n: number): string => `${Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join('\n')}\n`;
-      write(root, 'packages/http-codec/src/a.ts', lines(600));
-      write(root, 'packages/http-codec/src/b.ts', lines(400));
+      write(root, 'packages/http-codec/src/a.ts', lines(850));
+      write(root, 'packages/http-codec/src/b.ts', lines(600));
       write(root, 'packages/http-codec/src/__tests__/big.test.ts', lines(500));
       write(root, 'packages/schema/src/index.ts', lines(250));
       write(root, 'packages/schema/src/__tests__/big.test.ts', lines(400));
@@ -354,8 +354,8 @@ describe('validate-architecture-boundaries', () => {
           (v) =>
             v.rule === 'loc-budget' &&
             v.file === 'packages/http-codec/src' &&
-            v.detail.includes('1001') &&
-            v.detail.includes('1000')
+            v.detail.includes('1451') &&
+            v.detail.includes('1450')
         )
       ).toBe(true);
       expect(

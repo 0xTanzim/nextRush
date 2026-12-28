@@ -8,7 +8,10 @@
     ".",
     "./capabilities",
     "./catalog",
-    "./structured"
+    "./http",
+    "./operator",
+    "./structured",
+    "./validation"
   ],
   "dependencies": {
     "@nextrush/stage-meta": "workspace:*",

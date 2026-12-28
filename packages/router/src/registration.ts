@@ -1,4 +1,4 @@
-import { hasControlChar } from '@nextrush/http-codec/text';
+import { hasCtlChar } from '@nextrush/http-codec/text';
 import type {
   HttpMethod,
   Middleware,
@@ -128,9 +128,10 @@ export function addRoute(
   state: RegistrationState,
   mountPrefix?: string,
   mountOrdinal?: number,
-  extra?: RouteExtraMeta
+  extra?: RouteExtraMeta,
+  onAdded?: (method: HttpMethod, pattern: string, hasDerivedHead: boolean) => void
 ): boolean {
-  if (hasControlChar(normalized)) {
+  if (hasCtlChar(normalized)) {
     let escaped = '';
     for (let index = 0; index < normalized.length; index += 1) {
       const code = normalized.charCodeAt(index);
@@ -445,6 +446,7 @@ export function addRoute(
     });
   }
 
+  onAdded?.(method, normalized, derivedHead !== undefined);
   return hasParams;
 }
 

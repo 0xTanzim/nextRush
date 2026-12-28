@@ -21,6 +21,11 @@
       "nextrush-source": "./src/meta.ts",
       "types": "./dist/meta.d.ts",
       "import": "./dist/meta.js"
+    },
+    "./policy": {
+      "nextrush-source": "./src/policy.ts",
+      "types": "./dist/policy.d.ts",
+      "import": "./dist/policy.js"
     }
   },
   "files": [

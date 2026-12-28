@@ -12,11 +12,9 @@ import {
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  deferMicrotasks,
   getActiveAxCapture,
   normalizeStartupError,
   parseTargetInto,
-  SETTLE_TURNS,
   TARGET_SLOT,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
@@ -332,35 +330,16 @@ function createNodeSettler(
     disableHandlerTimeoutRace: boolean
   ): void => {
     if (timeout > 0 && !disableHandlerTimeoutRace) {
-      if (ctx._canFlushSync() || res.headersSent) {
-        deferMicrotasks(
-          SETTLE_TURNS + 1,
-          () => ctx._resSettleDone || res.writableEnded || res.destroyed,
-          () => {
-            registerNodeDeadlineOrShed(
-              deadlines,
-              logger,
-              ctx,
-              res,
-              timeout,
-              onNodeTimeout,
-              claimSettle,
-              finalizeTelemetry
-            );
-          }
-        );
-      } else {
-        registerNodeDeadlineOrShed(
-          deadlines,
-          logger,
-          ctx,
-          res,
-          timeout,
-          onNodeTimeout,
-          claimSettle,
-          finalizeTelemetry
-        );
-      }
+      registerNodeDeadlineOrShed(
+        deadlines,
+        logger,
+        ctx,
+        res,
+        timeout,
+        onNodeTimeout,
+        claimSettle,
+        finalizeTelemetry
+      );
     }
 
     handlerPromise.then(

@@ -125,26 +125,39 @@ describe('native-routes path safety, knownPath preservation, and hardened settle
     }
   });
 
-  it('rejects dot segments, backslash, and NUL in params while accepting percent and hash characters', async () => {
+  it('delegates dot segments, backslash, and NUL in params to fallbackFetch (and fails closed 400 without fallbackFetch) while accepting percent and hash characters', async () => {
     const fallbackFetch = vi.fn(() => new Response('fallback', { status: 200 }));
     const route = makeParamRoute('/items/:id', (ctx) => ctx.json({ id: ctx.params['id'] }));
-    const handler = createNativeRouteHandler(route, {
+    const handlerWithFallback = createNativeRouteHandler(route, {
       makeContext: (req, _s, knownMethod, knownPath) =>
         new KnownPathTestContext(req, knownMethod, knownPath),
       onError: async () => new Response('err', { status: 500 }),
       fallbackFetch,
       timeout: 0,
     });
+    const handlerWithoutFallback = createNativeRouteHandler(route, {
+      makeContext: (req, _s, knownMethod, knownPath) =>
+        new KnownPathTestContext(req, knownMethod, knownPath),
+      onError: async () => new Response('err', { status: 500 }),
+      timeout: 0,
+    });
 
     for (const valid of ['100%', 'é', 'a0%2fb', 'a0#b', 'a..b', 'v1.2']) {
-      const res = await handler(makeNativeReq('http://localhost/items/ok', { id: valid }));
+      fallbackFetch.mockClear();
+      const res = await handlerWithFallback(makeNativeReq('http://localhost/items/ok', { id: valid }));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ id: valid });
+      expect(fallbackFetch).not.toHaveBeenCalled();
     }
 
     for (const bad of ['.', '..', '.#x', '..#x', 'a\\b', 'a\u0000b']) {
-      const res = await handler(makeNativeReq('http://localhost/items/ok', { id: bad }));
-      expect(res.status).toBe(400);
+      fallbackFetch.mockClear();
+      const delegated = await handlerWithFallback(makeNativeReq('http://localhost/items/ok', { id: bad }));
+      expect(delegated.status).toBe(200);
+      expect(fallbackFetch).toHaveBeenCalledTimes(1);
+
+      const failClosed = await handlerWithoutFallback(makeNativeReq('http://localhost/items/ok', { id: bad }));
+      expect(failClosed.status).toBe(400);
     }
   });
 

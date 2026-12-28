@@ -1,4 +1,4 @@
-import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/http-codec/text';
+import { encodeLiteralUriSpecials, hasDotSegment, safeDecodeSegment } from '@nextrush/http-codec/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {
@@ -123,22 +123,6 @@ let memoCaseSensitive = false;
 let memoStrict = false;
 let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '/' };
 
-function safeDecodeSegmentAlias(seg: string): string | undefined {
-  if (!seg.includes('%')) return undefined;
-  try {
-    const decoded = decodeURIComponent(seg);
-    return decoded === seg ||
-      decoded === '.' ||
-      decoded === '..' ||
-      decoded.includes('/') ||
-      decoded.includes('\\')
-      ? undefined
-      : decoded;
-  } catch {
-    return undefined;
-  }
-}
-
 function needsLiteralUriEncode(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
@@ -152,7 +136,7 @@ function uriDecodeAlias(value: string, caseSensitive: boolean): string | undefin
   const segs = value.split('/');
   let changed = false;
   for (let i = 0; i < segs.length; i++) {
-    const d = safeDecodeSegmentAlias(segs[i]!);
+    const d = safeDecodeSegment(segs[i]!);
     if (d !== undefined) {
       segs[i] = caseSensitive ? d : d.toLowerCase();
       changed = true;

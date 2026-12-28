@@ -1,4 +1,5 @@
 import type { Token } from '@nextrush/di';
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
 import { ClsContextNotActiveError, ClsError, ClsUnsupportedRuntimeError } from './errors.js';
 
@@ -731,7 +732,7 @@ export const clsMiddleware: ClsMiddlewareFactory = Object.assign(
           const initial: NullRecord = new ClsNullRecord();
           setup(ctx, {
             set(key, value): void {
-              if (typeof key === 'string' && (key === '__proto__' || key === 'constructor' || key === 'prototype')) return;
+              if (typeof key === 'string' && isForbiddenProtoKey(key)) return;
               initial[key as PropertyKey] = value;
             },
           });
@@ -742,7 +743,7 @@ export const clsMiddleware: ClsMiddlewareFactory = Object.assign(
         const initial: NullRecord = new ClsNullRecord();
         setup(ctx, {
           set(key, value): void {
-            if (typeof key === 'string' && (key === '__proto__' || key === 'constructor' || key === 'prototype')) return;
+            if (typeof key === 'string' && isForbiddenProtoKey(key)) return;
             initial[key as PropertyKey] = value;
           },
         });

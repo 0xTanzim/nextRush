@@ -5,7 +5,7 @@ import {
   failureEnvelope,
   renderCliOutput,
   successEnvelope,
-  toErrorEnvelope,
+  toCliErrorEnvelope,
 } from '../output/cli-output.js';
 
 describe('extractOutputMode', () => {
@@ -127,10 +127,10 @@ describe('renderCliOutput', () => {
   });
 });
 
-describe('toErrorEnvelope', () => {
+describe('toCliErrorEnvelope', () => {
   it('maps an Error to a nextrush.error.v1 envelope without leaking stack traces', () => {
     const err = new Error('boom');
-    const envelope = toErrorEnvelope(err);
+    const envelope = toCliErrorEnvelope(err);
     expect(envelope).toEqual({
       schema: 'nextrush.error.v1',
       error: 'CLI_COMMAND_FAILED',
@@ -142,7 +142,7 @@ describe('toErrorEnvelope', () => {
   });
 
   it('keeps the message of a thrown primitive instead of emitting [object Object]', () => {
-    expect(toErrorEnvelope('plain string').message).toBe('plain string');
-    expect(toErrorEnvelope({ notAnError: true }).message).toBe('Non-Error value thrown');
+    expect(toCliErrorEnvelope('plain string').message).toBe('plain string');
+    expect(toCliErrorEnvelope({ notAnError: true }).message).toBe('Non-Error value thrown');
   });
 });

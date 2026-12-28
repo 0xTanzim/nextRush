@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, SecurityCapability, StageIR } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '../settle.js';
+import { verifyRouteSecurityPolicy } from '../policy.js';
 import {
   appendStagesWithAfter,
   compileStageExecutor,
@@ -9,7 +10,6 @@ import {
   isStageEffectiveForMethod,
   resetRouteMiss404,
   stageToMiddleware,
-  verifyRouteSecurityPolicy,
   wrapMountedExecutor,
 } from '../stage-executor.js';
 

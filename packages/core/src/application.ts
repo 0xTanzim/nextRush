@@ -3,6 +3,7 @@ import type {
   Container,
   Context,
   Extension,
+  HostInspectionPort,
   InlineRouteContract,
   Logger,
   Middleware,
@@ -13,6 +14,7 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import { OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { compileApp } from './compiler/compile-app';
@@ -63,7 +65,9 @@ import {
   mountRouterToEntries,
   normalizeMountPrefix,
   releaseRoutedRouterClaim,
+  type MountDeltaCollector,
   snapshotRouterRoutes,
+  supportsMountDelta,
   tryDiffRouterRoutes,
 } from './route-mount';
 
@@ -402,7 +406,8 @@ export class Application {
       const seq = ++this._ledgerSeq;
       const mountState =
         typeof router === 'object' &&
-        typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function'
+        (matchingOptionsOf(router) !== undefined ||
+          typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function')
           ? ('declared' as const)
           : ('unknown' as const);
       if (this._bootInProgress) {
@@ -421,7 +426,13 @@ export class Application {
           seq,
         });
       } else {
-        const beforeRouteByKey = snapshotRouterRoutes(this.router, 'app.route()');
+        const useDelta = supportsMountDelta(this.router);
+        const deltaCollector: MountDeltaCollector | undefined = useDelta
+          ? { patterns: [] }
+          : undefined;
+        const beforeRouteByKey = useDelta
+          ? undefined
+          : snapshotRouterRoutes(this.router, 'app.route()');
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) {
             claimRoutedRouter(specPrefix, router, 'app.route()', this);
@@ -437,15 +448,17 @@ export class Application {
           seq,
         };
         try {
-          mountAsApp(this.router, path, router, this);
-          const delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          mountAsApp(this.router, path, router, this, deltaCollector);
+          const delta =
+            deltaCollector ?? diffRouterRoutes(this.router, beforeRouteByKey!, 'app.route()');
           this._segments.push({
             ...baked,
             patterns: delta.patterns,
             ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
           });
         } catch (err) {
-          const d = tryDiffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          const d =
+            deltaCollector ?? tryDiffRouterRoutes(this.router, beforeRouteByKey!, 'app.route()');
           if (d === undefined || d.patterns.length > 0) {
             this._segments.push({
               ...baked,
@@ -464,7 +477,8 @@ export class Application {
     }
     const mountState =
       typeof router === 'object' &&
-      typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function'
+      (matchingOptionsOf(router) !== undefined ||
+        typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function')
         ? ('declared' as const)
         : ('unknown' as const);
     const mountedEntries = mountRouterToEntries(
@@ -671,6 +685,29 @@ export class Application {
       req = new Request(url, init);
     }
     return await this.fetch(req);
+  }
+
+  [HOST_INSPECTION_PORT](): HostInspectionPort {
+    const opts = matchingOptionsOf(this.router);
+    return {
+      routerOptions: {
+        prefix: typeof opts?.prefix === 'string' ? opts.prefix : '',
+        caseSensitive: opts?.caseSensitive === true,
+        strict: opts?.strict === true,
+        decode: opts?.decode ?? true,
+      },
+      telemetryObserver: this._telemetryObserver,
+      getCompiledRoutes: () => (this._compiledApp ?? compileApp(this)).ir.routes,
+      compileWithObservers: (extra, options) =>
+        compileApp(this, {
+          ...(extra !== undefined && extra.length > 0
+            ? { extraObservers: extra as readonly PlanObserver[] }
+            : {}),
+          ...(options?.runnerManagedErrors !== undefined
+            ? { runnerManagedErrors: options.runnerManagedErrors }
+            : {}),
+        }),
+    };
   }
 
   [INSPECT_PROVIDER](): ApplicationLedgerSnapshot {

@@ -1,5 +1,7 @@
 import { NextRushError, toError } from '@nextrush/errors';
+import { createLazyAls } from '@nextrush/http-codec/als';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import { ROUTER_LEDGER } from '@nextrush/http-codec/symbols';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import {
   INSPECT_PROVIDER,
@@ -35,7 +37,9 @@ import {
   diffRouterRoutes,
   mountAsApp,
   releaseRoutedRouterClaim,
+  type MountDeltaCollector,
   snapshotRouterRoutes,
+  supportsMountDelta,
   tryDiffRouterRoutes,
 } from './route-mount';
 import {
@@ -58,49 +62,14 @@ export interface ExtensionSetupScope {
   readonly hooks: (() => void | Promise<void>)[];
 }
 
-interface BootSetupAlsStore {
-  getStore(): ExtensionSetupScope | undefined;
-  run<R>(store: ExtensionSetupScope, fn: () => R): R;
-}
-
-let bootSetupAlsStore: BootSetupAlsStore | undefined;
-let bootSetupAlsChecked = false;
-let bootSetupAlsUsed = false;
-
-function ensureBootSetupAls(): BootSetupAlsStore | undefined {
-  if (bootSetupAlsChecked) return bootSetupAlsStore;
-  bootSetupAlsChecked = true;
-  const g = globalThis as {
-    readonly AsyncLocalStorage?: new <T>() => {
-      getStore(): T | undefined;
-      run<R>(store: T, fn: () => R): R;
-    };
-    readonly process?: {
-      readonly getBuiltinModule?: (id: string) =>
-        | {
-            readonly AsyncLocalStorage?: new <T>() => {
-              getStore(): T | undefined;
-              run<R>(store: T, fn: () => R): R;
-            };
-          }
-        | undefined;
-    };
-  };
-  const AlsCtor =
-    g.AsyncLocalStorage ?? g.process?.getBuiltinModule?.('node:async_hooks')?.AsyncLocalStorage;
-  if (typeof AlsCtor === 'function') {
-    bootSetupAlsStore = new AlsCtor<ExtensionSetupScope>();
-  }
-  return bootSetupAlsStore;
-}
+const bootSetupAls = createLazyAls<ExtensionSetupScope>();
 
 export function getActiveBootSetupScope(): ExtensionSetupScope | undefined {
-  if (!bootSetupAlsUsed) return undefined;
-  return bootSetupAlsStore?.getStore();
+  return bootSetupAls.getStore();
 }
 
 export function hasActiveBootSetupAls(): boolean {
-  return bootSetupAlsUsed && bootSetupAlsStore !== undefined;
+  return bootSetupAls.isUsed();
 }
 
 type ReplayGroupOp =
@@ -334,14 +303,18 @@ export function assertNotPoisoned(target: { readonly _bootResiduePoisoned?: bool
 function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   const router = target.router;
   if (router === undefined || typeof router.mount !== 'function') return;
+  const useDelta = supportsMountDelta(router);
   for (let i = 0; i < target._segments.length; i++) {
     const seg = target._segments[i];
     if (seg?.kind !== 'baked-mount' || seg.applied === true) continue;
-    const beforeRouteByKey = snapshotRouterRoutes(router, 'app.ready()');
+    const deltaCollector: MountDeltaCollector | undefined = useDelta
+      ? { patterns: [] }
+      : undefined;
+    const beforeRouteByKey = useDelta ? undefined : snapshotRouterRoutes(router, 'app.ready()');
     try {
-      mountAsApp(router, seg.mountPath, seg.router, target);
+      mountAsApp(router, seg.mountPath, seg.router, target, deltaCollector);
     } catch (err) {
-      const d = tryDiffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+      const d = deltaCollector ?? tryDiffRouterRoutes(router, beforeRouteByKey!, 'app.ready()');
       if (d === undefined || d.patterns.length > 0) {
         target._segments[i] = {
           ...seg,
@@ -354,7 +327,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
     }
     let delta: ReturnType<typeof diffRouterRoutes>;
     try {
-      delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+      delta = deltaCollector ?? diffRouterRoutes(router, beforeRouteByKey!, 'app.ready()');
     } catch (err) {
       target._segments[i] = { ...seg, applied: true };
       throw err;
@@ -474,6 +447,7 @@ function bootStacks(target: ApplicationBootTarget): readonly { length: number }[
 interface ProtocolRouter {
   readonly seal?: () => unknown;
   readonly compileRoutes?: () => readonly CompiledRouteIR[];
+  readonly childRouters?: ReadonlySet<ProtocolRouter>;
 }
 
 function visitRouterTree(
@@ -486,6 +460,13 @@ function visitRouterTree(
   if (router === undefined || seen.has(router)) return;
   seen.add(router);
   visit(router);
+  const trackedChildren = router.childRouters;
+  if (trackedChildren !== undefined) {
+    for (const child of trackedChildren) {
+      visitRouterTree(child, seen, visit, swallowCompileError);
+    }
+    if (precompiledRoutes === undefined) return;
+  }
   let routes: readonly CompiledRouteIR[] | undefined = precompiledRoutes;
   if (routes === undefined) {
     try {
@@ -591,25 +572,41 @@ function captureBootRouterSnapshot(
     use?: unknown;
     all?: unknown;
     group?: unknown;
+    [ROUTER_LEDGER]?: () => {
+      routerMiddleware?: unknown;
+      mounts?: unknown;
+    };
     [INSPECT_PROVIDER]?: () => {
       data?: { prefix?: unknown; strict?: unknown; routerMiddleware?: unknown; mounts?: unknown };
     };
   };
+  const hasLedger = typeof resettable[ROUTER_LEDGER] === 'function';
+  const hasInspect = typeof resettable[INSPECT_PROVIDER] === 'function';
   if (
     typeof resettable.reset !== 'function' ||
     typeof resettable.route !== 'function' ||
     typeof resettable.use !== 'function' ||
-    typeof resettable[INSPECT_PROVIDER] !== 'function'
+    (!hasLedger && !hasInspect)
   ) {
     return undefined;
   }
-  const inspectData = resettable[INSPECT_PROVIDER]().data;
-  const rawMw = inspectData?.routerMiddleware;
-  const rawMounts = inspectData?.mounts;
+  const ledgerData = hasLedger ? resettable[ROUTER_LEDGER]!() : undefined;
+  const inspectData = ledgerData === undefined && hasInspect ? resettable[INSPECT_PROVIDER]!().data : undefined;
+  const rawMw = ledgerData !== undefined ? ledgerData.routerMiddleware : inspectData?.routerMiddleware;
+  const rawMounts = ledgerData !== undefined ? ledgerData.mounts : inspectData?.mounts;
   if (!Array.isArray(rawMw) || !Array.isArray(rawMounts)) return undefined;
 
-  const prefix = typeof inspectData?.prefix === 'string' ? inspectData.prefix : '';
-  const strict = inspectData?.strict === true;
+  const directOpts = (router as unknown as {
+    matchingOptions?: { prefix?: unknown; strict?: unknown };
+  }).matchingOptions;
+  const prefix =
+    typeof directOpts?.prefix === 'string'
+      ? directOpts.prefix
+      : typeof inspectData?.prefix === 'string'
+        ? inspectData.prefix
+        : '';
+  const strict =
+    typeof directOpts?.strict === 'boolean' ? directOpts.strict : inspectData?.strict === true;
   const routerMiddleware = rawMw.slice() as Middleware[];
   const bakedMounts: {
     readonly index: number;
@@ -791,11 +788,23 @@ function saveBootBaselines(
     target._bootRouterSnapshot = undefined;
     return undefined;
   }
-  const routes = assertCompiledRoutes(r.compileRoutes(), 'app.ready()');
-  target._bootRouteBaseline = routeKeysOf(routes);
   const needsSnapshot =
     target.extensions.length > 0 ||
     target._segments.some((s) => s.kind === 'baked-mount' && !s.applied);
+  const hasClassRebind =
+    typeof (target as unknown as Record<symbol, unknown>)[CLASS_REBIND_KEY] === 'function';
+  if (
+    !needsSnapshot &&
+    !target.isProduction &&
+    !hasClassRebind &&
+    (r as { readonly childRouters?: unknown }).childRouters !== undefined
+  ) {
+    target._bootRouteBaseline = undefined;
+    target._bootRouterSnapshot = undefined;
+    return undefined;
+  }
+  const routes = assertCompiledRoutes(r.compileRoutes(), 'app.ready()');
+  target._bootRouteBaseline = routeKeysOf(routes);
   target._bootRouterSnapshot = needsSnapshot
     ? captureBootRouterSnapshot(target, r, routes)
     : undefined;
@@ -910,19 +919,23 @@ function tryRestoreBootRouterSnapshot(
         });
       }
     }
+    const useDelta = supportsMountDelta(router);
     for (const item of snapshot.bakedMounts) {
       const seg = item.seg;
       if (seg.applied !== true) {
         pendingBakedResets.push(item);
         continue;
       }
-      const before = snapshotRouterRoutes(router, 'app.close()');
+      const deltaCollector: MountDeltaCollector | undefined = useDelta
+      ? { patterns: [] }
+      : undefined;
+      const before = useDelta ? undefined : snapshotRouterRoutes(router, 'app.close()');
       for (const prefix of seg.prefixes) {
         claimRoutedRouter(prefix, seg.router, 'app.close()', target);
         claimedAny = true;
       }
-      mountAsApp(router, seg.mountPath, seg.router, target);
-      const delta = diffRouterRoutes(router, before, 'app.close()');
+      mountAsApp(router, seg.mountPath, seg.router, target, deltaCollector);
+      const delta = deltaCollector ?? diffRouterRoutes(router, before!, 'app.close()');
       target._segments[item.index] = {
         ...seg,
         patterns: delta.patterns,
@@ -1143,14 +1156,8 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         },
       };
       target._bootSetupScopes.push(scope);
-      const bootAls = ensureBootSetupAls();
       try {
-        if (bootAls !== undefined) {
-          bootSetupAlsUsed = true;
-          await bootAls.run(scope, () => extension.setup(ctx));
-        } else {
-          await extension.setup(ctx);
-        }
+        await bootSetupAls.run(scope, () => extension.setup(ctx));
       } catch (err) {
         lifecycle.pending.delete(extension);
         if (scope.hooks.length > 0) {

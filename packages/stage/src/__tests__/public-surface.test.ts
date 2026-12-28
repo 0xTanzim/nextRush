@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as execApi from '../exec.js';
 import * as metaApi from '../meta.js';
+import * as policyApi from '../policy.js';
 import * as rootApi from '../index.js';
 
 describe('@nextrush/stage public surface', () => {
@@ -18,10 +19,7 @@ describe('@nextrush/stage public surface', () => {
       'composePipeline',
       'createCursorMiddlewareRunner',
       'createEmptyMiddlewareRunner',
-      'createFourMiddlewareRunner',
       'createSingleMiddlewareRunner',
-      'createThreeMiddlewareRunner',
-      'createTwoMiddlewareRunner',
       'emitDoubleResponseWarning',
       'filterEffectiveStages',
       'flattenMiddleware',
@@ -51,6 +49,10 @@ describe('@nextrush/stage public surface', () => {
       'verifyRouteSecurityPolicy',
       'wrapMountedExecutor',
     ]);
+  });
+
+  it('locks the ./policy subpath export list', () => {
+    expect(Object.keys(policyApi).sort()).toEqual(['verifyRouteSecurityPolicy']);
   });
 
   it('re-exports @nextrush/stage-meta from ./meta and combines ./exec + ./meta at root', () => {

@@ -136,6 +136,11 @@ export type {
 } from './app-ir';
 
 export type {
+  HostInspectionPort,
+  HostInspectionRouterOptions,
+} from './host-inspection';
+
+export type {
   Route,
   RouteMatch,
   RouteParam,

@@ -1,5 +1,6 @@
+import { getCachedDecoder } from '@nextrush/http-codec/text';
 import { describe, expect, it } from 'vitest';
-import { bufferToString, getDecoder } from '../utils/buffer.js';
+import { bufferToString } from '../utils/buffer.js';
 
 const NON_UTF8_LABELS = [
   'windows-1252',
@@ -63,6 +64,7 @@ describe('charset decoder reuse', () => {
   it('decodes UTF-8 through the module-level singleton instead of building a decoder', () => {
     const counter = countingDecoders();
     const bytes = new Uint8Array([0x72, 0x6f, 0x63, 0x6b, 0x65, 0x74]);
+    expect(bufferToString(bytes, 'utf-8')).toBe('rocket');
     counter.install();
     try {
       for (let i = 0; i < 5; i++) {
@@ -78,19 +80,19 @@ describe('charset decoder reuse', () => {
     const counter = countingDecoders();
     counter.install();
     try {
-      const first = getDecoder(NON_UTF8_LABELS[0]);
+      const first = getCachedDecoder(NON_UTF8_LABELS[0]);
       expect(counter.count()).toBe(1);
       for (const label of NON_UTF8_LABELS.slice(1)) {
-        getDecoder(label);
+        getCachedDecoder(label);
       }
       expect(counter.count()).toBe(NON_UTF8_LABELS.length);
 
-      expect(getDecoder(NON_UTF8_LABELS[NON_UTF8_LABELS.length - 1]!)).toBeDefined();
+      expect(getCachedDecoder(NON_UTF8_LABELS[NON_UTF8_LABELS.length - 1]!)).toBeDefined();
       expect(counter.count()).toBe(NON_UTF8_LABELS.length);
 
-      getDecoder(NON_UTF8_LABELS[0]);
+      getCachedDecoder(NON_UTF8_LABELS[0]);
       expect(counter.count()).toBe(NON_UTF8_LABELS.length + 1);
-      expect(getDecoder(NON_UTF8_LABELS[0])).not.toBe(first);
+      expect(getCachedDecoder(NON_UTF8_LABELS[0])).not.toBe(first);
     } finally {
       counter.restore();
     }

@@ -99,18 +99,23 @@ function collectDocumentedPackages(refDir: string): Set<string> {
   const stack = [refDir];
   while (stack.length > 0) {
     const current = stack.pop()!;
-    let entries: string[];
+    let entries;
     try {
-      entries = readdirSync(current);
+      entries = readdirSync(current, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const entry of entries) {
-      const fullPath = join(current, entry);
-      if (statSync(fullPath).isDirectory()) {
+      const fullPath = join(current, entry.name);
+      if (entry.isDirectory()) {
         stack.push(fullPath);
-      } else if (entry.endsWith('.mdx')) {
-        const raw = readFileSync(fullPath, 'utf8');
+      } else if (entry.isFile() && entry.name.endsWith('.mdx')) {
+        let raw: string;
+        try {
+          raw = readFileSync(fullPath, 'utf8');
+        } catch {
+          continue;
+        }
         const match = /^---[\s\S]*?^package:\s*['"]?([^\n'"]+)['"]?\s*$[\s\S]*?^---/m.exec(raw);
         if (match?.[1]) documented.add(match[1].trim());
       }

@@ -936,3 +936,39 @@ Web request query parsing SHALL produce a prototype-safe null-prototype result o
 - **GIVEN** an attacker sends `/?__proto__=polluted&constructor=evil` and `/?a=1&prototype=bad`
 - **WHEN** `ctx.query` is read on Web adapters
 - **THEN** `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), denied prototype keys (`__proto__`, `constructor`, `prototype`) are excluded without property-injection side effects, and the returned record matches the full query parser's exact denied-key policy
+
+### Requirement: Web body reading enforces per-read limits across cache hits, coalesces concurrent reads, and gates native `req.text()` on per-route limits
+A Web body source SHALL enforce per-call `limit` on cached buffers, coalesce concurrent reads without leaking another caller's smaller limit error, cache decoded text, reject non-`identity` `Content-Encoding` on decoded reads while keeping raw `buffer()` bytes, and call `request.text()` only when trusted `Content-Length <= limit`. Deno servers SHALL enforce a default `stream-bounded` `1 MiB` limit.
+
+#### Scenario: Concurrent body reads coalesce and a stricter subsequent limit still rejects with `BodyTooLargeError`
+- **GIVEN** an incoming Web `POST` request with a `10,240`-byte UTF-8 body
+- **WHEN** two middleware stages concurrently invoke `Promise.all([ctx.bodySource.buffer(1_048_576), ctx.bodySource.buffer(1_048_576)])` and a downstream route subsequently calls `ctx.bodySource.buffer(1024)`
+- **THEN** both concurrent calls resolve to the same `10,240`-byte payload without throwing `BodyConsumedError`, and the subsequent `buffer(1024)` call rejects with `BodyTooLargeError` (`status: 413`) instead of returning the `10,240`-byte cached buffer
+
+#### Scenario: Small per-route limit under a larger Bun `maxRequestBodySize` aborts streaming on the first oversized chunk
+- **GIVEN** a Bun server started with `maxRequestBodySize: 1_048_576` serving `POST /webhook` configured with `limit: 1024`
+- **WHEN** a client streams a `524,288`-byte chunked payload (no `Content-Length`) or sends a `524,288`-byte body to `POST /webhook`
+- **THEN** the adapter does NOT call `request.text()` to buffer `524,288` bytes; it enforces the `1024`-byte ceiling via bounded streaming, aborts on the first oversized chunk, and responds `413 Payload Too Large`
+
+#### Scenario: Deno server enforces a default `1 MiB` stream-bounded body ceiling when `maxBodySize` is omitted
+- **GIVEN** a NextRush application started via `@nextrush/adapter-deno` `serve(app)` with no explicit `maxBodySize`
+- **WHEN** a client sends a `POST` body exceeding `1,048,576` bytes
+- **THEN** Deno rejects the request with `413 Payload Too Large` via stream-bounded enforcement rather than accepting unbounded payloads or relying on unsupported `Deno.serve` options
+
+### Requirement: Bun native lowered routes preserve security headers, truthful `HEAD` method, WebSocket fallback, and `O(R)` table freezing
+Bun native lowered routes MUST delegate unsafe parameters and errors through the security-header/fallback pipeline rather than returning bare `400`/`500` responses, MUST report `ctx.method === 'HEAD'` on auto-`HEAD` requests, MUST opt out paths shared with WebSocket upgrade handlers, and MUST freeze compiled slot tables in `O(R)` total work.
+
+#### Scenario: Unsafe parameter on a lowered Bun route preserves global security headers and rate limiting
+- **GIVEN** a Bun server with `helmet()`, `cors()`, `rateLimit()`, and a lowered parametric route `GET /users/:id`
+- **WHEN** a client requests `/users/%2e%2e` or an unsafe encoded parameter
+- **THEN** the response carries `X-Content-Type-Options: nosniff` and configured CORS headers, increments the rate-limit accounting, and never returns a bare unhardened `400` JSON body
+
+#### Scenario: Auto-`HEAD` on a lowered Bun `GET` route reports `ctx.method === 'HEAD'` and suppresses body bytes
+- **GIVEN** a Bun server with a lowered route `GET /items` that inspects `ctx.method` and writes a header `x-seen-method: ${ctx.method}`
+- **WHEN** a client sends `HEAD /items`
+- **THEN** the response status is `200`, `x-seen-method` equals `'HEAD'`, and the response body is empty
+
+#### Scenario: WebSocket upgrade targeting an HTTP route path falls through cleanly without failing
+- **GIVEN** a Bun server registering both HTTP routes and a WebSocket upgrade handler on `/ws`
+- **WHEN** a client sends a WebSocket `Upgrade: websocket` handshake to `/ws`
+- **THEN** the native route table opts `/ws` out of HTTP-only lowering so the handshake reaches the upgrade handler cleanly instead of returning a Bun route error

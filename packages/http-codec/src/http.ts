@@ -127,3 +127,74 @@ const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 export function isHttpToken(name: string): boolean {
   return HTTP_TOKEN_RE.test(name);
 }
+
+const H_TOKEN = 1;
+const H_VALUE = 2;
+const HEADER_CHAR_LUT = new Uint8Array(256);
+for (let c = 0; c < 256; c++) {
+  if (c === 9 || (c >= 0x20 && (c < 0x7f || c > 0x9f))) HEADER_CHAR_LUT[c] = H_VALUE;
+  if ((c > 47 && c < 58) || (c > 64 && c < 91) || (c > 96 && c < 123)) {
+    HEADER_CHAR_LUT[c] = H_TOKEN | H_VALUE;
+  }
+}
+for (const ch of "!#$%&'*+-.^_`|~") {
+  HEADER_CHAR_LUT[ch.charCodeAt(0)] = H_TOKEN | H_VALUE;
+}
+
+const MAX_VALIDATED_FIELD_CACHE = 256;
+const VALIDATED_FIELD_NAMES = new Set<string>();
+
+function raiseHeaderError(
+  kind: 'field' | 'value',
+  createError?: (kind: 'field' | 'value', message: string) => Error,
+): never {
+  const message = `Header ${kind} contains invalid characters`;
+  if (createError !== undefined) throw createError(kind, message);
+  // ax-allow: web-spec
+  throw new TypeError(message);
+}
+
+function assertHeaderValue(
+  value: string,
+  createError?: (kind: 'field' | 'value', message: string) => Error,
+): void {
+  const len = value.length;
+  if (len === 0) return;
+  const first = value.charCodeAt(0);
+  const last = value.charCodeAt(len - 1);
+  if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
+    raiseHeaderError('value', createError);
+  }
+  let ok = H_VALUE;
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    ok &= c > 0xff ? 0 : (HEADER_CHAR_LUT[c] ?? 0);
+  }
+  if (ok === 0) raiseHeaderError('value', createError);
+}
+
+export function assertHeaderSafe(
+  name: string,
+  value: string | number | readonly string[],
+  createError?: (kind: 'field' | 'value', message: string) => Error,
+): void {
+  if (!VALIDATED_FIELD_NAMES.has(name)) {
+    if (name.length === 0) raiseHeaderError('field', createError);
+    for (let i = 0; i < name.length; i++) {
+      const c = name.charCodeAt(i);
+      if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & H_TOKEN) === 0) {
+        raiseHeaderError('field', createError);
+      }
+    }
+    if (VALIDATED_FIELD_NAMES.size < MAX_VALIDATED_FIELD_CACHE) {
+      VALIDATED_FIELD_NAMES.add(name);
+    }
+  }
+  if (typeof value === 'string') {
+    assertHeaderValue(value, createError);
+  } else if (typeof value !== 'number') {
+    for (const item of value) {
+      assertHeaderValue(item, createError);
+    }
+  }
+}
