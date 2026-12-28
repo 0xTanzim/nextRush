@@ -82,6 +82,7 @@ interface FastBodyReadState<T = unknown> {
   readonly onReadError: (err: unknown) => never;
   readonly res: ServerResponse;
   readonly limit: number;
+  readonly expectedLength: number;
   firstChunk: Buffer | undefined;
   extraChunks: Buffer[] | undefined;
   totalLength: number;
@@ -99,7 +100,7 @@ function cleanupFastRead(req: IncomingWithFastState, state: FastBodyReadState): 
   req.off('data', onFastBodyData);
   req.off('end', onFastBodyEnd);
   req.off('error', onFastBodyAbort);
-  req.off('close', onFastBodyAbort);
+  if (req.httpVersionMajor >= 2) req.off('close', onFastBodyAbort);
   return true;
 }
 
@@ -157,11 +158,12 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   if (state.extraChunks !== undefined) state.extraChunks.push(chunk);
   else if (state.firstChunk === undefined) state.firstChunk = chunk;
   else state.extraChunks = [state.firstChunk, chunk];
+  if (state.totalLength === state.expectedLength && cleanupFastRead(this, state)) {
+    resolveFastBody(state);
+  }
 }
 
-function onFastBodyEnd(this: IncomingWithFastState): void {
-  const state = this[FAST_BODY_STATE];
-  if (state === undefined || !cleanupFastRead(this, state)) return;
+function resolveFastBody(state: FastBodyReadState): void {
   const text =
     state.extraChunks !== undefined
       ? Buffer.concat(state.extraChunks).toString('utf8')
@@ -173,6 +175,16 @@ function onFastBodyEnd(this: IncomingWithFastState): void {
   } catch (err: unknown) {
     failFastRead(state, err);
   }
+}
+
+function onFastBodyEnd(this: IncomingWithFastState): void {
+  const state = this[FAST_BODY_STATE];
+  if (state === undefined || !cleanupFastRead(this, state)) return;
+  if (state.totalLength !== state.expectedLength) {
+    failFastRead(state, new RequestAbortedError());
+    return;
+  }
+  resolveFastBody(state);
 }
 
 function toBodyReadError(err: unknown): Error {
@@ -714,7 +726,12 @@ export class NodeContext implements AdapterContext {
     }
 
     const res = this._res;
-    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    let resolve!: (value: T | PromiseLike<T>) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
+    });
     const reqWithState = req as IncomingWithFastState;
     reqWithState[FAST_BODY_STATE] = {
       resolve: resolve as (value: unknown) => void,
@@ -723,6 +740,7 @@ export class NodeContext implements AdapterContext {
       onReadError,
       res,
       limit: effectiveLimit,
+      expectedLength: cl,
       firstChunk: undefined,
       extraChunks: undefined,
       totalLength: 0,
@@ -731,7 +749,7 @@ export class NodeContext implements AdapterContext {
     reqWithState.on('data', onFastBodyData);
     reqWithState.on('end', onFastBodyEnd);
     reqWithState.on('error', onFastBodyAbort);
-    reqWithState.on('close', onFastBodyAbort);
+    if (req.httpVersionMajor >= 2) reqWithState.on('close', onFastBodyAbort);
     return promise;
   }
 

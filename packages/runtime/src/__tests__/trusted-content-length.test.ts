@@ -212,8 +212,8 @@ describe('trusted Content-Length fast text read contract', () => {
     await expect(pending).rejects.toBeInstanceOf(BodyTooLargeError);
   });
 
-  it('never trusts malformed or non-canonical Content-Length headers', () => {
-    fc.assert(
+  it('never trusts malformed or non-canonical Content-Length headers', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.constant(''),

@@ -29,6 +29,7 @@ const W_HANDLE = 0;
 const W_BUCKET = 1;
 const W_PREV = 2;
 const W_NEXT = 3;
+const FIFO_BUCKET = -2;
 
 function unrefTimer(h: TimerHandle): void {
   const u = (h as unknown as { unref?: () => void }).unref;
@@ -46,6 +47,11 @@ export class DeadlineScheduler {
   private readonly _a: unknown[] = [];
   private readonly _fq: unknown[] = [];
   private _freeHead = -1;
+  private _fh = -1;
+  private _ft = -1;
+  private _wc = 0;
+  private _dd = -1;
+  private _lf = -Infinity;
   private _ns = 0;
   private _ac = 0;
   private _ep = 0;
@@ -82,20 +88,26 @@ export class DeadlineScheduler {
     this._cap = nextCap;
   }
 
+  private _resetFifo(): void {
+    this._fh = -1;
+    this._ft = -1;
+    this._dd = -1;
+    this._lf = -Infinity;
+  }
+
   private _releaseSlot(slot: number): void {
     const w32 = this._w32!;
-    const bh = this._bh!;
     const bOff = slot << 2;
     const bIdx = w32[bOff + W_BUCKET]!;
-    if (bIdx >= 0) {
+    if (bIdx !== -1) {
       const pv = w32[bOff + W_PREV]!;
       const nx = w32[bOff + W_NEXT]!;
-      if (pv !== -1) {
-        w32[(pv << 2) + W_NEXT] = nx;
-      } else {
-        bh[bIdx] = nx;
-      }
+      if (pv !== -1) w32[(pv << 2) + W_NEXT] = nx;
+      else if (bIdx === FIFO_BUCKET) this._fh = nx;
+      else this._bh![bIdx] = nx;
       if (nx !== -1) w32[(nx << 2) + W_PREV] = pv;
+      else if (bIdx === FIFO_BUCKET) this._ft = pv;
+      if (bIdx >= 0) this._wc -= 1;
       w32[bOff + W_BUCKET] = -1;
     }
     w32[bOff + W_HANDLE] = -((w32[bOff + W_HANDLE]! >>> SLOT_BITS) & GEN_MASK);
@@ -106,7 +118,10 @@ export class DeadlineScheduler {
     this._ac -= 1;
     if (this._ac === 0) {
       this._minDueMs = Infinity;
+      this._resetFifo();
       if (this._retiring) this.dispose();
+    } else if (this._wc === 0) {
+      this._minDueMs = this._fh !== -1 ? this._d![this._fh]! : Infinity;
     } else if (this._d !== undefined && this._d[slot] === this._minDueMs) {
       this._minDueMs = Number.NaN;
     }
@@ -145,14 +160,21 @@ export class DeadlineScheduler {
     fireQ.length = 0;
 
     if (!(this._minDueMs > nowMs)) {
-      for (let k = 0; k < steps; k++) {
-        let s = bh[(start + k) & WHEEL_MASK]!;
-        while (s !== -1) {
-          const nx = w32[(s << 2) + W_NEXT]!;
-          if (dueMs[s]! <= nowMs) {
-            fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
+      let fs = this._fh;
+      while (fs !== -1 && dueMs[fs]! <= nowMs) {
+        fireQ.push(fs, w32[(fs << 2) + W_HANDLE]!);
+        fs = w32[(fs << 2) + W_NEXT]!;
+      }
+      if (this._wc > 0) {
+        for (let k = 0; k < steps; k++) {
+          let s = bh[(start + k) & WHEEL_MASK]!;
+          while (s !== -1) {
+            const nx = w32[(s << 2) + W_NEXT]!;
+            if (dueMs[s]! <= nowMs) {
+              fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
+            }
+            s = nx;
           }
-          s = nx;
         }
       }
     }
@@ -186,23 +208,29 @@ export class DeadlineScheduler {
       fireQ.length = 0;
       if (this._ac > 0) {
         const endNow = nw();
-        const endTick = Math.floor((endNow - this._ep) / TICK_MS);
-        const scanTick = this._ct;
+        const fd = this._fh !== -1 ? dueMs[this._fh]! : Infinity;
         let nextWake = endNow + IDLE_WINDOW_MS;
-        const fullScan = Number.isNaN(this._minDueMs);
-        if (fullScan || !(this._minDueMs > nextWake)) {
-          let minDue = Infinity;
-          const spanLimit = Math.min(WHEEL_SIZE, Math.max(0, endTick - scanTick) + 11);
-          for (let off = 0, limit = fullScan ? WHEEL_SIZE : spanLimit; off < limit; off++) {
-            let s = bh[fullScan ? off : (scanTick + off) & WHEEL_MASK]!;
-            while (s !== -1) {
-              const d = dueMs[s]!;
-              if (d < minDue) minDue = d;
-              if (d < nextWake) nextWake = d;
-              s = w32[(s << 2) + W_NEXT]!;
+        if (fd < nextWake) nextWake = fd;
+        if (this._wc === 0) {
+          this._minDueMs = fd;
+        } else {
+          const endTick = Math.floor((endNow - this._ep) / TICK_MS);
+          const scanTick = this._ct;
+          const fullScan = Number.isNaN(this._minDueMs);
+          if (fullScan || !(this._minDueMs > nextWake)) {
+            let minDue = fd;
+            const spanLimit = Math.min(WHEEL_SIZE, Math.max(0, endTick - scanTick) + 11);
+            for (let off = 0, limit = fullScan ? WHEEL_SIZE : spanLimit; off < limit; off++) {
+              let s = bh[fullScan ? off : (scanTick + off) & WHEEL_MASK]!;
+              while (s !== -1) {
+                const d = dueMs[s]!;
+                if (d < minDue) minDue = d;
+                if (d < nextWake) nextWake = d;
+                s = w32[(s << 2) + W_NEXT]!;
+              }
             }
+            if (fullScan) this._minDueMs = minDue;
           }
-          if (fullScan) this._minDueMs = minDue;
         }
         this._maybeArm(nextWake, nextWake - endNow, endNow);
       } else {
@@ -243,12 +271,11 @@ export class DeadlineScheduler {
     if (this._ac === 0) {
       this._ep = ts;
       this._ct = 0;
+      this._dd = safeDelay;
+      this._lf = -Infinity;
     }
 
     const due = ts + safeDelay;
-    let dueTick = Math.floor((due - this._ep) / TICK_MS);
-    if (dueTick < this._ct) dueTick = this._ct;
-
     let slot = this._freeHead;
     if (slot !== -1) {
       this._freeHead = w32[(slot << 2) + W_NEXT]!;
@@ -262,20 +289,34 @@ export class DeadlineScheduler {
     const bOff = slot << 2;
     const g = ((-w32After[bOff + W_HANDLE]! + 1) & GEN_MASK) || 1;
     const handle = (g << SLOT_BITS) | slot;
-    const bIdx = dueTick & WHEEL_MASK;
-    const prevHead = bh[bIdx]!;
     w32After[bOff + W_HANDLE] = handle;
-    w32After[bOff + W_BUCKET] = bIdx;
-    w32After[bOff + W_PREV] = -1;
-    w32After[bOff + W_NEXT] = prevHead;
     this._d![slot] = due;
     if (due < this._minDueMs) this._minDueMs = due;
     this._c[slot] = onDeadline as DeadlineCallback;
     this._a[slot] = arg;
     this._ac += 1;
 
-    if (prevHead !== -1) w32After[(prevHead << 2) + W_PREV] = slot;
-    bh[bIdx] = slot;
+    if (safeDelay === this._dd && due >= this._lf) {
+      const tail = this._ft;
+      w32After[bOff + W_BUCKET] = FIFO_BUCKET;
+      w32After[bOff + W_PREV] = tail;
+      w32After[bOff + W_NEXT] = -1;
+      if (tail !== -1) w32After[(tail << 2) + W_NEXT] = slot;
+      else this._fh = slot;
+      this._ft = slot;
+      this._lf = due;
+    } else {
+      let dueTick = Math.floor((due - this._ep) / TICK_MS);
+      if (dueTick < this._ct) dueTick = this._ct;
+      const bIdx = dueTick & WHEEL_MASK;
+      const prevHead = bh[bIdx]!;
+      w32After[bOff + W_BUCKET] = bIdx;
+      w32After[bOff + W_PREV] = -1;
+      w32After[bOff + W_NEXT] = prevHead;
+      if (prevHead !== -1) w32After[(prevHead << 2) + W_PREV] = slot;
+      bh[bIdx] = slot;
+      this._wc += 1;
+    }
 
     this._maybeArm(due, safeDelay, ts);
     return handle;
@@ -305,6 +346,8 @@ export class DeadlineScheduler {
     }
     this._au = 0;
     this._ac = 0;
+    this._wc = 0;
+    this._resetFifo();
     this._minDueMs = Infinity;
     if (this._bh !== undefined) this._bh.fill(-1);
     if (this._w32 !== undefined) this._w32.fill(0);

@@ -48,7 +48,7 @@ interface NativeSettleState {
   done: boolean;
   errorSettling: boolean;
   deadlineId: number;
-  scheduler: DeadlineScheduler;
+  scheduler: DeadlineScheduler | undefined;
   ctx: NativeContext;
   outerPath: string | undefined;
   options: NativeRouteTableOptions;
@@ -58,7 +58,7 @@ interface NativeSettleState {
 }
 
 function cancelSettleDeadline(state: NativeSettleState): void {
-  if (state.deadlineId !== 0) {
+  if (state.deadlineId !== 0 && state.scheduler !== undefined) {
     state.scheduler.cancelId(state.deadlineId);
     state.deadlineId = 0;
   }
@@ -71,8 +71,8 @@ function onNativeDeadline(state: NativeSettleState): void {
   if (state.outerPath !== undefined) {
     (state.ctx as { path: string }).path = state.outerPath;
   }
-  state.ctx.triggerTimeout?.();
   try {
+    state.ctx.triggerTimeout?.();
     const res = !state.ctx.responded
       ? jsonErrorResponse(504, 'Gateway Timeout')
       : finalizeNativeResponse(state.ctx);
@@ -88,7 +88,7 @@ function initNativeSettleState(
   options: NativeRouteTableOptions,
   usesExecuteRoute: boolean,
   timeoutMs: number,
-  scheduler: DeadlineScheduler,
+  scheduler: DeadlineScheduler | undefined,
   allowUnscheduledError = false
 ): { promise: Promise<Response>; state: NativeSettleState } {
   let resolve!: (value: Response) => void;
@@ -111,7 +111,7 @@ function initNativeSettleState(
     reject,
   };
 
-  if (timeoutMs > 0) {
+  if (timeoutMs > 0 && scheduler !== undefined) {
     const id = scheduler.tryRegisterArg(timeoutMs, onNativeDeadline, state);
     if (id === -1 && !allowUnscheduledError) {
       state.done = true;
@@ -130,13 +130,25 @@ function settleNativeThrownError(
   outerPath: string | undefined,
   options: NativeRouteTableOptions,
   timeoutMs: number,
-  scheduler: DeadlineScheduler
+  scheduler: DeadlineScheduler | undefined
 ): Promise<Response> {
   const { promise, state } = initNativeSettleState(
     ctx, outerPath, options, false, timeoutMs, scheduler, true
   );
   settleErrorToNativeResponse(state, err);
   return promise;
+}
+
+function reportFormatterError(
+  options: NativeRouteTableOptions,
+  handlerErr: unknown,
+  originalErr: unknown
+): void {
+  try {
+    options.onFormatterError?.(handlerErr, originalErr);
+  } catch {
+    void 0;
+  }
 }
 
 function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): void {
@@ -157,14 +169,14 @@ function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): vo
         if (state.done) return;
         state.done = true;
         cancelSettleDeadline(state);
-        state.options.onFormatterError?.(handlerErr, err);
+        reportFormatterError(state.options, handlerErr, err);
         state.resolve(jsonErrorResponse(500, 'Internal Server Error'));
       }
     );
   } catch (handlerErr: unknown) {
     state.done = true;
     cancelSettleDeadline(state);
-    state.options.onFormatterError?.(handlerErr, err);
+    reportFormatterError(state.options, handlerErr, err);
     state.resolve(jsonErrorResponse(500, 'Internal Server Error'));
   }
 }
@@ -221,32 +233,70 @@ export function isNativeRouteEligible(route: CompiledRouteIR): boolean {
   );
 }
 
-function hasUnsafeNativeUrl(url: string): boolean {
-  return (
-    url.includes('%') ||
-    url.includes('..') ||
-    url.includes('/./') ||
-    url.includes('\\') ||
-    url.includes('\0') ||
-    url.endsWith('/.') ||
-    url.includes('/.?') ||
-    url.includes('#')
-  );
-}
+function scanNativeRequestPath(url: string): string | undefined {
+  const len = url.length;
+  const schemeEnd =
+    len > 7 && url.charCodeAt(4) === 0x3a && url.startsWith('http://')
+      ? 7
+      : len > 8 && url.charCodeAt(4) === 0x73 && url.startsWith('https://')
+        ? 8
+        : 0;
+  if (schemeEnd === 0) return undefined;
 
-function hasUnsafeNativeParams(
-  rawParams: RouteParams,
-  paramNames: readonly string[]
-): boolean {
-  for (const name of paramNames) {
-    const v = rawParams[name];
-    if (typeof v !== 'string') continue;
-    const hashIdx = v.indexOf('#');
-    const seg = hashIdx === -1 ? v : v.slice(0, hashIdx);
-    if (seg === '.' || seg === '..' || seg.includes('\\') || seg.includes('\0')) {
-      return true;
+  let pathStart = -1;
+  for (let i = schemeEnd; i < len; i++) {
+    const c = url.charCodeAt(i);
+    if (c === 0x2f) {
+      pathStart = i;
+      break;
+    }
+    if (c === 0x40 || c === 0x25 || c === 0x5c || c === 0x00 || c === 0x23 || c === 0x3f) {
+      return undefined;
     }
   }
+  if (pathStart === -1) return undefined;
+
+  let segStart = pathStart + 1;
+  let pathEnd = len;
+  for (let i = pathStart + 1; i < len; i++) {
+    const c = url.charCodeAt(i);
+    if (c === 0x3f) {
+      pathEnd = i;
+      break;
+    }
+    if (c === 0x25 || c === 0x5c || c === 0x00 || c === 0x23) return undefined;
+    if (c === 0x2f) {
+      const segLen = i - segStart;
+      if (
+        (segLen === 1 && url.charCodeAt(segStart) === 0x2e) ||
+        (segLen === 2 && url.charCodeAt(segStart) === 0x2e && url.charCodeAt(segStart + 1) === 0x2e)
+      ) {
+        return undefined;
+      }
+      segStart = i + 1;
+    }
+  }
+  const tailLen = pathEnd - segStart;
+  if (
+    (tailLen === 1 && url.charCodeAt(segStart) === 0x2e) ||
+    (tailLen === 2 && url.charCodeAt(segStart) === 0x2e && url.charCodeAt(segStart + 1) === 0x2e)
+  ) {
+    return undefined;
+  }
+  return url.slice(pathStart, pathEnd);
+}
+
+function isUnsafeNativeParam(v: string): boolean {
+  const len = v.length;
+  if (len === 0) return false;
+  let end = len;
+  for (let i = 0; i < len; i++) {
+    const c = v.charCodeAt(i);
+    if (c === 0x5c || c === 0x00) return true;
+    if (c === 0x23 && end === len) end = i;
+  }
+  if (end === 1) return v.charCodeAt(0) === 0x2e;
+  if (end === 2) return v.charCodeAt(0) === 0x2e && v.charCodeAt(1) === 0x2e;
   return false;
 }
 
@@ -279,7 +329,7 @@ function settleNativeAsync(
   options: NativeRouteTableOptions,
   usesExecuteRoute: boolean,
   timeoutMs: number,
-  scheduler: DeadlineScheduler
+  scheduler: DeadlineScheduler | undefined
 ): Promise<Response> {
   const { promise, state } = initNativeSettleState(
     ctx,
@@ -289,38 +339,43 @@ function settleNativeAsync(
     timeoutMs,
     scheduler
   );
+  if (state.done) return promise;
 
-  Promise.resolve(pending as PromiseLike<unknown>).then(
-    (val) => {
-      if (state.done) return;
-      try {
-        if (!state.usesExecuteRoute && !state.ctx.responded && val !== undefined) {
-          const settled = settleHandlerReturn(state.ctx, val);
-          if (settled !== undefined) {
-            settled.then(
-              () => {
-                try {
-                  finishSettleSuccess(state);
-                } catch (err: unknown) {
+  try {
+    Promise.resolve(pending as PromiseLike<unknown>).then(
+      (val) => {
+        if (state.done) return;
+        try {
+          if (!state.usesExecuteRoute && !state.ctx.responded && val !== undefined) {
+            const settled = settleHandlerReturn(state.ctx, val);
+            if (settled !== undefined) {
+              settled.then(
+                () => {
+                  try {
+                    finishSettleSuccess(state);
+                  } catch (err: unknown) {
+                    settleErrorToNativeResponse(state, err);
+                  }
+                },
+                (err: unknown) => {
                   settleErrorToNativeResponse(state, err);
                 }
-              },
-              (err: unknown) => {
-                settleErrorToNativeResponse(state, err);
-              }
-            );
-            return;
+              );
+              return;
+            }
           }
+          finishSettleSuccess(state);
+        } catch (err: unknown) {
+          settleErrorToNativeResponse(state, err);
         }
-        finishSettleSuccess(state);
-      } catch (err: unknown) {
+      },
+      (err: unknown) => {
         settleErrorToNativeResponse(state, err);
       }
-    },
-    (err: unknown) => {
-      settleErrorToNativeResponse(state, err);
-    }
-  );
+    );
+  } catch (err: unknown) {
+    settleErrorToNativeResponse(state, err);
+  }
 
   return promise;
 }
@@ -358,9 +413,11 @@ export function createNativeRouteHandler(
   route: CompiledRouteIR,
   options: NativeRouteTableOptions,
   compiled?: CompiledApp,
-  scheduler: DeadlineScheduler = new DeadlineScheduler()
+  scheduler?: DeadlineScheduler
 ): NativeRouteHandlerFn {
   freezeCompiledSlotTable(compiled);
+  const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
+  const activeScheduler = scheduler ?? (timeoutMs > 0 ? new DeadlineScheduler() : undefined);
   const rawSlot = route.id >= 2 ? compiled?.slotsById?.[route.id] : undefined;
   const slot = rawSlot?.route === route ? rawSlot : undefined;
   const slotExec =
@@ -371,36 +428,43 @@ export function createNativeRouteHandler(
       : route.handler;
   const hasParams = route.params.length > 0;
   const paramNames = hasParams ? route.params.map((p) => p.name) : undefined;
+  const paramCount = paramNames !== undefined ? paramNames.length : 0;
   const mountPrefix = route.mountPrefix;
   const hasMount = slotExec === undefined && mountPrefix !== undefined && mountPrefix !== '/';
   const mountCaseSensitive = compiled?.ir.caseSensitive === true;
   const usesExecuteRoute =
     slotExec !== undefined || (route.stages.length > 1 && compiled !== undefined);
   const fallbackFetch = options.fallbackFetch;
-  const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
 
   return (req: Request, server?: unknown): Response | Promise<Response> => {
     const rawParams = hasParams ? (req as Request & { params?: RouteParams }).params : undefined;
-    if (rawParams !== undefined && paramNames !== undefined && hasUnsafeNativeParams(rawParams, paramNames)) {
-      return jsonErrorResponse(400, 'Bad Request');
+    let safeParams: Record<string, string> | undefined;
+    if (rawParams !== undefined && paramNames !== undefined) {
+      safeParams = Object.create(null) as Record<string, string>;
+      for (let i = 0; i < paramCount; i++) {
+        const name = paramNames[i]!;
+        if (!Object.hasOwn(rawParams, name)) continue;
+        const value = rawParams[name];
+        if (value === undefined) continue;
+        if (typeof value === 'string' && isUnsafeNativeParam(value)) {
+          return jsonErrorResponse(400, 'Bad Request');
+        }
+        safeParams[name] = value;
+      }
     }
 
-    if (hasParams && fallbackFetch !== undefined && hasUnsafeNativeUrl(req.url)) {
-      return fallbackFetch(req, server);
+    let knownPath: string | undefined;
+    if (hasParams) {
+      knownPath = scanNativeRequestPath(req.url);
+      if (knownPath === undefined && fallbackFetch !== undefined) {
+        return fallbackFetch(req, server);
+      }
     }
 
     const ctx = hasParams
-      ? (options.makeContext(req, server) as NativeContext)
+      ? (options.makeContext(req, server, route.method, knownPath) as NativeContext)
       : (options.makeContext(req, server, route.method, route.pattern) as NativeContext);
-    if (rawParams !== undefined) {
-      const safeParams = Object.create(null) as Record<string, string>;
-      if (paramNames !== undefined) {
-        for (const name of paramNames) {
-          if (!Object.hasOwn(rawParams, name)) continue;
-          const value = rawParams[name];
-          if (value !== undefined) safeParams[name] = value;
-        }
-      }
+    if (safeParams !== undefined) {
       ctx.params = safeParams;
     }
 
@@ -440,20 +504,20 @@ export function createNativeRouteHandler(
         res !== null &&
         typeof (res as PromiseLike<unknown>).then === 'function'
       ) {
-        return settleNativeAsync(res, ctx, outerPath, options, usesExecuteRoute, timeoutMs, scheduler);
+        return settleNativeAsync(res, ctx, outerPath, options, usesExecuteRoute, timeoutMs, activeScheduler);
       }
 
       if (!usesExecuteRoute && !ctx.responded) {
         const settled = settleHandlerReturn(ctx, res);
         if (settled !== undefined) {
-          return settleNativeAsync(settled, ctx, outerPath, options, true, timeoutMs, scheduler);
+          return settleNativeAsync(settled, ctx, outerPath, options, true, timeoutMs, activeScheduler);
         }
       }
 
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return finalizeNativeResponse(ctx);
     } catch (err) {
-      return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs, scheduler);
+      return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs, activeScheduler);
     }
   };
 }
@@ -479,6 +543,7 @@ export function buildNativeRouteTable(
     familySizes.set(key, (familySizes.get(key) ?? 0) + 1);
   }
   const ownsScheduler = options.scheduler === undefined;
+  const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
   let serverDeadlines = options.scheduler;
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
@@ -486,7 +551,7 @@ export function buildNativeRouteTable(
     if ((familySizes.get(`${route.method} ${shapeOf(route.pattern)}`) ?? 0) > 1) continue;
     if (route.params.length > 0 && options.fallbackFetch === undefined) continue;
     if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
-    serverDeadlines ??= new DeadlineScheduler();
+    if (timeoutMs > 0) serverDeadlines ??= new DeadlineScheduler();
     let methodTable = routesTable[route.pattern];
     if (methodTable === undefined || typeof methodTable === 'function') {
       methodTable = Object.create(null) as Record<string, NativeRouteHandlerFn>;

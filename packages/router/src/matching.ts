@@ -49,12 +49,3 @@ export function collapseAndStrip(path: string, strict: boolean): string {
 
   return normalized;
 }
-
-export function normalizePathForMatch(
-  path: string,
-  caseSensitive: boolean,
-  strict: boolean
-): string {
-  const folded = caseSensitive || isProvablyLowerAscii(path) ? path : path.toLowerCase();
-  return collapseAndStrip(folded, strict);
-}

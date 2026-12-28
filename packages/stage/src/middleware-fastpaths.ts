@@ -26,23 +26,47 @@ function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
   }
 }
 
-let lastEntryThrew = false;
-
 export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
   if (ctx.setNext !== undefined) {
     ctx.setNext(nextFn);
   }
   try {
     const result = mw(ctx, nextFn);
-    lastEntryThrew = false;
     return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
   } catch (err: unknown) {
-    lastEntryThrew = true;
     if (ctx.setNext !== undefined) {
       ctx.setNext(rejectMultipleNext);
     }
     return rejectSyncError(err);
   }
+}
+
+function invokeEntryAndSettle(
+  mw: Middleware,
+  ctx: Context,
+  nextFn: Next,
+  isComplete: () => boolean,
+  markSettled: () => void
+): Promise<void> {
+  if (ctx.setNext !== undefined) {
+    ctx.setNext(nextFn);
+  }
+  let res: Promise<void>;
+  try {
+    const result = mw(ctx, nextFn);
+    if (result === RESOLVED || result === undefined) {
+      markSettled();
+      return RESOLVED;
+    }
+    res = Promise.resolve(result);
+  } catch (err: unknown) {
+    markSettled();
+    if (ctx.setNext !== undefined) {
+      ctx.setNext(rejectMultipleNext);
+    }
+    return rejectSyncError(err);
+  }
+  return isComplete() ? res : settleEntryPromise(res, markSettled);
 }
 
 function settleEntryPromise(pending: Promise<void>, markSettled: () => void): Promise<void> {
@@ -149,16 +173,15 @@ export function createSingleMiddlewareRunner(
       return finishUnrolledChain(ctx, next);
     };
 
-    const res = invokeEntryStep(only, ctx, nextFn);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 1
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
+    return invokeEntryAndSettle(
+      only,
+      ctx,
+      nextFn,
+      () => calledMask === 1,
+      () => {
+        calledMask |= SETTLED_BIT;
+      }
+    );
   };
   if (!terminalLast) return runSingle;
   return function composedSingleTerminal(ctx: Context, next?: Next): Promise<void> {
@@ -185,16 +208,15 @@ export function createTwoMiddlewareRunner(
         return invokeTerminalStep(second, ctx);
       };
 
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 1
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
+      return invokeEntryAndSettle(
+        first,
+        ctx,
+        next0,
+        () => calledMask === 1,
+        () => {
+          calledMask |= SETTLED_BIT;
+        }
+      );
     };
   }
 
@@ -218,16 +240,15 @@ export function createTwoMiddlewareRunner(
       return invokeUnrolledStep(second, ctx, next1, true);
     };
 
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 3
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
+    return invokeEntryAndSettle(
+      first,
+      ctx,
+      next0,
+      () => calledMask === 3,
+      () => {
+        calledMask |= SETTLED_BIT;
+      }
+    );
   };
 }
 
@@ -261,16 +282,15 @@ export function createThreeMiddlewareRunner(
         return invokeUnrolledStep(second, ctx, next1, true);
       };
 
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 3
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
+      return invokeEntryAndSettle(
+        first,
+        ctx,
+        next0,
+        () => calledMask === 3,
+        () => {
+          calledMask |= SETTLED_BIT;
+        }
+      );
     };
   }
 
@@ -305,16 +325,15 @@ export function createThreeMiddlewareRunner(
       return invokeUnrolledStep(second, ctx, next1, true);
     };
 
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 7
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
+    return invokeEntryAndSettle(
+      first,
+      ctx,
+      next0,
+      () => calledMask === 7,
+      () => {
+        calledMask |= SETTLED_BIT;
+      }
+    );
   };
 }
 
@@ -359,16 +378,15 @@ export function createFourMiddlewareRunner(
         return invokeUnrolledStep(second, ctx, next1, true);
       };
 
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 7
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
+      return invokeEntryAndSettle(
+        first,
+        ctx,
+        next0,
+        () => calledMask === 7,
+        () => {
+          calledMask |= SETTLED_BIT;
+        }
+      );
     };
   }
 
@@ -413,16 +431,15 @@ export function createFourMiddlewareRunner(
       return invokeUnrolledStep(second, ctx, next1, true);
     };
 
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 15
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
+    return invokeEntryAndSettle(
+      first,
+      ctx,
+      next0,
+      () => calledMask === 15,
+      () => {
+        calledMask |= SETTLED_BIT;
+      }
+    );
   };
 }
 
