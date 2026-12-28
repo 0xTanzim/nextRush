@@ -1,0 +1,54 @@
+---
+title: "GATEWAY_TIMEOUT"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 504 Gateway Timeout. The upstream did not respond in time; check upstream latency and timeout settings."
+keywords: ["GATEWAY_TIMEOUT", "504", "Gateway Timeout"]
+aliases: []
+lifecycle: stable
+---
+
+<DocHero eyebrow="504 · Gateway Timeout">
+
+<div className="not-prose flex flex-wrap items-center gap-2.5">
+  <span className="inline-flex items-center rounded-lg bg-[color-mix(in_srgb,var(--status-danger)_16%,transparent)] px-3 py-1.5 font-mono text-base font-bold text-[var(--status-danger-text)]">504</span>
+  <span className="font-mono text-base font-bold text-[var(--text-primary)]">GATEWAY_TIMEOUT</span>
+</div>
+
+</DocHero>
+
+[Error Reference index: server errors](/docs/errors#server-errors-5xx)
+
+## Fix
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-danger)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-danger)_25%,transparent)]">
+  <p className="text-[var(--text-primary)]">The upstream did not respond in time; check upstream latency and timeout settings.</p>
+</div>
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('GATEWAY_TIMEOUT')?.fix);
+```
+
+## Response shape
+
+<CheckListCard tone="info" pill="Response envelope">
+  <CheckItem tone="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</CheckItem>
+</CheckListCard>
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "GATEWAY_TIMEOUT",
+  "message": "<human-readable message>",
+  "status": 504,
+  "fix": "The upstream did not respond in time; check upstream latency and timeout settings.",
+  "docs": "https://nextrush.dev/docs/errors/GATEWAY_TIMEOUT"
+}
+```

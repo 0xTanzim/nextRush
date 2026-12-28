@@ -89,7 +89,9 @@ const diReport = compiled.inspect();
     { name: 'nextrush inspect <entry>', type: 'CLI', behavior: 'Prints a human-readable text summary of routes, modules, and checks.' },
     { name: '--json', type: 'flag', behavior: 'Outputs deterministic JSON for CI pipelines and AI agents.' },
     { name: '--mermaid', type: 'flag', behavior: 'Outputs a Mermaid flowchart TD graph of modules, controllers, and providers.' },
-    { name: '--check', type: 'flag', behavior: 'Highlights boot-time system check warnings.' },
+    { name: '--check', type: 'flag', behavior: 'Accepted for compatibility; boot checks always run and appear in the inspection payload.' },
+    { name: '--ir', type: 'flag', behavior: 'Forces the compiler IR projection instead of module inspect().' },
+    { name: '--plain', type: 'flag', behavior: 'Prints human-readable text instead of the nextrush.cli.v1 JSON envelope.' },
     { name: '--strict', type: 'flag', behavior: 'Exits with code 1 when any warning is reported.' },
   ]}
 />

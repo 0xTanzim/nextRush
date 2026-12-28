@@ -1,6 +1,6 @@
 ---
 title: Adapter Contract
-description: "What the cross-adapter conformance suite enforces: the driver interface, shared behaviors, and four documented divergences."
+description: "What the cross-adapter conformance suite enforces: the driver interface, shared behaviors, and the encoded capability flags."
 keywords: [adapter, adapters, architecture, contract, nextrush]
 ---
 
@@ -14,7 +14,8 @@ Where platform runtimes cannot match identically, the suite encodes the differen
   <DocHeroPill>Bun</DocHeroPill>
   <DocHeroPill>Node</DocHeroPill>
   <DocHeroPill>Edge</DocHeroPill>
-  <DocHeroPill>Serverless & Deno</DocHeroPill>
+  <DocHeroPill>Serverless and Deno</DocHeroPill>
+  <DocHeroPill>Next.js</DocHeroPill>
 </div>
 
 </DocHero>
@@ -35,7 +36,7 @@ type Configure = (app: Application) => void;
 interface DispatchInit {
   method?: string;
   path?: string;
-  headers?: Record<string, string>;
+  headers?: Record<string, string | string[]>;
   body?: string;
   verbatimTarget?: boolean;
   proxy?: ProxyTrust;
@@ -58,6 +59,9 @@ export interface ConformanceDriver {
   readonly rawRequestTarget: boolean;
   readonly honorsCloudflareIp: boolean;
   readonly supportsQuery?: boolean;
+  readonly honorsPostHandlerHeaderWrite?: boolean;
+  readonly platformEnforcedBodyLimit?: boolean;
+  readonly platformCountsAsProxyHop?: boolean;
   readonly transportAbortFiresSignal: boolean;
   dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult>;
   abortFiresSignal(): Promise<boolean>;
@@ -72,24 +76,27 @@ export interface ConformanceDriver {
   rows={[
     { name: 'handlerTimeout504', type: 'boolean', required: true, behavior: 'True on all six drivers today. Each adapter races the handler against a timer and returns 504 (replaced Node socket-level timeout in F-04/ADR-0010).' },
     { name: 'teardownOnShutdown', type: 'boolean', required: true, behavior: 'True on Bun, Node, and Deno (run extension destroy() on close()). False on Edge, Serverless, and Next.js because they have no server lifetime (F-14).' },
-    { name: 'honorsCloudflareIp', type: 'boolean', required: true, behavior: 'True on Edge, Serverless, and Next.js (check cf-connecting-ip first when proxies are trusted). False on Bun, Node, and Deno (F-11).' },
+    { name: 'honorsCloudflareIp', type: 'boolean', required: true, behavior: 'True on Edge only (check cf-connecting-ip first when proxies are trusted). False on Bun, Node, Deno, Serverless, and Next.js (F-11).' },
     { name: 'transportAbortFiresSignal', type: 'boolean', required: true, behavior: 'True on Bun, Node, Deno, Edge, and Next.js. False on Serverless, which receives a fully buffered event with no mid-request transport to abort.' },
     { name: 'rawRequestTarget', type: 'boolean', required: true, behavior: 'Derived from the runtime capability matrix. Indicates whether the platform hands over the request target without resolving dot-segments.' },
     { name: 'supportsQuery', type: 'boolean', defaultValue: 'true', behavior: 'True on every driver except Next.js, which sets it to false for HTTP QUERY method scenarios.' },
+    { name: 'honorsPostHandlerHeaderWrite', type: 'boolean', defaultValue: 'true', behavior: 'True on every built-in driver. A header written after the handler still lands because the adapter records the response and flushes it after the chain unwinds. An early-flush adapter declares false, and scenario #29 then asserts the late header is absent.' },
+    { name: 'platformEnforcedBodyLimit', type: 'boolean', defaultValue: 'false', behavior: 'True only on the real Bun.serve runner, where maxRequestBodySize rejects an over-limit body with a bare 413. In-process drivers leave it unset, and the framework answers the shaped BODY_TOO_LARGE envelope.' },
+    { name: 'platformCountsAsProxyHop', type: 'boolean', defaultValue: 'false', behavior: 'True on Serverless. The platform peer counts as one trusted hop, so proxy: 1 with X-Forwarded-For returns the direct peer address, and proxy: 2 is required to read the forwarded client IP.' },
   ]}
 />
 
 ## Shared behaviors verified across every adapter
 
-The three entry files (`conformance-request.test.ts`, `conformance-response.test.ts`, `conformance-runtime.test.ts`) run **71 shared scenarios** from `packages/adapters/conformance/src/suite.ts` (**82** in the full `defineConformanceSuite` including cookie and observability).
+The three entry files (`conformance-request.test.ts`, `conformance-response.test.ts`, `conformance-runtime.test.ts`) run the **93** shared scenarios pinned by `EXPECTED_CONFORMANCE_SCENARIO_IDS` in `packages/adapters/conformance/src/suite.ts`.
 
 - **Request parsing:** HTTP method is upper-cased and path is split from the query string. Repeated query keys become arrays, and `__proto__`-style keys are rejected so `Object.prototype.evil` stays `undefined`. `ctx.params` defaults to an empty object and stays readable and writable across middleware. `ctx.get()` is case-insensitive. Bodies over the 1 MB default return **413**, and re-reading after `.stream()` returns **400** (`BodyConsumed`).
 - **Response headers and builders:** Headers set via `ctx.set()` survive empty responses and redirects (F-02 guard). `Set-Cookie` arrays emit multiple headers, survive bodyless `204` responses, and replace earlier `Set-Cookie` calls. `ctx.json()` emits bare `application/json`, `ctx.send()` emits `text/plain;charset=UTF-8` (matching Deno's static-response fast path), and `ctx.html()` emits `text/html; charset=utf-8`. `ctx.redirect()` defaults to **302** with body `Redirecting to <path>`.
-- **Onion order and client IP:** Middleware runs in onion order (before top-down, after bottom-up). With `proxy: 1` (single trusted hop; `proxy: true` is invalid), the rightmost `X-Forwarded-For` entry wins. With `proxy: false`, forwarded headers are ignored, and malformed values fall through to the real-IP header after validation.
+- **Onion order and client IP:** Middleware runs in onion order (before top-down, after bottom-up). With `proxy: 1` (single trusted hop; `proxy: true` is invalid), the rightmost `X-Forwarded-For` entry wins unless `platformCountsAsProxyHop` is true. On Serverless that flag is true, so `proxy: 1` returns the platform peer and `proxy: 2` is required to read the forwarded client IP. With `proxy: false`, forwarded headers are ignored, and malformed values fall through to the real-IP header after validation.
 
 ## Documented divergences (not bugs)
 
-Four behaviors intentionally assert different outcomes per adapter, each tied to a capability flag:
+Some behaviors intentionally assert different outcomes per adapter, each tied to a capability flag. The cards below are the user-visible branches. The table above lists every `ConformanceDriver` flag the suite reads:
 
 <ConceptCards cols={2}>
   <ConceptCard title="Handler timeout option" tone="ok" badge="All six">
@@ -99,7 +106,7 @@ Four behaviors intentionally assert different outcomes per adapter, each tied to
     Runs on `close()` for **Bun, Node, and Deno**. Never runs for **Edge, Serverless, and Next.js** because none has a server lifetime. Asserted via `expect(driver.teardownOnShutdown).toBe(hasServerLifetime)`.
   </ConceptCard>
   <ConceptCard title="cf-connecting-ip precedence" tone="info" badge="F-11">
-    Honored first when proxies are trusted on **Edge, Serverless, and Next.js**. Ignored on **Bun, Node, and Deno**, which fall through to `x-forwarded-for` and `x-real-ip`.
+    Honored first when proxies are trusted on **Edge**. Ignored on **Bun, Node, Deno, Serverless, and Next.js**, which fall through to `x-forwarded-for` and `x-real-ip`.
   </ConceptCard>
   <ConceptCard title="Mid-request transport abort" tone="warn" badge="Serverless">
     Reaches `ctx.signal` on **Bun, Node, Deno, Edge, and Next.js**. Never fires on **Serverless** because buffered platform events have no live transport to abort mid-flight.
@@ -107,12 +114,12 @@ Four behaviors intentionally assert different outcomes per adapter, each tied to
 </ConceptCards>
 
 <CheckListCard tone="warn" pill="Capability flag rule">
-  <CheckItem tone="warn" icon="alert">A capability flag is not an untested skip. Both branches run passing assertions with equal rigor. A new adapter that matches neither documented branch fails the suite and cannot introduce a fifth unencoded divergence without adding a flag and multi-branch assertion.</CheckItem>
+  <CheckItem tone="warn" icon="alert">A capability flag is not an untested skip. Both branches run passing assertions with equal rigor. A new adapter that matches neither documented branch fails the suite and cannot introduce an unencoded divergence without adding a flag and multi-branch assertion.</CheckItem>
 </CheckListCard>
 
 ## Writing a new adapter
 
-A new adapter earns conformance by running against `packages/adapters/conformance/src/drivers` and passing every shared assertion, either matching mainline behavior or matching one of the four documented divergence branches with its driver flag set accurately.
+A new adapter earns conformance by running against `packages/adapters/conformance/src/drivers` and passing every shared assertion, either matching mainline behavior or matching the declared capability-flag branch with its driver flag set accurately.
 
 ## Next steps
 

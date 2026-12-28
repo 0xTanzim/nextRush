@@ -149,7 +149,7 @@ gated on all P0 + Phase 0-2 P1 items, not a chained dependency anymore.
 | **Production Readiness (Node)** | **72%** *(carried forward, not re-verified this pass — see Phase 1 note)* |
 | **Edge Readiness** | **≈ 90%** *(revised up from 55% — T019/T020/T021/T022 confirmed ☑ this pass; T020's WinterCG allowed-global assertion shipped + passing 2026-07-17; the sole remaining edge gap is T024 edge-native WebSocket (P3), still open — RFC 016 authored, not built)* |
 | **Serverless Readiness** | **≈ 90%** *(revised up from 35% — T038 confirmed ☑ this pass: Lambda/GCF/Azure mappers, container-reuse, cold-start benchmark, full-chain fixtures, and a scheduled real-cloud deploy-verification workflow all exist in source, verified directly)* |
-| **Enterprise Readiness** | **58%** *(carried forward, not re-verified this pass — spot-checks of T032/T033 found both still open, consistent with the original estimate)* |
+| **Enterprise Readiness** | **58%** *(carried forward, not re-verified this pass — T033 is ☑ per ADR-0044 Call 2; T032 `@Module.exports` encapsulation remains open)* |
 | **Overall Framework Readiness** | **≈ 72–75%** *(revised up from ≈66%, driven entirely by the Edge/Serverless correction; Production/Enterprise unchanged pending a future re-verification pass)* |
 
 *Readiness % are synthesized estimates ("distance to the stated bar"), not a computed formula —

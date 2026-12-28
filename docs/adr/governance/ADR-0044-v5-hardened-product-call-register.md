@@ -6,9 +6,9 @@
 | **Primary group** | `governance` |
 | **Secondary tags** | `lifecycle`, `runtime`, `compatibility`, `security`, `release-process`, `testing`, `benchmarking` |
 | **Decision status** | `Accepted — Wave 3 follow-ups complete` |
-| **Implementation status** | `Implemented` (Call 1, Call 2, Call 3, Call 4 subset policy, Call 5 RFC-062 + v2.0.0 opt-in, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-default 1 + changeset, and Security-default 2 complete) |
+| **Implementation status** | `Implemented in source` (Calls 1–4, Call 5 RFC-062 explicit `bodyParser` opt-in on `@nextrush/testing@1.0.6`, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-defaults 1–2). `@nextrush/testing` `2.0.0` remains unpublished; the major changeset is still pending. |
 | **Decision date** | `2026-12-25` (maintainer approval of all eight items, recorded as "approve all") |
-| **Last updated** | `2026-12-25` |
+| **Last updated** | `2026-12-28` |
 | **Decision owner** | `Project maintainer` |
 | **Deciders** | `Project maintainer` |
 | **Contributors consulted** | `Final council execution manifest; Goldfish Red Team security-default review; ADR-0044 evidence dossiers and judge verification (2026-12-25)` |
@@ -16,7 +16,7 @@
 | **OpenSpec change / capability** | `—` |
 | **Affected capabilities / features** | Application post-close reuse, multi-tenancy boundary, release trains / `nextrush/node`, `workerd` conformance coverage, `@nextrush/testing` body-parser parity, benchmark duration floor, `@nextrush/helmet` `reportingEndpoints` error timing, `@nextrush/cookies` `secure: 'auto'` non-loopback default |
 | **Affected packages** | `@nextrush/core`, `@nextrush/testing`, `@nextrush/adapter-conformance`, `@nextrush/helmet`, `@nextrush/cookies`, `nextrush` (release-train scope), `apps/benchmark` (private harness) |
-| **Compatibility impact** | `None yet` (decisions recorded only). Approved Option B items carry Behavioural or Breaking impact noted per call in §11.1 and must be delivered under their own RFC/changeset. |
+| **Compatibility impact** | Source already carries the approved Option B behavioural and breaking changes in §11.1. `@nextrush/testing` callers see the breaking body-parser default on current `1.0.6` source; the `2.0.0` package release is still pending. |
 | **Decision confidence** | `Medium` — technical facts verified against source at `9210d90b`; test suites were not re-executed for this register |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
@@ -28,7 +28,7 @@
 
 **Decisions:** `[████████████████████]` **8 / 8 items decided** (`2026-12-25`)
 
-**Implementation:** `[████████████████████]` **8 / 8 items implemented** (`2026-12-25`: Calls 1–3, Call 4 subset policy, Call 5 RFC-062 + `@nextrush/testing` v2.0.0 explicit `bodyParser`, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-defaults 1–2)
+**Implementation:** `[██████████████████░░]` **8 / 8 items implemented in source** (`2026-12-28` re-check: Calls 1–3, Call 4 subset policy, Call 5 RFC-062 explicit `bodyParser` on `@nextrush/testing@1.0.6`, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS`, Security-defaults 1–2). The `@nextrush/testing` `2.0.0` publish is still pending.
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
@@ -278,7 +278,7 @@ Judge-computed analytical wall-clock estimates (not measured; `estimateRuntime()
 | Call 2 | Completed: stale T033 claim removed in `docs/audits/03-gap-checklist.md` | Docs maintainer | Done |
 | Call 3 | Completed: recorded exact 8 fixed / 39 independent split; kept `scripts/verify-release-state.ts` as guard; cross-linked RFC-040 | Release maintainer | Done |
 | Call 4 | Completed: versioned capability subset ledger with 93 denominator and `packages/adapters/conformance/README.md` update | Adapters maintainer | Done |
-| Call 5 | Completed: `RFC-062` + `@nextrush/testing` v2.0.0 explicit `bodyParser` opt-in; hand-rolled auto-parser removed | `@nextrush/testing` maintainer | Done |
+| Call 5 | Source complete: `RFC-062` explicit `bodyParser` opt-in; hand-rolled auto-parser removed. Package version is still `1.0.6`; `.changeset/testing-v2-explicit-body-parser.md` requests the `2.0.0` bump | `@nextrush/testing` maintainer | Source done; publish pending |
 | Call 6 | Completed: `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight check in `publish-mode.js` (quiet-host variance study for `30s/15s/2s` remains an optional future calibration) | `apps/benchmark` maintainer | Done |
 | Security-default 1 | Completed: removed `deferredConfigError`; `reportingEndpoints` now throws synchronously at construction, with tests, docs, and changeset updated | `@nextrush/helmet` maintainer | Done |
 | Security-default 2 | Completed: kept `'auto'` fail-closed; corrected JSDoc in `constants.ts` and `serializer.ts` | `@nextrush/cookies` maintainer | Done |
@@ -347,14 +347,14 @@ No quiet-host variance study is attached. The Call 6 decision is a cost-versus-r
 | Multi-tenancy boundary | Application-level | None |
 | Release trains / `nextrush/node` | Fixed-core + independent | None |
 | `workerd` conformance | 93-scenario denominator | Reporting schema change; denominator stays 93 (additive) |
-| `@nextrush/testing` body parsing | Hand-rolled auto-parser | **Breaking** at `@nextrush/testing` v2.0.0 (removal of auto-parse default) |
+| `@nextrush/testing` body parsing | Explicit `bodyParser` opt-in; no auto-parse | **Breaking** already in current source (`1.0.6`); `2.0.0` publish still pending |
 | `apps/benchmark` duration floor | Committed `30s/15s/2s` | CI/local wall-clock cost; publishable run-count gate must be fixed |
 | `@nextrush/helmet` `reportingEndpoints` | Deferred rejection | **Behavioural**: invalid config throws at `helmet()` construction |
 | `@nextrush/cookies` `secure: 'auto'` | `true` on non-loopback HTTP | None (kept) |
 
 ### 11.2 Legacy and deprecated paths
 
-- `@nextrush/testing` implicit body auto-parse: deprecated under Call 5 once the RFC is accepted; removed at v2.0.0.
+- `@nextrush/testing` implicit body auto-parse: removed in current source. Callers pass `bodyParser: true` or mount `bodyParser()` themselves. The `2.0.0` package version is not published yet.
 - Helmet deferred `reportingEndpoints` rejection: removed under Security-default 1.
 
 ### 11.3 Migration plan

@@ -1,0 +1,54 @@
+---
+title: "UNPROCESSABLE_ENTITY"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 422 Unprocessable Entity. The payload is well-formed but semantically invalid; correct the values named in the response."
+keywords: ["UNPROCESSABLE_ENTITY", "422", "Unprocessable Entity"]
+aliases: []
+lifecycle: stable
+---
+
+<DocHero eyebrow="422 · Unprocessable Entity">
+
+<div className="not-prose flex flex-wrap items-center gap-2.5">
+  <span className="inline-flex items-center rounded-lg bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-3 py-1.5 font-mono text-base font-bold text-[var(--status-warning-text)]">422</span>
+  <span className="font-mono text-base font-bold text-[var(--text-primary)]">UNPROCESSABLE_ENTITY</span>
+</div>
+
+</DocHero>
+
+[Error Reference index: client errors](/docs/errors#client-errors-4xx)
+
+## Fix
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <p className="text-[var(--text-primary)]">The payload is well-formed but semantically invalid; correct the values named in the response.</p>
+</div>
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('UNPROCESSABLE_ENTITY')?.fix);
+```
+
+## Response shape
+
+<CheckListCard tone="info" pill="Response envelope">
+  <CheckItem tone="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</CheckItem>
+</CheckListCard>
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "UNPROCESSABLE_ENTITY",
+  "message": "<human-readable message>",
+  "status": 422,
+  "fix": "The payload is well-formed but semantically invalid; correct the values named in the response.",
+  "docs": "https://nextrush.dev/docs/errors/UNPROCESSABLE_ENTITY"
+}
+```

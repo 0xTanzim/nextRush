@@ -1,0 +1,54 @@
+---
+title: "LOCKED"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 423 Locked. Wait for the resource lock to be released, then retry."
+keywords: ["LOCKED", "423", "Locked"]
+aliases: []
+lifecycle: stable
+---
+
+<DocHero eyebrow="423 · Locked">
+
+<div className="not-prose flex flex-wrap items-center gap-2.5">
+  <span className="inline-flex items-center rounded-lg bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-3 py-1.5 font-mono text-base font-bold text-[var(--status-warning-text)]">423</span>
+  <span className="font-mono text-base font-bold text-[var(--text-primary)]">LOCKED</span>
+</div>
+
+</DocHero>
+
+[Error Reference index: client errors](/docs/errors#client-errors-4xx)
+
+## Fix
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <p className="text-[var(--text-primary)]">Wait for the resource lock to be released, then retry.</p>
+</div>
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('LOCKED')?.fix);
+```
+
+## Response shape
+
+<CheckListCard tone="info" pill="Response envelope">
+  <CheckItem tone="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</CheckItem>
+</CheckListCard>
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "LOCKED",
+  "message": "<human-readable message>",
+  "status": 423,
+  "fix": "Wait for the resource lock to be released, then retry.",
+  "docs": "https://nextrush.dev/docs/errors/LOCKED"
+}
+```

@@ -5,7 +5,7 @@ keywords: [api, dev, development, guides, nextrush, tools]
 ---
 
 <DocHero eyebrow="Guide">
-The `@nextrush/dev` CLI gives you a hot-reloading dev server, a production build pipeline, and 16 in-memory inspection, testing, diffing, and benchmarking commands.
+The `@nextrush/dev` CLI gives you a hot-reloading dev server, a production build pipeline, and 17 in-memory inspection, testing, diffing, and benchmarking commands.
 
 NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject`. Both Stage 3 and legacy `experimentalDecorators` work without `reflect-metadata` or `emitDecoratorMetadata`.
 
@@ -89,7 +89,7 @@ Use `nextrush dev ./src/app.ts --port 4000 --inspect` to override entry detectio
 | Runtime | Dev server | Production build | Watch note |
 | --- | --- | --- | --- |
 | Bun | `bun --watch` (native) | `Bun.build()` (native) | Always watches imported files |
-| Node >= 24 | `@swc-node/register` (SWC) | `@swc/core` transform | Supports `--watch <path>` with auto fallback |
+| Node >= 24 | `swc-loader.mjs` via `--import` | `@swc/core` transform | Supports `--watch <path>` with auto fallback |
 | Deno | `deno run --watch` (native) | `npm:@swc/core` | Watches imported files automatically |
 
 ## Configuration file
@@ -115,14 +115,15 @@ export default {
 Inspect your compiled DI graph, module visibility, per-route allocation plans, and `NR_CHECK_*` warnings without binding a port. The entry can export a `RegisteredApplication`, a zero-arg factory, or a bare `@Module()` class.
 
 ```bash
-bunx nextrush inspect [entry] [--json | --mermaid | --check | --strict]
+bunx nextrush inspect [entry] [--json | --mermaid | --check | --ir | --strict | --plain]
 ```
 
 <CheckListCard tone="info" pill="Inspect flags" cols={2}>
   <CheckItem tone="info">`--json` emits deterministic JSON for CI pipelines and agents.</CheckItem>
   <CheckItem tone="info">`--mermaid` prints a `flowchart TD` of modules, providers, and routes.</CheckItem>
-  <CheckItem tone="info">`--check` flags dead providers, scope bubbling, and unwired lifecycle hooks.</CheckItem>
+  <CheckItem tone="info">`--check` is accepted for compatibility; boot checks always run.</CheckItem>
   <CheckItem tone="info">`--strict` exits with code `1` if any check emits a warning.</CheckItem>
+  <CheckItem tone="info">`--ir` forces the compiler IR projection. `--plain` prints text instead of the JSON envelope.</CheckItem>
 </CheckListCard>
 
 ## Agent and verification commands

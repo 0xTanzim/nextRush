@@ -140,7 +140,7 @@ All adapters share default timing constants from `@nextrush/runtime`:
   ]}
 />
 
-Verified against `packages/adapters/conformance/src/drivers/node-driver.ts`, Node, Bun, Deno, and Edge all set `handlerTimeout504: true`. Each adapter races handlers against `timeout` and returns a `504` response while firing `ctx.signal`.
+Verified against the six built-in conformance drivers (Node, Bun, Deno, Edge, serverless, and Next.js), every driver sets `handlerTimeout504: true`. Each adapter races handlers against `timeout` and returns a `504` response while firing `ctx.signal`.
 
 ```ts
 import { serve } from 'nextrush';

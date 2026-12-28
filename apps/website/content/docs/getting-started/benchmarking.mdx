@@ -20,28 +20,28 @@ Use relative rankings on identical hardware rather than comparing raw loopback n
 </DocHero>
 
 {/* SYNC:BENCHMARK:START */}
-<CheckListCard tone="info" pill="Latest benchmark run (2026-12-08T01-16-22, same host)">
-  <CheckItem tone="info">Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, same host, taskset pinned with server on 7,15 and 6 wrk threads on 1,2,3,4,5,6, closed-loop with coordinated omission not corrected, GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. 17 socket timeouts were recorded across cells, so a saturated run is not a fair comparison.</CheckItem>
+<CheckListCard tone="info" pill="Latest Benchmark Run (2026-12-08T01-16-22 · Same host)">
+  <CheckItem tone="info">Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6), closed-loop (coordinated omission not corrected) · GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. 17 socket timeout(s) recorded across cells, a saturated run is not a fair comparison</CheckItem>
 </CheckListCard>
 
 <BenchmarkDashboard />
 
 ## How to read the scoreboard
 
-The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, and 512 connections:
+The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, 512 connections:
 
 | Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI | Role |
 | ---- | --------- | ------- | ------------------- | ------ | ---- |
-| 1 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000 to 1.000 | baseline |
-| 2 | **Fastify** | `5.11.2` | **0.921** | 0.917 to 0.926 | comparison |
-| 3 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890 to 0.897 | target |
-| 4 | **Hono** | `4.13.0` | **0.837** | 0.833 to 0.840 | comparison |
-| 5 | **Koa** | `3.2.1` | **0.666** | 0.663 to 0.669 | comparison |
-| 6 | **Express** | `5.2.1` | **0.584** | 0.582 to 0.586 | comparison |
+| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000-1.000 | baseline |
+| 🥈 | **Fastify** | `5.11.2` | **0.921** | 0.917-0.926 | comparison |
+| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890-0.897 | target |
+| 4 | **Hono** | `4.13.0` | **0.837** | 0.833-0.840 | comparison |
+| 5 | **Koa** | `3.2.1` | **0.666** | 0.663-0.669 | comparison |
+| 6 | **Express** | `5.2.1` | **0.584** | 0.582-0.586 | comparison |
 
 ## Summary table @ 512 connections
 
-Requests per second (mean of 6 runs). **Bold** marks the fastest framework in each row. `†` marks an idiomatic scenario excluded from the headline score.
+Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†` = idiomatic (not in headline score).
 
 | Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
 | -------- | -------- | -------- | -------- | -------- | -------- | -------- |
@@ -53,9 +53,9 @@ Requests per second (mean of 6 runs). **Bold** marks the fastest framework in ea
 | Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 71,511 | 62,660 |
 | High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 72,505 | 65,220 |
 
-## p99 latency @ 512 connections (ms)
+## p99 Latency @ 512 connections (ms)
 
-Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** marks the lowest framework p99 in each row.
+Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
 
 | Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
 | -------- | -------- | -------- | -------- | -------- | -------- | -------- |
@@ -75,11 +75,11 @@ Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** marks the l
 | CPU | Intel(R) Xeon(R) 6975P-C (16 logical cores) |
 | Runtime | Node.js v26.12.1 |
 | Load tool | wrk 4.2.0 (process-isolated) |
-| Profile | `full`, 15s per cell |
-| Connections | 1, 64, 256, 512 |
+| Profile | `full` · 15s per cell |
+| Connections | 1 · 64 · 256 · 512 |
 | Runs / config | 6 (mean ± sample stddev + CV%) |
 | Warm-up | 5s framework + 2s per-scenario |
-| Isolation | Same host, taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
+| Isolation | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
 | Order | rotated |
 | Timed cells | 1008 × 15s |
 

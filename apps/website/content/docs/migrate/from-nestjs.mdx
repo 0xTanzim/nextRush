@@ -1,0 +1,294 @@
+---
+title: From NestJS
+description: "Map NestJS decorators and dependency injection to nextrush/class: every import below is verified against packages/class/src/index.ts."
+keywords: [from, migrate, nestjs, nextrush]
+---
+
+<DocHero eyebrow="Migrate · From NestJS">
+
+Map NestJS decorators and dependency injection to nextrush/class: every import below is verified against packages/class/src/index.ts.
+
+Use the tables and before/after samples on this page as the source-checked map.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Source-checked samples</DocHeroPill>
+  <DocHeroPill>Before and after code</DocHeroPill>
+  <DocHeroPill>Import path map</DocHeroPill>
+  <DocHeroPill>Version upgrade notes</DocHeroPill>
+</div>
+
+</DocHero>
+
+NestJS and NextRush's class runtime (`nextrush/class`) both use decorators and constructor
+injection, so the shape of a controller looks similar. The decorator *names* differ, and
+NextRush's DI container is a zero-dependency, boot-compiled container using WeakMap metadata and
+`static readonly inject` (no `reflect-metadata`, `emitDecoratorMetadata`, or `tsyringe`) rather than
+Nest's reflection-based container: smaller surface, fewer concepts, and zero reflection on the
+request path.
+
+<CheckListCard tone="warn" pill="Every import below is verified">
+  <CheckItem tone="warn" icon="alert">Every decorator and function shown as importable from `nextrush/class` in this guide is
+  checked directly against that package's real export list
+  (`packages/class/src/index.ts`), not assumed from NestJS's naming conventions. See
+  [Deprecations](/docs/migrate/deprecations) for the full source-matched export list.</CheckItem>
+</CheckListCard>
+
+## Decorator mapping
+
+<ApiTable title="NestJS → nextrush/class"
+  rows={[
+  {
+    "name": "@Injectable()",
+    "type": "@Service()",
+    "behavior": "Marks a class as a DI-managed service. Singleton by default in both frameworks."
+  },
+  {
+    "name": "@Controller(path)",
+    "type": "@Controller(path)",
+    "behavior": "Same name, same purpose: groups routes under a path prefix."
+  },
+  {
+    "name": "@Module({ ... })",
+    "type": "@Module({ ... })",
+    "behavior": "Same name. NextRush's fields are controllers, providers, imports, exports: see Modules."
+  },
+  {
+    "name": "@Get() / @Post() / etc.",
+    "type": "@Get() / @Post() / @Put() / @Patch() / @Delete() / @Head() / @Options() / @All()",
+    "behavior": "Same route-method decorators; NextRush additionally has @All() for catch-all registration."
+  },
+  {
+    "name": "@Body() / @Param() / @Query()",
+    "type": "@Body() / @Param() / @Query()",
+    "behavior": "Same names, same purpose: extract parts of the request into handler parameters."
+  },
+  {
+    "name": "@Req() / @Res()",
+    "type": "@Req() / @Res()",
+    "behavior": "Same names. NextRush additionally exposes @Ctx() for the unified context object."
+  },
+  {
+    "name": "@UseGuards(...)",
+    "type": "@UseGuard(...)",
+    "behavior": "Singular in NextRush. A guard is a GuardFn or a class implementing CanActivate, and returns a boolean rather than throwing."
+  },
+  {
+    "name": "@UseInterceptors(...)",
+    "type": "@UseInterceptor(...)",
+    "behavior": "Singular in NextRush."
+  },
+  {
+    "name": "@Catch(...) + implements ExceptionFilter",
+    "type": "@Catch(...) + implements ExceptionFilter",
+    "behavior": "Same shape: a class with a catch(error, ctx) method, attached with @UseFilter(...) (NextRush) vs @UseFilters(...) (Nest)."
+  },
+  {
+    "name": "OnModuleInit / OnModuleDestroy",
+    "type": "OnInit / OnShutdown",
+    "behavior": "NextRush's lifecycle hooks are duck-typed interfaces, not decorators: implement the interface, no decorator needed."
+  }
+]}
+/>
+
+## Before / After
+
+<Tabs items={['NestJS', 'NextRush']}>
+  <Tab value="NestJS">
+    ```ts
+    import { Injectable, Controller, Get, Module } from '@nestjs/common';
+
+    @Injectable()
+    class UserService {
+      findAll() {
+        return [{ id: 1, name: 'Alice' }];
+      }
+    }
+
+    @Controller('users')
+    class UserController {
+      constructor(private userService: UserService) {}
+
+      @Get()
+      findAll() {
+        return this.userService.findAll();
+      }
+    }
+
+    @Module({
+      controllers: [UserController],
+      providers: [UserService],
+    })
+    class AppModule {}
+    ```
+  </Tab>
+  <Tab value="NextRush">
+    ```ts
+    import { Service, Controller, Get, Module } from 'nextrush/class';
+
+    @Service()
+    class UserService {
+      findAll() {
+        return [{ id: 1, name: 'Alice' }];
+      }
+    }
+
+    @Controller('/users')
+    class UserController {
+      constructor(private userService: UserService) {}
+
+      @Get()
+      findAll() {
+        return this.userService.findAll();
+      }
+    }
+
+    @Module({
+      controllers: [UserController],
+      providers: [UserService],
+    })
+    class AppModule {}
+    ```
+  </Tab>
+</Tabs>
+
+`Service`, `Controller`, `Get`, and `Module` are all real exports of `nextrush/class`: confirmed
+directly against `packages/class/src/index.ts`: `export { Controller } from './decorators/class.js'`,
+`export { Module, ... } from './modules/module.js'`, `export { Get, ... } from './decorators/routes.js'`,
+and `export { ..., Service, ... } from '@nextrush/di'` (re-exported, not defined in `class`
+itself).
+
+## Wiring the module into an app
+
+NestJS bootstraps via `NestFactory.create(AppModule)`. NextRush wires a module with
+`registerModule`, which is also exported from `nextrush/class`:
+
+```ts
+import { createApp, listen } from 'nextrush';
+import { registerModule } from 'nextrush/class';
+import { AppModule } from './app.module';
+
+const app = createApp();
+await registerModule(app, AppModule);
+await listen(app, 8080);
+```
+
+For a single controller without a module, `registerControllers` (also in `nextrush/class`) does
+filesystem discovery or takes an explicit list: see
+[Controllers reference](/docs/reference/class/controllers).
+
+## Dependency injection: what's smaller
+
+NestJS's DI container supports a broad Angular-derived feature set (custom providers, dynamic
+modules, circular-reference forwarding, request-scoped providers via `REQUEST`). NextRush's
+container (`@nextrush/di`, re-exported by `nextrush/class`) is intentionally narrower:
+
+<ApiTable title="DI surface, re-exported from nextrush/class"
+  rows={[
+  {
+    "name": "Service",
+    "type": "decorator",
+    "behavior": "Marks a class as DI-managed. Singleton by default; pass { scope } for transient or request scope."
+  },
+  {
+    "name": "Repository",
+    "type": "decorator",
+    "behavior": "Identical behavior to @Service(): names a data-access class by role, not by scope."
+  },
+  {
+    "name": "container",
+    "type": "Container instance",
+    "behavior": "The default global container: container.resolve(SomeService)."
+  },
+  {
+    "name": "createContainer",
+    "type": "function",
+    "behavior": "Creates an isolated container, mainly for tests."
+  },
+  {
+    "name": "inject",
+    "type": "function",
+    "behavior": "Low-level resolve: same job as container.resolve, exposed as a standalone function."
+  },
+  {
+    "name": "Container",
+    "type": "type",
+    "behavior": "The container interface type."
+  }
+]}
+/>
+
+<CheckListCard tone="err" pill="Only these six DI symbols exist on nextrush/class">
+  <CheckItem tone="err" icon="alert">`nextrush/class` re-exports **exactly** `Service`, `Repository`, `container`, `createContainer`,
+  `inject`, and the `Container` type from `@nextrush/di`: confirmed by reading
+  `packages/class/src/index.ts`'s final export block. There is no `@Injectable`, `@Config`,
+  `@Optional`, `delay`, or `DIError`-family export on `nextrush/class`: those exist only on
+  `@nextrush/di` directly. If you need them, `import { ... } from '@nextrush/di'`, not
+  `'nextrush/class'`. This is exactly the class of mistake this rebuild caught and fixed in an
+  earlier phase: see [Deprecations](/docs/migrate/deprecations) for the full picture.</CheckItem>
+</CheckListCard>
+
+There's no NextRush equivalent to NestJS's `REQUEST`-scoped injection token: request scope
+in NextRush is a `@Service({ scope: 'request' })` option, resolved from a per-request child
+container automatically. See
+[Dependency Injection & Scopes](/docs/concepts/dependency-injection) for how scopes actually
+work.
+
+## Guards return booleans, not decisions objects
+
+NestJS guards implement `canActivate()` returning `boolean | Promise<boolean> | Observable<boolean>`.
+NextRush guards are the same idea with a narrower return type: a `GuardFn` or a class
+implementing `CanActivate`, returning `boolean | Promise<boolean>`:
+
+```ts
+import { UseGuard, Controller, Get } from 'nextrush/class';
+import type { CanActivate, GuardContext } from 'nextrush/class';
+
+class AuthGuard implements CanActivate {
+  canActivate(ctx: GuardContext): boolean {
+    return Boolean(ctx.get('authorization'));
+  }
+}
+
+@UseGuard(AuthGuard)
+@Controller('/admin')
+class AdminController {
+  @Get('/users')
+  getUsers() {
+    /* guard already ran */
+  }
+}
+```
+
+A guard returning `false` rejects the request with `GuardRejectionError` (403): there's no
+Observable variant to reason about. See [Guards](/docs/concepts/guards) for the full model.
+
+## Exception filters
+
+Both frameworks use a `@Catch(...)` decorator and a class implementing a `catch` method.
+NextRush's attach decorator is `@UseFilter` (singular), matched against thrown errors via
+`instanceof` in method-then-class precedence order:
+
+```ts
+import { Catch, Service } from 'nextrush/class';
+import type { ExceptionFilter } from 'nextrush/class';
+import type { Context } from '@nextrush/types';
+import { NotFoundError } from 'nextrush';
+
+@Service()
+@Catch(NotFoundError)
+class NotFoundFilter implements ExceptionFilter {
+  catch(error: unknown, ctx: Context): void {
+    ctx.status = 404;
+    ctx.json({ error: 'Resource not found' });
+  }
+}
+```
+
+See [Exception Filters](/docs/concepts/exception-filters) for the full matching model.
+
+## Next steps
+
+- [Modules](/docs/concepts/modules): composing controllers and providers across features.
+- [Dependency Injection & Scopes](/docs/concepts/dependency-injection): singleton, transient, and request scope.
+- [Guards](/docs/concepts/guards), [Interceptors](/docs/concepts/interceptors), [Exception Filters](/docs/concepts/exception-filters).
+- [`@nextrush/class` reference](/docs/reference/class): the complete export surface, grouped by concern.

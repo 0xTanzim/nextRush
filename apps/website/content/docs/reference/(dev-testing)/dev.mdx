@@ -105,8 +105,10 @@ nextrush generate controller user   # scaffold a controller
   rows={[
     { name: '--json', type: 'boolean', defaultValue: 'false', behavior: 'Emit deterministic JSON output.' },
     { name: '--mermaid', type: 'boolean', defaultValue: 'false', behavior: 'Emit a Mermaid flowchart TD graph of DI bindings.' },
-    { name: '--check', type: 'boolean', defaultValue: 'false', behavior: 'Highlight boot warnings and NR_CHECK_* diagnostics.' },
-    { name: '--strict', type: 'boolean', defaultValue: 'false', behavior: 'Exit with code 1 on any warning (implies --check).' },
+    { name: '--check', type: 'boolean', defaultValue: 'false', behavior: 'Accepted for compatibility; boot checks always run.' },
+    { name: '--ir', type: 'boolean', defaultValue: 'false', behavior: 'Force the compiler IR projection instead of module inspect().' },
+    { name: '--plain', type: 'boolean', defaultValue: 'false', behavior: 'Print human-readable text instead of the nextrush.cli.v1 JSON envelope.' },
+    { name: '--strict', type: 'boolean', defaultValue: 'false', behavior: 'Exit with code 1 on any warning.' },
   ]}
 />
 

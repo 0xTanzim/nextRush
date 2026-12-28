@@ -1,0 +1,154 @@
+---
+title: Upgrade Guide
+description: "What a version bump actually means today: NextRush runs a mixed-version monorepo, with the fixed core group at 4.4.0 and the other packages on their own semver lines."
+keywords: [guide, migrate, nextrush, upgrade]
+---
+
+<DocHero eyebrow="Migrate · Upgrade Guide">
+
+What a version bump actually means today: NextRush runs a mixed-version monorepo, with the fixed core group at 4.4.0 and the other packages on their own semver lines.
+
+Use the tables and before/after samples on this page as the source-checked map.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Source-checked samples</DocHeroPill>
+  <DocHeroPill>Before and after code</DocHeroPill>
+  <DocHeroPill>Import path map</DocHeroPill>
+  <DocHeroPill>Version upgrade notes</DocHeroPill>
+</div>
+
+</DocHero>
+
+NextRush's packages do not share one version number. The fixed core group (`nextrush`,
+`@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/types`, `@nextrush/errors`,
+`@nextrush/di`, and `@nextrush/adapter-node`) releases together and is at **`4.4.0`**.
+`@nextrush/body-parser` is at **`4.3.0`**, `@nextrush/cors` at **`4.2.0`**, and `@nextrush/helmet` at **`4.0.2`**. Every
+other package versions independently (`@nextrush/compression` is at
+`3.1.1`, `@nextrush/dev` at `1.1.5`, `create-nextrush` at `1.3.3`). These facts are read directly
+from each package's `package.json`, not assumed.
+
+<CheckListCard tone="info" pill="Check the compatibility matrix before mixing versions">
+  <CheckItem tone="info" icon="check">See the [compatibility matrix](/docs/help/compatibility-matrix) for the full current
+  version table across all 47 public packages before upgrading a subset of them.</CheckItem>
+</CheckListCard>
+
+## Cookie API migration: `ctx.state.cookies` → `ctx.cookies`
+
+`@nextrush/cookies` promoted cookies to a first-class context capability (RFC-034). The old
+`ctx.state.cookies` / `ctx.state.signedCookies` still work as deprecated aliases (with a
+once-per-process warning) and are removed in the next major:
+
+```ts
+// Before (deprecated)
+ctx.state.cookies.get('session');
+ctx.state.cookies.set('session', value, { httpOnly: true });
+
+// After — fully typed, no casts
+ctx.cookies.get('session');
+ctx.cookies.set('session', value, { httpOnly: true });
+ctx.cookies.signed.get('user'); // signedCookies() middleware required
+```
+
+See [Cookies reference](/docs/reference/cookies) for the full migration section.
+
+## How to actually check what changed
+
+Every package ships its own `CHANGELOG.md` (via [Changesets](https://github.com/changesets/changesets)),
+at `packages/<name>/CHANGELOG.md`. Before bumping any package, read that file, not this guide,
+for the exact list of changes. This guide explains how to *read* a changelog entry, using a real
+past change as the example.
+
+## A real example: the 3.1.0 Extension Model change
+
+`@nextrush/core`'s `3.1.0` entry is a documented **major** change
+(RFC-NEXTRUSH-PLUGIN-SYSTEM) that replaced the plugin system with the current Extension model.
+It's a useful template for what a breaking NextRush change looks like in practice:
+
+```md title="packages/core/CHANGELOG.md (excerpt)"
+## 3.1.0
+
+### Major Changes
+
+- d7eb075: Extension Model — replace the plugin system with Composition-First
+  (RFC-NEXTRUSH-PLUGIN-SYSTEM).
+
+  **Breaking changes**
+  - Removed the plugin system. `Plugin`, `PluginWithHooks`, `PluginMeta`, `PluginFactory`,
+    `ApplicationLike`, `app.plugin()`, `app.pluginAsync()`, `app.getPlugin()`, `app.hasPlugin()`,
+    and the deprecated `app.onError()` setter are gone.
+  - New `Extension` contract, registered via `app.extend()` and booted at `app.ready()`.
+  - App-owned router via `Application({ router })`.
+  - Per-app DI container (`app.container`).
+  - Package reclassification: `@nextrush/events` → an Extension, `@nextrush/openapi` → middleware,
+    `@nextrush/controllers` → a registrar (`registerControllers`).
+```
+
+Note what the entry gives you: the exact symbols removed, the exact replacement API, and which
+packages were reclassified as a result. A Changesets-generated entry like this is the actual
+migration guide for that release: this page's job is to point you at it, not duplicate it.
+
+<CheckListCard tone="warn" pill="This example is historical, not upcoming">
+  <CheckItem tone="warn" icon="alert">The Extension Model change shipped in the `3.1.0` line, before the v4 rewrite. It's shown here
+  as a template for reading a changelog entry, not as a pending migration.</CheckItem>
+</CheckListCard>
+
+## Checking dependent packages after a bump
+
+Changesets also records which dependent packages got a patch bump because something they depend
+on changed: visible in the same file:
+
+```md title="packages/router/CHANGELOG.md (excerpt)"
+## 3.1.0
+
+### Patch Changes
+
+- Updated dependencies [d7eb075]
+- Updated dependencies [32a0db6]
+  - @nextrush/types@3.1.0
+  - @nextrush/core@3.1.0
+```
+
+If you bump `@nextrush/core`, check whether `@nextrush/router`, `@nextrush/class`, or any
+middleware you use lists a matching "Updated dependencies" entry for the same release: that's
+Changesets telling you those packages moved in lockstep and are safe (or required) to bump
+together.
+
+## A second example: the backward-compat alias removal
+
+A later change removed a batch of dead compatibility aliases across several packages: each
+alias had been superseded for at least one release and carried zero remaining internal use. This
+is the kind of change that touches several packages at once but is still one coherent removal:
+
+| Package | Removed | Use instead |
+| --- | --- | --- |
+| `@nextrush/adapter-bun`, `-deno`, `-node` | `ServeOptions.hostname` / `ServerInstance.hostname` | `host` |
+| `@nextrush/adapter-bun`, `-deno`, `-edge` | `{Bun,Deno,Edge}BodySource`, `create{Bun,Deno,Edge}BodySource` | `WebBodySource`, `createWebBodySource` (`@nextrush/runtime`) |
+| `@nextrush/core` | `createHttpError` | `createError` |
+| `@nextrush/errors` | `ErrorContext`, `ErrorMiddleware`, `catchAsync()` | `Context`/`Middleware` (`@nextrush/types`); nothing: `catchAsync()` was a no-op |
+| `@nextrush/body-parser` | `ctx.raw`, `RequestStream`, `BodyParserMiddleware` | `ctx.bodySource` (every adapter provides it); `Middleware` |
+| `@nextrush/helmet` | `frameguard()`, `XFrameOptionsValue`, the `frameguard` option | CSP `frame-ancestors` directive |
+| `@nextrush/cors` | `CorsMiddleware` | `Middleware` (`@nextrush/types`) |
+
+None of these had a replacement that changes call-site shape beyond a rename or an import-path
+swap: `frameguard('DENY')` becomes a `frame-ancestors` CSP directive, everything else is a
+straight type/name substitution. See each package's own `CHANGELOG.md` for the exact changeset
+entry.
+
+## What to do before any version bump
+
+1. Read the target package's `CHANGELOG.md` for every version between what you have and what
+   you're moving to, not only the latest entry.
+2. Grep your codebase for anything the changelog lists as removed (`Plugin`, `app.plugin()`,
+   `ControllersPlugin`, etc. for the 3.1.0 example above; `hostname`, `frameguard`,
+   `catchAsync`, `createHttpError`, `*BodySource` for the alias-removal example above).
+3. If you're still importing from `@nextrush/decorators` or `@nextrush/controllers`, see
+   [Deprecations](/docs/migrate/deprecations): both packages have been removed; the page has
+   the exact old-import → new-import map and an automated codemod.
+4. Run your test suite. NextRush's own steering requires every bug fix to ship a regression
+   test and every breaking change to ship a migration path: the changelog entry is that path.
+
+## Next steps
+
+- [Deprecations](/docs/migrate/deprecations): the canonical old-import → new-import map.
+- [Compatibility matrix](/docs/help/compatibility-matrix): current versions across all packages.
+- [Changelog](/docs/community/changelog): the full changelog index.

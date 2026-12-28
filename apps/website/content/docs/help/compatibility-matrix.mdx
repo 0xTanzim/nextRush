@@ -14,7 +14,7 @@ A `1.0.0` package is not less mature than a `4.4.0` one: it started its own semv
 See [Versioning](/docs/architecture) for the policy.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>41 public packages</DocHeroPill>
+  <DocHeroPill>47 public packages</DocHeroPill>
   <DocHeroPill>Core group 4.4.0</DocHeroPill>
   <DocHeroPill>Node &gt;= 24</DocHeroPill>
   <DocHeroPill>Mixed semver</DocHeroPill>
@@ -24,7 +24,7 @@ See [Versioning](/docs/architecture) for the policy.
 
 <div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-3">
   <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-2xl font-bold text-[var(--text-primary)]">41</p>
+    <p className="text-2xl font-bold text-[var(--text-primary)]">47</p>
     <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">public packages published to npm</p>
   </div>
   <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
@@ -67,7 +67,7 @@ These packages are configured as one fixed group and always release together.
 
 Each of these versions independently: a patch to one does not bump any other package.
 
-<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Independently-versioned packages: 33 packages</p>
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Independently-versioned packages: 39 packages</p>
 
 <div role="region" aria-label="Independently-versioned packages table, scrollable" tabIndex={0} className="compat-matrix-scroll">
 
@@ -78,6 +78,7 @@ Each of these versions independently: a patch to one does not bump any other pac
 | `@nextrush/adapter-edge` | `1.1.3` | Adapter |
 | `@nextrush/adapter-nextjs` | `1.2.1` | Adapter |
 | `@nextrush/adapter-serverless` | `1.2.2` | Adapter |
+| `@nextrush/ax` | `1.0.0` | Tooling |
 | `@nextrush/body-parser` | `4.3.0` | Middleware |
 | `@nextrush/class` | `1.2.0` | Class runtime |
 | `@nextrush/cls` | `1.0.2` | Extension |
@@ -91,13 +92,18 @@ Each of these versions independently: a patch to one does not bump any other pac
 | `@nextrush/form-data` | `1.0.2` | Middleware |
 | `@nextrush/health` | `1.0.2` | Middleware |
 | `@nextrush/helmet` | `4.0.2` | Middleware |
+| `@nextrush/http-codec` | `1.0.0` | Core leaf |
 | `@nextrush/logger` | `2.0.1` | Middleware |
+| `@nextrush/observe` | `1.0.0` | Observability |
 | `@nextrush/openapi` | `1.2.0` | Middleware |
 | `@nextrush/otel` | `1.0.0` | Extension |
 | `@nextrush/profiler` | `1.0.0` | Extension |
 | `@nextrush/rate-limit` | `1.0.2` | Middleware |
 | `@nextrush/request-id` | `1.0.2` | Middleware |
+| `@nextrush/schema` | `1.0.0` | Core leaf |
 | `@nextrush/security` | `1.0.2` | Middleware |
+| `@nextrush/stage` | `1.0.0` | Core leaf |
+| `@nextrush/stage-meta` | `1.0.0` | Core leaf |
 | `@nextrush/static` | `1.0.3` | Middleware |
 | `@nextrush/stream` | `1.2.0` | Extension |
 | `@nextrush/telemetry` | `1.0.2` | Middleware |
@@ -109,9 +115,7 @@ Each of these versions independently: a patch to one does not bump any other pac
 
 </div>
 
-**Total: 41 public packages.** The monorepo has 51 workspace projects; the other 10 are private
-(including `@nextrush/adapter-conformance`, deployment-verification fixtures, and Next.js test
-apps) and are not published to npm.
+**Total: 47 public packages.** The registry parity check (`pnpm validate:package-registry`) currently discovers 47 real publishable packages under `packages/**`. Private workspace projects, including `@nextrush/adapter-conformance` and deployment-verification fixtures, are not published to npm.
 
 ---
 
@@ -126,7 +130,7 @@ apps) and are not published to npm.
 | Node.js 24+ | `@nextrush/adapter-node` | `4.4.0` | Stable | 🟢 real-runtime (native) |
 | Bun | `@nextrush/adapter-bun` | `1.2.2` | Stable | 🟢 real-runtime (CI, real Bun) |
 | Deno | `@nextrush/adapter-deno` | `1.2.2` | Stable | 🟢 real-runtime (CI, real Deno) |
-| Cloudflare Workers | `@nextrush/adapter-edge` | `1.1.3` | Beta (Internal tier) | 🟢 real-runtime (CI, real `workerd`/miniflare) |
+| Cloudflare Workers | `@nextrush/adapter-edge` | `1.1.3` | Beta (Internal tier) | 🟢 real-runtime subset (CI `workerd`/miniflare: 25 isolate tests, 15/93 mapped scenarios) |
 | Vercel Edge | `@nextrush/adapter-edge` | `1.1.3` | Beta (Internal tier) | 🟡 simulated (shares the edge adapter's conformance suite; not yet executed on the real platform in CI) |
 | Netlify Edge | `@nextrush/adapter-edge` | `1.1.3` | Beta (Internal tier) | 🟡 simulated (runs on Deno under the hood; not yet executed on the real platform in CI) |
 | AWS Lambda / GCF / Azure Functions | `@nextrush/adapter-serverless` | `1.2.2` | Beta (Internal tier) | 🟡 simulated (built on `@nextrush/adapter-edge`'s fetch engine; not yet executed on a real serverless platform in CI) |
@@ -167,5 +171,5 @@ If your output differs from the table above, the table is stale; please
 - [Changelog](/docs/community/changelog): what changed in each release.
 - [Package Hierarchy](/docs/architecture/package-hierarchy): the dependency chain between
   packages.
-- [Packages directory](/packages): browse all 41 packages with descriptions and category
+- [Packages directory](/packages): browse all 47 packages with descriptions and category
   filters.
