@@ -1,5 +1,6 @@
 {
   "title": "Reference",
+  "icon": "BookOpen",
   "root": true,
   "description": "Complete API reference for every NextRush package, grouped by capability.",
   "pages": [

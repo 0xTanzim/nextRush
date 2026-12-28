@@ -1,5 +1,6 @@
 {
   "title": "Architecture",
+  "icon": "Network",
   "root": true,
   "description": "How NextRush works internally: design principles, contracts, router and DI internals, package hierarchy, RFCs, and versioning.",
   "pages": [

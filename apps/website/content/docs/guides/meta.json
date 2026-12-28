@@ -1,5 +1,6 @@
 {
   "title": "Capabilities",
+  "icon": "Compass",
   "description": "Domain-grouped feature guides for HTTP, validation, auth, security, data, realtime, and testing",
   "pages": [
     "index",

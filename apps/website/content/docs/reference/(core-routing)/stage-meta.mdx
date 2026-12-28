@@ -1,0 +1,189 @@
+---
+title: 'Stage Meta'
+package: '@nextrush/stage-meta'
+description: "Lightweight stage metadata, StageKind, StageEffects bitmasks, canonical auth-policy readers, symbols, and defineMiddleware()."
+keywords: [stage-meta, defineMiddleware, StageKind, StageEffects, RouteCaps, authPolicy, reference, nextrush]
+---
+
+<DocHero eyebrow="Package reference">
+
+Middleware functions need machine-readable metadata so the IR compiler and security checks know what a stage does without calling it.
+
+`@nextrush/stage-meta` defines the frozen `nextrush.stage.descriptor.v1` contract, `StageKind`, `StageEffects`, `RouteCaps`, canonical symbols, and `defineMiddleware()` with zero execution-runner overhead.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/stage-meta</DocHeroPill>
+  <DocHeroPill>L1 Leaf</DocHeroPill>
+  <DocHeroPill>IR schema v2</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/stage-meta" />
+
+<CheckListCard tone="info" pill="When to import directly">
+  <CheckItem tone="info">Import `@nextrush/stage-meta` inside middleware packages or custom tooling that tag `StageKind`, `StageEffects`, or `SecurityCapability` without pulling in `@nextrush/core`.</CheckItem>
+</CheckListCard>
+
+## Defining a tagged middleware
+
+```ts title="auth-stage.ts"
+import {
+  defineMiddleware,
+  readStageDescriptor,
+  StageEffects,
+  StageKind,
+} from '@nextrush/stage-meta';
+
+const requireAuth = defineMiddleware(
+  async (ctx, next) => {
+    if (!ctx.get('authorization')) {
+      ctx.json({ code: 'UNAUTHORIZED' }, 401);
+      return;
+    }
+    await next();
+  },
+  {
+    name: 'require-auth',
+    category: 'security',
+    kind: StageKind.GUARD,
+    effects: StageEffects.ENFORCES_AUTHN,
+    capabilities: ['authn'],
+  }
+);
+
+console.log(readStageDescriptor(requireAuth));
+```
+
+<TerminalRun
+  command="bun run auth-stage.ts"
+  note="defineMiddleware() freezes a non-writable nextrush.stage.descriptor.v1 record on the function."
+  outputs={[
+    {
+      label: 'Frozen descriptor',
+      status: 'EXIT 0',
+      statusTone: 'ok',
+      request: 'bun run auth-stage.ts',
+      log: 'readStageDescriptor(requireAuth)',
+      json: '{\n  "schema": "nextrush.stage.descriptor.v1",\n  "name": "require-auth",\n  "category": "security",\n  "kind": 2,\n  "effects": 2,\n  "capabilities": ["authn"],\n  "skipOnBodyless": false\n}',
+    },
+  ]}
+/>
+
+## Constants and enums
+
+<ApiTable
+  title="Core constants and version pins"
+  track="shared"
+  rows={[
+    {
+      name: 'CURRENT_IR_SCHEMA_VERSION',
+      type: '2',
+      behavior: 'Pinned IR schema version validated by assertIrSchema() and IR-INV-06.',
+    },
+    {
+      name: 'IR_COMPILER_VERSION',
+      type: '2',
+      behavior: 'Pinned compiler version included in plan hashes and @nextrush/ax diagnostics.',
+    },
+    {
+      name: 'StageKind',
+      type: 'ONION(0) | BEFORE(1) | GUARD(2) | BODY(3) | VALIDATE(4) | HANDLER(5) | AFTER(6) | FILTER(7)',
+      behavior: 'Classifies where a stage sits relative to the single route HANDLER.',
+    },
+    {
+      name: 'StageEffects',
+      type: 'bitmask (0x00..0x7f)',
+      behavior: 'Flags PARSES_IDENTITY(1), ENFORCES_AUTHN(2), ENFORCES_AUTHZ(4), VALIDATES_INPUT(8), RATE_LIMITS(16), HARDENS_HTTP(32), READS_BODY(64).',
+    },
+    {
+      name: 'RouteCaps',
+      type: 'bitmask (0x00..0x07)',
+      behavior: 'Flags NEEDS_PARAMS(1), HAS_ONION_WRAPPER(2), HAS_TELEMETRY(4).',
+    },
+    {
+      name: 'SECURITY_CAPABILITIES',
+      type: 'readonly tuple',
+      behavior: 'cors, csrf, authn, authz, webhook-hmac, rate-limit, body-limit.',
+    },
+    {
+      name: 'EXECUTION_TIERS',
+      type: 'readonly tuple',
+      behavior: 'route-first-lean, tier1-direct, tier1-onion.',
+    },
+    {
+      name: 'ROUTE_AUTH_POLICIES',
+      type: 'readonly tuple',
+      behavior: 'public, authenticated, authorized, webhook-hmac.',
+    },
+  ]}
+/>
+
+## Helpers
+
+<ApiTable
+  title="Tagging and auth-policy helpers"
+  track="shared"
+  rows={[
+    {
+      name: 'defineMiddleware(fn, options)',
+      type: 'T extends Middleware',
+      behavior: 'Validates slots, rolls back on error, stamps non-writable metadata, audit check, and frozen StageDescriptor.',
+    },
+    {
+      name: 'readStageDescriptor(fn)',
+      type: 'StageDescriptor | undefined',
+      behavior: 'Returns cached or validated frozen descriptor attached by defineMiddleware().',
+    },
+    {
+      name: 'readCanonicalAuthPolicy(metadata, options?)',
+      type: 'CanonicalAuthPolicyRead',
+      behavior: 'Safely inspects authPolicy on plain metadata containers, rejecting accessors, deep prototypes, and invalid strings.',
+    },
+    {
+      name: 'isAuthPolicyPreserved(prev, next)',
+      type: 'boolean',
+      behavior: 'Allows equal policies, widening from public, or strengthening from authenticated to authorized. Blocks downgrades.',
+    },
+  ]}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Keeps leaf middleware bundles tiny by separating metadata tagging from `@nextrush/stage/exec` runners and `@nextrush/core`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    `defineMiddleware()` rejects frozen/non-extensible functions and accessor properties so metadata cannot be spoofed after tagging.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    title="Combining skipOnBodyless with security effects"
+    symptom="defineMiddleware() throws RangeError at boot."
+    cause="SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK forbids skipping authn, authz, identity-parsing, or rate-limit stages on GET/HEAD requests."
+    fix="Set skipOnBodyless: true only on pure body-parsing stages, never on security gates."
+  />
+  <Mistake
+    title="Passing a frozen function to defineMiddleware()"
+    symptom="defineMiddleware() throws TypeError: middleware function must be extensible."
+    cause="The helper defines non-writable symbol slots on the function and rolls back on failure."
+    fix="Call defineMiddleware() before freezing or wrapping the function."
+  />
+</MistakeList>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/stage" href="/docs/reference/stage">
+    Portable middleware composer and handler return settlement.
+  </Card>
+  <Card title="IR compiler & invariants" href="/docs/architecture/ir-compiler">
+    How verifyIR() enforces StageKind, StageEffects, and authPolicy rules.
+  </Card>
+</Cards>

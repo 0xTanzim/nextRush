@@ -1,5 +1,6 @@
 {
   "title": "Getting Started",
+  "icon": "Rocket",
   "description": "Install NextRush and build your first application.",
   "pages": [
     "index",

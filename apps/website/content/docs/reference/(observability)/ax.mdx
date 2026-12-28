@@ -1,0 +1,195 @@
+---
+title: 'AX Engine'
+package: '@nextrush/ax'
+description: "Agent Experience engine: application model hashing, doctor/explain/inspect queries, compiled IR diagnostics, request tracing, batch runs, and benchmarking."
+keywords: [ax, inspectCompiledIR, buildApplicationModel, doctor, explain, trace, benchmark, reference, nextrush]
+---
+
+<DocHero eyebrow="Package reference">
+
+Coding agents and CI checks struggle when routes, middleware order, and security posture can only be guessed from source files.
+
+`@nextrush/ax` builds a deterministic `ApplicationModel` from a live NextRush app, hashes it with SHA-256, inspects `CompiledAppIR`, runs `doctor`/`explain`/`trace` queries, and produces structured verification receipts.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/ax</DocHeroPill>
+  <DocHeroPill>Deterministic hashes</DocHeroPill>
+  <DocHeroPill>IR diagnostics</DocHeroPill>
+  <DocHeroPill>Trace &amp; benchmark</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/ax" />
+
+<CheckListCard tone="info" pill="Powers CLI and verification">
+  <CheckItem tone="info">The NextRush CLI and internal verification tooling consume `@nextrush/ax` to generate JSON manifests, `doctor` checks, and `inspectCompiledIR` diagnostics without scraping source text.</CheckItem>
+</CheckListCard>
+
+## Model and query pipeline
+
+<DiagramFrame
+  title="@nextrush/ax inspection pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Application"]:::input --> B["buildApplicationModel()"]:::input
+    B --> C["computeModelHash / PlanHash"]:::gate
+    B --> D["doctor / explain / inspect / tree"]:::ok
+    B --> E["inspectCompiledIR()"]:::ok
+    A --> F["trace / batch / snapshot"]:::input
+    F --> G["createReceipt()"]:::ok`}
+  axFallback="buildApplicationModel converts an Application into a deterministic model used by SHA-256 hash helpers, doctor/explain/inspect/tree queries, and inspectCompiledIR. trace, batch, and snapshot exercise live requests and feed createReceipt."
+/>
+
+## Quick example on Bun
+
+```ts title="ax-inspect.ts"
+import { createApp } from 'nextrush';
+import { buildApplicationModel, computeModelHash, doctor, inspectCompiledIR } from '@nextrush/ax';
+
+const app = createApp();
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+const model = buildApplicationModel(app);
+const hash = computeModelHash(model);
+const irDiag = inspectCompiledIR(app);
+const health = doctor(app);
+
+console.log({ hash: hash.slice(0, 12), compilerVersion: irDiag.compilerVersion, findings: health });
+```
+
+<TerminalRun
+  command="bun run ax-inspect.ts"
+  note="Produces deterministic hashes and structured IR diagnostics without starting a network listener."
+  outputs={[
+    {
+      label: 'Inspection summary',
+      status: 'EXIT 0',
+      statusTone: 'ok',
+      request: 'bun run ax-inspect.ts',
+      log: 'buildApplicationModel() + inspectCompiledIR() completed',
+      json: '{\n  "compilerVersion": 2,\n  "routes": 1,\n  "schema": "nextrush.ir.diag.v1"\n}',
+    },
+  ]}
+/>
+
+## Core exports
+
+<ApiTable
+  title="Model, hashing, and IR diagnostics"
+  track="shared"
+  rows={[
+    {
+      name: 'buildApplicationModel(app)',
+      type: 'ApplicationModel',
+      behavior: 'Builds a deterministic representation of routes, middleware, scopes, and security capabilities from a NextRush app.',
+    },
+    {
+      name: 'inspectCompiledIR(app)',
+      type: 'CompiledIRDiagnostic',
+      behavior: 'Reports compilerVersion, schema version, route tiers, and skipped-optimization codes from CompiledAppIR.',
+    },
+    {
+      name: 'inspectCompiledIRReport(app)',
+      type: 'string',
+      behavior: 'Formats CompiledIRDiagnostic as readable plain text for humans and logs.',
+    },
+    {
+      name: 'computeModelHash / computePlanHash / computeSemanticHash',
+      type: 'string (SHA-256 hex)',
+      behavior: 'Computes canonical SHA-256 hashes for drift detection and cache invalidation across compiler versions.',
+    },
+    {
+      name: 'analyzeSecurityPolicy(app, options?)',
+      type: 'SecurityAnalysisReport',
+      behavior: 'Evaluates route auth policies against attached security capabilities across the application.',
+    },
+    {
+      name: 'toSemanticProjection(ir)',
+      type: 'SemanticAppProjection',
+      behavior: 'Projects routes, stages, epistemic states, and Standard Schema descriptors into canonical JSON-ready objects.',
+    },
+  ]}
+/>
+
+<ApiTable
+  title="Queries, runtime probes, and benchmarks"
+  track="shared"
+  rows={[
+    {
+      name: 'doctor / explain / inspect / middleware / tree / context',
+      type: 'query helpers',
+      behavior: 'Read-only introspection functions returning structured JSON reports for CLI tools and coding agents.',
+    },
+    {
+      name: 'trace / batch / snapshot / withOverrides',
+      type: 'runtime probes',
+      behavior: 'Executes in-memory requests against app.fetch with hop traces, batch assertions, and temporary overrides.',
+    },
+    {
+      name: 'createReceipt(options)',
+      type: 'VerificationReceipt',
+      behavior: 'Produces a structured verification receipt combining check entries and status.',
+    },
+    {
+      name: 'benchmark / compareBenchmarks / aggregateProcessRuns / validateBenchmarkReport',
+      type: 'benchmark helpers',
+      behavior: 'Runs repeatable latency/memory benchmarks and checks comparability before computing diffs.',
+    },
+    {
+      name: 'CAPABILITIES',
+      type: 'readonly CapabilityContract[]',
+      behavior: 'Registry of machine-readable capability contracts exposed by NextRush.',
+    },
+    {
+      name: 'CookieJar / sha256Hex / canonicalJson',
+      type: 'utilities',
+      behavior: 'In-memory cookie jar for multi-step probes, Web-compatible SHA-256 hashing, and deterministic JSON serialization.',
+    },
+  ]}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Gives both humans and AI agents one authoritative model backed by live `CompiledAppIR` rather than brittle AST guessing.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Adding a new semantic field to IR changes model/plan hashes, which intentionally invalidates stale receipts and snapshots.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    title="Comparing benchmark reports with mismatched comparability keys"
+    symptom="compareBenchmarks() rejects or flags incomparable runs."
+    cause="Different runtime versions, build modes, or workloads invalidate direct throughput ratios."
+    fix="Validate inputs with validateBenchmarkReport() and compare only runs sharing the same BenchmarkComparabilityKey."
+  />
+  <Mistake
+    title="Assuming IR hashes stay identical across compilerVersion bumps"
+    symptom="Cached plan hashes miss after upgrading @nextrush/stage-meta."
+    cause="computePlanHash() includes IR_COMPILER_VERSION so old compiled plans never collide with new compiler semantics."
+    fix="Recompute hashes on upgrade and commit fresh receipts when compilerVersion changes."
+  />
+</MistakeList>
+
+## Related docs
+
+<Cards>
+  <Card title="IR compiler & invariants" href="/docs/architecture/ir-compiler">
+    CompiledAppIR lowering, IR-INV-01..12, and NR_IR_* diagnostics.
+  </Card>
+  <Card title="@nextrush/stage-meta" href="/docs/reference/stage-meta">
+    Stage kinds, effect masks, and IR_COMPILER_VERSION constants.
+  </Card>
+  <Card title="CLI guide" href="/docs/getting-started/cli">
+    Using nextrush routes, doctor, and request commands.
+  </Card>
+</Cards>

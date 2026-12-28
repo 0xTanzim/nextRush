@@ -115,13 +115,19 @@ Every route handler and middleware receives a `Context` object. It wraps reading
 
 <ConceptCards cols={3}>
   <ConceptCard title="Read request input" tone="info" badge="Input">
-    Use `ctx.params`, `ctx.query`, `ctx.get(header)`, and `await ctx.readBody()` (or `ctx.body` after body parsing). Read headers with `ctx.get()`, not `ctx.headers.get()`.
+    Access `ctx.params`, `ctx.query`, and `await ctx.readBody()` (or `ctx.body` with the body parser).
+
+    Always read headers with `ctx.get()`.
   </ConceptCard>
   <ConceptCard title="Write responses" tone="ok" badge="Output">
-    Set `ctx.status = 201` as a property, then call `ctx.json(data, status?)`, `ctx.send(data)`, or `ctx.set(header, value)`.
+    Set `ctx.status = 201`, then return `ctx.json(data)` or `ctx.send(data)`.
+
+    Use `ctx.set()` for response headers.
   </ConceptCard>
   <ConceptCard title="Share state and flow" tone="warn" badge="Pipeline">
-    Store per-request values on `ctx.state`. Call `await next()` (or `ctx.next()`) to pass control downstream.
+    Pass per-request data through `ctx.state`.
+
+    Call `await next()` to hand control to the next layer.
   </ConceptCard>
 </ConceptCards>
 

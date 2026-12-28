@@ -6,15 +6,24 @@ import { createElement } from 'react';
 import { z } from 'zod';
 import {
   Activity,
+  AlertTriangle,
+  ArrowLeftRight,
   BadgeCheck,
   Blocks,
   BookOpen,
   Boxes,
+  Code2,
+  Compass,
   Inbox,
+  Layers,
   LayoutTemplate,
+  LifeBuoy,
+  Network,
   Radio,
+  Rocket,
   Server,
   ShieldCheck,
+  Users,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
@@ -92,6 +101,15 @@ const REFERENCE_ICONS: Record<string, LucideIcon> = {
   Blocks,
   Server,
   Wrench,
+  Rocket,
+  Layers,
+  Compass,
+  Code2,
+  LifeBuoy,
+  ArrowLeftRight,
+  Users,
+  Network,
+  AlertTriangle,
 };
 
 export const source = loader({

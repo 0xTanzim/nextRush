@@ -13,9 +13,11 @@
     "production",
     "---Support---",
     "help",
+    "migrate",
     "community",
-    "reference",
+    "---Internals---",
+    "architecture",
     "errors",
-    "architecture"
+    "reference"
   ]
 }

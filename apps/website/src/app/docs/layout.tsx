@@ -9,7 +9,7 @@ import Link from 'next/link';
 
 function SidebarFooterLinks() {
   return (
-    <div className="mt-3 flex flex-col gap-3 border-t border-fd-border pt-3 pb-16">
+    <div className="flex flex-col gap-3 pb-4">
       <div className="flex flex-col gap-1 lg:hidden">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-fd-muted-foreground">
           Navigation
