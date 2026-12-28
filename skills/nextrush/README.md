@@ -1,54 +1,52 @@
-# NextRush Agent Skill
+# NextRush Agent Skills
 
-Gives AI coding agents accurate, up-to-date knowledge of the [NextRush](https://github.com/0xTanzim/nextRush) framework — APIs, adapters (Node/Bun/Deno/Edge/Serverless/Next.js), class DI, middleware, streaming, WebSocket, testing, and best practices.
+Consumer-first Agent Skills for building applications with [NextRush](https://github.com/0xTanzim/nextRush): REST APIs, SaaS backends, auth, CRUD, uploads, realtime streams, and edge, serverless, or Next.js deployments.
+
+## Skills
+
+| Skill | Purpose | Hosted | Local Entry |
+|---|---|---|---|
+| **nextrush** (hub) | Track picker, standalone Bun API, blueprint, Top-10 mistakes, deploy targets, recipes | [nextrush.dev/llms.txt](https://nextrush.dev/llms.txt) | [SKILL.md](SKILL.md) |
+| **nextrush-functional** | Pure Functional API (`createApp`, `createRouter`, `validate`, `ctx.sse`) | [nextrush.dev/skills/nextrush-functional](https://nextrush.dev/skills/nextrush-functional) | [SKILL.md](https://nextrush.dev/.well-known/agent-skills/nextrush-functional/SKILL.md) |
+| **nextrush-class** | Pure Class-Based API (`@Module`, `@Controller`, `@Service`, explicit DI) | [nextrush.dev/skills/nextrush-class](https://nextrush.dev/skills/nextrush-class) | [SKILL.md](https://nextrush.dev/.well-known/agent-skills/nextrush-class/SKILL.md) |
 
 ## Install
 
 ```bash
-npx skills add https://github.com/0xTanzim/nextRush --skill nextrush
+# Hub skill (includes shared app-building recipes)
+npx skills add 0xTanzim/nextrush --skill nextrush
+
+# Pick one track skill for your app
+npx skills add 0xTanzim/nextrush --skill nextrush-functional
+npx skills add 0xTanzim/nextrush --skill nextrush-class
 ```
 
-(Adjust org/repo URL to match the published location.)
+Cloud AI agents can install a single skill folder independently: each skill links to hosted `nextrush.dev` URLs and works without shell access.
 
-Works with Agent Skills–compatible clients (Claude Code, Copilot, Codex, OpenCode, etc.).
+## Directory Layout
 
-## Layout
-
-```
-nextrush/
-├── AGENTS.md                # AUTO-LOADED standing orders (many hosts inject this)
-├── SKILL.md                 # full skill body (progressive disclosure entry)
-├── README.md                # this file — install / publish notes
-└── references/              # deep dives loaded on demand
-    ├── architecture.md
-    ├── adapters.md
-    ├── serverless-edge.md
-    ├── nextjs.md
-    ├── functional-api.md
-    ├── class-api.md
-    ├── context.md
-    ├── middleware.md
-    ├── errors.md
-    ├── streaming.md
-    ├── websocket-events.md
-    ├── testing.md
-    ├── scaffolding.md
-    └── best-practices.md
+```text
+skills/
+├── nextrush/               # Hub skill
+│   ├── AGENTS.md           # Standing orders
+│   ├── SKILL.md            # Hub entry, Bun quick start, recipes index
+│   ├── README.md           # This file
+│   └── references/         # On-demand app-building recipes
+├── nextrush-functional/    # Pure Functional track skill
+│   ├── AGENTS.md
+│   └── SKILL.md
+└── nextrush-class/         # Pure Class-Based track skill
+    ├── AGENTS.md
+    └── SKILL.md
 ```
 
-### How agents load this
+## Feeds and Docs
 
-1. **`AGENTS.md`** — hosts that auto-discover `AGENTS.md` inject it into context when the skill
-   folder is present (install path or monorepo). Short standing orders + golden paths.
-2. **`SKILL.md`** — Agent Skills protocol entry (`name` + `description` frontmatter). Loaded when
-   the skill triggers. Points into `references/`.
-3. **`references/*`** — on-demand only.
-
-Keep all three layers together after install. Do not strip `AGENTS.md` or `references/`.
-
-## Why this exists
-
-NextRush is newer than most model training cutoffs. Without this skill, agents invent Express/Fastify/Nest patterns that do not match NextRush. With it, agents use real package names, real Context methods, and the correct adapter for each host.
+- LLM index: [https://nextrush.dev/llms.txt](https://nextrush.dev/llms.txt)
+- Functional LLM feed: [https://nextrush.dev/llms-functional.txt](https://nextrush.dev/llms-functional.txt)
+- Class-Based LLM feed: [https://nextrush.dev/llms-class.txt](https://nextrush.dev/llms-class.txt)
+- Error catalog: [https://nextrush.dev/errors.json](https://nextrush.dev/errors.json)
+- Error docs: [https://nextrush.dev/docs/errors](https://nextrush.dev/docs/errors)
 
 ## License
 

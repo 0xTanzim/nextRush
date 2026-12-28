@@ -1,108 +1,122 @@
-# NextRush Best Practices (for agents & humans)
+# NextRush Best Practices
 
-## Product principles (from framework constitution)
+## Core design principles
 
-1. Reduce user work — framework owns complexity
-2. One obvious golden path that copy-paste-runs
-3. Smaller public API > clever API
-4. Runtime independence proven by tests, not assumed
-5. Docs and errors teach: what / why / how to fix
+1. Keep handlers thin: parse and validate input, call one service method, return status and body.
+2. Keep services pure: no `ctx`, `Request`, or `Response` inside domain logic.
+3. Let the framework handle routing, validation, error envelopes, and server lifecycle.
+4. Keep `src/app.ts` free of `node:*` imports so it deploys on Bun, Node, Deno, Edge, and Lambda.
+5. Fail closed in production: redact 5xx details, validate every input, and cap body sizes.
 
 ## App structure
 
-```
+```text
 src/
-  server/ or src/
-    app.ts              # compose only
-    routes/             # HTTP mapping
-    services/           # domain (no ctx)
-    controllers/        # class paradigm
-    guards/ filters/
-  index.ts              # adapter entry ONLY
+  app.ts              # buildApp(): compose middleware, routers, and health checks
+  index.ts            # adapter startup, env loading, gracefulShutdown, DB teardown
+  config/env.ts       # Zod-validated configuration
+  features/           # routes/controllers, services, repositories, schemas, tests
 ```
 
-- Handlers: parse/validate → one service call → map status/body
-- Services: pure domain, injectable, unit-testable
-- Never put DB/authz pricing rules inside route closures long-term
+See `engineering-architecture.md` and `crud-db-pagination.md` for full layouts and worked code.
 
-## Middleware
+## Middleware order
 
-Recommended order:
+1. `errorHandler({ isProduction, includeStack: false })`
+2. `requestId()` and `logger()` (`config-logging-ops.md`)
+3. `responseTime()` (optional, `@nextrush/telemetry`)
+4. `health()` probes (`/livez`, `/readyz`) before auth
+5. `helmet()` + `cors()` + `rateLimit({ window: '1m', max: 100, app })` (or `security({ csrf: { secret, getSessionIdentifier, allowedOrigins }, rateLimit: { window: '1m', max: 100, app } })` for cookie-session apps)
+6. `compression()`
+7. `bodyParser({ limit: '1mb' })` or per-route `formData({ limits: ... })`
+8. Routes with `validate(...)`
+9. `static`, `mountOpenApi(app, ...)`, `notFoundHandler()`
 
-1. `errorHandler`
-2. `requestId`, `timer`, `logger`
-3. `helmet`, `cors`
-4. `compression`, `cookies`, `csrf`
-5. `bodyParser` / `multipart`
-6. `rateLimit`
-7. routes + `validate(...)`
-8. `static`, `openapi`, `notFoundHandler`
+See `middleware-security.md` and `auth-and-security.md`.
 
 ## Validation
 
-- Prefer `@nextrush/validation` + Zod at the boundary
-- Coerce IDs with `z.coerce.number()` or `@Param('id', { transform: Number })`
-- Never trust `ctx.body` shape without schema
+- Use `@nextrush/validation` with Zod (or Valibot / ArkType) at every route boundary.
+- Coerce numeric query params with `z.coerce.number().int()` and allowlist `sort` fields with `z.enum([...])`.
+- Never trust `ctx.body`, `ctx.query`, or `ctx.params` shapes without a schema.
 
 ## Errors
 
-- Throw `HttpError` subclasses or `ctx.throw(status, msg)`
-- Do not return error objects as 200 JSON
-- Production: `includeStack: false`
-- Map domain failures to correct 4xx; unexpected → 500
+- Throw `NotFoundError`, `ConflictError`, `ForbiddenError`, `UnauthorizedError`, `ValidationError`, or subclasses of `NextRushError`.
+- Native error format is `nextrush.error.v1` (see `error-contracts-rfc9457.md` for opt-in RFC 9457 `application/problem+json` wrappers).
+- Never return error payloads with HTTP 200.
+- Pass `isProduction: true` and `includeStack: false` to `errorHandler()` in production.
 
-## Multi-runtime
+## Multi-runtime deployment
 
-- Shared code: Web APIs only
-- Platform secrets: bindings / env injection at adapter edge
-- Feature flags: capabilities or `ctx.platform`, never `runtime === 'node'` guesses on serverless
-- Test critical paths under conformance or via `app.callback()` 
+- Bun-first: `bun create nextrush`, `@nextrush/adapter-bun`.
+- Also supports Node `>= 24` (`nextrush`), Deno (`@nextrush/adapter-deno`), Edge (`@nextrush/adapter-edge`), Lambda/FaaS (`@nextrush/adapter-serverless`), and Next.js App Router (`nextrush/nextjs`).
+- Load secrets from runtime env or platform bindings inside `src/index.ts`, not inside shared route handlers.
+- Use `ctx.platform` and capabilities instead of assuming Node globals.
 
-## Serverless / edge
+## Serverless and Edge
 
-- Module-scope `createApp()` + handler factory
-- Stateless handlers; externalize sessions
-- Use `ctx.waitUntil` for non-blocking analytics
-- Prefer SSE streaming over huge buffered JSON
-- Lambda streams → `createLambdaStreamingHandler`
+- Create `const app = createApp()` at module scope to reuse compiled routes across warm invocations.
+- Keep handlers stateless and store session data externally.
+- Use `ctx.waitUntil()` for non-blocking background work on Edge platforms.
+- Stream large responses with `ctx.sse` / `ctx.ndjson` / `ctx.stream`.
+- Use `createLambdaStreamingHandler` for streamed AWS Lambda responses.
 
-## Next.js
+## Next.js App Router
 
-- Catch-all `app/api/[[...route]]/route.ts`
-- Single composed `app` export
-- Align URL prefix with `app.route('/api', ...)`
-- Keep Next UI and NextRush API cleanly separated packages/folders
+- Mount a single catch-all route at `app/api/[[...route]]/route.ts`.
+- Export a single composed `app` and align `app.route('/api', ...)` with the route prefix.
+- Keep Next.js UI code separate from NextRush API services.
 
-## Class DI
+## Class track and DI
 
-- `@Service` for business services; constructor injection by type
-- Guards for authz; filters for error shaping; interceptors for cross-cutting transform
-- `registerModule` for large graphs; `createTestModule` for tests
-- Lifecycle: implement `onInit` / `onShutdown` duck-typing when needed
+- Mark business services with `@Service()` and declare dependencies with `static readonly inject = [...] as const` (zero `reflect-metadata`).
+- Use `@UseGuard` for authorization, `@UseFilter` for error mapping, and `@UseInterceptor` for response shaping.
+- Group features with `@Module` + `registerModule()` and test with `createTestModule()`.
+- Implement `onInit()` / `onShutdown()` methods when managing connections or clients.
+
+## Local checks
+
+```bash
+bunx nextrush routes --plain
+bunx nextrush inspect
+bunx nextrush doctor
+bunx nextrush request /livez --trace
+bunx nextrush diff --base HEAD
+```
+
+See `ax-cli.md` for details.
 
 ## Performance
 
-- Avoid per-request heavy alloc in hot middleware
-- Stream large payloads
-- Don't layer redundant body parsers
-- Prefer router segment trie (built-in) — don't reinvent regex routers
+- Avoid unnecessary allocations in global middleware that runs on every route.
+- Stream large uploads/downloads and cap buffered bodies with explicit limits.
+- Register one body parser per content type instead of stacking duplicate parsers.
+- Rely on the built-in router and parameter constraints instead of custom regex routing.
 
-## Security baseline
+## Stateless API security baseline
 
 ```typescript
-app.use(errorHandler({ includeStack: false }));
-app.use(helmet());
-app.use(cors({ origin: ALLOWED, credentials: true }));
-app.use(rateLimit({ windowMs: 60_000, max: 100 }));
+import { createApp, errorHandler, notFoundHandler } from 'nextrush';
+import { apiHelmet } from '@nextrush/helmet';
+import { cors } from '@nextrush/cors';
+import { rateLimit } from '@nextrush/rate-limit';
+import { bodyParser } from '@nextrush/body-parser';
+
+const app = createApp();
+app.use(errorHandler({ isProduction: true, includeStack: false }));
+app.use(apiHelmet());
+app.use(cors({ origin: ALLOWED_ORIGINS, credentials: false }));
+app.use(rateLimit({ window: '1m', max: 100, app }));
 app.use(bodyParser({ limit: '1mb' }));
-// csrf for cookie session browser apps
+// For cookie-session browser apps, use security({ csrf: { secret, getSessionIdentifier, allowedOrigins }, rateLimit: { window: '1m', max: 100, app } }).
+app.use(notFoundHandler());
 ```
 
-## What agents must NOT do
+## Common pitfalls to avoid
 
-- Invent APIs (`ctx.ok`, magic globals)
-- Put `listen()` inside Next.js route handlers
-- Import `fs` into edge-targeted shared modules
-- Skip `errorHandler`
-- Mock the world instead of using `@nextrush/testing` / `app.callback`
-- Create a second competing framework layer on top of NextRush
+- Do not invent APIs like `ctx.ok` or `windowMs` on `rateLimit()`.
+- Do not call `listen()` inside Next.js route handlers.
+- Do not import `node:fs` or `DiskStorage` into Edge-targeted `src/app.ts`.
+- Do not omit `errorHandler()` or body size limits.
+- Do not bypass `app.fetch()` or `createTestModule()` by mocking the whole framework in tests.

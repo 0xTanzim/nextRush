@@ -35,11 +35,10 @@ app.close(options?): Promise<Error[]>                         // teardown (onShu
 
 > **Universal Fetch (`app.fetch`)**:
 > Any NextRush application instance has a pre-bound `app.fetch` property. This can be directly
-> exported for Cloudflare Workers (`export default app;`), Bun (`Bun.serve(app)`), Deno (`Deno.serve(app.fetch)`),
+> exported for Bun (`export default app;`), Deno (`Deno.serve(app.fetch)`), Cloudflare Workers (`export default app;`),
 > or used directly in tests (`const res = await app.fetch(new Request('http://localhost/path'))`).
 >
 > In low-level Node.js adapters, `app.callback()` returns the middleware execution function.
-```
 
 ## Router
 

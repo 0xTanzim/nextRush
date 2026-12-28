@@ -1,0 +1,144 @@
+---
+name: nextrush-class
+description: >
+  Pure Class-Based track skill for NextRush. Build modular TypeScript APIs with nextrush/class decorators and
+  zero-reflect-metadata DI: @Module, @Controller, @Get/@Post/@Put/@Patch/@Delete, @Param, @Query, @Body, @Header, @Ctx,
+  @HttpCode, @SetHeader, @Service, @Repository, @Config, static readonly inject, singular @UseGuard/@UseInterceptor/
+  @UseFilter/@UseMiddleware, @Validate/@Validated, registerModule, and createTestModule (@nextrush/testing).
+license: MIT
+compatibility: Bun 1.1+ (recommended), Node.js 24+, Deno, Cloudflare Workers, Vercel/Netlify Edge, AWS Lambda, Next.js App Router. TypeScript 5+.
+metadata:
+  framework: nextrush
+  author: "0xTanzim"
+  track: class
+---
+
+# NextRush Class-Based
+
+Pure Class-Based modules, controllers, and explicit dependency injection with zero `reflect-metadata`.
+Hub: [nextrush.dev/skills/nextrush](https://nextrush.dev/skills/nextrush) ([SKILL.md](https://nextrush.dev/.well-known/agent-skills/nextrush/SKILL.md)) | LLM feed: [nextrush.dev/llms-class.txt](https://nextrush.dev/llms-class.txt)
+
+## Install and `tsconfig.json`
+
+```bash
+bun add nextrush @nextrush/class @nextrush/di @nextrush/adapter-bun @nextrush/body-parser @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
+bun add -D @nextrush/testing vitest
+```
+
+```json
+{ "compilerOptions": { "target": "ES2025", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "experimentalDecorators": true } }
+```
+
+## Modular Folder Structure
+
+```text
+src/
+├── index.ts | app.ts | app.module.ts
+└── modules/<feature>/  # controller.ts, service.ts, repository.ts, module.ts, schemas.ts
+```
+
+## Complete Example (`src/app.ts`)
+
+```typescript
+import { Controller, Get, HttpCode, Module, Param, Post, Repository, Service, SetHeader, Validate, Validated, registerModule } from 'nextrush/class';
+import { createApp, errorHandler, NotFoundError } from 'nextrush';
+import { bodyParser } from '@nextrush/body-parser';
+import { cors } from '@nextrush/cors';
+import { helmet } from '@nextrush/helmet';
+import { rateLimit } from '@nextrush/rate-limit';
+import { z } from 'zod';
+
+const createUserSchema = z.object({ name: z.string().min(1) });
+type CreateUser = z.infer<typeof createUserSchema>;
+type User = CreateUser & { id: number };
+
+@Repository()
+export class UserRepository {
+  private readonly users = new Map<number, User>([[1, { id: 1, name: 'Ada' }]]);
+  private nextId = 2;
+  findById(id: number): User | undefined { return this.users.get(id); }
+  create(input: CreateUser): User {
+    const user: User = { id: this.nextId++, name: input.name };
+    this.users.set(user.id, user);
+    return user;
+  }
+}
+@Service()
+export class UserService {
+  static readonly inject = [UserRepository] as const;
+  constructor(private readonly repo: UserRepository) {}
+  getUser(id: number): User | undefined { return this.repo.findById(id); }
+  createUser(input: CreateUser): User { return this.repo.create(input); }
+}
+@Controller('/users')
+export class UserController {
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
+  @Get('/:id<int>')
+  findOne(@Param('id') id: string): User {
+    const user = this.users.getUser(Number(id));
+    if (!user) throw new NotFoundError('User not found');
+    return user;
+  }
+  @Post() @HttpCode(201) @SetHeader('X-Resource', 'user') @Validate({ body: createUserSchema })
+  create(@Validated('body') body: CreateUser): User { return this.users.createUser(body); }
+}
+@Module({ controllers: [UserController], providers: [UserService, UserRepository] })
+export class UsersModule {}
+@Module({ imports: [UsersModule] })
+export class AppModule {}
+
+export const app = createApp();
+app.use(errorHandler());
+app.use(helmet());
+app.use(cors({ origin: ['https://app.example.com'] }));
+app.use(rateLimit());
+app.use(bodyParser());
+registerModule(app, AppModule, { prefix: '/api' });
+```
+
+For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
+
+## Runtime Entrypoints
+
+| Target | Entrypoint (`src/index.ts` or `route.ts`) |
+|---|---|
+| **Bun** (default) | `import { serve } from '@nextrush/adapter-bun'; await serve(app, { port: 8080 });` |
+| **Node >= 24** | `import { serve } from 'nextrush'; await serve(app, { port: 8080 });` |
+| **Universal Fetch** | `export default app;` |
+| **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
+| **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
+| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |
+| **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);` |
+
+## Errors
+
+NextRush returns structured `nextrush.error.v1` JSON errors by default via `errorHandler()`. If an external client requires RFC 9457 `application/problem+json`, see [error-contracts-rfc9457.md](https://nextrush.dev/.well-known/agent-skills/nextrush/references/error-contracts-rfc9457.md) or [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors).
+
+## Tests (`src/users.test.ts`)
+
+```typescript
+import { createTestModule } from '@nextrush/testing';
+import { describe, expect, it } from 'vitest';
+import { app, UserController, UserRepository, UserService } from './app.js';
+
+describe('users module', () => {
+  it('creates a user via createTestModule', async () => {
+    const ref = await createTestModule({ controllers: [UserController], providers: [UserService, UserRepository], bodyParser: true }).compile();
+    const res = await ref.request('POST', '/users', { name: 'Grace' });
+    expect(res.status).toBe(201); expect(res.body).toMatchObject({ name: 'Grace' });
+    await ref.close();
+  });
+  it('returns 201 and 404 through app.fetch', async () => {
+    const created = await app.fetch(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Linus' }) }));
+    expect(created.status).toBe(201);
+    const missing = await app.fetch(new Request('http://localhost/api/users/999'));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ schema: 'nextrush.error.v1', status: 404 });
+  });
+});
+```
+
+## Optional (when you have a terminal)
+
+`bunx nextrush routes` | `bunx nextrush inspect --json` | `bunx nextrush doctor --json` | `bunx nextrush request /api/users/1 --trace`

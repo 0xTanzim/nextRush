@@ -1,5 +1,7 @@
 # NextRush Error Handling Reference
 
+NextRush core emits **`nextrush.error.v1`** JSON envelopes via `toErrorEnvelope()` (not `application/problem+json` by default). For the exact envelope fields, production fail-closed redaction, and opt-in RFC 9457 Problem Details wrappers, see `error-contracts-rfc9457.md`.
+
 ## Built-in Error Classes
 
 All extend `HttpError` which extends `Error`.
