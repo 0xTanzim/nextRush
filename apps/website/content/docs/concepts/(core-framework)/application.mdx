@@ -1,501 +1,299 @@
 ---
 title: Application
-description: How createApp() gives every NextRush server one composition root — the object that owns middleware, routes, extensions, and the boot/shutdown lifecycle.
-keywords: [application, concepts, core, framework, nextrush]
+description: How createApp() owns middleware, routers, extensions, error handling, and the portable app.fetch entrypoint across five runtimes.
+keywords: [application, createApp, ready, APP_FROZEN, maxBodySize, serve, app.fetch, nextrush]
 ---
 
-<DocHero eyebrow="One composition root">
+<DocHero eyebrow="One portable core">
 
-A server needs somewhere to register middleware, mount routes, wire long-lived services, and decide what happens when any of that fails. Scatter those decisions across a handful of ad-hoc scripts and a project I-know-what-to-check-first becomes a project nobody can answer that question about with confidence.
+Mixing HTTP server setup with route registration traps your app inside one host API like `Bun.serve` or Node `http.createServer`.
 
-<div className="not-prose my-5 flex flex-col items-center gap-2.5">
-  <div className="flex flex-wrap items-center justify-center gap-1.5">
-    <span className="inline-flex items-center gap-1.5"><span className="pipeline-stage inline-flex items-center rounded-full border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]" style={{ animationDelay: '0ms' }}>register middleware</span><span aria-hidden className="text-[var(--text-muted)]">→</span></span>
-    <span className="inline-flex items-center gap-1.5"><span className="pipeline-stage inline-flex items-center rounded-full border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]" style={{ animationDelay: '120ms' }}>mount routes</span><span aria-hidden className="text-[var(--text-muted)]">→</span></span>
-    <span className="inline-flex items-center gap-1.5"><span className="pipeline-stage inline-flex items-center rounded-full border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]" style={{ animationDelay: '240ms' }}>wire long-lived services</span><span aria-hidden className="text-[var(--text-muted)]">→</span></span>
-    <span className="pipeline-stage inline-flex items-center rounded-full border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)]" style={{ animationDelay: '360ms' }}>decide what happens when any of that fails</span>
-  </div>
+`createApp()` keeps routes, middleware, extensions, and error handling inside one Web-standard object. It seals configuration on `app.ready()` and exposes `app.fetch(request)` across Bun, Node >= 24, Edge, Lambda, and Deno.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>createApp()</DocHeroPill>
+  <DocHeroPill>Frozen on ready()</DocHeroPill>
+  <DocHeroPill>Universal app.fetch</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
 </div>
-</DocHero>
 
+</DocHero>
 
 ## What you'll learn
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** why a server needs one composition root instead of scattered setup code</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Recognize** the three things an `Application` owns: middleware, routes, and extensions</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** how `app.ready()` boots extensions and freezes configuration before traffic arrives</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Choose** when to reach for `app.extend()` instead of plain middleware</span>
-    </li>
-  </ul>
-</div>
+<CheckListCard tone="ok" cols={2}>
+  <CheckItem tone="ok"><strong>Why</strong> `createApp()` separates app logic from server listeners</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `app.ready()` runs extension hooks once and freezes config</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> `ApplicationOptions` control proxy trust, timeouts, and `maxBodySize`</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> errors fire when callers break the boot contract</CheckItem>
+</CheckListCard>
 
-## The problem
+## Watch a request fly through the app
 
-A request handler needs a body parser, a router, an error boundary, and maybe a database connection that has to close cleanly on shutdown. Wire that by hand and each project answers "what runs first, and in what order?" a little differently:
+Play, scrub the timeline, switch runtimes from Bun to Deno, or trigger a `401` short-circuit to inspect each stage of execution:
 
-```ts
-// No shared owner — each concern sets itself up, in whatever order the file happens to run.
-import { createServer } from 'node:http';
+<MotionStage />
 
-declare function connectToDatabase(): Promise<{ close(): Promise<void> }>;
-declare function buildRouter(): { handle(req: unknown, res: unknown): Promise<void> };
+## Boot lifecycle
 
-const db = await connectToDatabase();          // boots whenever this line executes
-const router = buildRouter();
+`nextrush` injects a default router with no DI container. `@nextrush/core` expects you to pass `router` explicitly, and `nextrush/class` injects a DI container.
 
-const server = createServer(async (req, res) => {
-  try {
-    await router.handle(req, res);              // where did auth run? where did logging run?
-  } catch (err) {
-    res.statusCode = 500;                        // is this the only place errors are caught?
-    res.end('error');
-  }
-});
+Once `app.ready()` finishes, `FLAGS_FROZEN` locks configuration. Calling `use()`, `route()`, or `extend()` after boot throws `APP_FROZEN` instead of mutating live traffic paths.
 
-server.listen(8080);
-process.on('SIGTERM', () => db.close());          // does this run before or after server.close()?
-```
+<StepFlow cols={2} label="Four-stage Application lifecycle">
+  <StepFlowItem step="01" title="Construct" tone="fn">
+    Call `createApp(options)`. Invalid `proxy` or `maxBodySize` values throw immediately before any socket opens.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Register" tone="info">
+    Attach middleware with `use()`, mount routers with `route()`, queue plugins with `extend()`, and override errors with `setErrorHandler()`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Boot and freeze" tone="bun">
+    Call `await app.ready()`. Extension `setup()` hooks run once in registration order, the owned router mounts last, and `compile()` snapshots the pipeline.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Dispatch" tone="ok">
+    Serve traffic through `app.fetch(request)`. Bun, Node >= 24, Edge, Lambda, and Deno share the same compiled handler.
+  </StepFlowItem>
+</StepFlow>
 
-<Callout type="warn">
-Nothing here is wrong on its own. The trouble is that boot order, error handling, and shutdown are each an independent decision made once per project, with no shared place to answer "is this set up correctly?"
-</Callout>
-
-## Why this matters
-
-<Callout type="info">
-Every request in a running server passes through whatever this setup produced, so a boot-order mistake or a missed shutdown hook does not surface as a single failing test — it surfaces as connections that leak on redeploy, or a health check that returns 200 before the database is reachable. The fix is cheap once: give a server one object that owns configuration, decides the boot order, and enforces that nothing can register after traffic starts. Getting that root right once removes an entire category of "which file sets this up?" questions for every route added afterward.
-</Callout>
-
-## The solution
-
-NextRush centers every server on one `Application` instance, created with `createApp()`. It holds the middleware stack, the app-owned router, and any registered extensions; it composes them into a single request handler through `callback()`; and it exposes a `ready()` / `start()` / `close()` lifecycle so boot and shutdown happen in a defined order instead of an improvised one. You configure the application once, at startup, and it produces the handler your runtime adapter serves.
-
-<div className="not-prose my-5">
-  <div className="grid gap-3 sm:grid-cols-3">
-    <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--learning-middleware)_8%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--learning-middleware)_35%,transparent)]" style={{ animationDelay: '0ms' }}>
-      <p className="font-mono text-sm font-bold text-[var(--text-primary)]">Middleware stack</p>
-      <p className="mt-1 text-sm text-[var(--text-secondary)]">`use()` pushes onto the same stack, in call order.</p>
-    </div>
-    <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '140ms' }}>
-      <p className="font-mono text-sm font-bold text-[var(--text-primary)]">App-owned router</p>
-      <p className="mt-1 text-sm text-[var(--text-secondary)]">`app.get()` and friends delegate straight to it.</p>
-    </div>
-    <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '280ms' }}>
-      <p className="font-mono text-sm font-bold text-[var(--text-primary)]">Registered extensions</p>
-      <p className="mt-1 text-sm text-[var(--text-secondary)]">Queued by `extend()`, booted at `ready()`.</p>
-    </div>
-  </div>
-  <p className="pipeline-stage composition-strip-caption mt-4 text-center font-mono text-xs text-[var(--text-muted)]" style={{ animationDelay: '420ms' }}>one lifecycle: <span className="font-bold text-[var(--text-secondary)]">ready()</span> → <span className="font-bold text-[var(--text-secondary)]">start()</span> → <span className="font-bold text-[var(--text-secondary)]">close()</span></p>
-</div>
-
-
-
-## Core idea
-
-Think of `Application` as the **composition root** — the one place a server declares everything it depends on, before it accepts a single request.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Middleware, routes, and extensions</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">are all registered onto this one object; nothing configures itself independently.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Once the root has booted</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">configuration locks, so nothing downstream can register a use-after-boot surprise.</p>
-  </div>
-</div>
-
-## Mental model
-
-<AppLifecycleExplorer label="Click each state" />
-
-<Mermaid
-  chart="
-stateDiagram-v2
-    [*] --> Configuring: createApp()
-    Configuring --> Configuring: use() / route() / extend()
-    Configuring --> Booting: ready()
-    Booting --> Ready: extensions booted, router mounted
-    Ready --> Listening: start()
-    Listening --> ShuttingDown: close()
-    ShuttingDown --> [*]: extensions destroyed
-"
+<DiagramFrame
+  mode="mermaid"
+  track="fn"
+  title="Application configuration, boot, and fetch flow"
+  caption="Every setup call happens before ready(). After ready(), dispatch reads the compiled snapshot."
+  legend={[
+    { label: 'Setup phase', tone: 'muted' },
+    { label: 'Boot gate', tone: 'fn' },
+    { label: 'Live dispatch', tone: 'ok' },
+  ]}
+  chart={`flowchart LR
+    A["createApp(options)"]:::input --> B["use() / route() / extend()"]:::input
+    B --> C["await app.ready()"]:::gate
+    C --> D["compile() snapshot"]:::gate
+    D --> E["app.fetch(request)"]:::ok`}
+  axFallback="Application lifecycle: createApp(options) -> register middleware via use(), routers via route(), extensions via extend(), and optional setErrorHandler() -> await app.ready() runs extension setup() hooks in registration order and freezes config -> compile() builds the dispatch snapshot -> app.fetch(request) serves traffic across Bun, Node >= 24, Edge, Lambda, and Deno."
 />
 
-Configuration only moves forward — `use()`, `route()`, and `extend()` work in the **Configuring** state and throw everywhere else. Notice there is no arrow back from **Ready** to **Configuring**: once `ready()` has run, the application answers every "what's registered?" question the same way for the rest of its life.
+## Portable app definition
 
-## Quick example
+Keep `src/app.ts` free of server listeners so in-memory tests and every runtime import the same `app`. On Bun, wire `serve(app, { port: 8080 })` inside a thin entrypoint file.
 
-The smallest application registers a router and starts listening, with no middleware or extensions in the way:
+<TrackCodeTabs title="src/app.ts">
+  <TrackPanel track="fn">
 
-```ts title="app.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+```ts title="src/app.ts"
+import { createApp, createRouter } from 'nextrush';
 
-const app = createApp();
-
-const router = createRouter();
-router.get('/', (ctx) => ctx.json({ status: 'ok' }));
-
-app.route('/', router);
-listen(app, 8080);
-```
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="font-mono font-semibold text-[var(--text-primary)]">nextrush</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">`createApp()` from `nextrush` gives you an application with a router already attached, so `app.get()`, `app.post()`, and the other verb methods work right away — this is the version most application code should import.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
-    <p className="font-mono font-semibold text-[var(--text-primary)]">@nextrush/core</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">`@nextrush/core`'s own `createApp()` is the lower-level engine with no router unless you pass one explicitly (`createApp({ router: createRouter() })`); the meta-package wraps it so the common path needs no extra step.</p>
-  </div>
-</div>
-
-## How it works
-
-**Example** — register middleware, mount a router, then start the server:
-
-```ts title="composition.ts"
-import { createApp, createRouter, listen } from 'nextrush';
-
-const app = createApp({ env: 'production' });
-
-app.use(async (ctx) => {
-  console.log(`${ctx.method} ${ctx.path}`);
-  await ctx.next();
-});
-
-const users = createRouter();
-users.get('/', (ctx) => ctx.json([]));
-app.route('/users', users);
-
-listen(app, 8080); // calls app.ready() then app.start() for you
-```
-
-**Observation** — every request that matches `/users` is logged, because the logging middleware was registered before the router. Swap the two `app.use`/`app.route` calls and the log line would run after the router already answered — middleware registered later never wraps a route mounted earlier.
-
-**Explanation** — three methods build the pipeline, and one freezes it:
-
-<GuideAccordion icon="terminal" iconColor="blue" title="use(...middleware)" defaultOpen>
-  Pushes one or more middleware onto the stack, in call order. Passing anything that is not a function throws a `TypeError`.
-</GuideAccordion>
-
-<GuideAccordion icon="terminal" iconColor="blue" title="route(path, router)">
-  Mounts a router at a path prefix by calling the router's own `routes()` and pushing the result onto the same middleware stack — a mounted router is middleware from the application's point of view. It also supports multi-prefix arrays (e.g. `app.route(['/api', '/v1'], router)`), mounting the same router across multiple endpoints without duplication. Mounting at `/` skips prefix handling entirely.
-</GuideAccordion>
-
-<GuideAccordion icon="terminal" iconColor="blue" title="Verb methods — get/post/put/patch/delete/query/head/all">
-  Delegate straight to the app-owned router (`app.router`). Calling one without a router configured throws, which is why `createApp()` from `nextrush` attaches a default router for you — see [Routing](/docs/concepts/routing) for the distinction between that property and `app.route()`.
-</GuideAccordion>
-
-<GuideAccordion icon="gauge" iconColor="amber" title="ready()">
-  The pipeline stops changing here. It runs every registered extension's `setup()` once, in registration order; mounts the app-owned router *last*, so routes run after every middleware; and then flips an internal flag that makes `use()`, `route()`, and `extend()` throw from that point on. `listen()` (from `nextrush`'s adapter) calls `ready()` for you before it starts accepting connections — see [runtime compatibility](/docs/concepts/runtime-compatibility) for how that adapter differs per runtime.
-</GuideAccordion>
-
-<GuideAccordion icon="list-checks" iconColor="purple" title="callback()">
-  Takes a snapshot of the middleware stack at the moment it's called and returns the actual request handler function. Middleware registered after `callback()` has run has no effect on the handler already produced — this is why `ready()` always runs first.
-</GuideAccordion>
-
-<GuideAccordion icon="globe" iconColor="green" title="fetch (Universal Fetch)">
-  An instance-bound Web standard request handler (`app.fetch(request, ...args)`) that lets you export the application directly on modern Web runtimes (Cloudflare Workers, Bun, Deno, Vercel Edge) or run in-process unit tests without starting a real HTTP server (`export default app;` or `export default { fetch: app.fetch };`). It lazily boots the app on first request and automatically normalizes runtime-specific signatures (such as Cloudflare `(req, env, ctx)` and Vercel `(req, ctx)`). Traditional Node.js servers incur zero overhead from this method.
-</GuideAccordion>
-
-
-The composed dispatch itself — how the stack folds into one function and preserves the onion order — belongs to [middleware](/docs/concepts/middleware); `Application` is the object that assembles the stack, not the mechanism that walks it.
-
-## Typical use cases
-
-Reach for the application's own methods, rather than a one-off script, whenever a concern needs to run before the first request or needs to be town down on shutdown:
-
-```ts title="lifecycle.ts"
-import { createApp, listen } from 'nextrush';
-import { events } from '@nextrush/events';
-
-const app = createApp().extend(events()); // queued now, booted at ready()
-
-app.use(async (ctx) => {
-  await ctx.next();
-});
-
-await listen(app, 8080); // ready() runs extensions' setup(), then start() marks it running
-
-app.events.emit('server:started', {});
-
-process.on('SIGTERM', async () => {
-  const errors = await app.close(); // destroys extensions in reverse order
-  if (errors.length) console.error('Shutdown errors:', errors);
-  process.exit(0);
-});
-```
-
-<Callout type="info">
-Registering a database connection, an event bus, or a metrics client through `app.extend()` — instead of a top-level `await` in your entry file — is what gives shutdown a defined order: extensions are destroyed in the reverse of how they were registered, so a service that depends on another one set up earlier is always torn down before it. The full extension lifecycle, including the `needs` dependency ordering, lives in [Extensions](/docs/concepts/extensions).
-</Callout>
-
-## Configuration
-
-```ts title="options.ts"
-import { createApp } from 'nextrush';
-
-const app = createApp({
+export const app = createApp({
   env: 'production',
-  proxy: true,
+  proxy: false,
+  maxBodySize: 1024 * 1024,
 });
+
+const health = createRouter();
+health.get('/', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+app.route('/health', health);
 ```
 
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">env</span>
-  <span className="block w-full">Decides what `app.isProduction` reports, which in turn decides whether the default error handler logs and how it treats error messages — see [errors](/docs/concepts/errors) for what changes at each value.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">proxy</span>
-  <span className="block w-full">Decides whether `ctx.ip` trusts `X-Forwarded-For`/`X-Real-IP`; leave it `false` unless a proxy you control sets those headers.</span>
-</p>
-</div>
+  </TrackPanel>
+  <TrackPanel track="cls">
 
-The full option list, including `logger`, `router`, and `container`, is in the [`@nextrush/core` reference](/docs/reference) — this page covers only what each one changes in the application's behavior.
+```ts title="src/app.ts"
+import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
 
-## Performance
+@Controller('/health')
+class HealthController {
+  @Get('/')
+  check() {
+    return { ok: true };
+  }
+}
 
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
-  <span className="block w-full">`callback()` composes the middleware stack once, not per request; a request pays for the number of middleware it passes through, nothing tied to how many routes exist elsewhere in the application.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
-  <span className="block w-full">the middleware stack is a flat array with no per-request allocation for the pipeline itself; extension state set up in `setup()` lives for the application's lifetime, not per request.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
-  <span className="block w-full">extension `setup()` runs once, at `ready()`, never on the request path, so an application with many extensions pays that cost once at boot, not on every request. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before optimizing.</span>
-</p>
-</div>
+export const app = createApp({
+  env: 'production',
+  proxy: false,
+  maxBodySize: 1024 * 1024,
+});
 
+registerControllers(app, [HealthController]);
+```
 
-## Security
+  </TrackPanel>
+</TrackCodeTabs>
 
-<GuideAccordion icon="shield" iconColor="red" title="Registration order" defaultOpen>
-  <p><strong>Threat:</strong> a route mounted before its guard middleware serves requests with no protection.</p>
+<TerminalRun
+  command="bun -e &quot;import { serve } from '@nextrush/adapter-bun'; import { app } from './src/app'; await serve(app, { port: 8080 });&quot;"
+  note="Startup on Bun vs mutating a frozen app after ready()"
+  outputs={[
+    {
+      label: 'Healthy boot',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:8080/health',
+      log: 'serve() awaited app.ready() and bound http://localhost:8080',
+      json: '{\n  "ok": true\n}',
+    },
+    {
+      label: 'Late app.use()',
+      status: 'APP_FROZEN',
+      statusTone: 'err',
+      request: 'app.use(lateMiddleware) // called after await app.ready()',
+      log: 'NextRushError [APP_FROZEN]: Cannot call use() after the app has booted or the server has started',
+      json: '{\n  "code": "APP_FROZEN",\n  "fix": "Register middleware before ready() or listen()."\n}',
+    },
+  ]}
+/>
 
-  <p><strong>Why:</strong> middleware only wraps what runs after it in the onion, and route mounting is itself a middleware push.</p>
+## One core across five runtimes
 
-  <p><strong>Safe default:</strong> register authentication, CORS, and rate limiting before any `app.route()` or route-method call they need to protect.</p>
+Compare how `app.fetch` connects to Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno without changing `src/app.ts`:
 
-  <p><strong>Avoid:</strong> mounting business routes and adding the guard afterward — the guard never sees requests the router already answered.</p>
-</GuideAccordion>
+<RuntimeDiffStrip />
 
-<GuideAccordion icon="shield" iconColor="red" title="Post-boot mutation">
-  <p><strong>Threat:</strong> code that assumes it can register a route or extension after the server has taken traffic.</p>
+## Verified `ApplicationOptions` contract
 
-  <p><strong>Why:</strong> `ready()` freezes configuration on purpose — `use()`, `route()`, and `extend()` all throw afterward.</p>
+Source: `packages/core/src/application-types.ts` and `packages/core/src/lifecycle.ts`.
 
-  <p><strong>Safe default:</strong> finish all registration before calling `listen()` (which calls `ready()` for you), or await `app.ready()` directly if you manage the adapter yourself.</p>
+<ApiTable
+  title="createApp(options)"
+  track="shared"
+  rows={[
+    { name: 'env', type: "'development' | 'production' | 'test'", defaultValue: "'development'", behavior: 'Controls diagnostic detail vs production error redaction.' },
+    { name: 'proxy', type: 'ProxyTrust', defaultValue: 'false', behavior: 'Sets ctx.ip trust. false uses the socket peer; a positive number trusts N hops; string[] trusts IPs/CIDRs. true and 0 throw.' },
+    { name: 'logger', type: 'Logger', defaultValue: 'no-op', behavior: 'Logger instance. Defaults to silent no-op. Pass console locally or @nextrush/logger in production.' },
+    { name: 'router', type: 'Router', behavior: 'Owned router mounted last at ready(). Injected by nextrush; pass explicitly with @nextrush/core.' },
+    { name: 'container', type: 'Container', behavior: 'Per-app DI container for extensions and class registrars. Injected by nextrush/class; omitted for functional apps.' },
+    { name: 'fetch', type: 'UniversalFetchOptions', behavior: 'Sets timeout (default 24000 ms), onError, platform override, proxy, and isProduction for app.fetch.' },
+    { name: 'maxBodySize', type: 'number', defaultValue: '1048576 (1 MiB)', behavior: 'Ceiling in bytes for bounded body reads. Non-integers or values <= 0 throw INVALID_MAX_BODY_SIZE.' },
+    { name: 'telemetry', type: 'TelemetryAttachment', behavior: 'Attaches a TelemetryObserver or { observer, shutdown } handle. Shutdown registers on app close automatically.' },
+  ]}
+/>
 
-  <p><strong>Avoid:</strong> deferring route registration to a background task that might run after boot.</p>
-</GuideAccordion>
+## Key `Application` methods
 
-<GuideAccordion icon="shield" iconColor="red" title="Error exposure">
-  <p><strong>Threat:</strong> a custom error handler that returns `error.message` or `error.stack` to the client.</p>
+Source: `packages/core/src/application.ts`.
 
-  <p><strong>Why:</strong> internal messages can leak file paths or implementation detail.</p>
+<ApiTable
+  title="Application methods"
+  track="shared"
+  rows={[
+    { name: 'extend(extension)', type: 'Extension<T> => this & T', behavior: 'Queues an extension synchronously. Runs setup() in order at ready(). Duplicate names throw EXTENSION_ALREADY_REGISTERED.' },
+    { name: 'ready()', type: '() => Promise<this>', behavior: 'Idempotent boot. Awaits any pending close(), runs extension setup() once, and freezes configuration flags.' },
+    { name: 'fetch(request, env?, ctx?)', type: 'UniversalFetchHandler', behavior: 'Web-standard entrypoint returning Response or Promise<Response>. Used directly on Bun, Edge Workers, and Deno.' },
+    { name: 'request(input, init?)', type: '(string | URL | Request, RequestInit?) => Promise<Response>', behavior: 'Test helper resolving relative paths against http://localhost and forwarding to app.fetch().' },
+    { name: 'setErrorHandler(handler)', type: '(ErrorHandler) => this', behavior: 'Replaces the app error handler and records an error marker in the dispatch ledger.' },
+    { name: 'compile()', type: '() => CompiledApp', behavior: 'Returns the cached compiled snapshot. Throws APP_NOT_READY if called before ready() with an attached router.' },
+    { name: 'introspect()', type: '() => AppIntrospection', behavior: 'Returns read-only readiness, error handler, telemetry, router, container, and extension metadata.' },
+  ]}
+/>
 
-  <p><strong>Safe default:</strong> let the default handler's `expose` rule apply, or replicate it — 5xx errors never expose their message, in any environment.</p>
+## Keep startup out of `src/app.ts`
 
-  <p><strong>Avoid:</strong> logging and responding with the same unfiltered error object.</p>
-</GuideAccordion>
+<PatternCompare
+  title="Separating app construction from server binding"
+  track="fn"
+  avoid={{
+    label: 'Listener coupled to app module',
+    filename: 'src/app.ts',
+    code: `import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
 
+export const app = createApp();
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
 
-<Callout type="warn">
-Registration order is a security boundary, not a style choice. A guard middleware registered after the route it should protect has no effect on that route at all.
-</Callout>
+await serve(app, { port: 8080 });`,
+    consequence: 'Importing app in tests opens a TCP socket and breaks Edge or Lambda bundling.',
+  }}
+  use={{
+    label: 'Pure app export',
+    filename: 'src/app.ts',
+    code: `import { createApp } from 'nextrush';
+
+export const app = createApp();
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});`,
+    consequence: 'Tests call app.request("/health") in memory. Entrypoints pass app to serve() or export app.fetch.',
+  }}
+/>
 
 ## Trade-offs
 
-**Why one composition root** — it optimizes for a single, predictable answer to "what's configured, and in what order?" across every application, instead of letting each project invent its own boot script.
-
-<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>One lifecycle (`ready()` → `start()` → `close()`) that every adapter drives the same way.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>Configuration that locks once traffic starts, so a use-after-boot mutation fails loudly instead of silently.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>Extensions torn down in a deterministic, reversed order.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>An extra layer between "I wrote a function" and "it's serving requests" — you register onto `app`, rather than calling `createServer()` directly.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Extensions add a `setup()`/`destroy()` contract to learn, even though most capability needs only `app.use()`.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Wiring `node:http` (or a runtime's native server) directly skips the abstraction, at the cost of re-deriving boot order, error handling, and shutdown per project.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>A framework that lets middleware register itself at import time avoids an explicit root but makes "what's registered, in what order?" depend on module load order instead of an explicit call sequence.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The same application has to boot identically whether the adapter is Node, Bun, Deno, or edge — a single object with an explicit `ready()`/`start()`/`close()` lifecycle is what lets every adapter drive that sequence the same way, instead of each adapter reinventing boot order.</p>
-  </div>
-</div>
-
-
-## Decision guide
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Use app.use() / app.route() when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>It runs per request and doesn't need a teardown step — logging, auth, body parsing, routing</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>It has no state that must be closed cleanly on shutdown</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Use app.extend() when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>It's long-lived and app-scoped — a database pool, an event bus, a metrics client</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>It needs a `setup()` that runs once before traffic, or a `destroy()` that must run on shutdown</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Avoid it for anything that only needs to run on the request path — that's what middleware is for</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Skip the application entirely when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>You need a standalone router with no middleware or lifecycle — `createRouter()` on its own covers that</span>
-      </li>
-  </ul>
-</div>
-
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">One `app.fetch` contract runs unchanged across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+    <CheckItem tone="ok">Freezing on `ready()` prevents mid-traffic route and middleware races.</CheckItem>
+    <CheckItem tone="ok">In-memory `app.request()` removes socket overhead from tests.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Callers cannot register routes or telemetry after `ready()` without building a new app instance.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Direct `Bun.serve` skips NextRush's lifecycle and error shield but locks handlers to Bun.</CheckItem>
+    <CheckItem tone="info">Express-style mutable apps allow late `app.use()` calls at the cost of hidden ordering bugs under load.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Explicit `createApp()` -> register -> `ready()` -> freeze gives predictable startup and portable dispatch across all five runtimes.
+  </TradeoffCard>
+</TradeoffGrid>
 
 ## Common mistakes
 
 <MistakeList>
   <Mistake
-    severity="warn"
-    title="Registering middleware or routes after await app.ready()"
-    symptom="The call throws Cannot call <method>() after the app has booted."
-    cause="The throw only appears once the code path runs, so a conditional registration can go untested."
-    fix="Finish all use()/route()/extend() calls before ready() runs — listen() calls it for you, so register everything before calling listen()."
+    severity="error"
+    title="Mutating the app after ready() or start()"
+    symptom="Throws NextRushError with code APP_FROZEN."
+    cause="FLAGS_FROZEN locks use(), route(), and extend() once boot begins."
+    fix="Register all middleware, routers, and extensions before calling app.ready(), serve(), or listen()."
   />
   <Mistake
     severity="error"
-    title="Mounting a router before its guard middleware"
-    symptom="The guard has no effect on requests the router already matched — a silent security gap, not an error."
-    cause="Routes and guards are often written in separate files and assembled without checking call order."
-    fix="Register security middleware with app.use() before the app.route() calls it must protect."
+    title="Calling app.compile() before await app.ready()"
+    symptom="Throws NextRushError with code APP_NOT_READY."
+    cause="The owned router and extension middleware mount during ready()."
+    fix="Await app.ready(), or boot through serve(), listen(), or createHandler()."
+  />
+  <Mistake
+    severity="error"
+    title="Passing invalid proxy or maxBodySize values"
+    symptom="createApp() throws at construction (INVALID_MAX_BODY_SIZE for bad body limits)."
+    cause="proxy: true or 0 allows X-Forwarded-For spoofing, and maxBodySize requires a positive safe integer."
+    fix="Keep proxy: false (or pass hop count/CIDRs) and pass a positive integer byte count for maxBodySize."
   />
   <Mistake
     severity="warn"
-    title="Calling app.close() without awaiting it"
-    symptom="The process can exit before extensions finish their destroy(), leaving connections or file handles open."
-    cause="close() looks like a fire-and-forget cleanup call."
-    fix="Await app.close() before exiting the process."
+    title="Calling app.options() for HTTP OPTIONS"
+    symptom="Type error or unexpected property lookup."
+    cause="app.options holds the configuration object, so NextRush omits an options() verb method."
+    fix="Use app.all() or register the OPTIONS handler on a router via createRouter()."
+  />
+  <Mistake
+    severity="warn"
+    title="Attaching telemetry after boot"
+    symptom="Throws TELEMETRY_ALREADY_SEALED (status 500)."
+    cause="Frozen dispatch pipelines cannot swap telemetry observers under traffic."
+    fix="Pass telemetry to createApp({ telemetry }) or call setTelemetryObserver() before ready()."
   />
 </MistakeList>
-
-
-## Key takeaways
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`Application`, created with `createApp()`, is the one composition root a server registers middleware, routes, and extensions onto.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`use()` and `route()` both push onto the same middleware stack, in call order — a mounted router is middleware from the application's point of view.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`ready()` boots every extension's `setup()`, mounts the app-owned router last, and then freezes configuration; `use()`/`route()`/`extend()` throw afterward.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`callback()` snapshots the middleware stack at call time — always run `ready()` first, which `listen()` does automatically.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`close()` destroys extensions in the reverse of their registration order, so dependencies are torn down after whatever depended on them.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Registration order is a security boundary: a guard only protects what's registered after it.</span>
-    </li>
-  </ul>
-</div>
-
 
 ## Continue learning
 
 <Cards>
-  <Card title="Middleware" href="/docs/concepts/middleware">
-    How the onion model dispatches the stack Application assembles.
+  <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
+    Trace all five stages executed inside `app.fetch()`.
   </Card>
-  <Card title="Application lifecycle" href="/docs/concepts/lifecycle">
-    The full boot and shutdown sequence, including extension dependency ordering.
+  <Card title="Routing" href="/docs/concepts/routing">
+    See how `app.route()` compiles paths into static Maps and a segment trie.
   </Card>
-  <Card title="@nextrush/core reference" href="/docs/reference">
-    The full Application API — every method, option, and property.
+  <Card title="Extensions" href="/docs/concepts/extensions">
+    Queue plugins with ordered `setup()` and `destroy()` hooks via `app.extend()`.
   </Card>
-  <Card title="Runtime compatibility" href="/docs/concepts/runtime-compatibility">
-    How adapters call ready()/start()/close() identically across Node, Bun, Deno, and edge.
+  <Card title="Event mapping" href="/docs/concepts/event-mapping">
+    Learn how adapters map host requests into Web `Request` objects.
   </Card>
 </Cards>

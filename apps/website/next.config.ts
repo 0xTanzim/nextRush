@@ -25,7 +25,7 @@ const config: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: nextrushPkg.version,
   },
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
   experimental: {
     memoryBasedWorkersCount: true,

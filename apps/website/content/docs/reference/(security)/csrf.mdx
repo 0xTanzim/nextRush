@@ -1,505 +1,218 @@
 ---
 title: 'CSRF'
 package: '@nextrush/csrf'
-description: 'CSRF protection middleware using the Signed Double-Submit Cookie pattern with HMAC-SHA256.'
+description: CSRF protection middleware using HMAC-SHA256 Signed Double-Submit Cookies with Web Crypto.
 keywords: [csrf, nextrush, reference, security]
 ---
 
-## Why CSRF Protection Exists
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/csrf/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/csrf/ARCHITECTURE.md)
+Browsers automatically attach session cookies to cross-site requests, so cookies alone cannot tell an intentional user action apart from a forged form post.
 
-Cross-Site Request Forgery (CSRF) tricks a user's browser into making unwanted requests to your application — transferring funds, changing passwords, or deleting data — because the browser automatically attaches session cookies to every request.
+`@nextrush/csrf` implements the OWASP Signed Double-Submit Cookie pattern with HMAC-SHA256 via Web Crypto. It requires an explicit session-binding decision and fails closed on origin checks when `allowedOrigins` is configured.
 
-**Without CSRF protection, any website can forge requests that your server treats as legitimate** because session cookies alone cannot distinguish intentional user actions from forged ones.
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/csrf</DocHeroPill>
+  <DocHeroPill>Web Crypto</DocHeroPill>
+  <DocHeroPill>Stateless HMAC</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-`@nextrush/csrf` implements the **Signed Double-Submit Cookie** pattern recommended by [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html):
+</DocHero>
 
-1. Generate a cryptographically signed token (HMAC-SHA256)
-2. Set it as a cookie (readable by client JavaScript)
-3. Client submits the token via header or form field
-4. Server verifies cookie token matches submitted token AND validates the HMAC signature
+<InstallPill pkg="@nextrush/csrf" />
 
-### What CSRF Protection Covers
+<CheckListCard tone="info" pill="Fail-closed defaults">
+  <CheckItem tone="info">`csrf()` requires either `getSessionIdentifier` or an explicit `sessionBinding: 'none'` acknowledgement.</CheckItem>
+  <CheckItem tone="info">`originCheck` is `true` by default. Supply `allowedOrigins` (never falls back to `Host`) or set `originCheck: false` intentionally.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/csrf/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/csrf/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-| Attack                                 | Defense                              |
-| -------------------------------------- | ------------------------------------ |
-| **Cross-site form submission**         | Token required on unsafe methods     |
-| **Token forgery**                      | HMAC-SHA256 signature verification   |
-| **Session fixation via token reuse**   | Optional session binding             |
-| **Cross-origin API abuse**             | Optional Origin/Sec-Fetch-Site check |
-| **Brute-force token guessing**         | 32-byte cryptographic random values  |
-| **Timing attacks on token comparison** | Constant-time HMAC-based comparison  |
+## Token validation flow
 
-### What CSRF Protection Does NOT Do
+Calling `csrf(options)` returns `{ protect, tokenProvider }`. Safe methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`, `QUERY`) skip token validation while still attaching `ctx.state.csrf`.
 
-| Concern          | Package                      |
-| ---------------- | ---------------------------- |
-| Security headers | `@nextrush/helmet`           |
-| Input validation | Zod, ArkType, or similar     |
-| Authentication   | JWTs, OAuth, or session auth |
-| Rate limiting    | `@nextrush/rate-limit`       |
-| CORS             | `@nextrush/cors`             |
+<DiagramFrame
+  title="CSRF Signed Double-Submit verification"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Incoming request"]:::input --> B{"Ignored method or excluded path?"}:::gate
+    B -->|Yes| C["Attach ctx.state.csrf, next()"]:::ok
+    B -->|No| D{"originCheck passes?"}:::gate
+    D -->|No| E["403 Origin mismatch"]:::err
+    D -->|Yes| F{"Cookie and header/body token match?"}:::gate
+    F -->|No| G["403 Missing or mismatch"]:::err
+    F -->|Yes| H{"HMAC-SHA256 valid?"}:::gate
+    H -->|No| I["403 Invalid signature"]:::err
+    H -->|Yes| J["Call next()"]:::ok`}
+  axFallback={`Unsafe requests outside excludePaths pass originCheck (Sec-Fetch-Site cannot be cross-site, Origin must be in allowedOrigins), cookie extraction (__Host-csrf), submitted token extraction (x-csrf-token header, x-xsrf-token header, or _csrf body field), constant-time comparison, and HMAC-SHA256 verification before calling next().`}
+/>
 
----
+## Quick example on Bun
 
-## Default Behavior
-
-Calling `csrf({ secret })` returns `{ protect, tokenProvider }`. The `protect` middleware:
-
-- **Skips** safe methods: GET, HEAD, OPTIONS, TRACE
-- **Validates** unsafe methods: checks cookie → header/body/query token → constant-time compare → HMAC verification
-- **Attaches** `ctx.state.csrf` with `generateToken()` and `cookieToken` on every request
-
-<Callout type="info" title="Stateless by Design">
-  No server-side token storage required. HMAC verification ensures token integrity without database
-  lookups or session state.
-</Callout>
-
----
-
-## Installation
-
-<PackageInstall packages={['@nextrush/csrf']} />
-
----
-
-## Minimal Usage
-
-```ts
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from '@nextrush/core';
-import { csrf } from '@nextrush/csrf';
-
-const app = createApp();
-
-const { protect, tokenProvider } = csrf({
-  secret: process.env.CSRF_SECRET!, // min 32 characters
-});
-
-// Apply protection to all routes
-app.use(protect);
-```
-
----
-
-## Token Lifecycle
-
-```ts
-import { createApp } from '@nextrush/core';
+import { csrf, type CsrfContext } from '@nextrush/csrf';
 import { createRouter } from '@nextrush/router';
-import { csrf } from '@nextrush/csrf';
-import type { CsrfContext } from '@nextrush/csrf';
 
 const app = createApp();
 const router = createRouter();
 
 const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
+  secret: process.env.CSRF_SECRET!, // minimum 32 characters
+  getSessionIdentifier: (ctx) => ctx.state.sessionId as string | undefined,
+  allowedOrigins: ['https://app.example.com'],
 });
 
 app.use(protect);
 
-// Step 1: Generate token on GET (e.g., render form page)
-router.get('/form', async (ctx) => {
+router.get('/csrf-token', async (ctx) => {
   const csrfCtx = ctx.state.csrf as CsrfContext;
-  const token = await csrfCtx.generateToken(); // Sets cookie automatically
+  const token = await csrfCtx.generateToken();
   ctx.json({ csrfToken: token });
 });
 
-// Step 2: Client submits token via header
-// fetch('/api/submit', {
-//   method: 'POST',
-//   headers: { 'x-csrf-token': token },
-//   credentials: 'same-origin',
-// });
-
-// Step 3: protect middleware validates automatically
 router.post('/api/submit', (ctx) => {
   ctx.json({ ok: true });
 });
 
 app.route('/', router);
+serve(app, { port: 3000 });
 ```
 
----
+<TerminalRun
+  command="curl -i -X POST http://localhost:3000/api/submit -H 'Origin: https://app.example.com'"
+  note="Run bun server.ts with CSRF_SECRET set (32+ chars) to verify missing-token rejection."
+  outputs={[
+    {
+      label: 'Missing CSRF cookie and token',
+      status: '403 Forbidden',
+      statusTone: 'err',
+      request: 'POST /api/submit HTTP/1.1',
+      json: '{"error":{"code":"CSRF_ERROR","message":"CSRF cookie not found."}}',
+    },
+    {
+      label: 'Valid cookie + x-csrf-token header',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'POST /api/submit HTTP/1.1',
+      json: '{"ok":true}',
+    },
+  ]}
+/>
 
-## Session Binding
+## Configuration options
 
-Bind tokens to user sessions to prevent token reuse across sessions:
+`csrf(options)` returns `{ readonly protect: Middleware; readonly tokenProvider: Middleware }`.
 
-```ts
-const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
-  getSessionIdentifier: (ctx) => ctx.state.sessionId as string,
-});
-```
-
-When session binding is enabled:
-
-- Tokens generated for session A cannot be used in session B
-- Prevents session fixation attacks via CSRF tokens
-
----
-
-## Configuration Options
-
-### `csrf()`
-
-Create CSRF protection middleware.
-
-**Signature:**
-
-```ts
-function csrf(options: CsrfOptions): CsrfMiddleware;
-```
-
-**Returns:** `CsrfMiddleware` — `{ readonly protect: Middleware; readonly tokenProvider: Middleware }`
-
-- `protect`: Full CSRF enforcement middleware (validates on unsafe methods)
-- `tokenProvider`: Attaches `ctx.state.csrf` without enforcement (for token generation routes)
-
-<TypeTable
+<ApiTable
   title="CsrfOptions"
-  types={{
-    secret: {
-      type: 'string | (() => string)',
-      description:
-        'HMAC secret key for token signing. Must be at least 32 characters. Use a function for secret rotation.',
-    },
-    getSessionIdentifier: {
-      type: '(ctx: Context) => string | undefined',
-      description: 'Extract session ID from context for session-bound tokens.',
-      optional: true,
-    },
-    getTokenFromRequest: {
-      type: '(ctx: Context) => string | undefined | null',
-      description: 'Custom token extraction function. Overrides default extraction order.',
-      optional: true,
-    },
-    ignoredMethods: {
-      type: 'string[]',
-      description: 'HTTP methods to skip validation for.',
-      default: "['GET', 'HEAD', 'OPTIONS', 'TRACE']",
-    },
-    excludePaths: {
-      type: 'string[]',
-      description:
-        'URL paths to exclude from CSRF validation. Supports exact match, single wildcard (/*), and double wildcard (/**).',
-      default: '[]',
-    },
-    cookie: {
-      type: 'CsrfCookieOptions',
-      description: 'Cookie configuration for the CSRF token.',
-      optional: true,
-    },
-    tokenSize: {
-      type: 'number',
-      description: 'Size of the random token value in bytes.',
-      default: '32',
-    },
-    onError: {
-      type: '(ctx: Context, reason: string) => void | Promise<void>',
-      description:
-        'Custom error handler called when CSRF validation fails. Receives the failure reason string.',
-      optional: true,
-    },
-    originCheck: {
-      type: 'boolean',
-      description:
-        'Enable Origin/Sec-Fetch-Site header verification as an additional defense layer.',
-      default: 'false',
-    },
-    allowedOrigins: {
-      type: 'string[]',
-      description: 'Origins to allow when originCheck is enabled. Bypasses Origin/Host comparison.',
-      default: '[]',
-    },
-  }}
+  track="shared"
+  rows={[
+    { name: 'secret', type: 'string | (() => string)', required: true, behavior: 'HMAC signing secret (minimum 32 characters). Pass a function for key rotation.' },
+    { name: 'getSessionIdentifier', type: '(ctx: Context) => string | undefined', behavior: 'Binds tokens to a user session ID to prevent cross-session token reuse.' },
+    { name: 'sessionBinding', type: "'none'", behavior: 'Explicit opt-in to unbound double-submit mode when getSessionIdentifier is not supplied.' },
+    { name: 'originCheck', type: 'boolean', defaultValue: 'true', behavior: 'Validates Sec-Fetch-Site and Origin against allowedOrigins. Fails closed when Origin is missing.' },
+    { name: 'allowedOrigins', type: 'string[]', behavior: 'Required whenever originCheck is active. Origin is never compared to the Host header.' },
+    { name: 'getTokenFromRequest', type: '(ctx: Context) => string | undefined | null | Promise<...>', behavior: 'Custom extractor overriding default order (x-csrf-token, x-xsrf-token, _csrf body field).' },
+    { name: 'ignoredMethods', type: 'string[]', defaultValue: "['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY']", behavior: 'HTTP methods that skip CSRF token validation.' },
+    { name: 'excludePaths', type: 'string[]', defaultValue: '[]', behavior: 'Exact paths, single-segment wildcards (/*), or deep wildcards (/**) excluded from validation.' },
+    { name: 'cookie', type: 'CsrfCookieOptions', behavior: 'Cookie overrides. Defaults to __Host-csrf, Path=/, SameSite=strict, Secure=true, HttpOnly=false.' },
+    { name: 'tokenSize', type: 'number', defaultValue: '32', behavior: 'Random token byte length before hex encoding.' },
+    { name: 'onError', type: '(ctx: Context, reason: string) => void | Promise<void>', behavior: 'Custom handler invoked when validation fails.' },
+  ]}
 />
 
----
-
-### Cookie Options
-
-<TypeTable
+<ApiTable
   title="CsrfCookieOptions"
-  types={{
-    name: {
-      type: 'string',
-      description: 'Cookie name. Use __Host- prefix for maximum security.',
-      default: "'__Host-csrf'",
-    },
-    path: {
-      type: 'string',
-      description: 'Cookie path.',
-      default: "'/'",
-    },
-    sameSite: {
-      type: "'strict' | 'lax' | 'none'",
-      description: 'SameSite attribute.',
-      default: "'strict'",
-    },
-    secure: {
-      type: 'boolean',
-      description: 'Secure flag. Required for __Host- prefixed cookies.',
-      default: 'true',
-    },
-    httpOnly: {
-      type: 'boolean',
-      description: 'HttpOnly flag. Must be false so client JavaScript can read the token.',
-      default: 'false',
-    },
-    domain: {
-      type: 'string',
-      description: 'Cookie domain. Cannot be set with __Host- prefix.',
-      default: "'' (not set)",
-    },
-    maxAge: {
-      type: 'number',
-      description: 'Cookie max age in seconds. 0 means session cookie.',
-      default: '0',
-    },
-  }}
+  track="shared"
+  rows={[
+    { name: 'name', type: 'string', defaultValue: "'__Host-csrf'", behavior: 'Cookie name. __Host- locks the cookie to HTTPS, Path=/, and no Domain attribute.' },
+    { name: 'path', type: 'string', defaultValue: "'/'", behavior: 'Cookie path scope.' },
+    { name: 'sameSite', type: "'strict' | 'lax' | 'none'", defaultValue: "'strict'", behavior: 'Browser SameSite policy.' },
+    { name: 'secure', type: 'boolean', defaultValue: 'true', behavior: 'Required when using the __Host- prefix.' },
+    { name: 'httpOnly', type: 'boolean', defaultValue: 'false', behavior: 'Must remain false so browser JavaScript can read the cookie and echo it in a header.' },
+    { name: 'domain', type: 'string', behavior: 'Cookie domain. Cannot be set with the __Host- prefix.' },
+    { name: 'maxAge', type: 'number', defaultValue: '0', behavior: 'Cookie lifetime in seconds (non-negative finite integer). 0 creates a session cookie.' },
+  ]}
 />
 
----
+## Token extraction order
 
-## Token Extraction Order
+The default extractor reads in this order and never reads the query string (tokens in URLs leak to access logs, `Referer` headers, and browser history):
 
-When validating an unsafe request, the middleware extracts the submitted token in this order:
+1. `x-csrf-token` header
+2. `x-xsrf-token` header
+3. `_csrf` field on the parsed request body via `ctx.readBody()`
 
-1. **Header**: `x-csrf-token` or `x-xsrf-token`
-2. **Body**: `_csrf` field (requires body parser)
-3. **Query**: `_csrf` parameter (last resort)
+## Common mistakes
 
-Override with a custom extractor:
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Omitting both getSessionIdentifier and sessionBinding: 'none'"
+    symptom="csrf() throws at startup asking for a session binding decision."
+    cause="NextRush forces an explicit choice between session-bound tokens and weaker unbound double-submit cookies."
+    fix="Pass getSessionIdentifier: (ctx) => ctx.state.sessionId or opt in explicitly with sessionBinding: 'none'."
+  />
+  <Mistake
+    severity="error"
+    title="Leaving originCheck enabled without allowedOrigins"
+    symptom="csrf() throws MISSING_ALLOWED_ORIGINS on startup."
+    cause="originCheck defaults to true and never falls back to the attacker-controlled Host header."
+    fix="Provide allowedOrigins: ['https://app.example.com'] or set originCheck: false intentionally."
+  />
+  <Mistake
+    severity="warn"
+    title="Using a secret shorter than 32 characters"
+    symptom="csrf() throws SECRET_TOO_SHORT."
+    cause="HMAC-SHA256 signing requires at least 32 characters of entropy."
+    fix="Generate a 32+ byte random secret and load it from process.env.CSRF_SECRET."
+  />
+  <Mistake
+    severity="warn"
+    title="Setting httpOnly: true on the CSRF cookie"
+    symptom="Client JavaScript cannot read the cookie to send x-csrf-token."
+    cause="The double-submit pattern requires the browser script to echo the cookie token in a header."
+    fix="Leave cookie.httpOnly at false or deliver the token from a dedicated GET endpoint."
+  />
+</MistakeList>
 
-```ts
-const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
-  getTokenFromRequest: (ctx) => {
-    return ctx.get('x-my-csrf-token') ?? undefined;
-  },
-});
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Stateless HMAC-SHA256 verification with zero database lookups, Web Crypto portability across all five runtimes, and fail-closed origin checks.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Default `__Host-` cookie requires HTTPS, and clients must echo the token in a header or `_csrf` body field.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Server-side synchronizer tokens avoid exposing cookie values to JavaScript but require shared session storage for every unsafe request.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Signed double-submit cookies with optional session binding give strong forgery protection without adding a database round trip.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { csrf, constantTimeEqual, generateToken, validateToken } from '@nextrush/csrf';
+import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME, DEFAULT_IGNORED_METHODS, DEFAULT_TOKEN_SIZE, ERRORS, XSRF_HEADER } from '@nextrush/csrf';
+import type { CsrfContext, CsrfCookieOptions, CsrfMiddleware, CsrfOptions, SessionBinding, SessionIdentifierExtractor, TokenExtractor } from '@nextrush/csrf';
 ```
 
----
-
-## Path Exclusion
-
-Exclude webhook endpoints or public APIs from CSRF validation:
-
-```ts
-const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
-  excludePaths: [
-    '/api/webhooks/stripe', // Exact match
-    '/api/webhooks/*', // Single level wildcard
-    '/api/public/**', // Any depth wildcard
-  ],
-});
-```
-
-| Pattern                | Matches                                          | Does NOT Match                |
-| ---------------------- | ------------------------------------------------ | ----------------------------- |
-| `/api/webhooks/stripe` | `/api/webhooks/stripe`                           | `/api/webhooks/github`        |
-| `/api/webhooks/*`      | `/api/webhooks/stripe`, `/api/webhooks/github`   | `/api/webhooks/stripe/events` |
-| `/api/webhooks/**`     | `/api/webhooks`, `/api/webhooks/stripe/events/1` | `/api/users`                  |
-
----
-
-## Origin Check
-
-Enable Sec-Fetch-Site and Origin header validation as defense-in-depth:
-
-```ts
-const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
-  originCheck: true,
-  allowedOrigins: ['https://admin.example.com'],
-});
-```
-
-The origin check validates in order:
-
-1. `Sec-Fetch-Site`: allows `same-origin`, `same-site`, `none`; rejects `cross-site`
-2. `Origin` header: compares against `Host` header or `allowedOrigins` list
-3. No `Origin` header: allows (non-CORS same-origin request)
-
----
-
-## Custom Error Handling
-
-```ts
-const { protect } = csrf({
-  secret: process.env.CSRF_SECRET!,
-  onError: (ctx, reason) => {
-    ctx.status = 403;
-    ctx.json({
-      error: 'CSRF_FAILED',
-      reason,
-      requestId: ctx.state.requestId,
-    });
-  },
-});
-```
-
-**Error reasons:**
-
-| Reason                                            | Meaning                                          |
-| ------------------------------------------------- | ------------------------------------------------ |
-| `'CSRF cookie missing'`                           | No CSRF cookie found on unsafe request           |
-| `'CSRF token missing from request'`               | Cookie present but no token in header/body/query |
-| `'CSRF token mismatch'`                           | Submitted token doesn't match cookie token       |
-| `'CSRF token invalid (HMAC verification failed)'` | Token pair matches but HMAC signature is invalid |
-| `'Origin check failed'`                           | Origin/Sec-Fetch-Site check rejected the request |
-
----
-
-## Dynamic Secret Rotation
-
-Support key rotation without invalidating in-flight tokens:
-
-```ts
-const secrets = [process.env.CSRF_SECRET_NEW!, process.env.CSRF_SECRET_OLD!];
-
-const { protect } = csrf({
-  secret: () => secrets[0]!, // Always sign with newest
-});
-```
-
----
-
-## Token Engine API
-
-Low-level functions exported for advanced use cases or testing:
-
-### `generateToken()`
-
-```ts
-function generateToken(secret: string, sessionId?: string, tokenSize?: number): Promise<string>;
-```
-
-Generate an HMAC-SHA256 signed CSRF token.
-
-**Returns:** Token string in format `<hmac-hex>.<random-hex>`
-
-### `validateToken()`
-
-```ts
-function validateToken(token: string, secret: string, sessionId?: string): Promise<boolean>;
-```
-
-Validate a token's HMAC signature. Uses `crypto.subtle.verify` for implementation-provided constant-time comparison.
-
-### `constantTimeEqual()`
-
-```ts
-function constantTimeEqual(a: string, b: string): Promise<boolean>;
-```
-
-Compare two strings in constant time using HMAC-based comparison to prevent timing attacks.
-
----
-
-## Exported Types
-
-```ts
-import type {
-  CsrfOptions,
-  CsrfCookieOptions,
-  CsrfContext,
-  CsrfMiddleware,
-  TokenExtractor,
-  SessionIdentifierExtractor,
-} from '@nextrush/csrf';
-```
-
-### `CsrfContext`
-
-Attached to `ctx.state.csrf` by both `protect` and `tokenProvider` middleware.
-
-<TypeTable
-  title="CsrfContext"
-  types={{
-    generateToken: {
-      type: '() => Promise<string>',
-      description: 'Generate a new CSRF token and set the cookie. Returns the token string.',
-    },
-    cookieToken: {
-      type: 'string | undefined',
-      description: 'The current CSRF token from the cookie, if present.',
-    },
-  }}
-/>
-
-### `CsrfMiddleware`
-
-Return type of the `csrf()` factory function.
-
-<TypeTable
-  title="CsrfMiddleware"
-  types={{
-    protect: {
-      type: 'Middleware',
-      description: 'Full CSRF enforcement middleware. Validates tokens on unsafe methods.',
-    },
-    tokenProvider: {
-      type: 'Middleware',
-      description: 'Token generation middleware. Attaches ctx.state.csrf without enforcement.',
-    },
-  }}
-/>
-
----
-
-## Exported Constants
-
-```ts
-import {
-  DEFAULT_COOKIE_NAME, // '__Host-csrf'
-  DEFAULT_IGNORED_METHODS, // ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY']
-  DEFAULT_TOKEN_SIZE, // 32
-  CSRF_HEADER, // 'x-csrf-token'
-  XSRF_HEADER, // 'x-xsrf-token'
-  CSRF_FIELD, // '_csrf'
-  ERRORS, // Error reason strings
-} from '@nextrush/csrf';
-```
-
----
-
-## Security Design
-
-### Cookie Configuration
-
-The default cookie uses `__Host-` prefix which enforces:
-
-- `Secure` flag (HTTPS only)
-- No `Domain` attribute (origin-locked)
-- `Path=/`
-
-Combined with `SameSite=Strict` and `HttpOnly=false` (client JS must read the token).
-
-### HMAC Token Format
-
-```
-<hmac-hex>.<random-hex>
-```
-
-The HMAC message payload:
-
-- **Without session**: `<randomHex.length>!<randomHex>`
-- **With session**: `<sessionId.length>!<sessionId>!<randomHex.length>!<randomHex>`
-
-### Runtime Compatibility
-
-Uses Web Crypto API exclusively (`crypto.subtle`, `crypto.getRandomValues`). Compatible with:
-
-- Node.js 24+
-- Bun
-- Deno
-- Cloudflare Workers
-- Vercel Edge Functions
-
-No `node:crypto` imports. Zero external dependencies.
+<Cards>
+  <Card title="@nextrush/cookies" href="/docs/reference/cookies">
+    Secure cookie defaults, prefixes, and HMAC signing.
+  </Card>
+  <Card title="@nextrush/cors" href="/docs/reference/cors">
+    Cross-origin allowlists and credential headers.
+  </Card>
+  <Card title="@nextrush/helmet" href="/docs/reference/helmet">
+    Browser security headers and CSP policies.
+  </Card>
+</Cards>

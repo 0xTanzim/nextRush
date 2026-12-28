@@ -1,284 +1,198 @@
 ---
-title: Code Generators
-description: Scaffold modules, controllers, services, middleware, guards, and routes from the command line
+title: Code generators
+description: Scaffold modules, controllers, services, middleware, guards, and routes from the command line.
 keywords: [api, code, development, generators, guides, nextrush]
 ---
 
-The `nextrush generate` command (alias `nextrush g`) creates new files from templates with the correct structure, imports, and naming conventions — matching the layouts the `create-nextrush` scaffolds emit.
+<DocHero eyebrow="Guide">
+The `nextrush generate` command (alias `nextrush g`) scaffolds modules, controllers, services, middleware, guards, and routes with imports and directory layouts that match `create-nextrush`.
+
+Invoke it through your package manager so the project's local `@nextrush/dev` binary resolves cleanly.
+
+<DocHeroPill>6 generators</DocHeroPill>
+<DocHeroPill>Matches create-nextrush</DocHeroPill>
+<DocHeroPill>Safe no-overwrite</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>All six generator types and their short aliases.</CheckItem>
+  <CheckItem>How output paths adapt between module-based (`src/modules/`) and flat projects.</CheckItem>
+  <CheckItem>Exact naming conventions and manual wiring steps after generation.</CheckItem>
+</CheckListCard>
 
 ## Usage
 
-The `nextrush` CLI ships with the `@nextrush/dev` toolkit, which `create-nextrush` adds to every
-scaffolded project as a devDependency. Invoke it through your package manager so the local
-binary resolves:
+Run `nextrush generate` (or `nextrush g`) with `bunx`, `pnpm exec`, or `npx`.
 
 ```bash
-# npm
-npx nextrush generate <type> <name>
-npx nextrush g <type> <name>
-
-# pnpm
-pnpm exec nextrush generate <type> <name>
-pnpm exec nextrush g <type> <name>
+bunx nextrush generate <type> <name>
+bunx nextrush g <type> <name>
 ```
 
-If you installed `@nextrush/dev` globally, you can call the bare command instead:
+## Available generators
 
-```bash
-nextrush g <type> <name>
-```
-
-## Generator Types
-
-<TypeTable
-  title="Available generators"
-  types={{
-    'module (m)': {
-      type: 'string',
-      description: 'Class-based feature module with @Module, controllers, and providers',
-    },
-    'controller (c)': {
-      type: 'string',
-      description: 'Class-based controller with @Controller, @Get, @Post, @Param, @Body, constructor DI',
-    },
-    'service (s)': {
-      type: 'string',
-      description: 'Injectable service class with @Service decorator and HttpError paths',
-    },
-    'middleware (mw)': {
-      type: 'string',
-      description: 'Async middleware function with timing pattern',
-    },
-    'guard (g)': {
-      type: 'string',
-      description: 'Guard function with authorization token check pattern',
-    },
-    'route (r)': {
-      type: 'string',
-      description: 'Functional router (named export) with GET, GET/:id, and POST routes',
-    },
-  }}
+<ApiTable
+  title="Generator types and output paths"
+  rows={[
+    { name: 'module (m)', type: 'src/modules/<name>/<name>.module.ts', behavior: 'Class-based feature module with @Module, controllers, and providers.' },
+    { name: 'controller (c)', type: 'src/modules/<name>/ or src/controllers/', behavior: 'Class-based controller with @Controller, @Get, @Post, @Param, @Body, and constructor DI.' },
+    { name: 'service (s)', type: 'src/modules/<name>/ or src/services/', behavior: 'Injectable service class with @Service decorator and HttpError paths.' },
+    { name: 'middleware (mw)', type: 'src/middleware/<name>.ts', behavior: 'Async middleware function using the timing pattern.' },
+    { name: 'guard (g)', type: 'src/guards/<name>.guard.ts', behavior: 'Guard function with an authorization token check.' },
+    { name: 'route (r)', type: 'src/routes/<name>.ts', behavior: 'Named-export functional router with GET, GET/:id, and POST handlers.' },
+  ]}
 />
 
-## Examples
+When `src/modules/` exists, controllers and services co-locate inside their feature module directory. In flat (functional) projects, they land in `src/controllers/` and `src/services/`. Missing directories are created automatically.
 
-### Generate a Module
+## Generated templates
 
-```bash
-npx nextrush g module todos
-```
+<TrackCodeTabs title="Generated code by track" defaultTrack="fn">
+  <TrackPanel track="fn">
+    ```bash
+    bunx nextrush g route product
+    bunx nextrush g middleware request-logger
+    ```
 
-Creates `src/modules/todos/todos.module.ts`:
+    ```typescript title="src/routes/product.ts"
+    import { createRouter } from 'nextrush';
 
-```typescript title="src/modules/todos/todos.module.ts"
-import { Module } from 'nextrush/class';
+    export const productRouter = createRouter();
 
-import { TodosController } from './todos.controller.js';
-import { TodosService } from './todos.service.js';
+    productRouter.get('/', (ctx) => {
+      ctx.json([]);
+    });
 
-@Module({
-  controllers: [TodosController],
-  providers: [TodosService],
-})
-export class TodosModule {}
-```
+    productRouter.get('/:id', (ctx) => {
+      ctx.json({ id: ctx.params.id });
+    });
 
-A feature module composes its controller and service. Generate all three for a complete
-feature:
+    productRouter.post('/', (ctx) => {
+      ctx.status = 201;
+      ctx.json(ctx.body);
+    });
+    ```
 
-```bash
-npx nextrush g m todos
-npx nextrush g controller todos
-npx nextrush g service todos
-```
+    ```typescript title="src/middleware/request-logger.ts"
+    import type { Middleware } from 'nextrush';
 
-Then register the module in your root module's `imports`.
+    export const requestLogger: Middleware = async (ctx) => {
+      const start = Date.now();
+      await ctx.next();
+      const duration = Date.now() - start;
+      console.log(`${ctx.method} ${ctx.path} ${ctx.status} ${duration}ms`);
+    };
+    ```
+  </TrackPanel>
+  <TrackPanel track="cls">
+    ```bash
+    bunx nextrush g m todos
+    bunx nextrush g controller todos
+    bunx nextrush g service todos
+    bunx nextrush g guard auth
+    ```
 
-### Generate a Controller
+    ```typescript title="src/modules/todos/todos.module.ts"
+    import { Module } from 'nextrush/class';
+    import { TodosController } from './todos.controller.js';
+    import { TodosService } from './todos.service.js';
 
-```bash
-npx nextrush g controller user
-```
+    @Module({
+      controllers: [TodosController],
+      providers: [TodosService],
+    })
+    export class TodosModule {}
+    ```
 
-In a class-based project (one with a `src/modules/` directory) the controller is placed
-inside its feature module: `src/modules/user/user.controller.ts`. In a module-less project
-it lands at `src/controllers/user.controller.ts`.
+    ```typescript title="src/modules/todos/todos.controller.ts"
+    import { Body, Controller, Get, Param, Post } from 'nextrush/class';
+    import { TodosService } from './todos.service.js';
 
-```typescript title="src/modules/user/user.controller.ts"
-import { Body, Controller, Get, Param, Post } from 'nextrush/class';
-import { UserService } from './user.service.js';
+    @Controller('/todos')
+    export class TodosController {
+      constructor(private readonly todosService: TodosService) {}
 
-@Controller('/user')
-export class UserController {
-  constructor(private readonly userService: UserService) {}
+      @Get()
+      findAll() {
+        return this.todosService.findAll();
+      }
 
-  @Get()
-  findAll() {
-    return this.userService.findAll();
-  }
+      @Get('/:id')
+      findOne(@Param('id') id: string) {
+        return this.todosService.findOne(id);
+      }
 
-  @Get('/:id')
-  findOne(@Param('id') id: string) {
-    return this.userService.findOne(id);
-  }
+      @Post()
+      create(@Body() data: unknown) {
+        return this.todosService.create(data);
+      }
+    }
+    ```
 
-  @Post()
-  create(@Body() data: unknown) {
-    return this.userService.create(data);
-  }
-}
-```
+    ```typescript title="src/modules/todos/todos.service.ts"
+    import { HttpError } from 'nextrush';
+    import { Service } from 'nextrush/class';
 
-### Generate a Service
+    @Service()
+    export class TodosService {
+      findAll() {
+        return [];
+      }
 
-```bash
-npx nextrush g service user
-```
+      findOne(id: string) {
+        if (!id) throw new HttpError(404, 'Not found');
+        return { id };
+      }
 
-Creates `src/modules/user/user.service.ts` in a module project, or
-`src/services/user.service.ts` otherwise:
+      create(data: unknown) {
+        if (!data || typeof data !== 'object') throw new HttpError(400, 'Invalid input');
+        return data;
+      }
+    }
+    ```
 
-```typescript title="src/modules/user/user.service.ts"
-import { HttpError } from 'nextrush';
-import { Service } from 'nextrush/class';
+    ```typescript title="src/guards/auth.guard.ts"
+    import type { GuardFn } from 'nextrush/class';
 
-@Service()
-export class UserService {
-  findAll() {
-    return [];
-  }
+    export const authGuard: GuardFn = async (ctx) => {
+      const token = ctx.get('authorization');
+      if (!token) return false;
+      return true;
+    };
+    ```
+  </TrackPanel>
+</TrackCodeTabs>
 
-  findOne(id: string) {
-    if (!id) throw new HttpError(404, 'Not found');
-    return { id };
-  }
+## Naming convention
 
-  create(data: unknown) {
-    if (!data || typeof data !== 'object') throw new HttpError(400, 'Invalid input');
-    return data;
-  }
-}
-```
+Pass lowercase names with optional hyphens. The generator converts them to PascalCase for class names and camelCase for function names.
 
-### Generate Middleware
-
-```bash
-npx nextrush g middleware request-logger
-```
-
-Creates `src/middleware/request-logger.ts`:
-
-```typescript title="src/middleware/request-logger.ts"
-import type { Middleware } from 'nextrush';
-
-export const requestLogger: Middleware = async (ctx) => {
-  const start = Date.now();
-  await ctx.next();
-  const duration = Date.now() - start;
-  console.log(`${ctx.method} ${ctx.path} ${ctx.status} ${duration}ms`);
-};
-```
-
-### Generate a Guard
-
-```bash
-npx nextrush g guard auth
-```
-
-Creates `src/guards/auth.guard.ts`:
-
-```typescript title="src/guards/auth.guard.ts"
-import type { GuardFn } from 'nextrush/class';
-
-export const authGuard: GuardFn = async (ctx) => {
-  const token = ctx.get('authorization');
-  if (!token) return false;
-  // TODO: Validate token
-  return true;
-};
-```
-
-### Generate a Route
-
-```bash
-npx nextrush g route product
-```
-
-Creates `src/routes/product.ts` — a named-export router, matching the functional
-template's mounting idiom (`import { productRouter } from './routes/product.js'` +
-`app.route('/product', productRouter)`):
-
-```typescript title="src/routes/product.ts"
-import { createRouter } from 'nextrush';
-
-export const productRouter = createRouter();
-
-productRouter.get('/', (ctx) => {
-  ctx.json([]);
-});
-
-productRouter.get('/:id', (ctx) => {
-  ctx.json({ id: ctx.params.id });
-});
-
-productRouter.post('/', (ctx) => {
-  ctx.status = 201;
-  ctx.json(ctx.body);
-});
-```
-
-## Output Directories
-
-| Type       | Default Directory      | Module project (`src/modules/` exists) | File Suffix      |
-| ---------- | ---------------------- | -------------------------------------- | ---------------- |
-| module     | `src/modules/<name>/`  | `src/modules/<name>/`                  | `.module.ts`     |
-| controller | `src/controllers/`     | `src/modules/<name>/`                  | `.controller.ts` |
-| service    | `src/services/`        | `src/modules/<name>/`                  | `.service.ts`    |
-| middleware | `src/middleware/`      | `src/middleware/`                      | `.ts`            |
-| guard      | `src/guards/`          | `src/guards/`                          | `.guard.ts`      |
-| route      | `src/routes/`          | `src/routes/`                          | `.ts`            |
-
-In a class-based project (one with a `src/modules/` directory), controllers and services
-co-locate inside their feature module so the module, controller, service, and tests live
-together. In module-less (functional/full) projects they use the flat directories above.
-Directories are created automatically if they don't exist.
-
-## Naming Convention
-
-Names must be lowercase with optional hyphens. The generator converts them to PascalCase for class names and camelCase for function names:
-
-| Input          | Class Name              | Function Name |
-| -------------- | ----------------------- | ------------- |
-| `user`         | `UserController`        | `user`        |
+| Input | Class name | Function name |
+| --- | --- | --- |
+| `user` | `UserController` | `user` |
 | `user-profile` | `UserProfileController` | `userProfile` |
-| `auth`         | `AuthController`        | `authGuard`   |
+| `auth` | `AuthController` | `authGuard` |
 
-<Callout type="info" title="Wiring generated files">
-  Generators create files; they do not edit existing source. Add generated modules to
-  your root module's `imports`, mount generated routes with `app.route(...)`, and register
-  guards/middleware where they apply.
-</Callout>
+<CheckListCard tone="info" pill="After generating">
+  <CheckItem tone="info">Generators create new files only and never edit existing source. Add modules to your root module's `imports`, mount routes with `app.route()`, and wire guards or middleware where they apply.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Generators never overwrite existing files. If the target path already exists, the command exits with an error.</CheckItem>
+</CheckListCard>
 
-<Callout type="warn" title="Existing Files">
-  The generator will not overwrite existing files. If the target file already exists, the command
-  exits with an error.
-</Callout>
-
-## What's Next?
+## Next steps
 
 <Cards>
   <Card
-    title="Dev Tools"
-    description="Hot reload dev server and production builds."
+    title="Dev tools"
+    description="Hot reload dev server, production builds, and DI graph inspection."
     href="/docs/guides/api-development/dev-tools"
   />
   <Card
-    title="Class-Based Controllers"
+    title="Class-based controllers"
     description="Build APIs with decorators and DI."
     href="/docs/guides/api-development/class-based"
   />
   <Card
-    title="Custom Middleware"
+    title="Custom middleware"
     description="Write middleware from scratch."
     href="/docs/guides/api-development/custom-middleware"
   />

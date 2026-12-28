@@ -1,86 +1,173 @@
 ---
 title: 'Introspection & CLI (inspect)'
 package: '@nextrush/class'
-description: Deterministic boot-time inspection of DI graphs, module visibility, per-route allocation plans, and Django-style system checks via reg.inspect(), compiled.inspect(), and nextrush inspect.
+description: 'Boot-time inspection of DI graphs, module visibility, per-route allocation plans, and NR_CHECK_* system checks via reg.inspect(), compiled.inspect(), and nextrush inspect.'
 keywords: [inspect, diagnostics, allocation-plan, system-checks, cli, di, nextrush]
 ---
 
-## Purpose
+<DocHero eyebrow="Package reference">
 
-NextRush compiles your entire DI and controller graph once at boot. Both the runtime API (`reg.inspect()`, `compiled.inspect()`) and the CLI (`nextrush inspect`) project that compiled graph into deterministic, machine-readable JSON or Mermaid diagrams — and run Django-style system checks to catch dead providers, accidental request-scope bubbling, and unwired lifecycle hooks before traffic arrives.
+Miswired scopes, dead providers, and missing lifecycle hooks often stay hidden until traffic hits production and memory or latency shifts.
 
-## Programmatic API
+NextRush compiles the DI and controller graph once at boot. Both the runtime API (`reg.inspect()`, `compiled.inspect()`) and the `nextrush inspect` CLI project that compiled graph into deterministic JSON, text, or Mermaid diagrams with `NR_CHECK_*` warnings.
 
-### `reg.inspect()` (`@nextrush/class`)
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/class</DocHeroPill>
+  <DocHeroPill>@nextrush/di</DocHeroPill>
+  <DocHeroPill>Boot-time graph</DocHeroPill>
+  <DocHeroPill>CI --strict gate</DocHeroPill>
+</div>
 
-Available on the `RegisteredApplication` returned by `registerModule()`, `registerModuleAsync()`, or `registerControllers()`:
+</DocHero>
 
-```ts
+<InstallPill pkg="@nextrush/class" />
+
+<CheckListCard tone="info" pill="AX-first diagnostics">
+  <CheckItem tone="info">Use `reg.inspect()` inside `@nextrush/class` apps, or `compiled.inspect()` when using `@nextrush/di` standalone.</CheckItem>
+  <CheckItem tone="info">Run `nextrush inspect --strict` in CI to exit with code `1` on any boot warning.</CheckItem>
+</CheckListCard>
+
+## Programmatic inspection
+
+`reg.inspect()` is available on the `RegisteredApplication` returned by `registerModule()`, `registerModuleAsync()`, or `registerControllers()`.
+
+```ts title="inspect.ts"
 import { createApp } from 'nextrush';
-import { registerModule, formatInspectionText, formatInspectionMermaid } from 'nextrush/class';
+import {
+  formatInspectionMermaid,
+  formatInspectionText,
+  registerModule,
+} from 'nextrush/class';
+import { AppModule } from './app.module.js';
 
+const app = createApp();
 const reg = registerModule(app, AppModule);
 const report = reg.inspect();
 
 console.log(formatInspectionText(report));
-// Or JSON for CI / AI agents:
 console.log(JSON.stringify(report, null, 2));
-// Or Mermaid flowchart:
 console.log(formatInspectionMermaid(report));
 ```
 
-### `compiled.inspect()` (`@nextrush/di`)
+For standalone `@nextrush/di` graphs without HTTP controllers, call `compiled.inspect()` directly:
 
-Available directly on any `CompiledContainer` from `container.compile()` when using `@nextrush/di` standalone without HTTP controllers:
+```ts title="di-inspect.ts"
+import { createContainer } from '@nextrush/di';
 
-```ts
+const container = createContainer();
 const compiled = container.compile();
 const diReport = compiled.inspect();
 ```
 
-## CLI Usage (`nextrush inspect`)
+<TerminalRun
+  command="nextrush inspect src/app.ts --strict"
+  note="Requires @nextrush/dev or the nextrush CLI launcher."
+  outputs={[
+    {
+      label: 'Clean graph',
+      status: 'Exit 0',
+      statusTone: 'ok',
+      log: 'Routes: 4 | Allocation plans: none=3, tree=1, compact=0, full=0 | Checks: 0 warnings',
+    },
+    {
+      label: 'Warning detected with --strict',
+      status: 'Exit 1',
+      statusTone: 'err',
+      log: 'NR_CHECK_SCOPE_BUBBLED [warning]: UserService bubbled to request scope.',
+    },
+  ]}
+/>
 
-Requires `@nextrush/dev` (or the `nextrush` CLI launcher):
+## CLI flags
 
-```bash
-nextrush inspect src/app.ts               # Human-readable text summary
-nextrush inspect src/app.ts --json        # Deterministic JSON (AX-first)
-nextrush inspect src/app.ts --mermaid     # Mermaid flowchart TD
-nextrush inspect src/app.ts --check       # Highlight boot warnings
-nextrush inspect src/app.ts --strict      # Exit code 1 on any warning (CI gate)
-```
+`nextrush inspect` accepts any entry module exporting a bare `@Module()` class, a `RegisteredApplication` (`registered`, `registeredApp`, `app`, `default`), or a zero-arg factory returning a `RegisteredApplication`.
 
-`nextrush inspect` accepts any entry module exporting:
-- A bare `@Module()` class (`export class AppModule {}` or `export default AppModule`) — auto-bootstrapped into an ephemeral app and shut down cleanly
-- A `RegisteredApplication` (`registered`, `registeredApp`, `app`, `default`)
-- A zero-arg factory returning a `RegisteredApplication`
+<ApiTable
+  title="nextrush inspect flags"
+  track="cls"
+  rows={[
+    { name: 'nextrush inspect <entry>', type: 'CLI', behavior: 'Prints a human-readable text summary of routes, modules, and checks.' },
+    { name: '--json', type: 'flag', behavior: 'Outputs deterministic JSON for CI pipelines and AI agents.' },
+    { name: '--mermaid', type: 'flag', behavior: 'Outputs a Mermaid flowchart TD graph of modules, controllers, and providers.' },
+    { name: '--check', type: 'flag', behavior: 'Accepted for compatibility; boot checks always run and appear in the inspection payload.' },
+    { name: '--ir', type: 'flag', behavior: 'Forces the compiler IR projection instead of module inspect().' },
+    { name: '--plain', type: 'flag', behavior: 'Prints human-readable text instead of the nextrush.cli.v1 JSON envelope.' },
+    { name: '--strict', type: 'flag', behavior: 'Exits with code 1 when any warning is reported.' },
+  ]}
+/>
 
-## Route Allocation Plans
+## Route allocation plans
 
-Each compiled route selects the lowest-cost DI allocation strategy at boot:
+Each compiled route picks the lowest-cost DI allocation strategy at boot.
 
-| `allocationPlan` | Meaning | Per-Request Allocation |
-| --- | --- | --- |
-| `'none'` | Pure singleton/transient route | **0** slots, **0** allocations |
-| `'tree'` | Request-scoped tree with no shared nodes or disposers | **0** slot arrays (passed in JS registers) |
-| `'compact'` | Request-scoped DAG or `OnRequestEnd` disposers | Contiguous local array (`0..localSlotCount - 1`) |
-| `'full'` | Route dynamically injects `CONTAINER` | Full scoped container view |
+<ApiTable
+  title="allocationPlan values"
+  track="cls"
+  rows={[
+    { name: "'none'", type: '0 slots', behavior: 'Pure singleton or transient route. Zero per-request slot allocations.' },
+    { name: "'tree'", type: '0 arrays', behavior: 'Request-scoped tree with no shared nodes or disposers. Instances pass in JS registers.' },
+    { name: "'compact'", type: 'localSlotCount', behavior: 'Request-scoped DAG or onRequestEnd disposers. Uses a contiguous local array (0..localSlotCount - 1).' },
+    { name: "'full'", type: 'scoped view', behavior: 'Route dynamically injects CONTAINER and needs a full scoped container view.' },
+  ]}
+/>
 
-## System Check Codes (`NR_CHECK_*`)
+## System check codes
 
-| Check ID | Severity | Meaning | Recommended Fix |
-| --- | --- | --- | --- |
-| `NR_CHECK_SCOPE_BUBBLED` | `warning` | A `singleton` provider bubbled to `request` scope via a request-scoped dependency | Move request context to `@nextrush/cls` or mark the provider `scope: 'request'` explicitly. |
-| `NR_CHECK_DEAD_PROVIDER` | `warning` | Registered provider is not reachable from any controller or exported token | Remove unused provider or export/inject it where needed. |
-| `NR_CHECK_UNWIRED_LIFECYCLE` | `warning` | Container has `OnInit`/`OnShutdown` hooks, but `app` lacked `extend`/`onClose` | Call `await reg.init()` and `await reg.shutdown()` manually. |
-| `NR_CHECK_MISSING_EXPORTS` | `info` | Module defines providers/imports with empty `exports` and no controllers | Export shared providers or remove redundant module wrapper. |
-| `NR_CHECK_HIGH_REQUEST_SLOTS` | `warning` | Route allocates a high number of per-request DI slots | Extract shared per-request metadata into `@nextrush/cls` or promote stateless helpers to `singleton`. |
+<ApiTable
+  title="NR_CHECK_* codes"
+  track="cls"
+  rows={[
+    { name: 'NR_CHECK_SCOPE_BUBBLED', type: 'warning', behavior: 'A singleton provider bubbled to request scope via a request-scoped dependency. Move context to @nextrush/cls or set scope: "request" explicitly.' },
+    { name: 'NR_CHECK_DEAD_PROVIDER', type: 'warning', behavior: 'Registered provider is unreachable from any controller or exported token. Remove or export it.' },
+    { name: 'NR_CHECK_UNWIRED_LIFECYCLE', type: 'warning', behavior: 'Container has onInit or onShutdown hooks, but app lacked extend/onClose. Call await reg.init() and await reg.shutdown() manually.' },
+    { name: 'NR_CHECK_MISSING_EXPORTS', type: 'info', behavior: 'Module defines providers or imports with empty exports and no controllers.' },
+    { name: 'NR_CHECK_HIGH_REQUEST_SLOTS', type: 'warning', behavior: 'Route allocates a high number of per-request DI slots. Move ambient data to @nextrush/cls or promote stateless helpers to singleton.' },
+  ]}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Ignoring unwired lifecycle hooks"
+    symptom="onInit() or onShutdown() never runs when booting with a minimal custom app object."
+    cause="The app passed to registerModule() lacked extend/onClose integration, triggering NR_CHECK_UNWIRED_LIFECYCLE."
+    fix="Call await reg.init() before serving and await reg.shutdown() during teardown."
+  />
+  <Mistake
+    severity="error"
+    title="Using --strict without resolving bubbled scopes"
+    symptom="CI fails with exit code 1 on NR_CHECK_SCOPE_BUBBLED."
+    cause="A singleton service depends on a request-scoped provider, forcing per-request instantiation."
+    fix="Move request metadata to @nextrush/cls or explicitly mark the service with scope: 'request'."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Catches scope bubbling, dead providers, and unwired lifecycle hooks before any HTTP request runs, with deterministic JSON output for CI.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Inspection reflects the boot-time graph only and cannot predict dynamic runtime lookups through `CONTAINER`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Relying on manual code review or load tests discovers accidental request-scope allocations much later.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Projecting the already-compiled graph adds zero runtime overhead and turns architecture checks into a single CLI gate.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
 
 <Cards>
   <Card title="Dev Tools CLI" href="/docs/reference/dev">
-    Full `nextrush` CLI reference (`dev`, `build`, `inspect`, `generate`).
+    Full nextrush CLI reference (dev, build, inspect, generate).
   </Card>
-  <Card title="DI Reference" href="/docs/reference/class/di">
-    Scopes, zero-reflection injection, and compiled containers.
+  <Card title="DI Container & Scopes" href="/docs/reference/class/di-container">
+    Singleton, transient, request scopes, and compiled.inspect().
   </Card>
 </Cards>

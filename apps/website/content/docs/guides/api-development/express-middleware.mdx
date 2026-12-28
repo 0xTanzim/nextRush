@@ -1,45 +1,96 @@
 ---
 title: Express middleware
-description: Reuse Express/Connect 3-arity middleware in NextRush with the opt-in express-bridge.
+description: Reuse Express and Connect 3-arity middleware in NextRush with the opt-in express-bridge.
 keywords: [express, connect, middleware, interop, nextrush, guide]
 ---
 
-When a native `@nextrush/*` package does not exist, you can reuse an Express/Connect 3-arity
-middleware via `@nextrush/express-bridge`.
+<DocHero eyebrow="Guide">
+Use `@nextrush/express-bridge` when you need an Express or Connect 3-arity middleware that has no native `@nextrush/*` package.
 
-## Native first
+`compat(fn)` adapts `(req, res, next)` onto NextRush's onion and error pipeline, including `next(err)`, terminal responses, and thrown errors.
 
-Always prefer a native package when one exists. The bridge is a fallback for packages NextRush does not own:
+<DocHeroPill>Opt-in interop</DocHeroPill>
+<DocHeroPill>3-arity (req, res, next)</DocHeroPill>
+<DocHeroPill>Typed errors</DocHeroPill>
+</DocHero>
 
-```ts
-// Native — prefer this
-import { cors } from '@nextrush/cors';
-app.use(cors());
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>When to pick a native `@nextrush/*` package instead of the bridge.</CheckItem>
+  <CheckItem>How `compat(fn)` maps `req`, `res`, and `next(err)` onto NextRush `Context`.</CheckItem>
+  <CheckItem>Which Express middleware caveats trigger typed bridge errors.</CheckItem>
+</CheckListCard>
 
-// Bridge — only when there is no native package
+## Prefer native packages first
+
+Native packages avoid node-style compatibility shims and run on Edge and Deno runtimes as well as Bun and Node. Use `@nextrush/express-bridge` only as a fallback.
+
+<PatternCompare
+  title="Native middleware vs express-bridge"
+  track="fn"
+  avoid={{
+    label: 'Bridging a middleware that has a native package',
+    filename: 'src/app.ts',
+    code: `import { compat } from '@nextrush/express-bridge';
+import cors from 'cors';
+
+app.use(compat(cors()));`,
+    consequence: 'Adds Node-style req/res shim overhead and blocks portable Edge deployment.',
+  }}
+  use={{
+    label: 'Using native @nextrush/cors',
+    filename: 'src/app.ts',
+    code: `import { cors } from '@nextrush/cors';
+
+app.use(cors());`,
+    consequence: 'Runs natively with Web-standard headers across Bun, Node >= 24, Edge, Lambda, and Deno.',
+  }}
+/>
+
+## Wrap a 3-arity middleware
+
+Install the bridge package, then pass any `(req, res, next)` middleware to `compat()`.
+
+<InstallPill pkg="@nextrush/express-bridge" />
+
+```typescript title="src/interop.ts"
 import { compat } from '@nextrush/express-bridge';
 import morgan from 'morgan';
-app.use(compat(morgan('combined')));
-```
-
-## Wrap a middleware
-
-`compat(fn)` returns a NextRush `Middleware`. `next()`, `next(err)`, terminal responses, and thrown errors all map onto NextRush's onion and error pipeline.
-
-```ts
-import { compat } from '@nextrush/express-bridge';
 import passport from 'passport';
 
+app.use(compat(morgan('combined')));
 app.use(compat(passport.initialize()));
-app.use(compat((req, res, next) => {
-  req.user = { id: 'u1' }; // visible downstream as ctx.state.user
-  next();
-}));
-app.use((ctx) => ctx.json({ user: ctx.state.user ?? null }));
+app.use(
+  compat((req, _res, next) => {
+    req.user = { id: 'u1' }; // visible downstream as ctx.state.user
+    next();
+  })
+);
+app.use((ctx) => {
+  ctx.json({ user: ctx.state.user ?? null });
+});
 ```
 
-## Errors
+## Caveats and typed errors
 
-The bridge throws typed errors for wrong runtime shape, unsupported APIs, arity mistakes, and hanging thenables — never a bare `TypeError`.
+The bridge throws typed errors instead of bare `TypeError` failures for unsupported shapes:
 
-See [the reference page](/docs/reference/express-bridge) for the full surface and limitations.
+<CheckListCard tone="warn" pill="Bridge caveats">
+  <CheckItem tone="warn" icon="alert">Only 3-arity `(req, res, next)` middleware is supported; 4-arity error middleware `(err, req, res, next)` is rejected.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Unsupported Node/Express APIs, wrong runtime shapes, and hanging thenables throw typed bridge errors.</CheckItem>
+  <CheckItem tone="warn" icon="alert">`ctx.json()` returns `void`; do not return its value from downstream handlers.</CheckItem>
+</CheckListCard>
+
+## Next steps
+
+<Cards>
+  <Card
+    title="express-bridge reference"
+    description="Full API surface, error codes, and runtime limitations."
+    href="/docs/reference/express-bridge"
+  />
+  <Card
+    title="Custom middleware"
+    description="Write native NextRush middleware with the factory pattern."
+    href="/docs/guides/api-development/custom-middleware"
+  />
+</Cards>

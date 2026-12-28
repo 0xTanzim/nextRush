@@ -22,7 +22,6 @@ function toMarkdownPath(pathname) {
     ? pathname.slice(0, -1)
     : pathname;
 
-  // Homepage root
   if (normalized === '/') {
     return '/api/mdx/index.md';
   }
@@ -34,11 +33,51 @@ function toMarkdownPath(pathname) {
     if (normalized.startsWith(route.prefix)) {
       const rest = normalized.slice(route.prefix.length);
       if (!rest) return `${route.replace}index.md`;
-      return `${route.replace}${rest}.md`;
+      return rest.endsWith('.md')
+        ? `${route.replace}${rest}`
+        : `${route.replace}${rest}.md`;
     }
   }
 
   return null;
+}
+
+function isDirectMarkdownSuffix(pathname) {
+  if (!pathname.endsWith('.md')) return false;
+  return ROUTE_MAP.some((route) => pathname.startsWith(route.prefix));
+}
+
+function isNegotiableHtmlPath(pathname) {
+  if (pathname === '/') return true;
+  if (pathname.endsWith('.md')) return false;
+  return ROUTE_MAP.some(
+    (route) => pathname === route.stripIndex || pathname.startsWith(route.prefix),
+  );
+}
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Accept, Content-Type, Authorization',
+};
+
+const CONTENT_SIGNAL = 'ai-train=yes, search=yes, ai-input=yes';
+
+function withNegotiationHeaders(response, pathname) {
+  if (!isNegotiableHtmlPath(pathname)) return response;
+  const headers = new Headers(response.headers);
+  const existingVary = headers.get('Vary') || '';
+  if (!existingVary.toLowerCase().includes('accept')) {
+    headers.set('Vary', existingVary ? `${existingVary}, Accept` : 'Accept');
+  }
+  if (!headers.has('Content-Signal')) {
+    headers.set('Content-Signal', CONTENT_SIGNAL);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 // MIME types for static assets — Cloudflare CDN may cache with wrong type
@@ -168,10 +207,10 @@ All endpoints are publicly accessible. Use \`Accept: text/markdown\` for markdow
 
 | Scope | Resource | Endpoint |
 |---|---|---|
-| \`read:docs\` | Framework documentation | \`GET /docs/*\`, \`GET /llms.txt\`, \`GET /llms-full.txt\` |
-| \`read:blog\` | Blog posts | \`GET /blog/*\` |
-| \`read:skills\` | Agent skills | \`GET /.well-known/agent-skills/index.json\` |
-| \`read:catalog\` | API catalog | \`GET /.well-known/api-catalog\` |
+| \`read:docs\` | Framework documentation | \`GET /docs/*\`, \`GET /docs/*.md\`, \`GET /llms.txt\`, \`GET /llms-functional.txt\`, \`GET /llms-class.txt\`, \`GET /llms-full.txt\`, \`GET /ax.json\`, \`GET /errors.json\`, \`GET /ask-ai-index.json\` |
+| \`read:blog\` | Blog posts | \`GET /blog/*\`, \`GET /blog/*.md\` |
+| \`read:skills\` | Agent skills | \`GET /.well-known/agent-skills/index.json\`, \`GET /skills.json\`, \`GET /skills/*.md\` |
+| \`read:catalog\` | API catalog | \`GET /.well-known/api-catalog\`, \`GET /openapi.json\` |
 
 ## Access Policies
 
@@ -286,64 +325,82 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const accept = request.headers.get('Accept') || '';
+    const isHead = request.method === 'HEAD';
 
-    // Serve auth.md and well-known metadata directly to bypass asset cache
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS_HEADERS,
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
+
     if (url.pathname === '/auth.md' || url.pathname === '/.well-known/auth.md') {
-      return new Response(AUTH_MD_CONTENT, {
+      return new Response(isHead ? null : AUTH_MD_CONTENT, {
         headers: {
           'Content-Type': 'text/markdown; charset=utf-8',
           'Cache-Control': 'no-cache',
-          'Access-Control-Allow-Origin': '*',
+          ...CORS_HEADERS,
         },
       });
     }
 
     const metadata = OAUTH_METADATA.get(url.pathname);
     if (metadata) {
-      return new Response(metadata.body, {
+      return new Response(isHead ? null : metadata.body, {
         headers: {
           'Content-Type': metadata.contentType,
           'Cache-Control': 'no-cache',
-          'Access-Control-Allow-Origin': '*',
+          ...CORS_HEADERS,
         },
       });
     }
 
-    // Fast path: skip content negotiation when markdown isn't requested
-    if (!accept.includes('text/markdown')) {
+    const directMd = isDirectMarkdownSuffix(url.pathname);
+    const wantsMarkdown = directMd || accept.includes('text/markdown');
+
+    if (!wantsMarkdown) {
       const res = await fetchAsset(request, env, url.pathname);
-      return fixMimeType(res, url.pathname);
+      return withNegotiationHeaders(fixMimeType(res, url.pathname), url.pathname);
     }
 
     const markdownPath = toMarkdownPath(url.pathname);
 
-    // No markdown version exists — serve HTML
     if (!markdownPath) {
       const res = await fetchAsset(request, env, url.pathname);
-      return fixMimeType(res, url.pathname);
+      return withNegotiationHeaders(fixMimeType(res, url.pathname), url.pathname);
     }
 
-    // Fetch the pre-generated markdown from static assets (path-only request)
     const mdUrl = new URL(markdownPath, url);
-    const mdReq = assetRequest(mdUrl, 'GET');
-    const mdRes = await env.ASSETS.fetch(mdReq);
+    const mdRes = await env.ASSETS.fetch(assetRequest(mdUrl, 'GET'));
 
     if (!mdRes.ok) {
-      // Markdown file not found — fall through to HTML
+      if (directMd) {
+        return new Response(isHead ? null : 'Page not found', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            ...CORS_HEADERS,
+          },
+        });
+      }
       const res = await fetchAsset(request, env, url.pathname);
-      return fixMimeType(res, url.pathname);
+      return withNegotiationHeaders(fixMimeType(res, url.pathname), url.pathname);
     }
 
     const body = await mdRes.text();
     const tokens = estimateTokens(body);
 
-    return new Response(body, {
+    return new Response(isHead ? null : body, {
       headers: {
         'Content-Type': 'text/markdown; charset=utf-8',
         'x-markdown-tokens': String(tokens),
-        'content-signal': 'ai-train=yes, search=yes, ai-input=yes',
+        'Content-Signal': CONTENT_SIGNAL,
         'Vary': 'Accept',
         'Cache-Control': 'public, max-age=3600',
+        ...CORS_HEADERS,
       },
     });
   }

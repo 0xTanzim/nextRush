@@ -1,40 +1,38 @@
 ---
-title: Postgres in a Service Layer
-description: Wire a pooled Postgres client as a factory service — no ORM, no decorator.
+title: Postgres in a service layer
+description: Wire a pooled Postgres client with parameterized SQL and clean shutdown hooks, using either a factory function or a singleton service.
 keywords: [nextrush, database, postgres, service, sql, recipes]
 difficulty: beginner
-readingTime: "10 min"
 status: stable
 ---
 
-> A thin, pooled Postgres client with hand-written SQL. No ORM, no `@Service()` decorator required.
+<DocHero eyebrow="Recipes · Database">
+  Wrap the `postgres` npm client inside a thin service layer so queries stay testable, parameterized against SQL injection, and bounded by a single connection pool.
 
-## Before you start
+  No ORM is required. The `postgres` driver uses tagged template literals and runs on Bun, Node >= 24, and Deno (TCP sockets are not available on stateless Edge isolates without an HTTP proxy).
 
-- Node.js 24+, Bun 1.5+, or Deno 2.9+
-- Postgres instance running locally or remotely
-- `DATABASE_URL` connection string ready
+  <DocHeroPill>Pooled TCP client</DocHeroPill>
+  <DocHeroPill>No ORM required</DocHeroPill>
+  <DocHeroPill>Parameterized SQL</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Deno</DocHeroPill>
+</DocHero>
 
-## Why a Service Layer?
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Single connection pool (`max: 10`, `idle_timeout: 30`) shared across requests.</CheckItem>
+  <CheckItem>Parameterized tagged-template SQL that escapes user input automatically.</CheckItem>
+  <CheckItem>Clean shutdown hook (`close()` or `onShutdown()`) so redeploys do not leak connections.</CheckItem>
+</CheckListCard>
 
-Wrapping raw queries in a service gives you testable, injectable data access. The `postgres` npm client handles pooling, parameterized queries (SQL injection safe), and tagged-template syntax — no ORM ceremony.
+## Install `postgres`
 
-## Setup
+<InstallPill pkg="postgres" />
 
-```bash
-npm install postgres
-```
+Set `DATABASE_URL` in your environment (for example `postgres://localhost/recipe_demo`). On Deno, import with `npm:postgres`.
 
-<Callout type="tip" title="No ORM needed">
-  The `postgres` client is lightweight — ~6 KB. You can switch to Prisma or Drizzle later if your schema grows complex.
-</Callout>
+## Choose your track
 
-## Usage
-
-### 1. Database factory
-
-A plain factory function returns a pooled client — no class, no decorator.
-
+<TrackCodeTabs title="Database service layer" defaultTrack="fn">
+  <TrackPanel track="fn">
 ```ts title="src/db.ts"
 import postgres from 'postgres';
 
@@ -58,30 +56,11 @@ export function createDb(): Db {
 }
 ```
 
-### 2. Use it directly
-
-```ts title="src/users.ts"
-import { createDb } from './db';
-
-const db = createDb();
-
-export async function findUser(id: number) {
-  const rows = await db.sql<{ id: number; email: string }[]>`
-    SELECT id, email FROM users WHERE id = ${id}
-  `;
-  return rows[0] ?? null;
-}
-```
-
-### 3. With DI container (optional)
-
-Register the factory as a provider for automatic wiring.
-
 ```ts title="src/providers.ts"
 import { createContainer } from '@nextrush/di';
-import { createDb } from './db';
+import { createDb, type Db } from './db';
 
-const container = createContainer();
+export const container = createContainer();
 
 container.register('DB', {
   useFactory: () => createDb(),
@@ -98,14 +77,9 @@ container.register('USER_REPO', {
   }),
   inject: ['DB'],
 });
-
-export { container };
 ```
-
-### 4. Class-based alternative (optional)
-
-If you prefer `@Service()` decorators, the same logic works as a class.
-
+  </TrackPanel>
+  <TrackPanel track="cls">
 ```ts title="src/database.service.ts"
 import { Service } from 'nextrush/class';
 import postgres from 'postgres';
@@ -117,7 +91,7 @@ export class DatabaseService {
     idle_timeout: 30,
   });
 
-  async close() {
+  async onShutdown() {
     await this.sql.end();
   }
 }
@@ -139,46 +113,85 @@ export class UserService {
   }
 }
 ```
+  </TrackPanel>
+</TrackCodeTabs>
 
-`@Service()` defaults to singleton scope — one pool per process.
+`@Service()` defaults to singleton scope, giving you one connection pool per process. Calling `await this.sql.end()` inside `onShutdown()` drains open connections during graceful shutdown.
 
-## Compatibility
+## Direct usage without DI
 
-| Runtime | Supported | Notes |
-|---------|-----------|-------|
-| Node    | ✅ 24+    | Native |
-| Bun     | ✅ 1.5+   | Same as Node |
-| Deno    | ✅        | `import postgres from 'npm:postgres'` |
+```ts title="src/users.ts"
+import { createDb } from './db';
 
-## Troubleshooting
+const db = createDb();
 
-| Error | Reason | Fix |
-|-------|--------|-----|
-| `connect ECONNREFUSED` | Postgres not running | `pg_isready` to check, start service |
-| `password authentication failed` | Wrong credentials | Check `DATABASE_URL` format |
-| `relation "users" does not exist` | Table not created | Run `CREATE TABLE` or migration |
-| `database "X" does not exist` | Wrong database name | `createdb <name>` first |
-| Pool never releases | `sql.end()` not called | Call `close()` on shutdown |
-
-## Try It
-
-```bash
-createdb recipe_demo
-psql recipe_demo -c "CREATE TABLE users (id serial PRIMARY KEY, email text NOT NULL);"
-psql recipe_demo -c "INSERT INTO users (email) VALUES ('a@example.com');"
-
-DATABASE_URL="postgres://localhost/recipe_demo" npx tsx src/index.ts
-curl http://localhost:8080/users/1
+export async function findUser(id: number) {
+  const rows = await db.sql<{ id: number; email: string }[]>`
+    SELECT id, email FROM users WHERE id = ${id}
+  `;
+  return rows[0] ?? null;
+}
 ```
 
-**Expected result:** `{"id":1,"email":"a@example.com"}`.
+## Run and verify
 
-<Callout type="warn" title="Close the pool on shutdown">
-  Unclosed pool holds the process open and leaks connections on redeploy. Call `db.close()` during shutdown.
-</Callout>
+<TerminalRun
+  command={`DATABASE_URL="postgres://localhost/recipe_demo" bun run src/index.ts`}
+  note="Create the demo table first with createdb recipe_demo and psql."
+  defaultOpen
+  outputs={[
+    {
+      label: 'Seed database',
+      status: 'Setup',
+      statusTone: 'info',
+      log: `createdb recipe_demo\npsql recipe_demo -c "CREATE TABLE users (id serial PRIMARY KEY, email text NOT NULL);"\npsql recipe_demo -c "INSERT INTO users (email) VALUES ('a@example.com');"`,
+    },
+    {
+      label: 'Fetch user',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl http://localhost:8080/users/1',
+      json: '{\n  "id": 1,\n  "email": "a@example.com"\n}',
+    },
+  ]}
+/>
 
----
+## Common mistakes
 
-- 🛠  Guide: [Database Integration](/docs/guides/data/database) — Repository + Extension pattern for a full data-access layer
-- 📚  Reference: [`@nextrush/di` Container](/docs/reference/class/di-container) — `createContainer`, `register`, `inject`
-- 🧠  Concept: [Dependency Injection](/docs/concepts/dependency-injection) — scopes and wiring patterns
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Forgetting to call sql.end() on shutdown"
+    symptom="The process hangs on exit or Postgres hits max_connections during redeploys."
+    cause="Idle sockets in the connection pool keep the event loop alive and stay open on the server."
+    fix="Call db.close() on SIGTERM/SIGINT, or implement onShutdown() on the singleton DatabaseService."
+  />
+  <Mistake
+    severity="error"
+    title="connect ECONNREFUSED"
+    symptom="Queries fail immediately at startup with ECONNREFUSED."
+    cause="Postgres is not running or DATABASE_URL points to the wrong host or port."
+    fix="Check server status with pg_isready and confirm DATABASE_URL matches your local or remote instance."
+  />
+  <Mistake
+    severity="warn"
+    title="Creating a new postgres() client per request"
+    symptom="Latency spikes and the database rejects connections under moderate load."
+    cause="Each client opens its own pool instead of sharing one singleton pool."
+    fix="Construct the client once at module scope, inside a singleton DI factory, or in a @Service() class."
+  />
+</MistakeList>
+
+## Related reading
+
+<Cards>
+  <Card title="Database integration guide" href="/docs/guides/data/database">
+    Repository and extension pattern for a complete data layer.
+  </Card>
+  <Card title="@nextrush/di container reference" href="/docs/reference/class/di-container">
+    `createContainer`, `register`, and `inject` API details.
+  </Card>
+  <Card title="Dependency injection" href="/docs/concepts/dependency-injection">
+    Singleton vs request scopes and `onShutdown` lifecycle hooks.
+  </Card>
+</Cards>

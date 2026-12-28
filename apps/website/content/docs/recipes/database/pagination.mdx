@@ -1,14 +1,27 @@
 ---
-title: Paginate a List Endpoint
-description: Turn query-string page/limit params into a bounded slice of a list.
+title: Paginate a list endpoint
+description: Validate query-string page and limit params and return a bounded slice with pagination metadata.
 keywords: [database, endpoint, list, nextrush, paginate, pagination, recipes]
 ---
 
-A list endpoint that returns every row does not scale, and a client should not have to guess
-your default page size. This recipe reads `page`/`limit` from `ctx.query`, validates them, and
-returns a bounded slice plus enough metadata for the client to fetch the next page.
+<DocHero eyebrow="Recipes · Database">
+  A list endpoint that returns every row does not scale, and callers should not have to guess your default page size.
 
-## Solution
+  This recipe reads `page` and `limit` from `ctx.query`, rejects invalid or unbounded values with `BadRequestError`, and returns pagination metadata alongside the slice.
+
+  <DocHeroPill>Bounded queries</DocHeroPill>
+  <DocHeroPill>Array-safe ctx.query</DocHeroPill>
+  <DocHeroPill>HTTP 400 validation</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Edge</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Normalizes repeated query keys such as `?page=1&page=2` before parsing integers.</CheckItem>
+  <CheckItem>Enforces `MAX_LIMIT = 100` so a single caller cannot drain the table.</CheckItem>
+  <CheckItem>Returns `total`, `totalPages`, and `hasNextPage` in one flat JSON payload.</CheckItem>
+</CheckListCard>
+
+## Pagination helper and route
 
 ```ts title="src/routes/users.ts"
 import { createApp, listen, BadRequestError } from 'nextrush';
@@ -18,8 +31,6 @@ interface User {
   name: string;
 }
 
-// Replace with a real data source — this recipe is about the pagination
-// contract, not storage.
 const users: User[] = Array.from({ length: 247 }, (_, i) => ({
   id: i + 1,
   name: `User ${i + 1}`,
@@ -66,45 +77,69 @@ app.get('/users', (ctx) => {
 listen(app, 8080);
 ```
 
-`ctx.query` values are always `string | string[] | undefined` — a repeated query key
-(`?page=1&page=2`) parses as an array, which is why `parsePagination` normalizes before
-calling `Number()`. Rejecting non-integer or out-of-range values with `BadRequestError` keeps
-malformed input from becoming `NaN` and slicing the whole array. See
-[Context](/docs/concepts/context) for the full request/response API.
+`ctx.query` values have type `string | string[] | undefined`. A repeated key like `?page=1&page=2` parses as an array, which is why `parsePagination()` takes the first entry before calling `Number()`. Throwing `BadRequestError` stops `NaN` or negative offsets from reaching your data layer.
 
-<Callout type="info" title="Cursor-based pagination">
-  Offset pagination (`page`/`limit`) is simple but degrades on very large or frequently-changing
-  datasets. For a cursor (`?after=<id>`) instead, sort by a stable, indexed column and filter
-  `WHERE id > :after LIMIT :limit` at the data layer — the endpoint contract above stays the
-  same, only `parsePagination` and the slice change.
-</Callout>
+## Offset vs cursor pagination
 
-## Try It
+<DecisionCards cols={2}>
+  <DecisionCard verdict="use" title="Offset (page and limit)" bestFor="Admin tables and small datasets">
+    Jump directly to page 5 and show total page counts. Works well while rows stay under tens of thousands.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Cursor (?after=<id>)" bestFor="Large or fast-changing feeds">
+    Filter `WHERE id > :after LIMIT :limit` on an indexed column to prevent skipped rows and deep-offset scans.
+  </DecisionCard>
+</DecisionCards>
 
-```bash
-curl "http://localhost:8080/users?page=2&limit=5"
-```
+## Run and verify
 
-**Expected result:**
+<TerminalRun
+  command="bun run src/routes/users.ts"
+  note="Node >= 24 alternative: node --experimental-strip-types src/routes/users.ts"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Page 2 of 5',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: `curl "http://localhost:8080/users?page=2&limit=5"`,
+      json: '{\n  "items": [\n    { "id": 6, "name": "User 6" },\n    { "id": 7, "name": "User 7" },\n    { "id": 8, "name": "User 8" },\n    { "id": 9, "name": "User 9" },\n    { "id": 10, "name": "User 10" }\n  ],\n  "page": 2,\n  "limit": 5,\n  "total": 247,\n  "totalPages": 50,\n  "hasNextPage": true\n}',
+    },
+    {
+      label: 'Limit above max',
+      status: '400 Bad Request',
+      statusTone: 'warn',
+      request: `curl -i "http://localhost:8080/users?limit=500"`,
+      json: '{\n  "schema": "nextrush.error.v1",\n  "code": "BAD_REQUEST",\n  "status": 400\n}',
+    },
+  ]}
+/>
 
-```json
-{
-  "items": [
-    { "id": 6, "name": "User 6" },
-    { "id": 7, "name": "User 7" },
-    { "id": 8, "name": "User 8" },
-    { "id": 9, "name": "User 9" },
-    { "id": 10, "name": "User 10" }
-  ],
-  "page": 2,
-  "limit": 5,
-  "total": 247,
-  "totalPages": 50,
-  "hasNextPage": true
-}
-```
+## Common mistakes
 
-## Related
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Ignoring array values in ctx.query"
+    symptom="Calling Number(ctx.query.page) returns NaN when a client sends ?page=1&page=2."
+    cause="Duplicate query keys are parsed as string[] rather than a single string."
+    fix="Normalize with Array.isArray(query.page) ? query.page[0] : query.page before calling Number()."
+  />
+  <Mistake
+    severity="warn"
+    title="Omitting an upper bound on limit"
+    symptom="A request with ?limit=1000000 spikes memory and slows the database."
+    cause="Validating only limit >= 1 lets callers request the entire table in one call."
+    fix="Reject values above MAX_LIMIT (such as 100) with BadRequestError."
+  />
+</MistakeList>
 
-- [Context](/docs/concepts/context) — `ctx.query` typing and the full request/response API
-- [Error Handling](/docs/guides/api-development/error-handling) — `BadRequestError` and the rest of the `HttpError` hierarchy
+## Related reading
+
+<Cards>
+  <Card title="Context" href="/docs/concepts/context">
+    `ctx.query` typing and the full request/response API.
+  </Card>
+  <Card title="Error handling" href="/docs/guides/api-development/error-handling">
+    Using `BadRequestError` and the `NextRushError` hierarchy.
+  </Card>
+</Cards>

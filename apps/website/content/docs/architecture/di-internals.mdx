@@ -1,144 +1,110 @@
 ---
 title: Dependency Injection Internals
-description: How @nextrush/di works internally — zero-reflection WeakMap metadata, boot-compiled slot thunks, per-route allocation plans (Plan A–D), cycle and visibility checks, and lifecycle teardown.
+description: "How @nextrush/di works internally: zero-reflection WeakMap metadata, boot-compiled slot thunks, Plan A through D route allocation, and lifecycle teardown."
 keywords: [architecture, dependency, injection, internals, nextrush]
 ---
 
 <DocHero eyebrow="Boot-compiled plans">
 
-This page explains **how** `@nextrush/di` works internally. For usage — registering services,
-choosing a scope, resolving dependencies — see [Dependency Injection](/docs/concepts/dependency-injection).
-Every claim below is verified against `packages/di/ARCHITECTURE.md` and `packages/di/src/`.
+This page explains how `@nextrush/di` works internally. For usage (registering services, choosing a scope, resolving dependencies), see [Dependency Injection](/docs/concepts/dependency-injection). Every detail below is verified against `packages/di/ARCHITECTURE.md` and `packages/di/src/`.
 
-<Callout type="info" title="Source & internals">
-  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/di/README.md) ·
-  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/di/ARCHITECTURE.md)
-</Callout>
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Zero reflection</DocHeroPill>
+  <DocHeroPill>Boot-compiled thunks</DocHeroPill>
+  <DocHeroPill>Plan A through D</DocHeroPill>
+  <DocHeroPill>Zero runtime deps</DocHeroPill>
+</div>
 
 </DocHero>
 
-<Callout type="info" title="Zero runtime dependencies">
-  `@nextrush/di` has **zero external runtime dependencies** beyond the sibling **@nextrush/types**
-  package — no tsyringe, no reflect-metadata package, and no node:* APIs. Dependency
-  metadata lives in module-private WeakMaps and `static readonly inject` arrays, compiled once at
-  boot into indexed slot thunks and per-route allocation plans.
-</Callout>
+<CheckListCard tone="info" pill="Source and dependencies">
+  <CheckItem tone="info">`@nextrush/di` has zero external runtime dependencies beyond `@nextrush/types`: no `tsyringe`, no `reflect-metadata`, and no `node:*` APIs. Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/di/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/di/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-## Zero-reflection metadata (<small>metadata.ts</small>)
+## Zero-reflection metadata (`metadata.ts`)
 
-Instead of relying on `reflect-metadata` or TypeScript's `emitDecoratorMetadata`, the container
-reads dependency declarations from two sources:
+Instead of `reflect-metadata` or `emitDecoratorMetadata`, the container reads dependency declarations from two sources:
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">`static readonly inject`</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">An explicit array of tokens/classes on the class — written by hand, or synthesized at build/dev time by `@nextrush/dev`.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">WeakMap decorator metadata</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">@Service(), @Repository(), @Config(), and @Injectable() record scope; @inject(token), @Optional(), and delay() record parameter descriptors — in module-private WeakMaps, supporting both Stage 3 decorators and legacy `experimentalDecorators`.</p>
-  </div>
-</div>
+<ConceptCards cols={2}>
+  <ConceptCard title="static readonly inject" tone="info" code="metadata.ts">
+    An explicit array of tokens or classes on the class, written by hand or synthesized at build or dev time by `@nextrush/dev`.
+  </ConceptCard>
+  <ConceptCard title="WeakMap decorator metadata" tone="fn" code="metadata.ts">
+    `@Service()`, `@Repository()`, `@Config()`, and `@Injectable()` record scope; `@inject(token)`, `@Optional()`, and `delay()` record parameter descriptors in module-private WeakMaps supporting both Stage 3 and legacy `experimentalDecorators`.
+  </ConceptCard>
+</ConceptCards>
 
-The supported path never imports a reflection polyfill, so there is no import-order sensitivity,
-and the request hot path does zero reflection work. One legacy fallback exists for classes that
-declare neither source: if the host already exposes Reflect metadata functions — for example
-because the app itself imported `reflect-metadata` alongside `emitDecoratorMetadata` — reading
-them yields `design:paramtypes` for parameters without an explicit token. The container only
-reads that metadata when it is already present; it never installs it.
+The supported path never imports a reflection polyfill, so there is no import-order sensitivity and the request hot path performs zero reflection. One legacy fallback exists for classes declaring neither source: if the host already exposes Reflect metadata functions, reading them yields `design:paramtypes` for parameters without an explicit token. The container only reads that metadata when already present; it never installs it.
 
-## Boot compilation pipeline (<small>compiler.ts</small>)
+## Boot compilation pipeline (`compiler.ts`)
 
-Calling `container.compile()` validates the entire provider graph once before traffic is served:
+Calling `container.compile()` validates the provider graph once before traffic is served:
 
-<Mermaid label="Registration → graph analysis → slot thunks → per-route plans → request hot path (0 reflection)" chart={`
-flowchart LR
-  Reg["register() + WeakMap / static inject"] --> Analyze["graph-analyzer.ts: Cycles, Scope Bubbling & Module Visibility"]
-  Analyze --> Thunks["thunk-compiler.ts: Indexed Slot Thunks"]
-  Thunks --> Plan["route-planner.ts: Plan A / B / C / D"]
-  Plan --> Runtime["Request Hot Path (0 reflection)"]
-`} />
+<DiagramFrame
+  title="DI boot compilation pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    Reg["register() + WeakMap / static inject"]:::input --> Analyze["graph-analyzer.ts: Cycles, Scope Bubbling, Visibility"]:::gate
+    Analyze --> Thunks["thunk-compiler.ts: Indexed Slot Thunks"]:::gate
+    Thunks --> Plan["route-planner.ts: Plan A / B / C / D"]:::gate
+    Plan --> Runtime["Request Hot Path (0 reflection)"]:::ok
+  `}
+  axFallback={`DI boot compilation runs four stages: register() stores WeakMap or static inject metadata, graph-analyzer.ts checks cycles, scope bubbling, and module visibility, thunk-compiler.ts compiles indexed slot thunks, and route-planner.ts selects Plan A, B, C, or D for zero-reflection request execution.`}
+/>
 
-<div className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-  Registration → graph analysis → slot thunks → per-route plans → request hot path (0 reflection)
-</div>
+### 1. Graph and module visibility analysis (`graph-analyzer.ts`)
 
-### 1. Graph & module visibility analysis (<small>graph-analyzer.ts</small>)
-
-- **Provider shape (at `register()`):** Registration itself rejects malformed providers with `InvalidProviderError` unless exactly one of useClass, useValue, or useFactory is given; compile additionally rejects an async `useFactory` outside singleton scope.
+- **Provider shape (at `register()`):** Rejects malformed providers with `InvalidProviderError` unless exactly one of `useClass`, `useValue`, or `useFactory` is given. Compile also rejects an async `useFactory` outside singleton scope.
 - **Cycle detection:** Detects circular dependencies at compile time and throws `CircularDependencyError` with the full token chain (unless broken explicitly with `delay()`).
 - **Missing metadata:** Throws `MissingDependencyMetadataError` with actionable remediation if a constructor has parameters without `static readonly inject` or `@inject()`.
-- **Module encapsulation:** Enforces `@Module` boundaries so non-exported private providers cannot be injected across modules (`ModuleVisibilityError`), while `global: true` modules remain visible everywhere.
-- **Request-scope bubbling:** When a singleton depends (transitively) on a request-scoped provider, the singleton's effective scope becomes `request`; `strictScopes: 'error'` rejects that edge at boot instead of bubbling it. A transient in between keeps its own transient effective scope, but is flagged as using request scope, so its request-scoped descendants still resolve per request. For shared per-request context (trace IDs, auth user, tenant) without scope bubbling, use `nextrush/cls` (`@nextrush/cls`).
+- **Module encapsulation:** Enforces `@Module` boundaries so private non-exported providers cannot be injected across modules (`ModuleVisibilityError`), while `global: true` modules remain visible everywhere.
+- **Request-scope bubbling:** When a singleton depends (transitively) on a request-scoped provider, its effective scope becomes `request`; `strictScopes: 'error'` rejects that edge at boot instead of bubbling it. A transient in between keeps its transient effective scope but is flagged as using request scope so descendants resolve per request. For ambient per-request context without scope bubbling, use `nextrush/cls` (`@nextrush/cls`).
 
-### 2. Indexed slot thunks (<small>thunk-compiler.ts</small>)
+### 2. Indexed slot thunks (`thunk-compiler.ts`)
 
-Each provider compiles into a direct factory thunk. Only effectively request-scoped providers
-receive a deterministic integer slot index; effective singletons are instead instantiated eagerly
-during `compile()` in topological order, after which their resolver is a constant closure over
-the cached instance. (The lazy path is the uncompiled container's dynamic `resolve()`.) Per
-request, request-scoped instances are memoized in a flat slot array at their integer index —
-an array minted sentinel-filled per request scope, with a resolving sentinel guarding eager
-`delay()` access so a cycle fails loudly instead of recursing.
+Each provider compiles into a direct factory thunk. Only effectively request-scoped providers receive a deterministic integer slot index; effective singletons instantiate eagerly during `compile()` in topological order, turning their resolver into a constant closure over the cached instance. (The lazy path is the uncompiled container's dynamic `resolve()`.) Per request, request-scoped instances memoize in a flat sentinel-filled slot array, with a resolving sentinel guarding eager `delay()` access so a cycle fails loudly instead of recursing.
 
-### 3. Per-route allocation plans (<small>route-planner.ts</small>)
+### 3. Per-route allocation plans (`route-planner.ts`)
 
-Each compiled route selects the lowest-cost execution strategy at boot:
+Each compiled route picks the lowest-cost execution strategy at boot:
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">`'none'` (Plan A)</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">No request-scoped dependency or disposable transient in the route subgraph</p>
-    <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]"><span className="font-semibold text-[var(--text-primary)]">Per-Request Allocation:</span> **0** slot arrays</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">`'tree'` (Plan B)</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Request-scoped tree with no shared nodes or disposers</p>
-    <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]"><span className="font-semibold text-[var(--text-primary)]">Per-Request Allocation:</span> **0** slot arrays (passed in JS registers)</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">`'compact'` (Plan C)</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Request-scoped DAG or `OnRequestEnd` disposers</p>
-    <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]"><span className="font-semibold text-[var(--text-primary)]">Per-Request Allocation:</span> Contiguous local array (`0..localSlotCount - 1`)</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '420ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">`'full'` (Plan D)</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Route dynamically injects `CONTAINER`</p>
-    <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]"><span className="font-semibold text-[var(--text-primary)]">Per-Request Allocation:</span> Full scoped container view</p>
-  </div>
-</div>
+<ConceptCards cols={2}>
+  <ConceptCard title="'none' (Plan A)" tone="ok" badge="0 slot arrays">
+    No request-scoped dependency or disposable transient in the route subgraph.
+  </ConceptCard>
+  <ConceptCard title="'tree' (Plan B)" tone="info" badge="0 slot arrays">
+    Request-scoped tree with no shared nodes or disposers; instances pass in JS registers.
+  </ConceptCard>
+  <ConceptCard title="'compact' (Plan C)" tone="fn" badge="Local array">
+    Request-scoped DAG or `OnRequestEnd` disposers; allocates a contiguous local array (`0..localSlotCount - 1`).
+  </ConceptCard>
+  <ConceptCard title="'full' (Plan D)" tone="warn" badge="Scoped view">
+    Route dynamically injects `CONTAINER`; allocates a full scoped container view.
+  </ConceptCard>
+</ConceptCards>
 
-## Lifecycle & teardown (<small>lifecycle.ts</small>)
+## Lifecycle and teardown (`lifecycle.ts`)
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>1</span>
-      <span><strong className="font-semibold text-[var(--text-primary)]">`init()` (OnInit)</strong> — runs onInit() hooks in topological dependency order, so dependencies initialize before dependents.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>2</span>
-      <span><strong className="font-semibold text-[var(--text-primary)]">`shutdown()` (OnShutdown)</strong> — runs onShutdown() hooks in reverse-topological order, bounded by the timeout in ShutdownOptions when one is supplied (`TeardownTimeoutError`).</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>3</span>
-      <span><strong className="font-semibold text-[var(--text-primary)]">Per-request (OnRequestEnd)</strong> — disposables run in LIFO order after response settlement; if both the handler and a disposer throw, the primary error is preserved using `SuppressedError`.</span>
-    </li>
-  </ul>
-</div>
+<StepFlow cols={3} label="DI lifecycle phases">
+  <StepFlowItem step="01" title="init() (OnInit)" tone="info">
+    Runs `onInit()` hooks in topological dependency order so dependencies initialize before dependents.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="shutdown() (OnShutdown)" tone="fn">
+    Runs `onShutdown()` hooks in reverse-topological order, bounded by `ShutdownOptions` timeout (`TeardownTimeoutError`).
+  </StepFlowItem>
+  <StepFlowItem step="03" title="onRequestEnd()" tone="ok">
+    Runs disposables in LIFO order after response settlement. If both handler and disposer throw, preserves the primary error with `SuppressedError`.
+  </StepFlowItem>
+</StepFlow>
 
-## Introspection (<small>compiled.inspect()</small>)
+## Introspection (`compiled.inspect()`)
 
-`compiled.inspect()` returns a deterministic `ContainerInspection` snapshot of all registered
-tokens, declared vs. effective scopes, scope-bubbling origins, and lifecycle flags. It powers
-`reg.inspect()` and `nextrush inspect` — see [Introspection & CLI](/docs/reference/class/inspect).
+`compiled.inspect()` returns a deterministic `ContainerInspection` snapshot of all registered tokens, declared vs. effective scopes, scope-bubbling origins, and lifecycle flags. It powers `reg.inspect()` and `nextrush inspect` (see [Introspection & CLI](/docs/reference/class/inspect)).
 
-## Typed errors (<small>errors.ts</small>)
+## Typed errors (`errors.ts`)
 
-All resolution and compilation failures surface as typed subclasses of `DIError` —
-CircularDependencyError, DependencyResolutionError, InvalidProviderError,
-MissingDependencyMetadataError, ModuleVisibilityError, and TeardownTimeoutError. Each carries
-structured context for both human developers and AI agents.
+All resolution and compilation failures throw typed subclasses of `DIError`: `CircularDependencyError`, `DependencyResolutionError`, `InvalidProviderError`, `MissingDependencyMetadataError`, `ModuleVisibilityError`, and `TeardownTimeoutError`.
 
 ## Next steps
 

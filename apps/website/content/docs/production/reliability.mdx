@@ -4,39 +4,46 @@ description: Graceful shutdown, health checks, and request timeouts for NextRush
 keywords: [nextrush, production, reliability]
 ---
 
-Running in production means surviving deploys, restarts, and slow or hanging
-requests without dropping in-flight work or hanging forever. NextRush gives
-you three real primitives to build this on — `Application.close()`, the
-`OnInit`/`OnShutdown` lifecycle hooks, and the Node adapter's `timeout`/
-`shutdownTimeout` options. There is no single `gracefulShutdown()` call or
-built-in `/health` route — you compose these primitives yourself, as shown
-below.
+<DocHero eyebrow="Build & Ship · Operations">
+
+Production reliability requires surviving deploys, restarts, and slow downstream calls without dropping in-flight work. NextRush gives you `Application.close()`, the `OnInit`/`OnShutdown` lifecycle hooks, and shared adapter timeout options.
+
+NextRush does not install a global signal handler or mount `/health` automatically. Compose these parts explicitly in your entrypoint so shutdown order and probe paths stay visible.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Graceful SIGTERM drain</DocHeroPill>
+  <DocHeroPill>OnShutdown hooks</DocHeroPill>
+  <DocHeroPill>/livez and /readyz</DocHeroPill>
+  <DocHeroPill>504 handler timeout</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How `server.close()` drains connections before calling `Application.close()`.</CheckItem>
+  <CheckItem>How `OnShutdown` tears down database pools and queues in reverse `onInit` order.</CheckItem>
+  <CheckItem>Why `/livez` and `/readyz` from `@nextrush/health` must stay separate.</CheckItem>
+  <CheckItem>How `timeout`, `shutdownTimeout`, and `ctx.signal` enforce request deadlines.</CheckItem>
+</CheckListCard>
 
 ## Graceful shutdown
 
-When your process receives `SIGTERM` (the signal most orchestrators — Docker,
-Kubernetes, systemd — send before killing a container), it should stop
-accepting new connections, let in-flight requests finish, clean up resources,
-and exit. Cutting connections immediately drops requests mid-flight.
+When an orchestrator sends `SIGTERM`, stop accepting new connections, let active requests finish, clean up resources, and exit. `Application.close()` (`packages/core/src/application.ts`) runs every registered extension's `destroy()` in reverse registration order and returns an `Error[]` instead of throwing.
 
-`Application.close()` (verified in `packages/core/src/application.ts`) runs
-every registered extension's `destroy()` in reverse registration order:
-
-```ts
-async close(): Promise<Error[]> {
-  this._closePromise ??= this._shutdown();
-  return this._closePromise;
-}
-```
-
-It returns an array of errors from any extension that failed to tear down
-cleanly — it never throws. The Node adapter's `serve()` (verified in
-`packages/adapters/node/src/adapter.ts`) already calls `close()` for you as
-part of `ServerInstance.close()`: it stops the HTTP server, drains
-connections up to `shutdownTimeout`, force-closes remaining sockets if the
-drain doesn't finish in time, and only then calls `app.close()`.
-
-The pattern is: listen for the signal, call the server's `close()`, exit.
+<StepFlow cols={4} label="Shutdown sequence">
+  <StepFlowItem step="01" title="Signal received" tone="warn">
+    Your process catches `SIGTERM` or `SIGINT` and calls `server.close()`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Stop accepting" tone="info">
+    The adapter stops listening for new HTTP connections.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Drain in-flight" tone="bun">
+    Open requests finish up to `shutdownTimeout` (`30_000` ms default).
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Run app.close()" tone="ok">
+    Extensions and `OnShutdown` hooks run in reverse registration order.
+  </StepFlowItem>
+</StepFlow>
 
 ```ts
 import { createApp, listen } from 'nextrush';
@@ -59,23 +66,9 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 process.on('SIGINT', () => void shutdown('SIGINT'));
 ```
 
-<Callout type="warn" title="This is a pattern, not a built-in">
-  NextRush has no global signal handler and no `gracefulShutdown()` helper.
-  You register `process.on('SIGTERM', ...)` yourself and call
-  `server.close()` — shown above — which internally drains connections and
-  calls `app.close()` for you.
-</Callout>
+### Cleanup with `OnShutdown` in class-based apps
 
-### Cleanup with `OnShutdown` (class-based apps)
-
-If you use the class runtime, a `@Service` or `@Repository` can implement
-`OnShutdown` to release resources — closing a database pool, flushing a
-queue — without wiring anything into your signal handler. `registerControllers`
-bridges this automatically: it registers an internal extension that calls
-every resolved service's `onShutdown()` when `app.close()` runs, in the
-reverse of `onInit` order. This is verified in
-`packages/class/src/lifecycle/lifecycle-types.ts` and
-`packages/class/src/lifecycle/lifecycle.ts`.
+In class-based apps, `@Service` and `@Repository` classes can implement `OnInit` and `OnShutdown` (`packages/class/src/lifecycle/lifecycle-types.ts`). `registerControllers` detects callable `onShutdown` methods automatically and runs them in reverse `onInit` order when `app.close()` runs.
 
 ```ts
 import { Service } from '@nextrush/di';
@@ -95,18 +88,9 @@ class Database implements OnInit, OnShutdown {
 }
 ```
 
-`OnInit`/`OnShutdown` are duck-typed interfaces — there is no decorator. A
-class opts in purely by declaring the method; `registerControllers` detects
-it via `isOnShutdown()`, which checks for a callable `onShutdown` member.
-Your `SIGTERM` handler still only needs to call `server.close()` — the
-service's cleanup runs as part of that same `app.close()` call.
+## Health checks with `@nextrush/health`
 
-## Health checks
-
-`@nextrush/health` ships `/livez` (liveness) and `/readyz` (readiness) as a
-mountable middleware plus a check registry — you don't need to hand-write
-these routes. Orchestrators poll a health endpoint to decide whether to
-route traffic to an instance (readiness) or restart it (liveness).
+`@nextrush/health` mounts `/livez` (liveness) and `/readyz` (readiness) with a check registry. `/livez` always returns `200` once mounted without running checks. `/readyz` runs every registered check (bounded by `checkTimeoutMs`, default `5000` ms) and returns `503` if any check fails, throws, or times out.
 
 ```ts
 import { createApp, listen } from 'nextrush';
@@ -125,81 +109,51 @@ registerCheck('database', async () => {
 listen(app, 8080);
 ```
 
-`/livez` never evaluates the check registry — it always responds `200` once
-mounted, reflecting only that the process can respond at all. `/readyz` runs
-every registered check (bounded by `checkTimeoutMs`, default `5000`) and
-returns `503` if any fails, throws, or times out. See the
-[`@nextrush/health` reference](/docs/reference/health) for the
-full options and response shape.
-
-<Callout type="info" title="Liveness vs. readiness">
-  Keep these as two separate paths — `health()` already does. A liveness
-  check that depends on a database can cause an orchestrator to kill a
-  healthy process solely because a downstream dependency is temporarily
-  slow; restarting the process doesn't fix a database outage. Readiness
-  checks are for traffic routing; liveness checks are for "should this
-  process be restarted."
-</Callout>
+See the [`@nextrush/health` reference](/docs/reference/health) for options and response payloads.
 
 ## Request timeouts
 
-The Node adapter enforces a request timeout at the socket level via
-`server.timeout` — this is a real, built-in option, not something you need to
-build yourself. Verified in `packages/adapters/node/src/adapter.ts`:
+All adapters share default timing constants from `@nextrush/runtime`:
+
+<ApiTable
+  title="ServeOptions timeout defaults"
+  track="shared"
+  rows={[
+    {
+      name: 'timeout',
+      type: 'number',
+      defaultValue: '30_000 (ms)',
+      behavior: 'Handler timeout window. Every conformance driver races the handler and returns 504 on expiry (handlerTimeout504: true).',
+    },
+    {
+      name: 'shutdownTimeout',
+      type: 'number',
+      defaultValue: '30_000 (ms)',
+      behavior: 'Drain window used by server.close() before force-closing remaining sockets.',
+    },
+    {
+      name: 'keepAliveTimeout',
+      type: 'number',
+      defaultValue: '5_000 (ms)',
+      behavior: 'Idle HTTP keep-alive socket timeout.',
+    },
+  ]}
+/>
+
+Verified against the six built-in conformance drivers (Node, Bun, Deno, Edge, serverless, and Next.js), every driver sets `handlerTimeout504: true`. Each adapter races handlers against `timeout` and returns a `504` response while firing `ctx.signal`.
 
 ```ts
-export interface ServeOptions {
-  /**
-   * Request timeout in milliseconds
-   * @default 30000 (30 seconds)
-   */
-  timeout?: number;
-  /**
-   * Graceful shutdown timeout in milliseconds.
-   * @default 30000 (30 seconds)
-   */
-  shutdownTimeout?: number;
-  /**
-   * Keep-alive timeout in milliseconds
-   * @default 5000 (5 seconds)
-   */
-  keepAliveTimeout?: number;
-}
-```
-
-The defaults come from `@nextrush/runtime`'s shared constants
-(`DEFAULT_TIMEOUT_MS = 30_000`, `DEFAULT_SHUTDOWN_TIMEOUT_MS = 30_000`,
-`DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 5_000`), so every adapter documents and
-defaults to the same values.
-
-```ts
-import { listen, serve } from 'nextrush';
+import { serve } from 'nextrush';
 
 const server = await serve(app, {
   port: 8080,
-  timeout: 15_000, // socket-level request timeout
-  shutdownTimeout: 10_000, // drain window used by server.close()
+  timeout: 15_000,
+  shutdownTimeout: 10_000,
   keepAliveTimeout: 5_000,
 });
 ```
 
-<Callout type="warn" title="Node's timeout is socket-level, not per-handler">
-  On the Node adapter, `timeout` closes the underlying socket via
-  `server.timeout` — it does not run your handler on a race and does not
-  produce a `504` response body. This is confirmed by the adapter conformance
-  suite (`packages/adapters/conformance/src/drivers/node-driver.ts`:
-  `handlerTimeout504: false`). The Web-standard adapters (Bun, Deno, Edge) use
-  an `AbortController` to race the handler and return a real `504 Gateway
-  Timeout`, aborting `ctx.signal` so a cooperative handler can stop early
-  (`handlerTimeout504: true` on those adapters). If you deploy on Node and
-  need a `504` body plus cooperative cancellation inside the handler, wrap
-  the handler yourself with `AbortSignal.timeout()` and check `ctx.signal`,
-  or switch to a Web-standard adapter.
-</Callout>
-
-For handlers that call a slow downstream service, use `ctx.signal` (combined
-by the adapter with the request's own abort signal) to cancel outbound work
-cooperatively rather than relying solely on the transport-level timeout:
+Pass `ctx.signal` to outbound `fetch()` calls so handlers stop downstream work cooperatively when a request times out or the client disconnects:
 
 ```ts
 app.get('/report', async (ctx) => {
@@ -210,11 +164,33 @@ app.get('/report', async (ctx) => {
 });
 ```
 
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Checking the database inside /livez"
+    symptom="Orchestrators restart healthy app containers repeatedly during a brief database slowdown."
+    cause="The liveness probe failed when a downstream dependency timed out."
+    fix="Keep `/livez` dependency-free and register database checks only on `/readyz`."
+  />
+  <Mistake
+    severity="warn"
+    title="Ignoring ctx.signal on slow outbound fetch calls"
+    symptom="Downstream API calls continue running after the client received 504 or disconnected."
+    cause="Outbound `fetch()` did not receive `{ signal: ctx.signal }`."
+    fix="Forward `signal: ctx.signal` to outbound HTTP requests and abortable database calls."
+  />
+</MistakeList>
+
 ## Next steps
 
-- [Configuration](/docs/production/configuration) — environment values these
-  patterns read (ports, shutdown windows, database URLs).
-- [Deployment](/docs/production/deployment) — how orchestrators use these
-  health checks and signals in practice.
-- [Observability](/docs/production/observability) — logging what happens
-  during shutdown and timeout events.
+<Cards>
+  <Card title="Configuration" href="/docs/production/configuration">
+    Environment variables that feed ports, timeouts, and database URLs.
+  </Card>
+  <Card title="Deployment" href="/docs/production/deployment">
+    How Docker and container orchestrators wire health checks and signals.
+  </Card>
+  <Card title="Observability" href="/docs/production/observability">
+    Track shutdown duration, timeouts, and failing readiness checks.
+  </Card>
+</Cards>

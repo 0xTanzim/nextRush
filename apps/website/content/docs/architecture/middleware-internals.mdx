@@ -1,37 +1,27 @@
 ---
 title: Middleware Flow
-description: Internal architecture of NextRush's compose() engine — dispatch mechanics, ctx.next() wiring, error propagation, snapshotting, and the callback() pipeline.
+description: "Internal architecture of NextRush's compose() engine: dispatch mechanics, ctx.next() wiring, error propagation, snapshotting, and the callback() pipeline."
 keywords: [architecture, flow, internals, middleware, nextrush]
 ---
 
-import { Mermaid } from '@/components/mdx';
-
 <DocHero eyebrow="How the middleware engine works internally">
 
-This page explains **how** the middleware engine works internally. For the mental model, usage patterns, and common mistakes, see [Middleware Concepts](/docs/concepts/middleware).
+This page explains how `@nextrush/core`'s middleware engine works internally. For usage patterns and common mistakes, see [Middleware Concepts](/docs/concepts/middleware).
 
-<div className="not-prose mt-5 grid gap-2.5 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--brand-link)]">Five stack shapes</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Dedicated unrolled runners for zero to three middleware; index-based dispatch for four or more.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">One nextFn, two names</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">The next parameter and ctx.next() are the same function while a step is live — non-entry slots are then spent.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Errors ride rejection</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Sync throws are normalized by toError; returned rejections propagate outward unchanged.</p>
-  </div>
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/core/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/core/ARCHITECTURE.md).
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Five stack shapes</DocHeroPill>
+  <DocHeroPill>One nextFn, two names</DocHeroPill>
+  <DocHeroPill>Errors ride rejection</DocHeroPill>
+  <DocHeroPill>Frozen at ready()</DocHeroPill>
 </div>
 
 </DocHero>
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/core/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/core/ARCHITECTURE.md) — `compose()` and `Application.callback()` live in `@nextrush/core`.
+## The dispatch mechanism
 
-## The Dispatch Mechanism
-
-The `compose()` function in `@nextrush/core` transforms a middleware array into a single composed function. The return type accepts an optional outer `next`:
+`compose()` in `@nextrush/core` turns a middleware array into a single function accepting an optional outer `next`:
 
 ```ts
 import type { Context, Next } from '@nextrush/types';
@@ -39,35 +29,10 @@ import type { Context, Next } from '@nextrush/types';
 type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 ```
 
-Composition ends in index-based dispatch. Each call to `next()` advances the index by one and invokes the next middleware in the stack. The real implementation has **five shapes**, not one — dedicated unrolled runners for zero, one, two, and three middleware, plus the general index-based dispatch for four or more. The one-middleware shape is the common case: one mounted router.
+The implementation has **five shapes**: dedicated unrolled runners for 0, 1, 2, and 3 middleware, plus index-based `dispatchStep` for 4 or more. The 1-middleware shape handles the common case of a single mounted router.
 
 ```ts
-// @ts-nocheck — excerpt
-import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE as RESOLVED,
-  type Context,
-  type DispatchMarkerCarrier,
-  type Middleware,
-  type Next,
-} from '@nextrush/types';
-import {
-  createEmptyMiddlewareRunner,
-  createSingleMiddlewareRunner,
-  createTwoMiddlewareRunner,
-  createThreeMiddlewareRunner,
-  emitDoubleResponseWarning,
-  invokeTerminalStep,
-  invokeUnrolledStep,
-  rejectMultipleNext,
-} from './middleware-fastpaths';
-
-type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
-
-interface ComposeOptions {
-  warnDoubleResponse?: boolean;
-}
-
+// @ts-nocheck — excerpt from packages/core/src/compose.ts
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
   return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
 }
@@ -77,62 +42,20 @@ export function composePipeline(
   warnDoubleResponse: boolean,
   terminalLast: boolean,
 ): ComposedMiddleware {
-  if (!Array.isArray(middleware)) {
-    throw new TypeError('Middleware stack must be an array');
-  }
+  if (!Array.isArray(middleware)) throw new TypeError('Middleware stack must be an array');
   for (const fn of middleware) {
-    if (typeof fn !== 'function') {
-      throw new TypeError('Middleware must be a function');
-    }
+    if (typeof fn !== 'function') throw new TypeError('Middleware must be a function');
   }
   const stack = [...middleware];
   const len = stack.length;
 
   if (len === 0) return createEmptyMiddlewareRunner();
-  if (len === 1) {
-    const only = stack[0];
-    if (only) return createSingleMiddlewareRunner(only, warnDoubleResponse, terminalLast);
-  }
-  if (len === 2) {
-    const first = stack[0];
-    const second = stack[1];
-    if (first && second) {
-      return createTwoMiddlewareRunner(first, second, warnDoubleResponse, terminalLast);
-    }
-  }
-  if (len === 3) {
-    const first = stack[0];
-    const second = stack[1];
-    const third = stack[2];
-    if (first && second && third) {
-      return createThreeMiddlewareRunner(
-        first,
-        second,
-        third,
-        warnDoubleResponse,
-        terminalLast,
-      );
-    }
-  }
+  if (len === 1) return createSingleMiddlewareRunner(stack[0]!, warnDoubleResponse, terminalLast);
+  if (len === 2) return createTwoMiddlewareRunner(stack[0]!, stack[1]!, warnDoubleResponse, terminalLast);
+  if (len === 3) return createThreeMiddlewareRunner(stack[0]!, stack[1]!, stack[2]!, warnDoubleResponse, terminalLast);
 
   const plan: DispatchPlan = { stack, len, warnDoubleResponse, terminalLast };
-  return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
-    return dispatchStep({ plan, ctx, outer: next, index: 0 }, 0);
-  };
-}
-
-interface DispatchPlan {
-  readonly stack: readonly Middleware[];
-  readonly len: number;
-  readonly warnDoubleResponse: boolean;
-  readonly terminalLast: boolean;
-}
-
-interface DispatchState {
-  readonly plan: DispatchPlan;
-  readonly ctx: Context;
-  readonly outer: Next | undefined;
-  index: number;
+  return (ctx: Context, next?: Next) => dispatchStep({ plan, ctx, outer: next, index: 0 }, 0);
 }
 
 function dispatchStep(state: DispatchState, i: number): Promise<void> {
@@ -160,31 +83,28 @@ function createNext(state: DispatchState, i: number): Next {
 }
 ```
 
-`@nextrush/core` is a runtime-agnostic package and must not read the process environment directly. So `warnDoubleResponse` defaults to `false` in `compose()`. The application pipeline is the caller that opts it on outside production, passing the negated production flag explicitly (see [The callback() Pipeline](#the-callback-pipeline) below).
+`@nextrush/core` is runtime-agnostic and never reads environment variables directly. `warnDoubleResponse` defaults to `false` in `compose()`, and the application pipeline opts it on outside production.
 
-Four properties hold across every shape — the unrolled runners keep them with a per-invocation `called` flag or `calledMask` bits instead of the general path's index:
+<ConceptCards cols={2}>
+  <ConceptCard title="Snapshot" tone="info">
+    The stack is copied once with `[...middleware]` at compose time. Later mutations to the source array never affect the composed function.
+  </ConceptCard>
+  <ConceptCard title="Per-request isolation" tone="info">
+    Each invocation gets fresh dispatch state (`index` on the general path, `called` or `calledMask` on unrolled runners). Concurrent requests share nothing.
+  </ConceptCard>
+  <ConceptCard title="Double-next guard" tone="warn">
+    A second call rejects with `'next() called multiple times'`. The check runs before dispatch and before any double-response warning.
+  </ConceptCard>
+  <ConceptCard title="Double-response warning" tone="warn">
+    When enabled, checks `ctx.responded` before dispatching, warns with the middleware index if already sent, then dispatches anyway.
+  </ConceptCard>
+</ConceptCards>
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Snapshot</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">The stack is copied once with <code>[...middleware]</code> at compose time. Later mutations to the source array have no effect on the composed function.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Per-request isolation</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Each invocation gets fresh dispatch state — a new state object carrying its own index on the general path, a fresh `called` or `calledMask` on the unrolled runners. Concurrent requests never share it.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">Double-next guard</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">A second call rejects with <code>'next() called multiple times'</code>. On the general path the check compares `state.index` against `i` inside the step's next closure, before anything dispatches; the unrolled runners test their flag or mask bits the same way.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">Double-response warning</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">When the warning is enabled, the next closure checks `ctx.responded` before dispatching. If a response was already sent, it warns — naming the middleware index — then dispatches anyway. The guard runs first: a rejected double-next never also warns.</p>
-  </div>
-</div>
-
-<Mermaid label="Onion execution — before code runs inward through next(), after code runs outward as each next() resolves" chart={`
-sequenceDiagram
+<DiagramFrame
+  title="Onion execution sequence"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
     participant C as composedMiddleware
     participant D as dispatch(0)
     participant M1 as Middleware 1
@@ -193,57 +113,30 @@ sequenceDiagram
 
     C->>D: dispatch(0)
     D->>M1: fn(ctx, nextFn)
-    Note over M1: "before" code runs
-    M1->>D: nextFn() → dispatch(1)
+    Note over M1: before code runs
+    M1->>D: nextFn() -> dispatch(1)
     D->>M2: fn(ctx, nextFn)
-    Note over M2: "before" code runs
-    M2->>D: nextFn() → dispatch(2)
+    Note over M2: before code runs
+    M2->>D: nextFn() -> dispatch(2)
     D->>M3: fn(ctx, nextFn)
     Note over M3: handler runs
     M3-->>D: resolves
     D-->>M2: nextFn resolves
-    Note over M2: "after" code runs
+    Note over M2: after code runs
     M2-->>D: resolves
     D-->>M1: nextFn resolves
-    Note over M1: "after" code runs
+    Note over M1: after code runs
     M1-->>C: resolves
+  `}
+  axFallback={`composedMiddleware calls dispatch(0) into Middleware 1. Each middleware runs its before code, calls nextFn() to advance inward to Middleware 2 and Middleware 3, and runs its after code outward as each returned promise resolves.`}
+/>
 
-`} />
+## How `ctx.next()` is wired
 
-## How ctx.next() Is Wired
-
-NextRush supports two equivalent calling styles for middleware:
-
-<Tabs items={['Modern (ctx.next)', 'Traditional (next param)']}>
-  <Tab value="Modern (ctx.next)">
-    ```ts
-    import { createApp } from 'nextrush';
-
-    const app = createApp();
-    app.use(async (ctx) => {
-      await ctx.next();
-    });
-    ```
-  </Tab>
-  <Tab value="Traditional (next param)">
-    ```ts
-    import { createApp } from 'nextrush';
-
-    const app = createApp();
-    app.use(async (ctx, next) => {
-      await next();
-    });
-    ```
-  </Tab>
-</Tabs>
-
-Both call the same underlying dispatch function. The wiring lives in the invoke helpers in `packages/core/src/middleware-fastpaths.ts` — condensed here to the lines that register the slot:
+Both `(ctx) => ctx.next()` and `(ctx, next) => next()` invoke the same underlying `nextFn`. Before calling a middleware, `invokeUnrolledStep` in `packages/core/src/middleware-fastpaths.ts` registers the step's next function via `ctx.setNext`:
 
 ```ts
-// @ts-nocheck — excerpt
-// … imports and helpers above this function omitted …
-import type { Context, Middleware, Next } from '@nextrush/types';
-
+// @ts-nocheck — excerpt from packages/core/src/middleware-fastpaths.ts
 export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
@@ -251,9 +144,7 @@ export function invokeUnrolledStep(
   spendOnSettle: boolean,
 ): Promise<void> {
   const hasSetNext = ctx.setNext !== undefined;
-  if (hasSetNext && stepNext !== undefined) {
-    ctx.setNext!(stepNext);
-  }
+  if (hasSetNext && stepNext !== undefined) ctx.setNext!(stepNext);
   const spend = hasSetNext && spendOnSettle;
   try {
     const result = mw(ctx, stepNext);
@@ -270,35 +161,20 @@ export function invokeUnrolledStep(
 }
 ```
 
-Before calling each middleware, the invoke helper registers the step's next function through `ctx.setNext` — the same function passed as the `next` parameter. Both calling styles therefore reach the same dispatch, and they are interchangeable while the step is live.
+<ConceptCards cols={2}>
+  <ConceptCard title="Same function while live" tone="ok">
+    During execution, the `next` argument and `ctx.next()` point to the exact same `nextFn`. Either advances dispatch by one step.
+  </ConceptCard>
+  <ConceptCard title="Spent slot sentinel" tone="warn">
+    Once a non-entry step settles (resolves, rejects, or throws), its slot is replaced with `rejectMultipleNext` so late `ctx.next()` calls reject with `'next() called multiple times'`. The entry step relies on its own guard.
+  </ConceptCard>
+</ConceptCards>
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Same function, live step</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">While a middleware runs, the `next` parameter and the function behind `ctx.next()` are one and the same <code>nextFn</code>. Either name advances dispatch by exactly one step.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">Spent slot sentinel</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Once a non-entry step settles — resolves, rejects, or throws synchronously — its slot is replaced with <code>rejectMultipleNext</code>, so a late <code>ctx.next()</code> rejects with <code>'next() called multiple times'</code> instead of re-entering dispatch. The entry step gets no sentinel; its own guard rejects a second call.</p>
-  </div>
-</div>
+`setNext` is optional and internal on `Context` in `@nextrush/types`. Both the runtime web context and the Node adapter context provide it.
 
-The `setNext` method on Context is optional and internal, declared in `@nextrush/types`. Context implementations provide it — the runtime web context and the Node adapter context both do — and contexts without it never update the `ctx.next()` slot.
+## Error propagation
 
-## Error Propagation
-
-Errors travel back through the dispatch chain via promise rejection. Here is the concrete flow when middleware 3 throws:
-
-```
-dispatch(0) → MW 1 before code
-  dispatch(1) → MW 2 before code
-    dispatch(2) → MW 3 throws Error
-    ← Promise.reject(err) returned to dispatch(1)
-  ← MW 2's next() rejects, propagates unless caught
-← MW 1's next() rejects, propagates unless caught
-```
-
-Any middleware can catch errors from downstream middleware with try/catch:
+Errors travel back up the dispatch chain as promise rejections. Any middleware can catch downstream errors with `try/catch`:
 
 ```ts
 import { createApp } from 'nextrush';
@@ -309,132 +185,79 @@ app.use(async (ctx, next) => {
   try {
     await next();
   } catch (err) {
-    // Handle error from any downstream middleware
     ctx.status = err instanceof HttpError ? err.status : 500;
     ctx.json({ error: err instanceof Error ? err.message : 'Internal error' });
   }
 });
 ```
 
-Synchronous exceptions inside middleware are caught by the invoke helpers and converted to rejected promises via `rejectSyncError`, which runs the thrown value through `toError` in `@nextrush/errors`:
+Synchronous throws inside middleware are caught by the invoke helpers and converted into rejected promises via `rejectSyncError`, which passes the value through `toError` in `@nextrush/errors`. An `Error` passes through unchanged; non-`Error` values are wrapped with the original value as `cause`. Returned rejected promises are adopted via `Promise.resolve(result)`, preserving their rejection reason unchanged until the application error handler normalizes anything escaping the pipeline.
 
-```ts
-// @ts-nocheck — excerpt
-try {
-  const result = mw(ctx, nextFn);
-  return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
-} catch (err: unknown) {
-  return rejectSyncError(err);
-}
-```
+## The `callback()` pipeline
 
-An `Error` passes through `toError` unchanged. Anything else is wrapped with the original value preserved as its cause, keeping any readable message, status, or code fields. A *returned* rejected promise is different: the helpers adopt it with `Promise.resolve(result)`, so its rejection reason reaches the caller unchanged.
+`Application.callback()` compiles a snapshot of the recorded pipeline stages (global middleware, mounts, router root, error handler) in registration order into `compiled.execute`.
 
-So `throw` and `Promise.reject(...)` behave the same when the value is an `Error`. For non-`Error` values, only the synchronous throw is normalized at this layer — whatever escapes the whole pipeline is normalized later by the application error handler (see [The callback() Pipeline](#the-callback-pipeline)).
+There is no separate `onRequest`/`onResponse`/`onError` hook lane. Every per-request behavior is a middleware stage, and Extensions add per-request logic via `ctx.app.use(...)` inside `setup()`.
 
-## The callback() Pipeline
+<CheckListCard tone="warn" pill="Snapshot timing">
+  <CheckItem tone="warn" icon="alert">`callback()` snapshots pipeline stages at call time. Middleware added after `callback()` is ignored. Calling `callback()` before `ready()` throws `APP_NOT_READY` when a router is configured.</CheckItem>
+</CheckListCard>
 
-`Application.callback()` builds the complete request handler from a snapshot of the pipeline segments recorded at call time — global middleware, mounts, the router root, and the error handler, in registration order — compiled once into the dispatch plan and executed with errors handled internally (unless runner-managed error ownership is in effect):
+## Runtime safety
 
-```ts
-// @ts-nocheck — sketch
-// Sketch of packages/core/src/application.ts
-class Application {
-  callback(): (ctx: Context) => Promise<void> {
-    const compiled = this.compile(); // snapshot of pipeline segments at call time
-    return compiled.execute;
-  }
-}
-```
-
-Note what this does **not** do: there is no plugin-hook system, no `onRequest`/`onResponse`/`onError`/`extendContext` collection step. Every piece of per-request behavior — logging, auth, context augmentation — is a middleware registered as a pipeline stage. Extensions that need to touch every request add their own middleware inside `setup()` (via `ctx.app.use(...)`); they don't get a separate hook lane.
-
-The execution order for each request is:
-
-1. The compiled dispatch plan runs the recorded stages in registration order, with mounted sub-routers interleaved at their mount points
-2. If any middleware throws or its returned promise rejects, the application error handler runs: the custom error handler set via `setErrorHandler()` if one exists, otherwise the default handler
-
-<Callout type="warn">
-  `callback()` snapshots the recorded pipeline segments at call time. Middleware registered after `callback()`
-  is called will not be included in the returned handler. Adapters call `app.ready()` (which seals the
-  pipeline and applies baked sub-router mounts) and then `callback()` once during server startup. Calling `callback()` before `ready()` throws `APP_NOT_READY` when a router is configured.
-</Callout>
-
-## Runtime Safety
-
-`Application` freezes its configuration once `app.ready()` has booted every extension:
+Once `app.ready()` boots all extensions, `Application` sets `FLAGS_FROZEN` (`packages/core/src/lifecycle.ts`). Calling `app.use()`, `app.route()`, or `app.extend()` invokes `assertConfigurable(method)` and throws `NextRushError` with code `APP_FROZEN` before mutating state:
 
 ```ts
 import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const router = createRouter();
-const middleware = async (ctx: unknown, next: () => Promise<void>) => next();
-const someExtension = { name: 'example', setup() {}, destroy() {} };
+await app.ready();
 
-await app.ready(); // boots extensions, then freezes configuration
-
-app.use(middleware); // Throws NextRushError (code APP_FROZEN)
-app.route('/api', router); // Throws the same template with route() substituted
-app.extend(someExtension); // Throws the same template with extend() substituted
+app.use(async (_ctx, next) => next()); // Throws APP_FROZEN
+app.route('/api', router); // Throws APP_FROZEN
+app.extend({ name: 'example', setup() {}, destroy() {} }); // Throws APP_FROZEN
 ```
 
-Each mutating method calls the same private `assertConfigurable(method)` guard first. The guard clears the compiled-app cache, then checks the frozen flag mask — `FLAGS_FROZEN`, the ready and running bits defined in `packages/core/src/lifecycle.ts` — and throws one shared message template (with `method` substituted in) before any state changes. For `use()` the message reads: “Cannot call use() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().” This prevents race conditions where middleware or extensions are added while requests are in flight.
+Both `app.use()` and `compose()` validate eagerly that the stack is an array and every entry is a function, throwing `TypeError('Middleware must be a function')` before any request arrives.
 
-`app.use()` also validates each argument is a function at registration time:
+## Edge cases
 
-```ts
-import { createApp } from 'nextrush';
+<ConceptCards cols={2}>
+  <ConceptCard title="Empty stack" tone="info">
+    `compose([])` returns a fast-path function that invokes outer `next` if given, or resolves immediately with no dispatch loop.
+  </ConceptCard>
+  <ConceptCard title="Short stacks (1 to 3)" tone="info">
+    Dedicated unrolled runners use a `called` flag (1) or `calledMask` bits (2 and 3) instead of a shared index.
+  </ConceptCard>
+  <ConceptCard title="next() not called" tone="warn">
+    Dispatch stops immediately. Remaining middleware never runs, and the composed promise resolves normally.
+  </ConceptCard>
+  <ConceptCard title="Final next()" tone="warn">
+    At index `len`, dispatch invokes outer `next` if present. Otherwise it sets `DISPATCH_SETTLED_SYNC` on `ctx` and returns the shared resolved promise.
+  </ConceptCard>
+</ConceptCards>
 
-const app = createApp();
-app.use('not a function' as unknown as never);
-// Throws: TypeError("Middleware must be a function")
-```
+## Performance characteristics
 
-`compose()` performs the same validation — both the array type and each element.
+| Aspect | Implementation |
+| --- | --- |
+| Dispatch mechanism | Unrolled runners for 0 to 3 middleware; index-based `dispatchStep` for 4 or more |
+| Per-request allocation | Fresh state per call (`called`/`calledMask` or state object); sync and `undefined` returns reuse `RESOLVED_PROMISE` |
+| Stack snapshot | One shallow copy at compose time, zero copies per request |
+| Sync error handling | `try/catch` converts sync throws to rejected promises via `toError` |
+| Middleware flattening | `flattenMiddleware()` uses bounded `Array.flat(10)`; `compose()` validates instead of flattening |
 
-## Edge Cases
+## Next steps
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Empty middleware stack</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]"><code>compose([])</code> returns a fast-path function that calls the outer <code>next</code> if provided, or resolves immediately. No dispatch loop is created.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">One, two, or three middleware</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Stacks of one, two, or three get dedicated unrolled runners — a `called` flag for one, `calledMask` bits for two and three — instead of the general path's shared index. This covers the common case for an application mounting exactly one router.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">next() not called</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">If a middleware does not call <code>next()</code>, dispatch stops. The <code>dispatchStep(i + 1)</code> function is never invoked, so remaining middleware never executes. The composed promise resolves normally.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">Final next</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">When the last middleware calls <code>next()</code>, dispatch looks for `fn` at index `len`. That resolves to the outer next passed to the composed function. If none was provided, `fn` is `undefined`: dispatch sets the settled-sync marker on the context and returns the shared resolved promise.</p>
-  </div>
-</div>
-
-## Performance Characteristics
-
-The compose implementation is optimized for minimal per-request overhead:
-
-| Aspect                 | Implementation                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| Dispatch mechanism     | Dedicated unrolled runners for 0–3 middleware; index-based `dispatchStep` for 4 or more                   |
-| Per-request allocation | Fresh dispatch state per invocation — a state object plus one next closure per step on the general path, `called`/`calledMask` plus lazily built next closures on the unrolled runners; sync or `undefined` returns reuse the shared resolved promise |
-| Stack snapshot         | One shallow copy at compose time, zero copies per request                                                |
-| Empty / short stacks   | 0, 1, 2, and 3 middleware all have dedicated runners — no recursive dispatch is created for any of them     |
-| Sync error handling    | try/catch in the invoke helpers converts a sync throw to a rejected promise via `toError`                  |
-| Middleware flattening  | `flattenMiddleware()` uses bounded `Array.flat(10)` — `compose()` itself does not flatten, it validates |
-
-<Callout type="info">
-  `compose()` validates the middleware array eagerly at compose time, not lazily at dispatch time —
-  throwing `TypeError` for a non-array stack or a non-function entry. Invalid middleware is caught
-  before any request arrives.
-</Callout>
-
-## Next Steps
-
-- [Middleware Concepts](/docs/concepts/middleware) — mental model, usage patterns, common mistakes
-- [Request Lifecycle](/docs/concepts/request-lifecycle) — how middleware fits into the full request pipeline
-- [Package Hierarchy](/docs/architecture/package-hierarchy) — available middleware packages
+<Cards>
+  <Card title="Middleware Concepts" href="/docs/concepts/middleware">
+    Mental model, usage patterns, and common mistakes.
+  </Card>
+  <Card title="Request Lifecycle" href="/docs/concepts/request-lifecycle">
+    How middleware fits into the full request pipeline.
+  </Card>
+  <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
+    Available middleware packages and dependency order.
+  </Card>
+</Cards>

@@ -1,9 +1,10 @@
 {
   "serverInfo": {
     "name": "NextRush Documentation",
-    "version": "1.0.0"
+    "version": "4.4.0"
   },
   "endpoint": "/.well-known/agent-skills/index.json",
+  "axManifest": "/ax.json",
   "capabilities": {
     "resources": {
       "list": true,
@@ -16,5 +17,5 @@
       "list": false
     }
   },
-  "description": "Agent-accessible documentation for the NextRush framework. Provides skills discovery, API catalog, and markdown content negotiation."
+  "description": "Agent-accessible documentation for the NextRush framework. Provides AX manifest (/ax.json), track-pure LLM bundles, skills discovery, API catalog, and markdown content negotiation."
 }

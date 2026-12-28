@@ -1,0 +1,115 @@
+---
+title: AX Agent Workflow
+description: Step-by-step workflow for AI coding agents using /ax.json, track-pure LLM bundles, all 17 nextrush AX CLI commands, and deterministic verification loops.
+keywords: [ax, agent workflow, ai agents, ax.json, llms-functional, llms-class, cli, verification]
+---
+
+<DocHero eyebrow="Guides · AX-first workflow">
+
+NextRush ships machine-readable contracts so coding agents do not guess routes, middleware order, or runtime rules from source text.
+
+Start by fetching `/ax.json`, lock one programming track for the entire project, and verify every change against the live `CompiledAppIR` with the `@nextrush/dev` CLI.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>nextrush.ax-manifest.v1</DocHeroPill>
+  <DocHeroPill>17 AX CLI commands</DocHeroPill>
+  <DocHeroPill>15 JSON schemas</DocHeroPill>
+  <DocHeroPill>Track-pure bundles</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Discovery endpoints
+
+Fetch these static endpoints before writing code:
+
+| Endpoint | Purpose |
+| --- | --- |
+| [`/ax.json`](/ax.json) | Machine-readable AX manifest: runtime priority, tracks, adapters, 17 CLI commands, 15 schemas, and top-12 negative constraints |
+| [`/llms-functional.txt`](/llms-functional.txt) | Pure Functional bundle (`nextrush`, zero decorators or DI) |
+| [`/llms-class.txt`](/llms-class.txt) | Pure Class-Based bundle (`nextrush/class`, `static readonly inject`) |
+| [`/errors.json`](/errors.json) | All 41 stable `nextrush.error.v1` error codes |
+| [`/skills.json`](/skills.json) | Agent Skills catalog (`nextrush`, `nextrush-functional`, `nextrush-class`) |
+| [`/mcp.json`](/mcp.json) | MCP discovery metadata and available tools |
+
+## Five-step verification loop
+
+Run this loop after creating or modifying routes, middleware, guards, or DI bindings. Every command prints `nextrush.cli.v1` JSON by default; pass `--plain` for human tables.
+
+<StepFlow cols={5} label="AX verification loop">
+  <StepFlowItem step="01" title="tree" tone="bun">
+    Inspect the live route tree and mount prefixes from `CompiledAppIR`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="doctor" tone="warn">
+    Catch missing `errorHandler()`, shadowed routes, DI scope bubbling, and security warnings.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="request --trace" tone="fn">
+    Execute an in-memory request against `app.fetch` with hop-by-hop timing and status traces.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="batch" tone="info">
+    Run declarative multi-step assertions (`steps.json`) against real routes and cookies.
+  </StepFlowItem>
+  <StepFlowItem step="05" title="check" tone="ok">
+    Gate diffs against `--base HEAD` and fail with exit code `1` on regressions.
+  </StepFlowItem>
+</StepFlow>
+
+```bash
+nextrush tree
+nextrush doctor
+nextrush request /api/health --trace
+nextrush batch steps.json
+nextrush check --base HEAD
+```
+
+Gate commands (`diff`, `check`) refuse with `nextrush.error.v1` and exit `1`. Diagnostic commands (`doctor`, `batch`, `inspect --strict`) report findings in `data` and exit `1` when unhealthy.
+
+## All 17 AX CLI commands
+
+| Command | Group | Purpose |
+| --- | --- | --- |
+| `tree` | Structure | Print the compiled route and mount tree |
+| `routes` | Structure | List registered methods, paths, and constraints |
+| `middleware` | Structure | Inspect middleware order and metadata tags |
+| `inspect` | Structure | Inspect `ApplicationModel` and `CompiledAppIR` (supports `--strict`) |
+| `doctor` | Diagnostics | Check error handler placement, DI scopes, and security rules |
+| `explain` | Diagnostics | Explain route resolution, stage effects, or diagnostic codes |
+| `context` | Diagnostics | Emit compact agent context for a route or app entry |
+| `request` | Probes | Send one in-memory request (supports `--trace`) |
+| `batch` | Probes | Run multi-step request and assertion scripts |
+| `snapshot` | Diff & Gate | Save a deterministic route and model snapshot |
+| `diff` | Diff & Gate | Compare the live app against a saved snapshot or ref |
+| `check` | Diff & Gate | Run regression and policy gates against `--base` |
+| `benchmark` | Perf | Run repeatable latency and memory benchmarks |
+| `docs` | Static | Look up capability ids, `NR_*` error codes, or `llms.txt` topics offline |
+| `search` | Static | Search capabilities and registered routes by keyword |
+| `schema` | Static | List all 15 emitted JSON schema identifiers |
+| `agent-init` | Static | Emit the entry point, command list, workflow, and CLI conventions |
+
+## Core negative constraints
+
+<CheckListCard tone="warn" pill="Do not violate">
+  <CheckItem tone="warn">Do not mix Functional (`createRouter()`) and Class-Based (`@Controller`) styles in the same project.</CheckItem>
+  <CheckItem tone="warn">Do not assume Node.js is primary; default to Bun (`@nextrush/adapter-bun`) and fall back to Node &gt;= 24 (`serve()` from `nextrush`).</CheckItem>
+  <CheckItem tone="warn">Do not call `ctx.headers.get(name)`. `ctx.headers` is a plain record; always use `ctx.get(name)`.</CheckItem>
+  <CheckItem tone="warn">Do not import `reflect-metadata` or use plural decorators (`@UseGuards`, `@UseInterceptors`, `@UseFilters`).</CheckItem>
+  <CheckItem tone="warn">Do not import `node:*` in L1 core/middleware or default `@nextrush/cls` on Edge Workers (use `@nextrush/cls/edge`).</CheckItem>
+  <CheckItem tone="warn">Do not parse `error.message` strings. Branch on `error.code` from `nextrush.error.v1`.</CheckItem>
+</CheckListCard>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/ax reference" href="/docs/reference/ax">
+    Programmatic APIs for ApplicationModel, hashing, IR diagnostics, and receipts.
+  </Card>
+  <Card title="CLI guide" href="/docs/getting-started/cli">
+    Installing and configuring @nextrush/dev commands locally and in CI.
+  </Card>
+  <Card title="Error reference" href="/docs/errors">
+    All 41 stable nextrush.error.v1 codes and optional RFC 9457 Problem Details interop.
+  </Card>
+  <Card title="IR compiler & invariants" href="/docs/architecture/ir-compiler">
+    How CompiledAppIR powers deterministic introspection and diagnostics.
+  </Card>
+</Cards>

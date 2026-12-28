@@ -1,5 +1,6 @@
 {
   "title": "Production",
+  "icon": "Server",
   "description": "Configuration, deployment, reliability, observability, security, caching, scaling, and performance tuning for running NextRush in production.",
   "pages": [
     "index",

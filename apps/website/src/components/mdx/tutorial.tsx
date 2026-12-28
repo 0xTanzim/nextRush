@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, ChevronDown, CircleX, History, Info, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, History, Info, ShieldAlert, Sparkles } from 'lucide-react';
 
 import type { ReactNode } from 'react';
 
@@ -450,7 +450,31 @@ export function Challenge({
 }
 
 export function MistakeList({ children }: { children: ReactNode }) {
-  return <div className="not-prose my-5 flex flex-col gap-2">{children}</div>;
+  return <div className="not-prose my-5 flex flex-col gap-2.5">{children}</div>;
+}
+
+function renderInlineTokens(text: string): ReactNode {
+  const tokenPattern = /(NR_[A-Z0-9_]+|@[a-z0-9-]+\/[a-z0-9-]+|[a-zA-Z0-9_.]+\(\)|\/[a-zA-Z0-9_:<>.*-]+|\b(?:400|401|403|404|405|500)\b|\*\*)/g;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  while ((match = tokenPattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    parts.push(
+      <code key={`tok-${idx++}`} className="ds-inline-code mx-0.5">
+        {token}
+      </code>,
+    );
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
 }
 
 export function Mistake({
@@ -466,36 +490,96 @@ export function Mistake({
   cause: string;
   fix: string;
 }) {
-  const icon = severity === 'error' ? '⛔' : severity === 'info' ? 'ℹ' : '⚠';
-  const accent =
+  const Icon = severity === 'error' ? ShieldAlert : severity === 'info' ? Info : AlertTriangle;
+  const tone =
     severity === 'error'
-      ? 'var(--status-danger)'
+      ? {
+          accent: 'var(--ds-err)',
+          text: 'var(--ds-err-text)',
+          wash: 'var(--ds-err-wash)',
+          border: 'var(--ds-err-border)',
+        }
       : severity === 'info'
-        ? 'var(--brand-link)'
-        : 'var(--status-warning)';
+        ? {
+            accent: 'var(--ds-info)',
+            text: 'var(--ds-info-text)',
+            wash: 'var(--ds-info-wash)',
+            border: 'var(--ds-info-border)',
+          }
+        : {
+            accent: 'var(--ds-warn)',
+            text: 'var(--ds-warn-text)',
+            wash: 'var(--ds-warn-wash)',
+            border: 'var(--ds-warn-border)',
+          };
 
   return (
-    <details>
-      <summary>
-        <span aria-hidden style={{ color: accent }}>
-          {icon}
-        </span>{' '}
-        {title}
+    <details
+      className="group/mistake ds-pastel-card ds-pastel-card-lift overflow-hidden open:border-[color-mix(in_srgb,var(--ds-pastel-accent)_40%,var(--ds-line))]"
+      style={{
+        ['--ds-pastel-bg' as string]: 'var(--ds-card)',
+        ['--ds-pastel-ring' as string]: 'var(--ds-line)',
+        ['--ds-pastel-accent' as string]: tone.accent,
+        ['--ds-pastel-glow' as string]: tone.wash,
+      }}
+    >
+      <summary className="ds-focus flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold leading-snug text-[var(--ds-fg)] transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--ds-page)_65%,transparent)] [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-full transition-transform duration-150 group-open/mistake:scale-105"
+            style={{ backgroundColor: tone.wash, color: tone.text }}
+            aria-hidden="true"
+          >
+            <Icon className="size-3.5" />
+          </span>
+          <span className="min-w-0 text-left">{title}</span>
+        </span>
+
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--ds-fg-muted)]">
+          <span className="group-open/mistake:hidden">Expand</span>
+          <span className="hidden group-open/mistake:inline">Collapse</span>
+          <ChevronDown
+            className="size-4 shrink-0 text-[var(--ds-fg-subtle)] transition-transform duration-200 group-open/mistake:rotate-180"
+            aria-hidden="true"
+          />
+        </span>
       </summary>
-      <dl className="m-0 grid gap-1.5 text-sm">
-        <div>
-          <dt className="inline font-medium text-[var(--text-secondary)]">Symptom: </dt>
-          <dd className="inline text-[var(--text-primary)]">{symptom}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-[var(--text-secondary)]">Cause: </dt>
-          <dd className="inline text-[var(--text-primary)]">{cause}</dd>
-        </div>
-      </dl>
-      <p className="text-sm">
-        <span className="font-semibold text-[var(--accent-success-fg)]">✅ Fix: </span>
-        {fix}
-      </p>
+      <div className="ds-mistake-body space-y-3 border-t border-[var(--ds-line-subtle)] bg-[color-mix(in_srgb,var(--ds-page)_45%,var(--ds-card))] px-4 py-3.5 text-sm leading-relaxed">
+        <dl className="m-0 grid gap-2.5 sm:grid-cols-2">
+          <div className="rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-3 py-2.5">
+            <dt className="mb-1 inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.05em]" style={{ color: tone.text }}>
+              <span className="size-1.5 rounded-full" style={{ backgroundColor: tone.accent }} aria-hidden="true" />
+              Symptom
+            </dt>
+            <dd className="m-0 text-[13.5px] leading-relaxed text-[var(--ds-fg-secondary)]">
+              {renderInlineTokens(symptom)}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-3 py-2.5">
+            <dt className="mb-1 inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.05em] text-[var(--ds-fg-muted)]">
+              <span className="size-1.5 rounded-full bg-[var(--ds-fg-subtle)]" aria-hidden="true" />
+              Cause
+            </dt>
+            <dd className="m-0 text-[13.5px] leading-relaxed text-[var(--ds-fg-secondary)]">
+              {renderInlineTokens(cause)}
+            </dd>
+          </div>
+        </dl>
+        <p
+          className="m-0 flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-[13.5px] leading-relaxed"
+          style={{
+            backgroundColor: 'var(--ds-ok-wash)',
+            borderColor: 'var(--ds-ok-border)',
+            color: 'var(--ds-ok-text)',
+          }}
+        >
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            <strong className="font-mono text-[11px] font-bold uppercase tracking-[0.05em]">Fix</strong>{' '}
+            <span className="text-[var(--ds-fg)]">{renderInlineTokens(fix)}</span>
+          </span>
+        </p>
+      </div>
     </details>
   );
 }

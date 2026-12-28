@@ -1,141 +1,168 @@
 ---
 title: Introduction
-description: What NextRush is, who it's for, and the one path to your first running API.
-keywords: [getting, index, introduction, nextrush, started]
+description: Learn NextRush visually with Bun-first setup, two pure programming tracks, and one explicit request pipeline across five runtimes.
+keywords: [getting started, introduction, nextrush, bun, node, typescript]
 ---
 
-<DocHero eyebrow="Start here">
+<DocHero eyebrow="Getting started · Introduction">
 
-<div className="mt-0 mb-4 text-xl font-bold leading-tight tracking-tight text-[var(--text-primary)] md:text-2xl">
-  One request flow. Every runtime. Zero hidden behavior.
-</div>
+NextRush runs **one explicit request pipeline across five JavaScript runtimes**: Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno. Every step from incoming `Request` to outgoing `Response` stays visible, typed, and free of hidden globals.
 
-Build APIs with explicit routing, middleware, and adapters. **Install only the packages you need** —
-nothing hidden, nothing automatic — on Node, Bun, Deno, Edge, or Serverless.
+Start with Bun first via `@nextrush/adapter-bun`, or run on Node >= 24 using the `serve()` export bundled in `nextrush`.
 
-<div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Beginner</DocHeroPill>
-  <DocHeroPill>5 min</DocHeroPill>
-  <DocHeroPill>Node · Bun · Deno · Edge</DocHeroPill>
-  <DocHeroPill>TypeScript</DocHeroPill>
-</div>
-
-<div className="not-prose mt-5 flex flex-wrap gap-3">
-  <a href="/docs/getting-started/installation" className="doc-hero__cta--primary">Install →</a>
-  <a href="/docs/getting-started/overview" className="doc-hero__cta--secondary">Framework overview →</a>
-</div>
-
-<div className="doc-metrics not-prose">
-  <ul className="doc-metrics__stats">
-    <li><b>0</b> <span>core dependencies</span></li>
-    <li><b>5</b> <span>runtimes on one codebase</span></li>
-    <li><b>100%</b> <span>TypeScript</span></li>
-  </ul>
-  <p className="doc-metrics__meta">MIT licensed · Open source</p>
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first runtime</DocHeroPill>
+  <DocHeroPill>2 pure tracks</DocHeroPill>
+  <DocHeroPill>0 node:* in core</DocHeroPill>
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
 </div>
 
 </DocHero>
 
-## Your first NextRush app
+## What you will learn
 
-The smallest useful NextRush app — create an application, register one route, start listening:
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> NextRush separates core routing from host runtime sockets</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> the four stages of a request run from ingress to error shield</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> programming track fits your team: `ƒ Functional` or `@ Class-Based`</CheckItem>
+  <CheckItem tone="ok"><strong>Where</strong> to start on Bun first, or Node >= 24 with bundled `serve()`</CheckItem>
+</CheckListCard>
 
-<Reveal>
+## Install or scaffold in one command
 
-<CodeShowcase />
+Toggle between **Scaffold** (new project) and **Add** (existing project). Commands default to Bun and switch across pnpm, npm, and yarn:
 
-</Reveal>
+<InstallPill defaultMode="create" />
 
-<FirstAppLive />
+## Inspect both pure tracks side by side
 
+NextRush supports two clean authoring styles on the same runtime engine. Switch between **`ƒ Functional`** (`nextrush`) and **`@ Class-Based`** (`nextrush/class`) in the workbench below, inspect **`TS:`** pills for inferred types, or press **Run** to preview simulated output:
 
-> **Coming from another framework?** [How NextRush compares](/docs/getting-started/comparison) places NextRush against Express, Koa, Fastify, NestJS, and Hono — what each wins at, and what it costs.
+<CodeWorkbench />
 
-## Core mental model
+<ConceptCards cols={2}>
+  <ConceptCard title="ƒ Functional (nextrush)" tone="fn" badge="Zero DI">
+    Plain functions, `createApp()`, and `createRouter()`. Ships without dependency injection or decorators for minimal bundle size.
+  </ConceptCard>
+  <ConceptCard title="@ Class-Based (nextrush/class)" tone="cls" badge="Explicit DI">
+    `@Controller`, `@UseGuard`, `@UseInterceptor`, and `@UseFilter` with `static readonly inject` tokens. Requires zero `reflect-metadata`.
+  </ConceptCard>
+</ConceptCards>
 
-Four concepts carry every request, each owning one job — the flow below doubles as the page's
-chapter index: click any concept stop to jump to its walkthrough. For the full tour with the
-request diagram, both programming styles, and the runtimes, read
-[NextRush in One Page](/docs/getting-started/overview).
+## How the four request stages fit together
 
-<MentalModelFlow steps={['Request', 'Application', 'Middleware', 'Router', 'Handler', 'Response']} />
+Every request follows the same path regardless of which runtime accepts the socket:
 
-<div className="mm-timeline">
+<StepFlow cols={4} label="Request lifecycle">
+  <StepFlowItem step="01" title="Runtime ingress" tone="bun">
+    Your runtime forwards a Web `Request` into `app.fetch`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Middleware onion" tone="info">
+    Runs before `await next()`, then unwinds in reverse order.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Segment trie" tone="fn">
+    Static routes match in `O(1)`; dynamic routes walk the trie.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Error shield" tone="ok">
+    Errors normalize to `nextrush.error.v1` JSON automatically.
+  </StepFlowItem>
+</StepFlow>
 
-<h3 id="application">Application</h3>
+## One app, five runtime entrypoints
 
-The entry point — holds the middleware chain and hands each request down it. It orchestrates; it
-doesn't match routes or handle requests itself.
+Core packages (`@nextrush/core`, `@nextrush/router`, and standard middleware) carry zero `node:*` imports. Switching runtimes changes only the short boot file at the edge of your app:
 
-<h3 id="middleware">Middleware</h3>
+<RuntimeDiffStrip />
 
-Behavior wrapped around a handler like layers of an onion — auth, parsing, logging — running before
-and after, so cross-cutting concerns live in one place.
+<TrackCodeTabs title="Minimal Bun-first entrypoint">
+<TrackPanel track="fn">
 
-<h3 id="router">Router</h3>
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
 
-Maps a path to the one handler responsible for it, matched by a segment trie so lookup cost tracks
-URL depth, not how many routes you've registered.
+const app = createApp();
+const api = createRouter();
 
-<h3 id="context">Context</h3>
+api.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'bun' }));
+app.route('/api', api);
 
-The one per-request object every step reads from and writes to — `params`/`query`/`body` in,
-`json`/status/headers out — fresh per request, so nothing leaks between them.
+await serve(app, { port: 3000 });
+```
 
-</div>
+On Node >= 24, replace the first import with `import { createApp, createRouter, serve } from 'nextrush';`.
 
-<a href="/docs/concepts" className="mm-deepdive not-prose">
-  <span>Deep dive into Concepts</span>
-  <span aria-hidden>→</span>
-</a>
+</TrackPanel>
+<TrackPanel track="cls">
 
-## Your next step
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { Controller, Get, registerControllers } from 'nextrush/class';
 
-One path, three stops — each hands you straight to the next.
+@Controller('/api')
+class HealthController {
+  @Get('/health')
+  health() {
+    return { ok: true, runtime: 'bun' };
+  }
+}
 
-<div className="not-prose my-6 flex flex-col gap-0">
-  <a href="/docs/getting-started/create-nextrush" className="group flex items-center gap-4 rounded-t-xl border border-b-0 border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-4 transition-colors hover:bg-[color-mix(in_srgb,var(--brand-link)_6%,var(--color-fd-card))]">
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--brand-solid)] text-sm font-bold text-white shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand-solid)_20%,transparent)]">1</span>
-    <span className="min-w-0 flex-1">
-      <span className="block text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Step 1 · Set up</span>
-      <span className="block font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-link)]">Create</span>
-      <span className="block text-sm text-[var(--text-secondary)]">Scaffold a runnable project in one command, then verify a running server.</span>
-    </span>
-    <span className="shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--brand-link)]" aria-hidden>→</span>
-  </a>
-  <a href="/docs/getting-started/quick-start" className="group flex items-center gap-4 rounded-none border border-y-0 border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-4 transition-colors hover:bg-[color-mix(in_srgb,var(--learning-middleware)_6%,var(--color-fd-card))]">
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-[color-mix(in_srgb,var(--learning-middleware)_55%,transparent)] bg-transparent text-sm font-bold text-[var(--learning-middleware)]">2</span>
-    <span className="min-w-0 flex-1">
-      <span className="block text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Step 2 · Build</span>
-      <span className="block font-semibold text-[var(--text-primary)] group-hover:text-[var(--learning-middleware)]">Task API Tutorial</span>
-      <span className="block text-sm text-[var(--text-secondary)]">The hands-on tutorial: create, read, update, and delete over HTTP.</span>
-    </span>
-    <span className="shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--learning-middleware)]" aria-hidden>→</span>
-  </a>
-  <a href="/docs/getting-started/overview" className="group flex items-center gap-4 rounded-b-xl border border-t-0 border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-4 transition-colors hover:bg-[color-mix(in_srgb,var(--learning-context)_8%,var(--color-fd-card))]">
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-[color-mix(in_srgb,var(--learning-context)_55%,transparent)] bg-transparent text-sm font-bold text-[#057088] dark:text-[var(--learning-context)]">3</span>
-    <span className="min-w-0 flex-1">
-      <span className="block text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Step 3 · Go deeper</span>
-      <span className="block font-semibold text-[var(--text-primary)] group-hover:text-[#057088] dark:text-[var(--learning-context)]">NextRush in one page</span>
-      <span className="block text-sm text-[var(--text-secondary)]">Every concept with a minimal example and a deep-dive link.</span>
-    </span>
-    <span className="shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#057088] dark:text-[var(--learning-context)]" aria-hidden>→</span>
-  </a>
-</div>
+const app = createApp();
+registerControllers(app, [HealthController]);
 
+await serve(app, { port: 3000 });
+```
 
-<ScrollHighlight />
+On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
 
-## Continue learning
+</TrackPanel>
+</TrackCodeTabs>
 
-Four on-ramps pick up where this page leaves off — read in whichever order matches what you're
-building.
+## What makes NextRush predictable
 
-<DocPageOutline
-  items={[
-    { href: '/docs/getting-started/overview', title: 'NextRush in one page', description: 'Every concept with a minimal example, both programming styles, and the runtimes — the whole framework on one screen.' },
-    { href: '/docs/getting-started/quick-start', title: 'Task API Tutorial', description: 'A hands-on CRUD tutorial that walks through middleware, routing, validation, and errors end to end.' },
-    { href: '/docs/getting-started/runtime/decision-guide', title: 'Pick a runtime', description: 'Node, Bun, Deno, Edge, and Serverless differ in cold starts, streaming, and platform APIs. This guide tells you which to reach for and when.' },
-    { href: '/docs/migrate', title: 'Migrate from another framework', description: 'Side-by-side maps from Express, Fastify, Hono, and NestJS, with a difficulty rating per origin.' },
-  ]}
-/>
+<ConceptCards cols={3}>
+  <ConceptCard title="Explicit contracts" tone="ok">
+    No hidden global middleware or implicit body parsing. Every route and layer is registered where you can read it.
+  </ConceptCard>
+  <ConceptCard title="Deterministic errors" tone="warn">
+    Failures emit structured `nextrush.error.v1` JSON with actionable `fix` guidance in dev and redacted messages in production.
+  </ConceptCard>
+  <ConceptCard title="Agent-friendly CLI" tone="info">
+    Every `@nextrush/dev` command outputs `nextrush.cli.v1` JSON by default, or aligned tables with `--plain`.
+  </ConceptCard>
+</ConceptCards>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">NextRush defaults to Bun (`@nextrush/adapter-bun`) and supports Node >= 24 out of the box via `nextrush`.</CheckItem>
+  <CheckItem tone="ok">Pick one pure track per project: `ƒ Functional` (`nextrush`) or `@ Class-Based` (`nextrush/class`).</CheckItem>
+  <CheckItem tone="ok">Every runtime feeds standard Web `Request` objects into `app.fetch`.</CheckItem>
+  <CheckItem tone="ok">Core packages contain zero `node:*` imports, keeping portability verified across runtimes.</CheckItem>
+</CheckListCard>
+
+## For AI Agents
+
+<CheckListCard tone="info" pill="AX-first discovery">
+  <CheckItem tone="info">Read [`/ax.json`](/ax.json) for runtime priority, adapter mappings, 17 CLI commands, and negative constraints.</CheckItem>
+  <CheckItem tone="info">Load one pure track bundle: [`/llms-functional.txt`](/llms-functional.txt) or [`/llms-class.txt`](/llms-class.txt).</CheckItem>
+  <CheckItem tone="info">Follow the [AX Agent Workflow](/docs/guides/ax-agent-workflow) verification loop (`tree` → `doctor` → `request --trace` → `batch` → `check`).</CheckItem>
+</CheckListCard>
+
+## Continue your path
+
+<Cards>
+  <Card title="1. Installation & TypeScript" href="/docs/getting-started/installation">
+    Prerequisites, `create-nextrush` flags, and tsconfig setup for both tracks.
+  </Card>
+  <Card title="2. 60-Second Quick Start" href="/docs/getting-started/quick-start">
+    Scaffold, boot locally on Bun, test routes, and inspect error responses.
+  </Card>
+  <Card title="3. Framework in One Visual Page" href="/docs/getting-started/overview">
+    Interactive request flight, routing tree, and runtime adapter sockets.
+  </Card>
+  <Card title="4. Framework Comparison" href="/docs/getting-started/comparison">
+    How NextRush compares to Hono, Fastify, Express, and NestJS.
+  </Card>
+</Cards>

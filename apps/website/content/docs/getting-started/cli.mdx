@@ -1,174 +1,222 @@
 ---
-title: CLI Quick Start
-description: A beginner-friendly guide to the nextrush CLI — start a dev server, inspect routes, test endpoints without opening a port, diff against git, benchmark across runtimes, and verify before merging.
-keywords: [cli, dev, benchmark, diff, snapshot, batch, doctor, inspect, nextrush]
-difficulty: beginner
-estimatedTime: 5 minutes
+title: CLI & Agent Tooling
+description: Use the NextRush CLI (@nextrush/dev) in JSON mode for CI and AI agents or --plain mode for humans, with verified commands and envelopes.
+keywords: [cli, dev, tooling, ax, json, plain, routes, nextrush.cli.v1, nextrush.error.v1]
 ---
 
-<DocHero eyebrow="CLI · @nextrush/dev">
+<DocHero eyebrow="Getting started · CLI & AX">
 
-The `nextrush` CLI gives you **21 built-in commands** so you can build, test, debug, and benchmark your API without setting up extra tools.
+The `@nextrush/dev` CLI speaks **two clean output modes from every command**: versioned JSON (`nextrush.cli.v1`) by default for CI scripts and coding agents, and aligned human-readable tables when you pass `--plain`.
 
-<MentalModelFlow steps={['nextrush dev', 'nextrush routes', 'nextrush request', 'nextrush diff', 'nextrush benchmark', 'nextrush check']} />
+Inspect routes, run in-memory requests, diff contracts against git, and gate merges with one consistent JSON schema.
 
-<PageMeta
-  items={[
-    { icon: 'code', value: '21 commands', label: 'Built in' },
-    { icon: 'check', value: 'JSON output', label: 'For CI and agents' },
-    { icon: 'zap', value: 'In-memory tests', label: 'No server needed' },
-    { icon: 'clock', value: '~5 min', label: 'Reading time' },
-  ]}
-/>
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>nextrush.cli.v1 JSON</DocHeroPill>
+  <DocHeroPill>--plain tables</DocHeroPill>
+  <DocHeroPill>In-memory probes</DocHeroPill>
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+</div>
 
 </DocHero>
 
-## Install
+## What you will learn
 
-<PackageInstall packages={['@nextrush/dev']} dev />
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> to toggle between JSON agent output and `--plain` terminal tables</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> `@nextrush/dev` commands exist and what each one inspects</CheckItem>
+  <CheckItem tone="ok"><strong>Exact</strong> field contracts for `nextrush.cli.v1` and `nextrush.error.v1`</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> to run pre-merge route, snapshot, and contract checks</CheckItem>
+</CheckListCard>
 
-If you already installed `nextrush`, running `nextrush <command>` automatically delegates to `@nextrush/dev`.
+## Preview human and agent modes side by side
 
-<Callout type="info" title="Tip for beginners: add --plain">
-  By default, inspection and testing commands print structured JSON so scripts and AI agents can read them reliably. Whenever you run commands yourself in the terminal, add `--plain` to get a clean, readable table instead.
-</Callout>
+Switch between **Human**, **Agent**, and **Split** views below, select a command, and press **Replay** to inspect output formatting:
 
-## Pick a task
+<TerminalPreview />
 
-Pick your goal below and run the command directly in your project folder. You don't need to pass your entry file — NextRush automatically finds `src/app.ts` or `src/index.ts`.
+## Core workflow steps
 
-<GuideAccordion icon="terminal" iconColor="blue" title="Start coding with auto-restart" defaultOpen>
-  Starts your app locally and restarts automatically whenever you save a file:
+<StepFlow cols={4} label="CLI verification loop">
+  <StepFlowItem step="01" title="Develop" tone="bun">
+    Run `nextrush dev` for auto-restarting local development on Bun or Node.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Inspect" tone="info">
+    Print routes, middleware chains, and trees with `routes`, `middleware`, and `tree`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Probe" tone="fn">
+    Run in-memory requests with `request`, `batch`, and `snapshot --probe-get`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Gate" tone="ok">
+    Verify live working-tree diffs and receipts with `diff`, `benchmark`, and `check`.
+  </StepFlowItem>
+</StepFlow>
 
-  ```bash
-  nextrush dev
-  ```
-</GuideAccordion>
+## Verified command surface
 
-<GuideAccordion icon="list" iconColor="green" title="See every route in your app">
-  Prints a table of all registered HTTP methods and paths so you can verify your routing at a glance:
+Every command below is registered in `packages/dev/src/cli.ts` (`nextrush <command> [options]`):
 
-  ```bash
-  nextrush routes --plain
-  ```
-</GuideAccordion>
+<ApiTable
+  title="All @nextrush/dev commands"
+  caption="Global flags supported across commands: --help (-h), --version (-V), and --plain."
+  rows={[
+    { name: 'dev', type: 'server', behavior: 'Starts the development server with auto-restart on file change.' },
+    { name: 'build', type: 'build', behavior: 'Builds for production with decorator metadata support.' },
+    { name: 'generate, g', type: 'scaffold', behavior: 'Generates controller, service, middleware, guard, or route files.' },
+    { name: 'codemod', type: 'refactor', behavior: 'Runs automated code transformations across source files.' },
+    { name: 'inspect', type: 'diagnostics', behavior: 'Inspects the DI graph, route allocation plans, and boot checks.' },
+    { name: 'doctor', type: 'diagnostics', behavior: 'Diagnoses the app entry, or the local workspace with --env.' },
+    { name: 'tree', type: 'introspection', behavior: 'Prints the app route and mount tree.' },
+    { name: 'routes', type: 'introspection', behavior: 'Prints the normalized app route list.' },
+    { name: 'middleware', type: 'introspection', behavior: 'Prints the registered middleware chain.' },
+    { name: 'explain', type: 'introspection', behavior: 'Explains how a specific METHOD and PATH resolve through the router.' },
+    { name: 'context', type: 'ax', behavior: 'Prints the agent context report for the current app.' },
+    { name: 'request', type: 'testing', behavior: 'Runs an in-memory request through the app with optional tracing.' },
+    { name: 'batch', type: 'testing', behavior: 'Runs a steps file of HTTP expectations against the app.' },
+    { name: 'snapshot', type: 'contract', behavior: 'Prints model/doctor snapshots or safe GET --jsonl probes.' },
+    { name: 'diff', type: 'contract', behavior: 'Compares the live working tree against a git --base ref or two snapshots.' },
+    { name: 'check', type: 'gate', behavior: 'Unified doctor, lockfile, --batch, and --bench receipt gate.' },
+    { name: 'benchmark', type: 'perf', behavior: 'Runs statistical route benchmarks (--wire, --runs, --base, --baseline, --runtime).' },
+    { name: 'docs', type: 'ax', behavior: 'Prints capability contracts in machine-readable form.' },
+    { name: 'search', type: 'ax', behavior: 'Searches registered capabilities and routes.' },
+    { name: 'schema', type: 'ax', behavior: 'Lists all emitted JSON schema identifiers.' },
+    { name: 'agent-init', type: 'ax', behavior: 'Prints the agent workflow manifest.' },
+  ]}
+/>
 
-<GuideAccordion icon="zap" iconColor="purple" title="Test an endpoint without starting a server">
-  Runs a real request through your app **in memory** (no port bound, no `curl` needed). Add `--trace` to see which middleware and handler ran and how long each step took:
+## Output envelope contracts
 
-  ```bash
-  # Simple GET request
-  nextrush request /health --trace
+All CLI output is built by `packages/dev/src/output/cli-output.ts`. Two schemas cover every command result and error:
 
-  # POST request with JSON body
-  nextrush request /api/tasks -X POST -H "content-type: application/json" -d '{"title":"Learn CLI"}'
-  ```
-</GuideAccordion>
+<ConceptCards cols={2}>
+  <ConceptCard title="Success envelope" tone="ok" badge="nextrush.cli.v1">
+    Returned on exit code `0` with `ok: true`, the executed `command`, typed `data`, and optional `next` follow-up actions.
+  </ConceptCard>
+  <ConceptCard title="Failure envelope" tone="err" badge="nextrush.error.v1">
+    Returned on non-zero exit with `ok: false` and an `error` object carrying `code`, `message`, HTTP-style `status`, and optional `fix`.
+  </ConceptCard>
+</ConceptCards>
 
-<GuideAccordion icon="camera" iconColor="amber" title="Smoke-test all safe GET routes automatically">
-  Finds every safe `GET` route in your app and runs each one in-memory, reporting pass or fail:
+<TrackCodeTabs title="Envelope shapes (packages/dev/src/output/cli-output.ts)">
+<TrackPanel track="shared">
 
-  ```bash
-  nextrush snapshot --probe-get --jsonl | nextrush batch -
-  ```
-</GuideAccordion>
+```json
+{
+  "schema": "nextrush.cli.v1",
+  "ok": true,
+  "command": "routes",
+  "data": {},
+  "next": []
+}
+```
 
-<GuideAccordion icon="branch" iconColor="blue" title="See what your changes altered compared to HEAD">
-  Compares your current code against `HEAD` in a temporary worktree — routes, middleware, and diagnostics side by side:
+On failure, `ok` becomes `false` and `error` holds a `nextrush.error.v1` record:
 
-  ```bash
-  nextrush diff --base HEAD --plain
-  ```
-</GuideAccordion>
+```json
+{
+  "schema": "nextrush.cli.v1",
+  "ok": false,
+  "command": "unknown-cmd",
+  "error": {
+    "schema": "nextrush.error.v1",
+    "error": "CLI_UNKNOWN_COMMAND",
+    "code": "CLI_UNKNOWN_COMMAND",
+    "message": "Unknown command: unknown-cmd",
+    "status": 400,
+    "fix": "Run \"nextrush --help\" to list all available commands."
+  }
+}
+```
 
-<GuideAccordion icon="gauge" iconColor="green" title="Check if your app got faster or slower">
-  Runs fresh-process statistical benchmarks so you get real numbers instead of noisy single-run timings:
+</TrackPanel>
+</TrackCodeTabs>
 
-  ```bash
-  # Save a 3-run baseline to disk
-  nextrush benchmark --runs 3 --save base.json --plain
+## Everyday commands to copy
 
-  # Compare your current code directly against HEAD
-  nextrush benchmark --base HEAD --plain
+<TerminalRun
+  command="nextrush routes --plain"
+  note="Run with bunx nextrush (or npx nextrush on Node >= 24). Drop --plain for JSON output."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: 'List routes (human)',
+      status: 'exit 0',
+      statusTone: 'ok',
+      request: 'bunx nextrush routes --plain',
+      log: 'GET  /api/health\nGET  /api/users/:id<int>',
+    },
+    {
+      label: 'Trace request in-memory',
+      status: 'exit 0',
+      statusTone: 'ok',
+      request: 'bunx nextrush request /api/health --trace',
+      json: '{\n  "schema": "nextrush.cli.v1",\n  "ok": true,\n  "command": "request"\n}',
+    },
+    {
+      label: 'Diff against HEAD',
+      status: 'exit 0',
+      statusTone: 'info',
+      request: 'bunx nextrush diff --base HEAD --plain',
+      log: 'Comparing live working tree against HEAD...',
+    },
+  ]}
+/>
 
-  # Benchmark over real HTTP loopback across Node, Bun, and Deno
-  nextrush benchmark --wire --runtime all --plain
-  ```
-</GuideAccordion>
+Common pre-merge sequences:
 
-<GuideAccordion icon="shield" iconColor="red" title="Run one command before opening a PR">
-  `check` combines app diagnostics, lockfile verification, optional batch tests, and benchmark regression checks into a single pass/fail receipt:
+```bash
+bunx nextrush snapshot --probe-get --jsonl | bunx nextrush batch -
+bunx nextrush benchmark --runs 3 --save base.json --plain
+bunx nextrush check --base HEAD --bench --strict
+```
 
-  ```bash
-  nextrush check --base HEAD --bench --strict
-  ```
-</GuideAccordion>
+## Common CLI mistakes
 
-## All 21 commands
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Parsing --plain output in scripts"
+    symptom="Scripts break when column spacing or human formatting changes."
+    cause="Passing --plain strips the versioned JSON envelope."
+    fix="Omit --plain in CI or agent tooling so every command emits nextrush.cli.v1 JSON."
+  />
+  <Mistake
+    severity="info"
+    title="Ignoring the error.fix field"
+    symptom="Manual debugging when a command fails with exit code 1."
+    cause="Not reading the structured remediation string included in nextrush.error.v1."
+    fix="Inspect error.code and error.fix in JSON mode (or the fix: line printed under --plain)."
+  />
+  <Mistake
+    severity="warn"
+    title="Confusing create-nextrush with nextrush CLI"
+    symptom="Passing --style or --middleware flags to nextrush instead of create-nextrush."
+    cause="Scaffolding lives in create-nextrush; app inspection and dev live in @nextrush/dev (nextrush)."
+    fix="Use create-nextrush for new projects and nextrush for dev, build, routes, request, diff, and check."
+  />
+</MistakeList>
 
-### Build & Dev
+## Key takeaways
 
-| Command | What it does |
-| --- | --- |
-| `dev` | Start local dev server with auto-restart |
-| `build` | Compile TypeScript to `dist/` for production |
-| `generate` (`g`) | Scaffold a controller, service, middleware, guard, or route |
-| `codemod` | Run automated code upgrades across your repo |
-
-### Introspection
-
-| Command | What it does |
-| --- | --- |
-| `inspect` | Inspect DI container graph, route allocation plans, and boot checks |
-| `doctor` | Diagnose app issues, or check workspace setup with `--env` |
-| `tree` | Show the hierarchical mount and route tree |
-| `routes` | List every registered route |
-| `middleware` | List the middleware execution chain |
-| `explain` | Show exactly how a specific `METHOD` + `PATH` resolves |
-| `context` | Print the full app summary report |
-
-### Testing
-
-| Command | What it does |
-| --- | --- |
-| `request` | Execute one request in memory (with optional `--trace`) |
-| `batch` | Run a multi-step test file (or stdin `-`) with cookie-jar support |
-| `snapshot` | Capture an app snapshot or emit safe GET probes (`--probe-get --jsonl`) |
-
-### Diff & Gate
-
-| Command | What it does |
-| --- | --- |
-| `diff` | Compare live working tree vs a git ref (`--base`) or two snapshots |
-| `benchmark` | Statistical route benchmarking (`--runs`, `--wire`, `--runtime`, `--base`) |
-| `check` | Unified pre-merge verification gate (`--base`, `--batch`, `--bench`, `--strict`) |
-
-### Discovery
-
-| Command | What it does |
-| --- | --- |
-| `docs` | Print machine-readable capability contracts |
-| `search` | Search capabilities and routes by keyword |
-| `schema` | List emitted JSON schema identifiers |
-| `agent-init` | Print the agent workflow manifest |
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Default output is clean `nextrush.cli.v1` JSON with zero ANSI codes.</CheckItem>
+  <CheckItem tone="ok">Pass `--plain` on any command for aligned human-readable output.</CheckItem>
+  <CheckItem tone="ok">Errors use `nextrush.error.v1` with `code`, `message`, `status`, and optional `fix`.</CheckItem>
+  <CheckItem tone="ok">Use `nextrush check --base HEAD --bench --strict` as a single pre-merge verification gate.</CheckItem>
+</CheckListCard>
 
 ## Next steps
 
-<div className="next-steps">
-
 <Cards>
-  <Card title="Dev Tools Guide" href="/docs/guides/api-development/dev-tools">
-    Step-by-step walkthrough of every workflow with real examples.
+  <Card title="Error Envelope Contract" href="/docs/concepts/errors">
+    Interactive redaction shield for `nextrush.error.v1`.
   </Card>
-  <Card title="Dev Tools Reference" href="/docs/reference/dev">
-    Complete flag-by-flag reference for all 21 commands.
+  <Card title="Quick Start" href="/docs/getting-started/quick-start">
+    Scaffold and run your first Bun-first API.
   </Card>
-  <Card title="Benchmarking" href="/docs/getting-started/benchmarking">
-    How NextRush measures performance fairly.
+  <Card title="Installation" href="/docs/getting-started/installation">
+    Review all `create-nextrush` scaffolding flags and prerequisites.
   </Card>
-  <Card title="Task API Tutorial" href="/docs/getting-started/quick-start">
-    Build a Task API from an empty folder to a running server.
+  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Compare Bun, Node >= 24, Edge, Lambda, and Deno entrypoints.
   </Card>
 </Cards>
-
-</div>

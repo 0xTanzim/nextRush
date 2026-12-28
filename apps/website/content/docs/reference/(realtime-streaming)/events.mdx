@@ -1,341 +1,192 @@
 ---
 title: 'Events'
 package: '@nextrush/events'
-description: 'Type-safe event emitter for decoupled communication between application components.'
+description: 'Type-safe async event emitter extension for decoupled communication across application modules.'
 keywords: [events, nextrush, realtime, reference, streaming]
 ---
 
-Components in a growing application need to communicate without knowing about each other. Direct function calls create tight coupling — changing one module forces changes across the codebase.
+<DocHero eyebrow="Package reference">
 
-`@nextrush/events` provides a type-safe, async-ready event emitter that decouples producers from consumers. Define your events as a TypeScript interface, and the compiler catches invalid event names, missing properties, and wrong payload shapes at build time.
+Direct calls between unrelated modules create tight coupling where one change ripples across the entire codebase.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/events/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/events/ARCHITECTURE.md)
+`@nextrush/events` attaches a type-safe, async-ready event emitter to `app.events` via `app.extend(events())` with wildcard subscriptions, error isolation, and leak warnings.
 
----
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/events</DocHeroPill>
+  <DocHeroPill>app.extend() Extension</DocHeroPill>
+  <DocHeroPill>Typed EventMap</DocHeroPill>
+  <DocHeroPill>Error Isolation</DocHeroPill>
+</div>
 
-## Default Behavior
+</DocHero>
 
-With default options, the plugin:
+<InstallPill pkg="@nextrush/events" />
 
-- Attaches an event emitter to `app.events`
-- Warns when an event exceeds 10 listeners (potential memory leak)
-- Isolates handler errors so one failure does not prevent other handlers from running
-- Validates event names (non-empty strings, max 256 characters)
-- Supports wildcard (`*`) and pattern (`prefix:*`) subscriptions
-- Cleans up all handlers when the plugin is destroyed
+<CheckListCard tone="info" pill="Extension registration and source">
+  <CheckItem tone="info">`events()` is an Extension registered with `app.extend()` and booted at `app.ready()`. There is no `eventsPlugin()` or `app.plugin()`.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/events/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/events/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
----
+## Quick example on Bun
 
-## Installation
+`app.events` is inferred directly as `EventEmitter<AppEvents>` from `events<AppEvents>()` with no `declare module` augmentation required.
 
-<PackageInstall packages={['@nextrush/events']} />
-
----
-
-## Minimal Usage
-
-### With NextRush
-
-```typescript
-import { createApp, listen } from 'nextrush';
-import { events } from '@nextrush/events';
-
-const app = createApp();
-app.extend(events());
-await app.ready(); // adapters call this automatically before start()
-
-app.events.on('user:created', (data) => {
-  console.log('User created:', data);
-});
-
-await app.events.emit('user:created', { id: '1', name: 'Alice' });
-
-await listen(app, 8080);
-```
-
-<Callout type="info" title="An Extension, not a plugin">
-  `events()` is an **Extension** — registered with `app.extend()` and booted at `app.ready()`,
-  which adapters (`listen()`, `serve()`) call automatically before `start()`. There is no
-  `eventsPlugin()` and no `app.plugin()`.
-</Callout>
-
-### Standalone
-
-```typescript
-import { createEvents } from '@nextrush/events';
-
-interface AppEvents {
-  'user:created': { id: string; name: string };
-  'user:deleted': { id: string };
-}
-
-const events = createEvents<AppEvents>();
-
-events.on('user:created', (data) => {
-  console.log(data.name); // Fully typed
-});
-
-await events.emit('user:created', { id: '1', name: 'Alice' });
-```
-
----
-
-## Configuration Options
-
-Pass options to `events()` or `createEvents()`:
-
-```typescript
-app.extend(
-  events({
-    propertyName: 'events',
-    maxListeners: 10,
-    errorIsolation: true,
-    onError: (err, eventName) => logger.error(err, { event: eventName }),
-  })
-);
-```
-
-<TypeTable
-  title="EventsOptions"
-  types={{
-    propertyName: {
-      type: 'string',
-      description: 'Property name on the app instance. Must be a valid JavaScript identifier.',
-      default: '"events"',
-      optional: true,
-    },
-    maxListeners: {
-      type: 'number',
-      description:
-        'Maximum listeners per event before a warning is logged. Set to 0 to disable warnings.',
-      default: '10',
-      optional: true,
-    },
-    errorIsolation: {
-      type: 'boolean',
-      description:
-        'When true, one handler error does not prevent other handlers from running. When false, all handlers run but errors are collected and thrown as an AggregateError.',
-      default: 'true',
-      optional: true,
-    },
-    onError: {
-      type: '(error: Error, eventName: string) => void',
-      description:
-        'Custom error handler called when errorIsolation is true and a handler throws. If omitted, errors are logged to console.error.',
-      optional: true,
-    },
-  }}
-/>
-
----
-
-## Integration Example
-
-### Type Every Event Up Front
-
-`app.events` is inferred as `EventEmitter<AppEvents>` directly from the `events<AppEvents>()` call
-passed to `app.extend()` — there is no `declare module` augmentation and no manual cast to write:
-
-```typescript
-import { createApp } from '@nextrush/core';
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
 import { events } from '@nextrush/events';
 
 interface AppEvents {
   'user:created': { id: string; name: string };
   'user:deleted': { id: string };
-  'order:placed': { orderId: string; total: number };
 }
 
 const app = createApp().extend(events<AppEvents>());
 await app.ready();
 
-// Fully typed — invalid events or payloads cause compile errors
 app.events.on('user:created', (data) => {
-  console.log(data.name);
+  console.log('User created:', data.name);
 });
+
+app.post('/users', async (ctx) => {
+  await app.events.emit('user:created', { id: '1', name: 'Alice' });
+  ctx.status = 201;
+  ctx.json({ created: true });
+});
+
+serve(app, { port: 3000 });
 ```
 
-### In Middleware
+<TerminalRun
+  command="curl -X POST http://localhost:3000/users"
+  note="Run bun server.ts first. Listeners clean up automatically on app.close()."
+  outputs={[
+    {
+      label: 'Response',
+      status: '201 Created',
+      statusTone: 'ok',
+      request: 'POST /users HTTP/1.1',
+      log: 'User created: Alice',
+      json: '{"created":true}',
+    },
+    {
+      label: 'Listener leak warning',
+      status: 'warn',
+      statusTone: 'warn',
+      log: "Warning: Event 'user:created' has 11 listeners (maxListeners: 10)",
+    },
+  ]}
+/>
 
-```typescript
-interface RequestEvents {
-  'request:received': { method: string; path: string };
-  'request:completed': { path: string; status: number };
+## Options
+
+<ApiTable
+  title="EventsOptions"
+  track="shared"
+  rows={[
+    { name: 'propertyName', type: 'string', defaultValue: '"events"', behavior: 'Property name attached to the app instance. Must be a valid JavaScript identifier.' },
+    { name: 'maxListeners', type: 'number', defaultValue: '10', behavior: 'Listener count per event before logging a warning. Set to 0 to disable.' },
+    { name: 'errorIsolation', type: 'boolean', defaultValue: 'true', behavior: 'When true, handler errors do not block other handlers. When false, errors are collected and thrown as AggregateError.' },
+    { name: 'onError', type: '(error: Error, eventName: string) => void', behavior: 'Custom error handler invoked when errorIsolation is true. Defaults to console.error.' },
+  ]}
+/>
+
+## Standalone usage, patterns, and introspection
+
+```ts title="patterns.ts"
+import { createEvents } from '@nextrush/events';
+
+interface AppEvents {
+  'user:created': { id: string; name: string };
+  'order:placed': { orderId: string; total: number };
 }
 
-const app = createApp().extend(events<RequestEvents>());
-await app.ready();
+const emitter = createEvents<AppEvents>({ errorIsolation: true });
 
-app.use(async (ctx) => {
-  await app.events.emit('request:received', {
-    method: ctx.method,
-    path: ctx.path,
-  });
+const unsubscribe = emitter.on('user:created', (data) => console.log(data.id));
+emitter.once('user:created', (data) => console.log('first only', data.id));
+emitter.prepend('user:created', (data) => console.log('runs first', data.id));
 
-  await ctx.next();
+// Wildcard and prefix handlers receive { event, data }
+emitter.on('*', ({ event, data }) => console.log(event, data));
+emitter.on('user:*', ({ event, data }) => console.log(event, data));
 
-  await app.events.emit('request:completed', {
-    path: ctx.path,
-    status: ctx.status,
-  });
-});
-```
-
-### Subscribing and Unsubscribing
-
-<Callout type="warn" title="Listener Cleanup">
-  Listeners added inside request handlers or loops without cleanup cause memory leaks. Always store
-  the unsubscribe function or use `once()` for one-time handlers.
-</Callout>
-
-```typescript
-// on() returns an unsubscribe function
-const unsubscribe = events.on('user:created', handler);
 unsubscribe();
-
-// Or remove by handler reference
-events.off('user:created', handler);
-
-// Remove all handlers for one event
-events.clear('user:created');
-
-// Remove all handlers for all events
-events.clear();
+emitter.clear('user:created');
+emitter.listenerCount();
+emitter.hasListeners('order:placed');
+emitter.eventNames();
+emitter.setMaxListeners(50);
+emitter.getMaxListeners();
 ```
 
-### One-Time and Priority Handlers
+<ConceptCard title="Wildcard payload shape" tone="info" badge="API contract">
+  Wildcard (`*`) and prefix (`user:*`) listeners receive `{ event, data }` instead of the raw payload so handlers can tell which event fired.
+</ConceptCard>
 
-```typescript
-// Runs once, then auto-unsubscribes
-events.once('app:ready', () => {
-  console.log('App started');
-});
+## Common mistakes
 
-// Run before other handlers for the same event
-events.prepend('user:created', (data) => {
-  validateUserData(data);
-});
-```
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling off() without a handler reference"
+    symptom="Listeners stay registered and keep firing on subsequent emits."
+    cause="off(event, handler) requires both the event name and the exact function reference."
+    fix="Pass the handler to off(event, handler), call the unsubscribe function returned by on(), or use clear(event) to remove all listeners."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting to await emit()"
+    symptom="Async handler errors are dropped and handler ordering becomes unpredictable."
+    cause="emit() returns a Promise<void> that resolves after listeners run."
+    fix="Always await app.events.emit(name, payload)."
+  />
+  <Mistake
+    severity="warn"
+    title="Registering listeners inside request handlers without cleanup"
+    symptom="Memory grows per request and warnings log after exceeding 10 listeners."
+    cause="Each request appends another handler to the same app-scoped emitter."
+    fix="Register long-lived listeners once at startup, or always invoke unsubscribe() in a finally block."
+  />
+</MistakeList>
 
-### Wildcard and Pattern Subscriptions
+## Trade-offs
 
-```typescript
-// Receive every event
-events.on('*', ({ event, data }) => {
-  console.log(`Event: ${event}`, data);
-});
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero external deps, compile-time payload checking via `EventMap`, wildcard routing, and automatic teardown on `app.close()`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    In-process only: events do not persist across restarts or broadcast between separate server instances.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use a message broker or Redis pub/sub for durable cross-process delivery, or `@nextrush/websocket` for bidirectional client push.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Isolate handler errors by default so one failing subscriber never breaks unrelated listeners in the same process.
+  </TradeoffCard>
+</TradeoffGrid>
 
-// Receive events matching a prefix
-events.on('user:*', ({ event, data }) => {
-  console.log(`User event: ${event}`, data);
-});
-```
+## Exports and related docs
 
-<Callout type="info">
-  Wildcard and pattern handlers receive `{ event, data }` instead of the raw payload, so they know which event triggered them.
-</Callout>
-
-### Error Isolation
-
-With the default `errorIsolation: true`, one handler error does not block other handlers:
-
-```typescript
-events.on('order:placed', () => {
-  throw new Error('Handler 1 fails');
-});
-
-events.on('order:placed', (data) => {
-  console.log('Handler 2 still runs'); // Executes
-});
-```
-
-Set `errorIsolation: false` to collect errors and throw an `AggregateError` after all handlers complete:
-
-```typescript
-const events = createEvents({ errorIsolation: false });
-
-try {
-  await events.emit('test', {});
-} catch (error) {
-  if (error instanceof AggregateError) {
-    console.log(`${error.errors.length} handlers failed`);
-  }
-}
-```
-
-### Introspection
-
-```typescript
-events.listenerCount('user:created'); // Count for one event
-events.listenerCount(); // Total across all events
-events.hasListeners('user:created'); // Boolean check
-events.eventNames(); // All registered event names
-events.listeners('user:created'); // Array of handler functions (copy)
-events.setMaxListeners(50); // Update at runtime
-events.getMaxListeners(); // Read current limit
-```
-
----
-
-## Common Mistakes
-
-**Calling `off()` without a handler reference.** `off(event, handler)` requires both arguments. To remove all handlers for an event, use `clear(event)`.
-
-```typescript
-// Wrong — off() needs the handler reference
-events.off('user:created');
-
-// Correct
-events.clear('user:created');
-```
-
-**Forgetting `await` on `emit()`.** Every `emit()` returns a `Promise<void>`. If your handlers are async, skipping `await` means errors are silently dropped and execution order is unpredictable.
-
-**Exceeding the listener limit without investigation.** The default warns at 10 listeners per event. This usually signals a leak (e.g., adding listeners in a per-request path without unsubscribing). Raise the limit only after confirming the count is intentional.
-
----
-
-## Troubleshooting
-
-**Warning: "Event 'x' has N listeners"** — A listener is being registered repeatedly without being removed. Check for `on()` calls inside request handlers or loops. Use the unsubscribe function or `once()` where appropriate.
-
-**`AggregateError` thrown on emit** — You have `errorIsolation: false` and one or more handlers threw. Inspect `error.errors` for the individual failures.
-
-**`TypeError: Invalid property name`** — The `propertyName` option must be a valid JavaScript identifier (letters, digits, `_`, `$`, cannot start with a digit).
-
-**Type errors on `app.events`** — Augment the `Application` interface with your event map as shown in the Integration Example section.
-
----
-
-## Exported Types
-
-<details>
-<summary>All public exports from @nextrush/events</summary>
-
-```typescript
+```ts title="Key imports"
+import { EventEmitter, VERSION, createEvents, events } from '@nextrush/events';
 import type {
+  EventEmitterOptions,
+  EventHandler,
   EventMap,
   EventNames,
-  EventHandler,
-  EventEmitterOptions,
   EventsOptions,
   TypedEventEmitter,
   Unsubscribe,
 } from '@nextrush/events';
-
-import {
-  EventEmitter,
-  createEvents,
-  events,
-  VERSION,
-} from '@nextrush/events';
 ```
 
-</details>
-
----
-
-## Related
-
-- [Reference](/docs/reference) — All packages
-- [@nextrush/websocket](/docs/reference/websocket) — Real-time communication
+<Cards>
+  <Card title="@nextrush/websocket" href="/docs/reference/websocket">
+    Bidirectional WebSocket connections with rooms and broadcasting.
+  </Card>
+  <Card title="@nextrush/stream" href="/docs/reference/stream">
+    One-way text, SSE, and NDJSON response streaming.
+  </Card>
+</Cards>

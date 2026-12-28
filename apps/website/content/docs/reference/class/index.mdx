@@ -1,99 +1,79 @@
 ---
-title: Overview
+title: 'Overview'
 package: '@nextrush/class'
-description: 'The class runtime — decorators, dependency injection, modules, guards, interceptors, filters, and lifecycle hooks.'
+description: 'The class runtime: decorators, dependency injection, modules, guards, interceptors, filters, and lifecycle hooks.'
 keywords: [class, index, nextrush, reference, runtime]
 ---
 
-`@nextrush/class` is the single package behind every class-based NextRush API. It merges what
-used to be three separate packages — `@nextrush/decorators`, `@nextrush/controllers` (both
-removed), and a re-export of `@nextrush/di` — into one import surface: `nextrush/class`.
+<DocHero eyebrow="Package reference">
 
-Source: `@nextrush/class`: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/class/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/class/ARCHITECTURE.md). `@nextrush/di` (re-exported, covered by [DI reference](/docs/reference/class/di)): [README](https://github.com/0xTanzim/nextRush/blob/main/packages/di/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/di/ARCHITECTURE.md).
+Building structured APIs with classes often pulls in `reflect-metadata`, fragile runtime scanning, and multiple mismatched packages for routing, DI, and modules.
 
-<Callout type="warn" title="@nextrush/decorators and @nextrush/controllers were removed">
-  Both packages were compatibility shims that re-exported from `@nextrush/class`. Import from
-  `nextrush/class` directly. See [Removed packages](#removed-packages) below.
-</Callout>
+`@nextrush/class` merges decorators, controllers, modules, guards, interceptors, filters, lifecycle hooks, and the `@nextrush/di` re-exports into one entrypoint: `nextrush/class`. It uses `WeakMap` and `Symbol` metadata with zero reflection.
 
----
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/class</DocHeroPill>
+  <DocHeroPill>Zero reflection</DocHeroPill>
+  <DocHeroPill>Boot-compiled DI</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-## Package Overview
+</DocHero>
 
-```mermaid
-graph TB
-    subgraph classPkg["nextrush/class"]
-        ctrl["@Controller, routes, params"]
-        mod["@Module, registerModule"]
-        guards["@UseGuard"]
-        interceptors["@UseInterceptor"]
-        filters["@Catch, @UseFilter"]
-        lifecycle["OnInit, OnShutdown"]
-        registrar["registerControllers"]
-    end
+<InstallPill pkg="@nextrush/class" />
 
-    subgraph diPkg["@nextrush/di (re-exported)"]
-        service["@Service, @Repository"]
-        container["container, createContainer"]
-    end
+<CheckListCard tone="info" pill="Included in nextrush">
+  <CheckItem tone="info">Apps using `nextrush` already include `@nextrush/class` and re-export it at `nextrush/class`.</CheckItem>
+  <CheckItem tone="info">Source docs: `@nextrush/class` [README](https://github.com/0xTanzim/nextRush/blob/main/packages/class/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/class/ARCHITECTURE.md), and `@nextrush/di` [README](https://github.com/0xTanzim/nextRush/blob/main/packages/di/README.md).</CheckItem>
+  <CheckItem tone="warn">The old `@nextrush/decorators` and `@nextrush/controllers` shim packages were removed. Import everything from `nextrush/class`.</CheckItem>
+</CheckListCard>
 
-    registrar --> ctrl
-    registrar --> guards
-    registrar --> interceptors
-    registrar --> filters
-    registrar --> lifecycle
-    mod --> registrar
-    diPkg --> ctrl
-```
+## Package map
 
-| Capability                  | Reference page                                                     |
-| --------------------------- | -------------------------------------------------------------------- |
-| Controllers, routes, params, validation, metadata, guards | [Decorators](/docs/reference/class/decorators) |
-| Registration (`registerControllers`, `defineController`, errors) | [Controllers](/docs/reference/class/controllers) |
-| `@Module`, `DynamicModule`, `registerModule`, `registerModuleAsync` | [Modules](/docs/reference/class/modules) |
-| Dependency injection — `@Service`, `createToken`, scopes, container | [Dependency Injection](/docs/reference/class/di) |
-| Boot-time graph & allocation inspection (`inspect`) | [Introspection & CLI](/docs/reference/class/inspect) |
-| Ambient request context (`@nextrush/cls`) | [@nextrush/cls](/docs/reference/class/cls) |
+`registerModule()` and `registerControllers()` compile the `@nextrush/di` container once at boot and mount every controller onto `app.router`.
 
-For the mental model behind each of these — why NextRush shapes them this way, beyond how to
-call them — see the [Concepts](/docs/concepts) pages: [Modules](/docs/concepts/modules),
-[Dependency Injection & Scopes](/docs/concepts/dependency-injection),
-[Interceptors](/docs/concepts/interceptors), [Exception Filters](/docs/concepts/exception-filters),
-[Lifecycle Hooks](/docs/concepts/lifecycle).
+<DiagramFrame
+  title="Class runtime architecture"
+  mode="mermaid"
+  track="cls"
+  chart={`flowchart LR
+    M["@Module / DynamicModule"]:::input --> R["registerModule / registerControllers"]:::gate
+    D["@Controller / defineController"]:::input --> R
+    G["@UseGuard / @UseInterceptor / @UseFilter"]:::input --> R
+    DI["@nextrush/di container"]:::input --> R
+    R --> C["Compiled routes + DI graph"]:::ok
+    C --> H["onInit / onRequestEnd / onShutdown"]:::ok
+    C --> A["app.router HTTP dispatch"]:::ok`}
+  axFallback={`@Module, @Controller or defineController(), @UseGuard, @UseInterceptor, @UseFilter, and the @nextrush/di container feed into registerModule() or registerControllers(), which compile the DI graph and routes at boot, wire onInit/onRequestEnd/onShutdown hooks, and mount handlers onto app.router.`}
+/>
 
----
+<ApiTable
+  title="Reference pages"
+  track="cls"
+  rows={[
+    { name: 'Decorators', type: '/docs/reference/class/decorators', behavior: 'Controllers, routes, parameters, validation, response metadata, guards, interceptors, and filters.' },
+    { name: 'Controllers', type: '/docs/reference/class/controllers', behavior: 'registerControllers(), defineController(), lifecycle behavior, and RegisteredApplication.' },
+    { name: 'Modules', type: '/docs/reference/class/modules', behavior: '@Module, DynamicModule, registerModule(), registerModuleAsync(), and visibility checks.' },
+    { name: 'Dependency Injection', type: '/docs/reference/class/di', behavior: '@Service, @Repository, @Config, @Injectable, createToken(), and @inject().' },
+    { name: 'DI Container & Scopes', type: '/docs/reference/class/di-container', behavior: 'Singleton, transient, and request scopes plus createContainer() and compile().' },
+    { name: 'DI Errors & Utilities', type: '/docs/reference/class/di-errors', behavior: 'Error classes, metadata readers, and low-level @nextrush/di helpers.' },
+    { name: 'Introspection & CLI', type: '/docs/reference/class/inspect', behavior: 'reg.inspect(), compiled.inspect(), allocation plans, and nextrush inspect.' },
+    { name: 'CLS', type: '/docs/reference/class/cls', behavior: 'Ambient AsyncLocalStorage request context without DI request-scope bubbling.' },
+  ]}
+/>
 
-## Installation
+## Quick example on Bun
 
-If you use the `nextrush` meta package, everything is included:
+This server wires a `@Service()` into a `@Controller()` using `static readonly inject` so it runs on Bun, Node >= 24, Edge, Lambda, and Deno with no `reflect-metadata`.
 
-<PackageInstall packages={['nextrush']} />
-
-Or install `@nextrush/class` directly:
-
-<PackageInstall packages={['@nextrush/class']} />
-
-<Callout type="info" title="Zero-reflection by default">
-  `@nextrush/class` and `@nextrush/di` require **no `reflect-metadata` and no
-  `emitDecoratorMetadata`**. Metadata is stored in internal `WeakMap`s and `Symbol`s, and
-  constructor dependencies are declared via `static readonly inject = [...] as const` or
-  `@inject(Token)`. Both legacy (`experimentalDecorators: true`) and TC39 Stage 3 decorators
-  (TypeScript 5+, `tsx`, `esbuild`, Bun, Deno, Node native type stripping) are supported — as well
-  as decorator-free controllers via `defineController()`.
-</Callout>
-
----
-
-## Quick Example
-
-```typescript
+```ts title="server.ts"
 import { createApp, serve } from 'nextrush';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()
 class UserService {
   findAll() {
-    return [{ id: 1, name: 'Alice' }];
+    return [{ id: 1, name: 'Ada' }];
   }
 }
 
@@ -109,52 +89,54 @@ class UserController {
 }
 
 const app = createApp();
-registerControllers(app, [UserController]);
-serve(app, { port: 8080 });
+const reg = registerControllers(app, [UserController]);
+
+serve(app, { port: 3000 });
 ```
 
----
+<TerminalRun
+  command="curl -i http://localhost:3000/users"
+  note="Start with bun server.ts, then verify the mounted controller route."
+  outputs={[
+    {
+      label: 'GET /users',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /users HTTP/1.1',
+      json: '[{"id":1,"name":"Ada"}]',
+    },
+  ]}
+/>
 
-## Everything Exported From `nextrush/class`
+## Exports from `nextrush/class`
 
-Verified against `packages/class/src/index.ts`. Grouped by concern, not by the old package
-split — everything below is one import surface.
+Verified against `packages/class/src/index.ts`. Everything below comes from one import path.
 
-<Tabs items={['Decorators & validation', 'Modules & registration', 'Inspection & errors', 'DI (re-exported)']}>
-  <Tab value="Decorators & validation">
+<Tabs items={['Decorators & hooks', 'Modules & registration', 'Inspection & errors', 'DI (re-exported)']}>
+  <Tab value="Decorators & hooks">
 
-```typescript
-// Class & route decorators (plus decorator-free helper)
+```ts
 import {
   Controller,
   defineController,
   Get, Post, Put, Patch, Delete, Head, Options, All,
-} from 'nextrush/class';
-
-// Parameter & validation decorators
-import {
+  HttpQuery, AcceptQuery,
   Body, Ctx, Header, Param, Query, Validated, Validate,
   createParamDecorator,
-} from 'nextrush/class';
-
-// Response & OpenAPI metadata decorators
-import { HttpCode, Redirect, SetHeader, Returns, Endpoint, Summary, Tags, Deprecated } from 'nextrush/class';
-
-// Guards, custom metadata, interceptors, middleware, filters
-import {
+  HttpCode, Redirect, SetHeader, Returns, Endpoint, Summary, Tags, Deprecated,
   UseGuard, SetMetadata, createMetadataDecorator,
   UseInterceptor, UseMiddleware, Catch, UseFilter,
+  Metric, Span, NoTrace, getProviderTelemetryMetadata,
+  ROUTE_CONTEXT, ROUTE_METADATA,
+  isOnInit, isOnRequestEnd, isOnShutdown, hasPrototypeOnRequestEnd,
 } from 'nextrush/class';
-
-// Lifecycle hooks (duck-typed — no decorator)
 import type { OnInit, OnRequestEnd, OnShutdown } from 'nextrush/class';
-import { isOnInit, isOnRequestEnd, isOnShutdown, hasPrototypeOnRequestEnd } from 'nextrush/class';
 ```
 
   </Tab>
   <Tab value="Modules & registration">
 
-```typescript
+```ts
 import {
   Module,
   registerModule,
@@ -163,8 +145,9 @@ import {
   isDynamicModule,
   getModuleMetadata,
   getControllerMetadata,
+  getCatchErrors,
+  normalizePath,
 } from 'nextrush/class';
-
 import type {
   ModuleMetadata,
   DynamicModule,
@@ -180,11 +163,11 @@ import type {
   </Tab>
   <Tab value="Inspection & errors">
 
-```typescript
-import { formatInspectionText, formatInspectionMermaid, compileRoute } from 'nextrush/class';
-
-// Errors
+```ts
 import {
+  formatInspectionText,
+  formatInspectionMermaid,
+  compileRoute,
   ClassError,
   DuplicateRouteError,
   GuardForbiddenError,
@@ -203,8 +186,7 @@ import {
   </Tab>
   <Tab value="DI (re-exported)">
 
-```typescript
-// Re-exported from @nextrush/di — same imports, one package
+```ts
 import {
   Service,
   Repository,
@@ -212,39 +194,83 @@ import {
   Injectable,
   Optional,
   CONTAINER,
-  container,
   createContainer,
   createToken,
   isToken,
   inject,
   delay,
 } from 'nextrush/class';
-import type { Container, CompiledContainer, Token, Provider, Scope } from 'nextrush/class';
+import type {
+  Container,
+  CompiledContainer,
+  Token,
+  Provider,
+  Scope,
+  CompileOptions,
+  ShutdownOptions,
+  RequestScope,
+} from 'nextrush/class';
 ```
 
   </Tab>
 </Tabs>
 
----
+## Common mistakes
 
-## Removed packages
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Importing from removed @nextrush/decorators or @nextrush/controllers"
+    symptom="Package installation or module resolution fails for the removed shim packages."
+    cause="Both packages were compatibility re-exports and were removed from the workspace."
+    fix="Import all class runtime symbols from nextrush/class or @nextrush/class."
+  />
+  <Mistake
+    severity="warn"
+    title="Using parameter decorators without experimentalDecorators"
+    symptom="TypeScript rejects @Param, @Query, @Body, @Header, @Ctx, or @Validated on method parameters."
+    cause="TC39 Stage 3 decorators do not cover method parameters yet."
+    fix="Enable experimentalDecorators: true in tsconfig.json, or define routes with defineController()."
+  />
+  <Mistake
+    severity="error"
+    title="Expecting reflect-metadata or emitDecoratorMetadata"
+    symptom="Boot fails with MissingDependencyMetadataError even when constructor types are annotated."
+    cause="@nextrush/class and @nextrush/di never read emitDecoratorMetadata at runtime."
+    fix="Declare static readonly inject = [...] as const on the class or use @inject(Token) on each parameter."
+  />
+</MistakeList>
 
-`@nextrush/decorators` and `@nextrush/controllers` were thin compatibility shims that
-re-exported the corresponding symbols from `@nextrush/class`, and have been removed from the
-workspace — they no longer publish new versions.
+## Trade-offs
 
-| Removed import                    | Replacement                                     |
-| --------------------------------- | ------------------------------------------------ |
-| `@nextrush/decorators`            | `nextrush/class` — [Decorators reference](/docs/reference/class/decorators) |
-| `@nextrush/controllers`           | `nextrush/class` — [Controllers reference](/docs/reference/class/controllers) |
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    One import path, zero `reflect-metadata`, boot-time graph validation, and per-route allocation plans that keep singleton controllers allocation-free.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Constructor dependencies must be declared explicitly via `static readonly inject` or `@inject()`, and method parameter decorators require `experimentalDecorators: true`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Functional handlers from `nextrush` avoid decorator metadata and class lifecycles altogether when an app is small or stateless.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Explicit metadata and boot-time compilation trade minor declaration syntax for deterministic startup checks across all 5 runtimes.
+  </TradeoffCard>
+</TradeoffGrid>
 
----
-
-## Next Steps
+## Related docs
 
 <Cards>
-  <Card title="Decorators" description="Controllers, routes, params, guards, interceptors, filters." href="/docs/reference/class/decorators" />
-  <Card title="Controllers" description="Auto-discovery and registerControllers()." href="/docs/reference/class/controllers" />
-  <Card title="Modules" description="@Module and registerModule() — composing features." href="/docs/reference/class/modules" />
-  <Card title="Dependency Injection" description="@Service, scopes, and the container." href="/docs/reference/class/di" />
+  <Card title="Decorators" href="/docs/reference/class/decorators">
+    Controllers, routes, parameters, guards, interceptors, and filters.
+  </Card>
+  <Card title="Controllers" href="/docs/reference/class/controllers">
+    registerControllers() and decorator-free defineController().
+  </Card>
+  <Card title="Modules" href="/docs/reference/class/modules">
+    @Module, DynamicModule, and boot-time visibility enforcement.
+  </Card>
+  <Card title="Dependency Injection" href="/docs/reference/class/di">
+    @Service, typed tokens, scopes, and createContainer().
+  </Card>
 </Cards>

@@ -1,22 +1,29 @@
 ---
 title: Deno
-description: Deploy a NextRush app to Deno using @nextrush/adapter-deno.
+description: Deploy a NextRush app to Deno using @nextrush/adapter-deno and Deno.serve().
 keywords: [deno, deployment, nextrush, production]
 ---
 
-`@nextrush/adapter-deno` connects a NextRush `Application` to `Deno.serve()`. Deno is
-secure-by-default — the process has no filesystem, network, or environment access until you
-grant it explicitly with `--allow-*` flags.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-deno` connects a NextRush `Application` to `Deno.serve()`.
 
-## Installation
+  Deno denies network, environment, and filesystem access by default until you pass explicit `--allow-*` flags.
 
-Deno resolves npm packages directly with the `npm:` specifier, or via an import map:
+  <DocHeroPill>Deno &gt;= 2.9</DocHeroPill>
+  <DocHeroPill>Explicit permissions</DocHeroPill>
+  <DocHeroPill>Promise.race timeout</DocHeroPill>
+  <DocHeroPill>Deno Deploy ready</DocHeroPill>
+</DocHero>
 
-```ts title="server.ts"
-import { createApp } from 'npm:@nextrush/core';
-import { createRouter } from 'npm:@nextrush/router';
-import { serve } from 'npm:@nextrush/adapter-deno';
-```
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to import NextRush packages via `npm:` specifiers or `deno.json`.</CheckItem>
+  <CheckItem>Which `--allow-*` flags and `ServeOptions` each production setup requires.</CheckItem>
+  <CheckItem>How to switch from `serve()` to `createHandler(app)` for Deno Deploy.</CheckItem>
+</CheckListCard>
+
+## Install
+
+Deno resolves npm packages directly with `npm:` specifiers or an import map in `deno.json`:
 
 ```json title="deno.json"
 {
@@ -28,6 +35,12 @@ import { serve } from 'npm:@nextrush/adapter-deno';
 }
 ```
 
+<CheckListCard tone="warn" pill="Meta package note">
+  <CheckItem tone="warn" icon="alert">
+    The `nextrush` meta package re-exports `@nextrush/adapter-node`. For Deno, import `createApp` from `@nextrush/core` and `serve` from `@nextrush/adapter-deno`.
+  </CheckItem>
+</CheckListCard>
+
 ## Minimal deployment
 
 ```ts title="server.ts"
@@ -38,58 +51,51 @@ import { serve } from '@nextrush/adapter-deno';
 const app = createApp();
 const router = createRouter();
 
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 serve(app, { port: Number(Deno.env.get('PORT') ?? '8080') });
 ```
 
-```bash
-deno run --allow-net --allow-env server.ts
-```
-
-<Callout type="warn" title="The `nextrush` meta package defaults to Node.js">
-  `nextrush`'s `createApp`/`listen` re-export `@nextrush/adapter-node`. For Deno, import
-  `createApp` from `@nextrush/core` directly and call `serve()` from `@nextrush/adapter-deno` —
-  as shown above.
-</Callout>
-
-## Required permissions
-
-Deno requires explicit flags for every capability the app touches:
-
-<TypeTable
-  title="Common permission flags"
-  types={{
-    '--allow-net': { type: 'flag', description: 'Required — binds the HTTP server and accepts connections.' },
-    '--allow-env': { type: 'flag', description: 'Required if reading `Deno.env.get(...)` for port/config.' },
-    '--allow-read': { type: 'flag', description: 'Only if serving static files or reading TLS cert/key from disk.' },
-  }}
+<TerminalRun
+  command="deno run --allow-net --allow-env server.ts"
+  note="Drop --allow-env if your entrypoint uses a fixed port."
+  outputs={[
+    {
+      label: 'Health check',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -sS http://localhost:8080/health',
+      json: '{"status":"ok"}',
+    },
+  ]}
 />
 
-```bash
-# Minimal — server only, no env/file access
-deno run --allow-net server.ts
+## Permissions and production options
 
-# With environment-driven config
-deno run --allow-net --allow-env server.ts
+<ApiTable
+  title="Common Deno permission flags"
+  track="shared"
+  rows={[
+    { name: '--allow-net', type: 'flag', required: true, behavior: 'Binds the HTTP server and accepts inbound connections.' },
+    { name: '--allow-env', type: 'flag', behavior: 'Required when reading Deno.env.get(...) for port or config.' },
+    { name: '--allow-read', type: 'flag', behavior: 'Required only when reading TLS cert/key files or static assets from disk.' },
+  ]}
+/>
 
-# With TLS certs read from disk
-deno run --allow-net --allow-env --allow-read server.ts
-```
-
-## `serve()` options that matter in production
-
-<TypeTable
+<ApiTable
   title="ServeOptions (@nextrush/adapter-deno)"
-  types={{
-    port: { type: 'number', description: 'Port to listen on.', default: '8080' },
-    host: { type: 'string', description: 'Host/interface to bind to.', default: "'0.0.0.0'" },
-    timeout: { type: 'number', description: 'Request timeout in ms, enforced via `Promise.race` (Deno.serve has no built-in per-request timeout).', default: '30000' },
-    shutdownTimeout: { type: 'number', description: 'Grace period to drain in-flight requests during `close()` — guards against `server.shutdown()` hanging on a stalled connection.', default: '30000' },
-    cert: { type: 'string', description: 'TLS certificate (enables HTTPS with `key`).', optional: true },
-    key: { type: 'string', description: 'TLS private key.', optional: true },
-  }}
+  track="shared"
+  rows={[
+    { name: 'port', type: 'number', defaultValue: '8080', behavior: 'Port passed to Deno.serve().' },
+    { name: 'host', type: 'string', defaultValue: "'0.0.0.0'", behavior: 'Network interface to bind.' },
+    { name: 'timeout', type: 'number', defaultValue: '30000', behavior: 'Per-request timeout in ms enforced via Promise.race because Deno.serve() has no built-in request timeout.' },
+    { name: 'shutdownTimeout', type: 'number', defaultValue: '30000', behavior: 'Grace period in ms to drain active requests during close() before exiting.' },
+    { name: 'cert', type: 'string', behavior: 'Optional TLS certificate string (pair with key for HTTPS).' },
+    { name: 'key', type: 'string', behavior: 'Optional TLS private key string.' },
+  ]}
 />
 
 ```ts title="server.ts"
@@ -99,7 +105,10 @@ import { serve } from '@nextrush/adapter-deno';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 const server = serve(app, {
@@ -108,18 +117,18 @@ const server = serve(app, {
 });
 
 Deno.addSignalListener('SIGTERM', async () => {
-  await server.close(); // drains in-flight requests, then tears down extensions
+  await server.close();
   Deno.exit(0);
 });
 
 await server.finished;
 ```
 
-`server.finished` resolves when the underlying `Deno.serve()` instance stops — awaiting it keeps
-the process alive until shutdown completes. See [Reliability](/docs/production/reliability) for
-the full graceful-shutdown pattern.
+`server.finished` resolves once `Deno.serve()` stops. Await it to keep the process alive until shutdown completes.
 
-## HTTPS / TLS
+## HTTPS and Deno Deploy
+
+For direct TLS termination, read the cert and key with `--allow-read`:
 
 ```ts
 const cert = await Deno.readTextFile('./cert.pem');
@@ -128,10 +137,7 @@ const key = await Deno.readTextFile('./key.pem');
 serve(app, { port: 443, cert, key });
 ```
 
-## Deno Deploy
-
-[Deno Deploy](https://deno.com/deploy) runs a handler function rather than a long-lived
-`Deno.serve()` call you own — use `createHandler()` and let the platform own the server:
+On [Deno Deploy](https://deno.com/deploy), the platform owns the server loop. Pass `createHandler(app)` to `Deno.serve`:
 
 ```ts title="main.ts"
 import { createApp } from '@nextrush/core';
@@ -140,18 +146,40 @@ import { createHandler } from '@nextrush/adapter-deno';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 Deno.serve(createHandler(app));
 ```
 
-## Requirements
+## Common Deno mistakes
 
-- Deno >= 2.9
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Forgetting --allow-env when reading PORT"
+    symptom="Deno prompts interactively or throws a permission denied error on startup."
+    cause="`Deno.env.get('PORT')` requires explicit environment read permission."
+    fix="Pass `--allow-env` (or `--allow-env=PORT`) alongside `--allow-net`."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling serve() inside Deno Deploy"
+    symptom="Deployment fails or attempts to bind a disallowed port inside the managed runtime."
+    cause="Deno Deploy expects a request handler rather than a self-owned long-lived listener."
+    fix="Export or pass `createHandler(app)` directly to `Deno.serve(createHandler(app))`."
+  />
+</MistakeList>
 
-## Related
+## Requirements and related guides
 
-- [Node.js](/docs/production/deployment/node) — the default runtime target
-- [Docker](/docs/production/deployment/docker) — a verified, build-tested Dockerfile (Node.js)
-- [Reliability](/docs/production/reliability) — graceful shutdown, health checks, timeouts
+- Deno `>= 2.9`
+
+<Cards>
+  <Card title="Node.js" description="Default runtime target using http.createServer." href="/docs/production/deployment/node" />
+  <Card title="Docker" description="Build-tested multi-stage Dockerfile (Node.js)." href="/docs/production/deployment/docker" />
+  <Card title="Reliability" description="Graceful shutdown, health checks, and timeouts." href="/docs/production/reliability" />
+</Cards>

@@ -1,48 +1,62 @@
 ---
 title: 'Health'
 package: '@nextrush/health'
-description: Liveness and readiness health-check endpoints for orchestrator probes (Kubernetes, PM2, systemd, Docker).
+description: 'Liveness and readiness health-check endpoints for Kubernetes, PM2, systemd, and Docker probes.'
 keywords: [health, nextrush, observability, reference]
 ---
 
-## Problem
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/health/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/health/ARCHITECTURE.md)
+Conflating liveness and readiness causes orchestrators to restart healthy processes whenever a downstream database or cache slows down.
 
-Orchestrators need two different signals to manage a running instance:
-"is this process alive at all" (liveness — restart if it fails) and "can
-this instance actually serve traffic right now" (readiness — stop routing
-to it if it fails, without restarting). Conflating the two causes an
-orchestrator to kill a healthy process solely because a downstream dependency
-(database, cache) is temporarily slow.
+`@nextrush/health` splits the two signals cleanly: `/livez` confirms the process can respond without running checks, while `/readyz` runs registered dependency checks concurrently with per-check timeouts.
 
-## Default behavior
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/health</DocHeroPill>
+  <DocHeroPill>/livez + /readyz</DocHeroPill>
+  <DocHeroPill>Bounded Timeouts</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-`health()` returns a middleware plus a check registry:
+</DocHero>
 
-- `/livez` **never** evaluates registered checks — it only reflects that the
-  handler ran, i.e. the process can respond at all. Always `200 { status:
-  'ok' }` once mounted.
-- `/readyz` runs every registered check concurrently and returns `200` only
-  if all pass; `503` if any check fails, throws, or times out.
-- A check may be sync (`() => boolean`) or async (`() => Promise<boolean>`).
-- Each check is bounded by `checkTimeoutMs` (default `5000`) — a hung check
-  is treated as a failure, never an indefinite hang on `/readyz`.
-- A throwing check is caught and reported as `false`; the client never sees
-  an internal stack trace from a failing check.
+<InstallPill pkg="@nextrush/health" />
 
-## Install
+<CheckListCard tone="info" pill="Source and runtime order">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/health/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/health/ARCHITECTURE.md).</CheckItem>
+  <CheckItem tone="info">Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={['@nextrush/health']} />
+## Probe flow
 
-## Usage
+<DiagramFrame
+  title="Liveness vs readiness probe flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Probe request"]:::input --> B{"Path?"}:::gate
+    B -->|"/livez"| C["200 { status: 'ok' }"]:::ok
+    B -->|"/readyz"| D["Run checks concurrently"]:::gate
+    D --> E{"All pass before timeout?"}:::gate
+    E -->|Yes| F["200 { status: 'ok', checks }"]:::ok
+    E -->|No| G["503 { status: 'error', checks }"]:::err
+    B -->|"Other"| H["next()"]:::ok`}
+  axFallback={`health() short-circuits /livez with 200 { status: 'ok' } without running any checks. On /readyz it executes every registered check concurrently bounded by checkTimeoutMs (default 5000ms), returning 200 if all pass or 503 if any check fails, throws, or times out. All other paths call next().`}
+/>
 
-```ts
-import { createApp, listen } from 'nextrush';
+## Quick example on Bun
+
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
 import { health } from '@nextrush/health';
 
 const app = createApp();
-const { middleware, registerCheck } = health();
+const { middleware, registerCheck } = health({
+  livezPath: '/livez',
+  readyzPath: '/readyz',
+  checkTimeoutMs: 2000,
+});
 
 app.use(middleware);
 
@@ -51,90 +65,98 @@ registerCheck('database', async () => {
   return true;
 });
 
-listen(app, 8080);
+serve(app, { port: 3000 });
 ```
 
-`registerCheck(name, check)` may be called any time after `health()` — each
-call replaces any prior check registered under the same `name`. Only
-`/readyz` is affected; `/livez` never depends on the registry.
+<TerminalRun
+  command="curl -i http://localhost:3000/readyz"
+  note="Mount health() before any global rate limiter so orchestrator probes are never throttled."
+  outputs={[
+    {
+      label: 'GET /livez',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /livez HTTP/1.1',
+      json: '{"status":"ok"}',
+    },
+    {
+      label: 'GET /readyz (healthy)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /readyz HTTP/1.1',
+      json: '{"status":"ok","checks":{"database":true}}',
+    },
+    {
+      label: 'GET /readyz (failing check)',
+      status: '503 Service Unavailable',
+      statusTone: 'err',
+      request: 'GET /readyz HTTP/1.1',
+      json: '{"status":"error","checks":{"database":false}}',
+    },
+  ]}
+/>
 
-## Options
+## Options and API
 
-```ts
-interface HealthOptions {
-  /** @default '/livez' */
-  livezPath?: string;
-  /** @default '/readyz' */
-  readyzPath?: string;
-  /** Max time (ms) a single check may take before it's treated as failed. @default 5000 */
-  checkTimeoutMs?: number;
-}
-```
+<ApiTable
+  title="HealthOptions and return values"
+  track="shared"
+  rows={[
+    { name: 'livezPath', type: 'string', defaultValue: "'/livez'", behavior: 'Path for the liveness probe. Never evaluates registered checks.' },
+    { name: 'readyzPath', type: 'string', defaultValue: "'/readyz'", behavior: 'Path for the readiness probe. Runs all registered checks concurrently.' },
+    { name: 'checkTimeoutMs', type: 'number', defaultValue: '5000', behavior: 'Maximum time in milliseconds for a single check before it is treated as failed.' },
+    { name: 'middleware', type: 'Middleware', behavior: 'Short-circuits livezPath and readyzPath and calls next() for every other request.' },
+    { name: 'registerCheck(name, check)', type: 'void', behavior: 'Registers a sync or async boolean check for /readyz. Replaces any existing check with the same name.' },
+  ]}
+/>
 
-```ts
-const { middleware, registerCheck } = health({
-  livezPath: '/health/live',
-  readyzPath: '/health/ready',
-  checkTimeoutMs: 2000,
-});
-```
+<ConceptCard title="No built-in authentication on probe endpoints" tone="warn" badge="Security">
+  `health()` responds to any client that can reach `livezPath` or `readyzPath`. Because `/readyz` returns every registered check name in its JSON body, restrict those paths to your cluster-internal network rather than exposing them through a public gateway.
+</ConceptCard>
 
-## Response shape
+## Common mistakes
 
-```ts
-interface HealthResponseBody {
-  status: 'ok' | 'error';
-  /** Only present on /readyz responses. */
-  checks?: Record<string, boolean>;
-}
-```
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Adding dependency checks to liveness probes"
+    symptom="Kubernetes restarts healthy containers during temporary database outages."
+    cause="A failing liveness probe instructs the orchestrator to kill and recreate the process."
+    fix="Point livenessProbe at /livez (zero checks) and readinessProbe at /readyz (dependency checks)."
+  />
+  <Mistake
+    severity="warn"
+    title="Mounting health() after a global rate limiter"
+    symptom="High-frequency orchestrator probes receive HTTP 429 and pull healthy pods out of rotation."
+    cause="Rate limiting runs before health() short-circuits the probe path."
+    fix="Register app.use(middleware) before rate limiting, or exempt livezPath and readyzPath."
+  />
+</MistakeList>
 
-`/readyz` example body when a check fails:
+## Trade-offs
 
-```json
-{ "status": "error", "checks": { "database": false } }
-```
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Clean separation between liveness and readiness, concurrent check execution, and bounded timeouts that catch throwing or hung checks without leaking stack traces.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    `/readyz` exposes check names publicly if routed through an external load balancer.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Hand-written `/health` routes often omit timeouts, sequentialize checks, or leak raw error stacks on failure.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Keep probe endpoints unauthenticated for orchestrator compatibility and isolate them at the network boundary.
+  </TradeoffCard>
+</TradeoffGrid>
 
-## Integration
+## Related docs
 
-Mount `health()`'s middleware early in the pipeline — it short-circuits on
-`livezPath`/`readyzPath` and calls `next()` for every other path, so ordering
-relative to other middleware only matters for those two paths.
-
-Point your orchestrator's liveness probe at `livezPath` and its readiness
-probe at `readyzPath` (e.g. a Kubernetes `livenessProbe`/`readinessProbe`, or
-Docker's `HEALTHCHECK`). See [Reliability](/docs/production/reliability) for
-the broader shutdown/timeout picture these endpoints fit into.
-
-## Troubleshooting
-
-<Callout type="warn" title="Liveness must not depend on readiness">
-  Do not register a check against `livezPath` — the design is deliberate:
-  `/livez` never evaluates checks, so a downstream outage never causes an
-  orchestrator to restart an otherwise-healthy process. Use `/readyz` for
-  anything that should gate traffic routing.
-</Callout>
-
-<Callout type="info" title="A hung check resolves to failure, not a hang">
-  `checkTimeoutMs` races the check against a timer; if the check never
-  settles, `/readyz` still responds (as failing) instead of hanging the
-  request indefinitely.
-</Callout>
-
-## Security posture
-
-`health()` mounts `livezPath`/`readyzPath` with **no built-in authentication**
-— both endpoints respond to any client that can reach them. This is
-intentional (orchestrator probes typically can't attach credentials), but it
-has two consequences to account for before exposing them publicly:
-
-- `/readyz`'s response body names every registered check (e.g.
-  `"database": false`) — this reveals internal topology (what dependencies
-  exist) to anyone who can reach the endpoint. If that's a concern, restrict
-  the paths to your cluster-internal network (e.g. a Kubernetes probe hitting
-  a pod directly) rather than exposing them through a public-facing load
-  balancer or gateway.
-- Because there's no rate limit on these paths, mount `health()`'s middleware
-  before any global rate-limiter that would otherwise throttle a legitimate,
-  high-frequency orchestrator probe — or explicitly exempt `livezPath`/
-  `readyzPath` from your `@nextrush/rate-limit` configuration.
+<Cards>
+  <Card title="Reliability" href="/docs/production/reliability">
+    Graceful shutdown, timeouts, and probe integration in production.
+  </Card>
+  <Card title="@nextrush/observe" href="/docs/reference/observe">
+    Tracing, HDR latency metrics, and guarded inspection endpoints.
+  </Card>
+</Cards>

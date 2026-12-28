@@ -4,569 +4,223 @@ description: Build consistent, secure error responses for your NextRush API
 keywords: [api, development, error, guides, handling, nextrush]
 ---
 
-## What You Will Build
-
-A NextRush application with:
-
-- Typed HTTP errors that produce consistent JSON responses
-- Middleware-based error catching with configurable formatting
-- Application-level error handling via `setErrorHandler()`
-- Validation errors with structured issue reporting
-- A 404 catch-all for unmatched routes
-
-## Prerequisites
-
-- A working NextRush application ([Getting Started](/docs/getting-started))
-- Basic understanding of [middleware](/docs/concepts/middleware)
-
-## Installation
-
-<PackageInstall packages={['nextrush']} />
-
-<Callout type="info" title="Full error surface">
-  The classes and middleware used in this guide (`NotFoundError`, `BadRequestError`,
-  `ValidationError`, `errorHandler`, `notFoundHandler`, and friends) are re-exported by the
-  `nextrush` meta-package — no separate install needed. A few less-common exports
-  (`RequiredFieldError`, `TypeMismatchError`, the `badRequest`/`notFound`-style factory functions,
-  `getErrorStatus`, `getSafeErrorMessage`) are **not** re-exported by `nextrush` and are imported
-  directly from `@nextrush/errors` further down this guide — install it separately
-  (`pnpm add @nextrush/errors`) if you need those.
-</Callout>
-
-## Error Class Hierarchy
-
-NextRush errors follow a two-branch hierarchy:
-
-```
-NextRushError (base)
-├── HttpError (all HTTP status errors)
-│   ├── BadRequestError (400)
-│   ├── UnauthorizedError (401)
-│   ├── ForbiddenError (403)
-│   ├── NotFoundError (404)
-│   ├── MethodNotAllowedError (405)
-│   ├── ConflictError (409)
-│   ├── UnprocessableEntityError (422)
-│   ├── TooManyRequestsError (429)
-│   ├── InternalServerError (500)
-│   ├── BadGatewayError (502)
-│   ├── ServiceUnavailableError (503)
-│   ├── GatewayTimeoutError (504)
-│   └── ... (all standard HTTP status codes)
-│
-└── ValidationError (400, structured issues)
-    ├── RequiredFieldError
-    ├── TypeMismatchError
-    ├── RangeValidationError
-    ├── LengthError
-    ├── PatternError
-    ├── InvalidEmailError
-    └── InvalidUrlError
-```
-
-`NextRushError` is the root. `HttpError` and `ValidationError` are separate branches — `ValidationError` extends `NextRushError` directly, not `HttpError`.
-
-Every `NextRushError` has these properties:
-
-| Property  | Type                       | Description                             |
-| --------- | -------------------------- | --------------------------------------- |
-| `status`  | `number`                   | HTTP status code                        |
-| `code`    | `string`                   | Machine-readable error code             |
-| `expose`  | `boolean`                  | Whether the message is safe for clients |
-| `details` | `Record<string, unknown>?` | Additional structured data              |
-| `cause`   | `unknown?`                 | Original error that caused this         |
-
-4xx errors default to `expose: true`. 5xx errors default to `expose: false`.
-
-## Step-by-Step Setup
-
-<Steps>
-  <Step>
-    ### Throw HTTP errors
-
-    Import typed error classes and throw them from your handlers. The error's status code, message, and details are carried through the middleware chain.
-
-    ```typescript
-    import { NotFoundError, BadRequestError } from 'nextrush';
-
-    router.get('/users/:id', async (ctx) => {
-      const user = await db.users.findById(ctx.params.id);
-
-      if (!user) {
-        throw new NotFoundError('User not found');
-      }
-
-      ctx.json(user);
-    });
-
-    router.post('/users', async (ctx) => {
-      const { email } = ctx.body as { email?: string };
-
-      if (!email) {
-        throw new BadRequestError('Email is required', {
-          code: 'MISSING_EMAIL',
-          details: { field: 'email' },
-        });
-      }
-
-      // ... create user
-    });
-    ```
-
-  </Step>
-  <Step>
-    ### Add the error handler middleware
-
-    The `errorHandler()` middleware catches thrown errors and formats them as JSON responses. Place it **first** in the middleware chain so it wraps all downstream middleware.
-
-    ```typescript
-    import { createApp, listen, errorHandler } from 'nextrush';
-
-    const app = createApp();
-
-    app.use(errorHandler({
-      includeStack: process.env.NODE_ENV !== 'production',
-    }));
-
-    // All other middleware and routes go after this
-    ```
-
-    For **exposed errors** (4xx), the response includes the actual error name and message:
-
-    ```json
-    {
-      "error": "NotFoundError",
-      "message": "User not found",
-      "code": "NOT_FOUND",
-      "status": 404
-    }
-    ```
-
-    For **non-exposed errors** (5xx), the message is hidden to prevent information leakage:
-
-    ```json
-    {
-      "error": "Internal Server Error",
-      "message": "Internal Server Error",
-      "code": "INTERNAL_ERROR",
-      "status": 500
-    }
-    ```
-
-    A 4xx that is **not** a `NextRushError` — a body-parser failure, an error
-    your own middleware throws with a `status` — is answered the same way, and its
-    `code` is derived from the error itself rather than hardcoded:
-
-    ```json
-    {
-      "error": "BodyParserError",
-      "message": "Invalid JSON",
-      "code": "INVALID_JSON",
-      "status": 400
-    }
-    ```
-
-    The rule is one function (`resolveErrorCode()`): a non-empty string `code` on
-    the error wins, otherwise the status's canonical code is used. A 5xx always
-    reports `'INTERNAL_ERROR'`. See
-    [Error Codes Registry](/docs/reference/errors#error-codes-registry).
-
-  </Step>
-  <Step>
-    ### Configure error handler options
-
-    The `errorHandler()` accepts these options:
-
-    <TypeTable
-      title="errorHandler options"
-      types={{
-        includeStack: { type: 'boolean', description: 'Include stack trace in response', optional: true, default: 'false' },
-        validationErrorStatus: { type: 'number', description: 'HTTP status (400..499) to emit for ValidationError instances carrying default status 400', optional: true },
-        logger: { type: '(error: Error, ctx: Context) => void', description: 'Custom error logging function', optional: true, default: 'Console logger' },
-        transform: { type: '(error: Error, ctx: Context) => Record<string, unknown>', description: 'Custom response body transformer', optional: true },
-        handlers: { type: 'Map<ErrorConstructor, (error: Error, ctx: Context) => void>', description: 'Type-specific error handlers', optional: true },
-      }}
-    />
-
-    **Custom logger:**
-
-    ```typescript
-    app.use(errorHandler({
-      logger: (error, ctx) => {
-        myLogger.error({
-          error: error.message,
-          method: ctx.method,
-          path: ctx.path,
-        });
-      },
-    }));
-    ```
-
-    **Custom response format:**
-
-    ```typescript
-    app.use(errorHandler({
-      transform: (error, ctx) => ({
-        success: false,
-        error: {
-          type: error.name,
-          message: error instanceof HttpError && error.expose
-            ? error.message
-            : 'An error occurred',
-          requestId: ctx.state.requestId,
-        },
-      }),
-    }));
-    ```
-
-  </Step>
-  <Step>
-    ### Set application-level error handling
-
-    For errors that escape the middleware chain (or if you prefer application-level handling over middleware), use `app.setErrorHandler()`:
-
-    ```typescript
-    app.setErrorHandler((error, ctx) => {
-      if (error instanceof HttpError) {
-        ctx.status = error.status;
-        ctx.json(error.toJSON());
-        return;
-      }
-
-      ctx.status = 500;
-      ctx.json({ error: 'Internal Server Error' });
-    });
-    ```
-
-    This handler runs when an error reaches the top of the middleware stack without being caught. If you use `errorHandler()` middleware, most errors are caught before reaching the application handler.
-
-    <Callout type="warn">
-      `app.onError()` is deprecated. Use `app.setErrorHandler()` instead.
-    </Callout>
-
-    **Default behavior when no handler is set:**
-
-    - In development: responds with `{ "error": "<error.message>" }` and logs the error if a logger is configured via `createApp({ logger })`
-    - In production: responds with `{ "error": "Internal Server Error" }` — the actual message is never exposed
-
-  </Step>
-  <Step>
-    ### Handle validation errors
-
-    `ValidationError` carries structured issue data. Each issue uses `path` (not `field`) to identify the problematic location:
-
-    ```typescript
-    import { ValidationError } from 'nextrush';
-    import type { ValidationIssue } from 'nextrush';
-
-    router.post('/users', async (ctx) => {
-      const data = ctx.body as Record<string, unknown>;
-      const issues: ValidationIssue[] = [];
-
-      if (!data.name) {
-        issues.push({ path: 'name', message: 'Name is required', rule: 'required' });
-      }
-
-      if (!String(data.email ?? '').includes('@')) {
-        issues.push({ path: 'email', message: 'Invalid email format', rule: 'email' });
-      }
-
-      if (issues.length > 0) {
-        throw new ValidationError(issues);
-      }
-
-      // ... create user
-    });
-    ```
-
-    The `ValidationError` constructor takes `(issues, message?, status?)` — issues first, optional message second (defaults to `'Validation failed'`), and optional HTTP status third (defaults to `400`). You can pass `422` when an API specification requires Unprocessable Entity for schema validation failures:
-
-    ```typescript
-    throw new ValidationError(issues, 'Validation failed', 422);
-    ```
-
-    Alternatively, configure `errorHandler({ validationErrorStatus: 422 })` to map all default 400 validation errors to 422 application-wide without updating individual routes.
-
-    The JSON response strips the `received` field from issues to prevent leaking sensitive input values:
-
-    ```json
-    {
-      "error": "ValidationError",
-      "message": "Validation failed",
-      "code": "VALIDATION_ERROR",
-      "status": 400,
-      "issues": [
-        { "path": "name", "message": "Name is required", "rule": "required" },
-        { "path": "email", "message": "Invalid email format", "rule": "email" }
-      ]
-    }
-    ```
-
-    **Convenience constructors:**
-
-    `RequiredFieldError` and `TypeMismatchError` are not re-exported by the `nextrush`
-    meta-package — import them directly from `@nextrush/errors`. All factory methods and error subclasses also accept an optional `status` code (defaults to `400`):
-
-    ```typescript
-    import { RequiredFieldError, TypeMismatchError } from '@nextrush/errors';
-    import { ValidationError } from 'nextrush';
-
-    // Single required field (with optional custom status, e.g. 422)
-    throw new RequiredFieldError('email', 422);
-
-    // Type mismatch
-    throw new TypeMismatchError('age', 'number', 'string', 422);
-
-    // From a single field
-    throw ValidationError.fromField('email', 'Invalid format', 'email', 422);
-
-    // From a flat error map
-    throw ValidationError.fromFields({
-      email: 'Invalid format',
-      name: 'Too short',
-    }, 422);
-    ```
-
-  </Step>
-  <Step>
-    ### Add a not-found handler
-
-    The `notFoundHandler()` middleware catches requests that pass through all routes without a response. Place it **last** in the middleware chain.
-
-    ```typescript
-    import { notFoundHandler } from 'nextrush';
-
-    // After all routes and middleware
-    app.use(notFoundHandler());
-
-    // Or with a custom message
-    app.use(notFoundHandler('Endpoint does not exist'));
-    ```
-
-    This middleware checks `!ctx.responded && ctx.status === 404` — it only fires when no other middleware or route has sent a response.
-
-  </Step>
-</Steps>
-
-## Factory Functions
-
-Create errors without `new`. Only `createError` is re-exported by the `nextrush` meta-package —
-the per-status factory functions (`notFound`, `badRequest`, etc.) are imported from
-`@nextrush/errors` directly:
-
-```typescript
-import { createError } from 'nextrush';
-import {
-  badRequest,
-  unauthorized,
-  forbidden,
-  notFound,
-  methodNotAllowed,
-  conflict,
-  unprocessableEntity,
-  tooManyRequests,
-  internalError,
-  badGateway,
-  serviceUnavailable,
-  gatewayTimeout,
-} from '@nextrush/errors';
-
-throw notFound('User not found');
-throw badRequest('Invalid input');
-
-// Create by status code
-throw createError(429, 'Slow down', { code: 'RATE_LIMITED' });
-```
-
-## Inspecting Errors
-
-```typescript
-// isHttpError is re-exported by nextrush; getErrorStatus/getSafeErrorMessage are not —
-// import those directly from @nextrush/errors.
-import { isHttpError } from 'nextrush';
-import { getErrorStatus, getSafeErrorMessage } from '@nextrush/errors';
-
-try {
-  await someOperation();
-} catch (error) {
-  if (isHttpError(error)) {
-    console.log(error.status, error.code);
-  }
-
-  // Returns error.status for NextRushError, 500 for unknown errors
-  const status = getErrorStatus(error);
-
-  // Returns error.message when expose is true, 'Internal Server Error' otherwise
-  const message = getSafeErrorMessage(error);
-}
-```
-
-## Async Error Propagation
-
-Async errors propagate naturally through the middleware chain. You do not need a wrapper — thrown errors in async handlers are caught by `errorHandler()` automatically.
-
-```typescript
-// This works — no wrapper needed
-router.get('/users/:id', async (ctx) => {
+<DocHero eyebrow="Fail safe by default">
+
+Throw typed HTTP errors anywhere in your handlers or middleware. `errorHandler()` catches them, formats consistent JSON, and hides internal details for every `5xx` error.
+
+NextRush also guarantees that a broken error handler or unserializable `ctx.json()` body never leaves a client connection hanging.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>4xx exposed, 5xx redacted</DocHeroPill>
+  <DocHeroPill>No catchAsync needed</DocHeroPill>
+  <DocHeroPill>Guaranteed response</DocHeroPill>
+  <DocHeroPill>Structured ValidationError</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">Throw typed error classes from `nextrush` (`NotFoundError`, `BadRequestError`, `ValidationError`)</CheckItem>
+  <CheckItem tone="ok">Configure `errorHandler()` first and `notFoundHandler()` last in your middleware chain</CheckItem>
+  <CheckItem tone="ok">Use `app.setErrorHandler()` instead of the deprecated `app.onError()`</CheckItem>
+  <CheckItem tone="ok">Handle unserializable JSON values (`BigInt`, circular objects) cleanly</CheckItem>
+</CheckListCard>
+
+## Install dependencies
+
+Common classes (`NotFoundError`, `BadRequestError`, `ValidationError`, `errorHandler`, `notFoundHandler`, `createError`, `isHttpError`) ship inside `nextrush`. Less common helpers (`RequiredFieldError`, `TypeMismatchError`, `badRequest()`, `notFound()`, `getErrorStatus()`, `getSafeErrorMessage()`) live in `@nextrush/errors`.
+
+<InstallPill pkg="nextrush" />
+
+## Error hierarchy and dev/prod shield
+
+<ErrorShieldVisualizer />
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="NextRush error class hierarchy"
+  caption="HttpError and ValidationError are sibling branches under NextRushError."
+  legend={[
+    { label: 'Root base', tone: 'muted' },
+    { label: '4xx exposed', tone: 'warn' },
+    { label: '5xx redacted', tone: 'err' },
+  ]}
+  chart={`flowchart TD
+    R["NextRushError (status, code, expose, details, cause)"]:::input
+    R --> H["HttpError"]:::gate
+    R --> V["ValidationError (400, issues[])"]:::warn
+    H --> C4["4xx: BadRequest, Unauthorized, Forbidden, NotFound, Conflict, 422, 429"]:::warn
+    H --> C5["5xx: InternalServer, BadGateway, ServiceUnavailable, GatewayTimeout"]:::err
+    V --> VS["RequiredField, TypeMismatch, Range, Length, Pattern, InvalidEmail, InvalidUrl"]:::warn`}
+  axFallback={`Two-branch error hierarchy under NextRushError: HttpError covers 4xx (expose: true) and 5xx (expose: false) HTTP statuses; ValidationError extends NextRushError directly with structured issues[] and subclasses like RequiredFieldError and TypeMismatchError.`}
+/>
+
+## Configure `errorHandler()` and `notFoundHandler()`
+
+Place `errorHandler()` first so it wraps every downstream middleware, and `notFoundHandler()` last so it fires only when `!ctx.responded && ctx.status === 404`:
+
+```typescript title="src/index.ts"
+import { createApp, listen, errorHandler, notFoundHandler, NotFoundError } from 'nextrush';
+
+const app = createApp();
+
+app.use(errorHandler({
+  includeStack: process.env.NODE_ENV !== 'production',
+  logger: (error, ctx) => {
+    app.logger.error({ error: error.message, method: ctx.method, path: ctx.path });
+  },
+}));
+
+app.get('/users/:id', async (ctx) => {
   const user = await db.users.findById(ctx.params.id);
   if (!user) throw new NotFoundError('User not found');
   ctx.json(user);
 });
+
+app.use(notFoundHandler('Endpoint does not exist'));
+
+await listen(app, 8080);
 ```
 
-<Callout type="info">
-  `catchAsync()` has been removed. It was a no-op wrapper — async errors already propagate to
-  `errorHandler()` without it. Remove any remaining calls from existing code.
-</Callout>
+Async errors propagate naturally without a wrapper (`catchAsync()` has been removed). A non-`NextRushError` carrying a `4xx` `status` (such as a body-parser error) uses `resolveErrorCode()`: a non-empty `code` string wins, otherwise the status's canonical code is used. A `5xx` always emits `'INTERNAL_ERROR'`.
 
-Success paths can set their status on the response call itself instead of on `ctx.status` first:
+<ApiTable
+  title="errorHandler() options"
+  rows={[
+    { name: 'includeStack', type: 'boolean', defaultValue: 'false', behavior: 'Includes stack trace in JSON responses. Keep false in production.' },
+    { name: 'validationErrorStatus', type: 'number', behavior: 'Maps ValidationError instances with default status 400 to another 4xx status (for example 422).' },
+    { name: 'logger', type: '(error: Error, ctx: Context) => void', defaultValue: 'Console logger', behavior: 'Logs errors before sending the response.' },
+    { name: 'transform', type: '(error: Error, ctx: Context) => Record<string, unknown>', behavior: 'Replaces the default JSON error envelope.' },
+    { name: 'handlers', type: 'Map<ErrorConstructor, Function>', behavior: 'Runs type-specific handlers for matching error classes.' },
+  ]}
+/>
+
+## Application-level handler and safety guarantees
+
+For errors that escape the middleware chain, register `app.setErrorHandler()`:
 
 ```typescript
-router.post('/users', async (ctx) => {
-  const user = await db.users.create(ctx.body);
-  ctx.json(user, { status: 201, headers: { Location: `/users/${user.id}` } });
+import { HttpError } from 'nextrush';
+
+app.setErrorHandler((error, ctx) => {
+  if (error instanceof HttpError) {
+    ctx.status = error.status;
+    ctx.json(error.toJSON());
+    return;
+  }
+  ctx.status = 500;
+  ctx.json({ error: 'Internal Server Error' });
 });
 ```
 
-An explicit status overrides a previous `ctx.status` assignment and is recorded back onto it, so the
-logging middleware above reports the status the client actually received. Supplied headers merge with
-anything already recorded — see [Context](/docs/concepts/context#quick-example).
+If an error handler returns without writing a body or throws while writing, NextRush still replies with `500` and the default JSON error body. The guarantee is enforced in the app error path, each adapter's finalizer, and the shared Web response builder.
 
-## When nothing writes a response
+<PatternCompare
+  title="Serialization and legacy handlers"
+  track="shared"
+  avoid={{
+    label: 'Passing BigInt to ctx.json()',
+    code: `router.get('/orders/:id', async (ctx) => {\n  const order = await db.orders.findById(ctx.params.id);\n  ctx.json({ id: order.id, total: order.totalCents });\n});`,
+    consequence: 'ctx.json() throws before marking the response sent, triggering a 500 error.',
+  }}
+  use={{
+    label: 'Converting non-JSON values first',
+    code: `router.get('/orders/:id', async (ctx) => {\n  const order = await db.orders.findById(ctx.params.id);\n  ctx.json({ id: order.id, total: order.totalCents.toString() });\n});`,
+    consequence: 'Serializes cleanly to valid JSON with zero hanging requests.',
+  }}
+/>
 
-Your error handler can fail to write one — it returns early, it takes a path that forgets to
-respond, or its own `ctx.json()` throws. The client must still get an answer, so NextRush
-guarantees the request is answered even when the error path is not.
-
-This means you will never see a request that hangs until the client times out, and never a `200`
-with an empty body pretending to be a success:
-
-| What happened                                                                   | What the client receives                          |
-| ------------------------------------------------------------------------------- | ------------------------------------------------- |
-| A handler throws, your `setErrorHandler` writes nothing                          | `500` with the default JSON error body            |
-| Your `setErrorHandler` throws while writing                                      | `500` with the default JSON error body            |
-| A handler sets an error status and writes no body                                | That status with `{ "error": "<status message>" }` |
-| A handler responds with a success status and no body                             | The documented empty response                     |
-
-The guarantee is enforced in three places — the application error path, each adapter's response
-finalizer, and the shared Web response builder — so no configuration can leave a request open.
-
-**A body that cannot be serialized is an error, not a hang.** `ctx.json()` serializes before it
-marks the response sent, so a value JSON has no representation for (`BigInt`, a circular
-structure, a function, a `Symbol`, a top-level `undefined`) throws instead of half-writing a
-response — and the error path then answers it:
+## Factory functions and inspection helpers
 
 ```typescript
-router.get('/orders/:id', async (ctx) => {
-  const order = await db.orders.findById(ctx.params.id);
-  // Throws: "A JSON response body cannot be a BigInt..." and the client gets a 500
-  ctx.json({ id: order.id, total: order.totalCents });
-});
+import { createError, isHttpError } from 'nextrush';
+import { badRequest, notFound, getErrorStatus, getSafeErrorMessage } from '@nextrush/errors';
+
+throw notFound('User not found');
+throw badRequest('Invalid input');
+throw createError(429, 'Slow down', { code: 'RATE_LIMITED' });
+
+try {
+  await someOperation();
+} catch (error) {
+  if (isHttpError(error)) console.log(error.status, error.code);
+  const status = getErrorStatus(error); // error.status or 500
+  const message = getSafeErrorMessage(error); // message if expose === true, else 'Internal Server Error'
+}
 ```
 
-Convert the value before sending it — this is what the thrown message tells you to do:
+## Controller errors and HTTP reference
 
-```typescript
-ctx.json({ id: order.id, total: order.totalCents.toString() });
-```
+When using `nextrush/class`, `errorHandler()` also catches `GuardRejectionError` (`403`), `MissingParameterError` (`400`), `ParameterInjectionError` (`400`), and `ControllerResolutionError` (`500`).
 
-## Controller-Specific Errors
+<ApiTable
+  title="Common error classes"
+  rows={[
+    { name: 'BadRequestError', type: '400', defaultValue: 'BAD_REQUEST', behavior: 'expose: true' },
+    { name: 'UnauthorizedError', type: '401', defaultValue: 'UNAUTHORIZED', behavior: 'expose: true' },
+    { name: 'ForbiddenError', type: '403', defaultValue: 'FORBIDDEN', behavior: 'expose: true' },
+    { name: 'NotFoundError', type: '404', defaultValue: 'NOT_FOUND', behavior: 'expose: true' },
+    { name: 'ConflictError', type: '409', defaultValue: 'CONFLICT', behavior: 'expose: true' },
+    { name: 'UnprocessableEntityError', type: '422', defaultValue: 'UNPROCESSABLE_ENTITY', behavior: 'expose: true' },
+    { name: 'TooManyRequestsError', type: '429', defaultValue: 'TOO_MANY_REQUESTS', behavior: 'expose: true' },
+    { name: 'InternalServerError', type: '500', defaultValue: 'INTERNAL_SERVER_ERROR', behavior: 'expose: false' },
+    { name: 'ServiceUnavailableError', type: '503', defaultValue: 'SERVICE_UNAVAILABLE', behavior: 'expose: false' },
+    { name: 'ValidationError', type: '400', defaultValue: 'VALIDATION_ERROR', behavior: 'expose: true, strips received field from JSON' },
+  ]}
+/>
 
-When using controllers from `nextrush/class`, these additional errors are thrown automatically:
+## Verify responses
 
-| Error                       | Status | When                                     |
-| --------------------------- | ------ | ---------------------------------------- |
-| `GuardRejectionError`       | 403    | A guard returns `false`                  |
-| `MissingParameterError`     | 400    | A required parameter is missing          |
-| `ParameterInjectionError`   | 400    | Parameter extraction or transform fails  |
-| `ControllerResolutionError` | 500    | DI container cannot resolve a controller |
+<TerminalRun
+  command="curl -i http://localhost:8080/users/nonexistent"
+  outputs={[
+    {
+      label: '404 exposed error',
+      status: '404 Not Found',
+      statusTone: 'warn',
+      json: `{"error":"NotFoundError","message":"User not found","code":"NOT_FOUND","status":404}`,
+    },
+    {
+      label: '500 redacted error',
+      status: '500 Internal Server Error',
+      statusTone: 'err',
+      request: 'curl -i http://localhost:8080/broken',
+      json: `{"error":"Internal Server Error","message":"Internal Server Error","code":"INTERNAL_ERROR","status":500}`,
+    },
+  ]}
+/>
 
-These are caught by the same `errorHandler()` middleware.
+## Common mistakes
 
-## Verification
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Calling deprecated app.onError()"
+    symptom="Deprecation warning or mismatched error-handler behavior."
+    cause="app.onError() was replaced by app.setErrorHandler()."
+    fix="Replace app.onError(fn) with app.setErrorHandler(fn)."
+  />
+  <Mistake
+    severity="error"
+    title="Enabling includeStack in production"
+    symptom="Responses expose server file paths and dependency internals."
+    cause="includeStack defaults to false but is often enabled unconditionally."
+    fix="Set includeStack: process.env.NODE_ENV !== 'production'."
+  />
+  <Mistake
+    severity="info"
+    title="Wrapping handlers with removed catchAsync()"
+    symptom="Import error for catchAsync after upgrading."
+    cause="catchAsync() was a no-op wrapper because async errors already propagate."
+    fix="Remove catchAsync() and pass async handlers directly."
+  />
+</MistakeList>
 
-Test that your error handling works:
-
-```typescript
-// Test 4xx — should return error details
-const res = await fetch('http://localhost:8080/users/nonexistent');
-console.log(res.status); // 404
-console.log(await res.json());
-// { error: "NotFoundError", message: "User not found", code: "NOT_FOUND", status: 404 }
-
-// Test 5xx — should hide internal details
-// (trigger an unhandled error in a route)
-const res2 = await fetch('http://localhost:8080/broken');
-console.log(res2.status); // 500
-console.log(await res2.json());
-// { error: "Internal Server Error", message: "Internal Server Error", code: "INTERNAL_ERROR", status: 500 }
-
-// Test 404 catch-all
-const res3 = await fetch('http://localhost:8080/nonexistent-route');
-console.log(res3.status); // 404
-console.log(await res3.json());
-// { error: "NotFoundError", message: "Not Found", code: "NOT_FOUND", status: 404 }
-```
-
-## Middleware Ordering
-
-<Callout type="warn">
-  Error handler placement determines what it can catch. Place `errorHandler()` first and
-  `notFoundHandler()` last.
-</Callout>
-
-```typescript
-const app = createApp();
-
-// 1. Error handler — wraps everything below
-app.use(errorHandler());
-
-// 2. Other middleware
-app.use(json());
-app.use(cors());
-
-// 3. Routes
-app.route('/api', router);
-
-// 4. 404 catch-all — fires only if nothing above responded
-app.use(notFoundHandler());
-```
-
-## Error Reference
-
-| Error Class                | Status | Default Code            | Expose |
-| -------------------------- | ------ | ----------------------- | ------ |
-| `BadRequestError`          | 400    | `BAD_REQUEST`           | true   |
-| `UnauthorizedError`        | 401    | `UNAUTHORIZED`          | true   |
-| `ForbiddenError`           | 403    | `FORBIDDEN`             | true   |
-| `NotFoundError`            | 404    | `NOT_FOUND`             | true   |
-| `MethodNotAllowedError`    | 405    | `METHOD_NOT_ALLOWED`    | true   |
-| `ConflictError`            | 409    | `CONFLICT`              | true   |
-| `UnprocessableEntityError` | 422    | `UNPROCESSABLE_ENTITY`  | true   |
-| `TooManyRequestsError`     | 429    | `TOO_MANY_REQUESTS`     | true   |
-| `InternalServerError`      | 500    | `INTERNAL_SERVER_ERROR` | false  |
-| `NotImplementedError`      | 501    | `NOT_IMPLEMENTED`       | false  |
-| `BadGatewayError`          | 502    | `BAD_GATEWAY`           | false  |
-| `ServiceUnavailableError`  | 503    | `SERVICE_UNAVAILABLE`   | false  |
-| `GatewayTimeoutError`      | 504    | `GATEWAY_TIMEOUT`       | false  |
-| `ValidationError`          | 400    | `VALIDATION_ERROR`      | true   |
-
-## What's Next?
+## Next steps
 
 <Cards>
-  <Card
-    title="Validation"
-    description="Add request validation with Zod."
-    href="/docs/guides/api-development/validation"
-  />
-  <Card
-    title="Custom Middleware"
-    description="Write your own middleware functions."
-    href="/docs/guides/api-development/custom-middleware"
-  />
-  <Card
-    title="Errors API Reference"
-    description="Full HTTP error hierarchy and usage."
-    href="/docs/reference/errors"
-  />
+  <Card title="Validation" description="Throw ValidationError from Zod and Standard Schema." href="/docs/guides/api-development/validation" />
+  <Card title="Custom Middleware" description="Write middleware that composes cleanly with errorHandler()." href="/docs/guides/api-development/custom-middleware" />
+  <Card title="Errors Reference" description="Full error hierarchy, factories, and error code catalog." href="/docs/reference/errors" />
 </Cards>

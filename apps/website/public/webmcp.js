@@ -9,13 +9,13 @@
   // Tool: Fetch documentation page content
   navigator.modelContext.registerTool({
     name: 'get_documentation',
-    description: 'Fetch documentation content from nextrush.dev for a given path (e.g., /docs/routing, /docs/middleware)',
+    description: 'Fetch documentation content from nextrush.dev for a given path (e.g., /docs/concepts/routing, /docs/concepts/middleware)',
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: 'Documentation path, e.g. /docs/routing or /blog/introduction'
+          description: 'Documentation path, e.g. /docs/concepts/routing or /docs/concepts/middleware'
         }
       },
       required: ['path']
@@ -44,6 +44,25 @@
     execute: async () => {
       try {
         const res = await fetch('https://nextrush.dev/.well-known/agent-skills/index.json');
+        if (!res.ok) return { error: `HTTP ${res.status}` };
+        return await res.json();
+      } catch (e) {
+        return { error: e.message };
+      }
+    }
+  });
+
+  // Tool: Fetch AX manifest
+  navigator.modelContext.registerTool({
+    name: 'get_ax_manifest',
+    description: 'Fetch the NextRush AX manifest (runtime priority, tracks, adapters, CLI commands, and anti-hallucination rules)',
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    },
+    execute: async () => {
+      try {
+        const res = await fetch('https://nextrush.dev/ax.json');
         if (!res.ok) return { error: `HTTP ${res.status}` };
         return await res.json();
       } catch (e) {

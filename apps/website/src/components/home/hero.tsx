@@ -32,13 +32,15 @@ export function Hero() {
                 className="inline-flex size-1.5 shrink-0 rounded-full bg-[var(--status-success)]"
               />
               <span className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-fd-muted-foreground">
-                <span>Node.js 24+</span>
-                <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
                 <span>Bun</span>
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
-                <span>Deno</span>
+                <span>Node.js 24+</span>
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
                 <span>Edge</span>
+                <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+                <span>Lambda</span>
+                <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+                <span>Deno</span>
               </span>
             </div>
 
@@ -53,9 +55,9 @@ export function Hero() {
             </h1>
 
             <p className="mb-8 max-w-[32rem] text-[1.0625rem] leading-[1.7] text-fd-muted-foreground animate-fade-up motion-reduce:animate-none animate-delay-200">
-              A TypeScript-first backend framework for composable HTTP APIs — explicit
-              routing and middleware with zero hidden behavior. Start with a small core
-              and scale without unnecessary framework complexity.
+              A TypeScript backend framework with explicit routing, middleware, and typed
+              errors. Start with one Web-Standard core and run it on Bun, Node.js 24+,
+              Edge, Lambda, or Deno.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 animate-fade-up motion-reduce:animate-none animate-delay-300">

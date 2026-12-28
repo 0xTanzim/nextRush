@@ -108,8 +108,9 @@ import type { ValidateOptions, ValidatedInput, ValidatedAccessor } from '@nextru
 import { rateLimit } from '@nextrush/rate-limit';
 
 app.use(rateLimit({
-  windowMs: 60_000,      // 1 minute window
-  max: 100,               // 100 requests per window
+  window: '1m',          // 1 minute window
+  max: 100,              // 100 requests per window
+  app,
   keyGenerator: (ctx) => ctx.get('x-forwarded-for') || ctx.get('host'),
 }));
 
@@ -266,20 +267,21 @@ app.use(openapi({
 
 ## Middleware Ordering Convention
 
+See `middleware-security.md` for the `@nextrush/security` composed preset and security ordering rationale.
+
 ```
-1. errorHandler        (outermost — catches everything)
-2. requestId           (early — tag every request)
-3. timer               (early — time everything)
-4. logger              (early — log everything)
-5. helmet              (security headers first)
+1. errorHandler        (outermost, catches everything)
+2. requestId           (early, tag every request)
+3. logger              (early, log everything)
+4. responseTime        (optional, @nextrush/telemetry)
+5. security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })  (@nextrush/security: helmet, cookies, rateLimit, csrf)
+   or individually: helmet, cookies, rateLimit, csrf
 6. cors                (preflight handling)
 7. compression         (before body parsing)
-8. cookies             (before body parsing)
-9. csrf                (before body parsing)
-10. bodyParser          (enables ctx.body)
-11. rateLimit           (after body parsing — can inspect body if needed)
-12. validation          (route-level, after body parsing)
-13. static              (fallback, near the end)
-14. openapi             (near the end, reads route metadata)
-15. Routes              (last — the actual handlers)
+8. bodyParser          (enables ctx.body with explicit size limit)
+9. validation          (route-level Standard Schema v1, after body parsing)
+10. static             (fallback, near the end)
+11. openapi            (near the end, reads route metadata)
+12. Routes             (the actual handlers)
+13. notFoundHandler    (last, 404 for unmatched routes)
 ```

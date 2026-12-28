@@ -314,9 +314,10 @@ export function HeroCodeExample() {
   useEffect(() => {
     const el = frameRef.current;
     if (!el || autoRan.current) return;
+    let cancelled = false;
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !autoRan.current) {
+        if (entries.some((e) => e.isIntersecting) && !autoRan.current && !cancelled) {
           autoRan.current = true;
           run(examples[0].id);
           io.disconnect();
@@ -326,8 +327,10 @@ export function HeroCodeExample() {
     );
     io.observe(el);
     return () => {
+      cancelled = true;
       io.disconnect();
       clearTimers();
+      autoRan.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -380,6 +383,9 @@ export function HeroCodeExample() {
     setMenuOpen(false);
     setActiveIndex(index);
     buttonRef.current?.focus();
+    if (runs[next.id]?.phase !== 'done') {
+      run(next.id);
+    }
   };
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {

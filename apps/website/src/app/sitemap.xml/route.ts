@@ -19,8 +19,13 @@ export function GET() {
   urls.push(xmlUrl('/showcase', '0.6', 'monthly'));
   urls.push(xmlUrl('/llm.txt', '0.5', 'monthly'));
   urls.push(xmlUrl('/llms.txt', '0.7', 'weekly'));
+  urls.push(xmlUrl('/llms-functional.txt', '0.7', 'weekly'));
+  urls.push(xmlUrl('/llms-class.txt', '0.7', 'weekly'));
   urls.push(xmlUrl('/llms-full.txt', '0.6', 'monthly'));
-  urls.push(xmlUrl('/skills.json', '0.4', 'weekly'));
+  urls.push(xmlUrl('/ax.json', '0.6', 'weekly'));
+  urls.push(xmlUrl('/errors.json', '0.5', 'monthly'));
+  urls.push(xmlUrl('/openapi.json', '0.5', 'monthly'));
+  urls.push(xmlUrl('/skills.json', '0.5', 'weekly'));
   urls.push(xmlUrl('/mcp.json', '0.4', 'weekly'));
   urls.push(xmlUrl('/agent-spec.json', '0.5', 'monthly'));
 

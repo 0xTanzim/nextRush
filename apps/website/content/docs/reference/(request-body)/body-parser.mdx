@@ -1,473 +1,216 @@
 ---
-title: 'Body Parser'
+title: 'Body parser'
 package: '@nextrush/body-parser'
-description: 'Parse JSON, URL-encoded, text, and raw request bodies with size limits and security protections.'
+description: Bounded JSON, URL-encoded, text, and raw request body parsing with lazy mode and prototype-pollution guards.
 keywords: [body, nextrush, parser, reference, request]
 ---
 
-Parse incoming request bodies before your handlers process them.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/body-parser/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/body-parser/ARCHITECTURE.md)
+HTTP request bodies arrive as raw byte streams that can exhaust memory, trigger prototype pollution, or stall handlers if read without strict bounds.
 
-HTTP request bodies arrive as raw byte streams. This middleware reads, validates, and parses them into usable JavaScript values — handling JSON, URL-encoded forms, plain text, and raw binary data. Built-in protections guard against oversized payloads, prototype pollution, and malformed input.
+`@nextrush/body-parser` parses JSON, URL-encoded, plain text, and raw binary payloads using bounded stream reads, strict size limits, nesting-depth guards, and optional `lazy: true` deferred reading via `await ctx.readBody()`.
 
----
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/body-parser</DocHeroPill>
+  <DocHeroPill>Bounded reads</DocHeroPill>
+  <DocHeroPill>Lazy mode</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-## Default Behavior
+</DocHero>
 
-With default options, `bodyParser()` parses JSON and URL-encoded request bodies. Text and raw binary parsing stay off until you enable them.
+<InstallPill pkg="@nextrush/body-parser" />
 
-Bodyless HTTP methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) are skipped automatically, while body-carrying methods including `POST`, `PUT`, `PATCH`, `DELETE`, and `QUERY` are parsed cleanly. Requests declaring a non-`identity` `Content-Encoding` (such as `gzip` or `br`) fail closed with `415 Unsupported Media Type` (`UNSUPPORTED_CONTENT_ENCODING`) rather than passing compressed bytes to a JSON or text parser. If the body has already been parsed by another middleware, parsing is skipped.
+<CheckListCard tone="info" pill="Default behavior">
+  <CheckItem tone="info">`bodyParser()` enables `json` (`1mb`) and `urlencoded` (`100kb`) by default. Pass `text: {}` or `raw: {}` to enable those parsers.</CheckItem>
+  <CheckItem tone="info">Bodyless methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) are skipped automatically. Non-`identity` `Content-Encoding` fails closed with HTTP `415` (`UNSUPPORTED_CONTENT_ENCODING`).</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/body-parser/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/body-parser/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
----
+## Bounded parsing flow
 
-## Installation
+<DiagramFrame
+  title="Request body parsing pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Incoming request"]:::input --> B{"Bodyless or already parsed?"}:::gate
+    B -->|Yes| C["Call next()"]:::ok
+    B -->|No| D{"Content-Encoding is identity?"}:::gate
+    D -->|No| E["415 UNSUPPORTED_CONTENT_ENCODING"]:::err
+    D -->|Yes| F{"lazy: true?"}:::gate
+    F -->|Yes| G["Attach reader, call next()"]:::warn
+    F -->|No| H["Bounded read + parse"]:::gate
+    H -->|Exceeds limit| I["413 ENTITY_TOO_LARGE"]:::err
+    H -->|Valid| J["Set ctx.body, call next()"]:::ok`}
+  axFallback={`bodyParser() skips bodyless methods and already-parsed requests, rejects non-identity Content-Encoding with 415 UNSUPPORTED_CONTENT_ENCODING, and either attaches a lazy reader (lazy: true) or performs a bounded stream read up to the configured limit. Exceeding limit throws 413 ENTITY_TOO_LARGE; valid payloads populate ctx.body before calling next().`}
+/>
 
-<PackageInstall packages={['@nextrush/body-parser']} />
+## Quick example on Bun
 
----
-
-## Minimal Usage
-
-```ts
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { bodyParser, BodyParserError, json } from '@nextrush/body-parser';
 import { createApp } from '@nextrush/core';
-import { bodyParser } from '@nextrush/body-parser';
 
 const app = createApp();
 
-// Parses JSON and URL-encoded bodies by default
-app.use(bodyParser());
+app.use(async (ctx, next) => {
+  try {
+    await next();
+  } catch (error) {
+    if (error instanceof BodyParserError) {
+      ctx.status = error.status;
+      ctx.json({ error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
+});
 
-app.use(async (ctx) => {
+app.use(bodyParser({ json: { limit: '1mb', strict: true, maxDepth: 64 } }));
+
+app.post('/items', (ctx) => {
   ctx.json({ received: ctx.body });
 });
-```
 
----
-
-## Individual Parsers
-
-Use individual parsers when you need to handle specific content types only.
-
-<Tabs items={['JSON', 'URL-Encoded', 'Text', 'Raw Binary']}>
-  <Tab value="JSON">
-    ```ts
-    import { json } from '@nextrush/body-parser';
-
-    app.use(json());
-    // Parses: application/json
-    ```
-
-  </Tab>
-  <Tab value="URL-Encoded">
-    ```ts
-    import { urlencoded } from '@nextrush/body-parser';
-
-    app.use(urlencoded());
-    // Parses: application/x-www-form-urlencoded
-    ```
-
-  </Tab>
-  <Tab value="Text">
-    ```ts
-    import { text } from '@nextrush/body-parser';
-
-    app.use(text());
-    // Parses: text/plain
-    ```
-
-  </Tab>
-  <Tab value="Raw Binary">
-    ```ts
-    import { raw } from '@nextrush/body-parser';
-
-    app.use(raw());
-    // Parses: application/octet-stream
-    ```
-
-  </Tab>
-</Tabs>
-
----
-
-## Configuration Options
-
-### `bodyParser(options?)`
-
-Combined parser that routes to the appropriate parser based on `Content-Type`.
-
-```ts
-function bodyParser(options?: BodyParserOptions): Middleware;
-```
-
-<TypeTable
-  title="Options"
-  types={{
-    json: {
-      type: 'JsonOptions | false',
-      description: 'JSON parser options, or false to disable',
-      default: '{}',
-    },
-    urlencoded: {
-      type: 'UrlEncodedOptions | false',
-      description: 'URL-encoded parser options, or false to disable',
-      default: '{}',
-    },
-    text: {
-      type: 'TextOptions | false',
-      description: 'Text parser options — disabled by default',
-      default: 'undefined',
-    },
-    raw: {
-      type: 'RawOptions | false',
-      description: 'Raw parser options — disabled by default',
-      default: 'undefined',
-    },
-    lazy: {
-      type: 'boolean',
-      description: 'Defer every parser until `await ctx.readBody()`',
-      default: 'false',
-    },
-  }}
-/>
-
-JSON and URL-encoded parsing are enabled by default. To enable text or raw parsing, provide an options object (even `{}` activates them). To disable a parser, set it to `false`.
-
-```ts
-app.use(
-  bodyParser({
-    json: { limit: '10mb', strict: true },
-    urlencoded: { extended: true, depth: 5 },
-    text: {}, // Enable text parsing with defaults
-    raw: false, // Explicitly disable raw parsing
-  })
-);
-```
-
-Multipart requests (`multipart/form-data`) throw an `UNSUPPORTED_CONTENT_TYPE` error with a hint to use a dedicated multipart parser.
-
-### `json(options?)`
-
-```ts
-function json(options?: JsonOptions): Middleware;
-```
-
-<TypeTable
-  title="JSON Options"
-  types={{
-    limit: {
-      type: 'number | string',
-      description: 'Maximum body size in bytes or as a string with unit',
-      default: "'1mb' (1,048,576 bytes)",
-    },
-    strict: {
-      type: 'boolean',
-      description: 'Accept only objects and arrays — rejects primitives',
-      default: 'true',
-    },
-    type: {
-      type: 'string | string[]',
-      description: 'Content-Type(s) to match',
-      default: "['application/json']",
-    },
-    rawBody: { type: 'boolean', description: 'Store raw Buffer on ctx.rawBody', default: 'false' },
-    reviver: {
-      type: 'JsonReviver',
-      description: 'Custom reviver passed to JSON.parse()',
-      optional: true,
-    },
-    maxDepth: {
-      type: 'number',
-      description: 'Maximum JSON nesting depth — rejects deeper payloads after parsing',
-      optional: true,
-    },
-    verify: {
-      type: 'VerifyCallback',
-      description: 'Callback invoked with raw buffer before parsing — throw to reject',
-      optional: true,
-    },
-  }}
-/>
-
-### `urlencoded(options?)`
-
-```ts
-function urlencoded(options?: UrlEncodedOptions): Middleware;
-```
-
-<TypeTable
-  title="URL-Encoded Options"
-  types={{
-    limit: {
-      type: 'number | string',
-      description: 'Maximum body size in bytes or as a string with unit',
-      default: "'100kb' (102,400 bytes)",
-    },
-    extended: {
-      type: 'boolean',
-      description: 'Enable nested object parsing (e.g. user[name]=John)',
-      default: 'true',
-    },
-    parameterLimit: {
-      type: 'number',
-      description: 'Maximum number of parameters accepted',
-      default: '1000',
-    },
-    depth: {
-      type: 'number',
-      description: 'Maximum nesting depth for extended parsing',
-      default: '20',
-    },
-    type: {
-      type: 'string | string[]',
-      description: 'Content-Type(s) to match',
-      default: "['application/x-www-form-urlencoded']",
-    },
-    rawBody: { type: 'boolean', description: 'Store raw Buffer on ctx.rawBody', default: 'false' },
-    verify: {
-      type: 'VerifyCallback',
-      description: 'Callback invoked with raw buffer before parsing — throw to reject',
-      optional: true,
-    },
-  }}
-/>
-
-### `text(options?)`
-
-```ts
-function text(options?: TextOptions): Middleware;
-```
-
-<TypeTable
-  title="Text Options"
-  types={{
-    limit: {
-      type: 'number | string',
-      description: 'Maximum body size in bytes or as a string with unit',
-      default: "'100kb' (102,400 bytes)",
-    },
-    defaultCharset: {
-      type: 'SupportedCharset',
-      description: 'Fallback charset when not specified in Content-Type',
-      default: "'utf-8'",
-    },
-    type: {
-      type: 'string | string[]',
-      description: 'Content-Type(s) to match',
-      default: "['text/plain']",
-    },
-    rawBody: { type: 'boolean', description: 'Store raw Buffer on ctx.rawBody', default: 'false' },
-    verify: {
-      type: 'VerifyCallback',
-      description: 'Callback invoked with raw buffer before parsing — throw to reject',
-      optional: true,
-    },
-  }}
-/>
-
-### `raw(options?)`
-
-```ts
-function raw(options?: RawOptions): Middleware;
-```
-
-<TypeTable
-  title="Raw Options"
-  types={{
-    limit: {
-      type: 'number | string',
-      description: 'Maximum body size in bytes or as a string with unit',
-      default: "'100kb' (102,400 bytes)",
-    },
-    type: {
-      type: 'string | string[]',
-      description: 'Content-Type(s) to match',
-      default: "['application/octet-stream']",
-    },
-    verify: {
-      type: 'VerifyCallback',
-      description: 'Callback invoked with raw buffer before parsing — throw to reject',
-      optional: true,
-    },
-  }}
-/>
-
----
-
-## Lazy Parsing
-
-By default the parser reads, verifies, and parses the body **before** `next()` runs. With
-`lazy: true` it stops after detection and defers the rest to `await ctx.readBody()`:
-
-```ts
-app.use(bodyParser({ lazy: true }));
-
-app.post('/webhooks/github', async (ctx) => {
-  // A request that never reaches this line costs no body work at all.
+app.post('/webhooks', json({ limit: '512kb', rawBody: true, lazy: true }), async (ctx) => {
   const payload = await ctx.readBody<{ action: string }>();
-  return ctx.json({ received: payload.action });
+  ctx.json({ action: payload.action });
 });
+
+serve(app, { port: 3000 });
 ```
 
-Detection still runs eagerly — method, media type, and an already-parsed body decide who owns the
-request — so `multipart/form-data` and `onUnsupportedContentType: 'reject'` keep answering `415`
-before your handler. Bytes, the size limit, `verify`, decoding, parsing, and the JSON depth guard all
-run inside `readBody()`.
+<TerminalRun
+  command={`curl -i -X POST http://localhost:3000/items -H 'Content-Type: application/json' -d '{"name":"widget"}'`}
+  note="Run bun server.ts first, then test a valid payload and a compressed payload rejection."
+  outputs={[
+    {
+      label: 'Valid JSON payload',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'POST /items HTTP/1.1',
+      json: '{"received":{"name":"widget"}}',
+    },
+    {
+      label: 'Unsupported Content-Encoding',
+      status: '415 Unsupported Media Type',
+      statusTone: 'err',
+      request: 'POST /items HTTP/1.1 (Content-Encoding: gzip)',
+      json: '{"error":"Unsupported Content-Encoding","code":"UNSUPPORTED_CONTENT_ENCODING"}',
+    },
+  ]}
+/>
 
-`readBody()` exists in both modes, is idempotent, shares one read between concurrent callers, and
-caches a failure for the rest of the request.
+## Configuration options
 
-<Callout type="warn">
-  In lazy mode `ctx.body` **throws** `BODY_NOT_READ` until `readBody()` succeeds, so a missing await
-  fails loudly instead of looking like an empty body. That applies to requests the parser claimed —
-  a bodyless method or an unmatched `Content-Type` under the default policy still leaves it
-  `undefined`.
-</Callout>
+<ApiTable
+  title="BodyParserOptions"
+  track="shared"
+  rows={[
+    { name: 'json', type: 'JsonOptions | false', defaultValue: '{}', behavior: 'JSON parser options (limit default 1mb, strict default true, maxDepth default 64). Set false to disable.' },
+    { name: 'urlencoded', type: 'UrlEncodedOptions | false', defaultValue: '{}', behavior: 'URL-encoded options (limit default 100kb, extended true, parameterLimit 1000, depth 20).' },
+    { name: 'text', type: 'TextOptions | false', defaultValue: 'undefined', behavior: 'Plain text parser (limit default 100kb, defaultCharset utf-8). Disabled until configured.' },
+    { name: 'raw', type: 'RawOptions | false', defaultValue: 'undefined', behavior: 'Raw binary parser (limit default 100kb, application/octet-stream). Disabled until configured.' },
+    { name: 'lazy', type: 'boolean', defaultValue: 'false', behavior: 'Defers bounded reading, verify(), decoding, and parsing until await ctx.readBody().' },
+    { name: 'limit', type: 'number | string', behavior: 'Shared fallback size limit in bytes or unit string ("100kb", "1mb", "10mb").' },
+    { name: 'onUnsupportedContentType', type: "'ignore' | 'reject'", behavior: 'Policy for unmatched Content-Type values. multipart/form-data always throws UNSUPPORTED_CONTENT_TYPE.' },
+  ]}
+/>
 
-What changes when you opt in:
+## Parser-specific options
 
-| Eager (default)                                 | `lazy: true`                                                              |
-| ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `ctx.body` holds the parsed value before `next()` | On a claimed request, `ctx.body` throws `BODY_NOT_READ` until `readBody()` succeeds |
-| A malformed body rejects before `next()`         | It rejects at the `readBody()` call site, so your handler can catch it   |
-| An oversized body answers `413` before `next()`  | `413` only if the body is read — the adapter's transport cap still applies |
-| `ctx.rawBody` is populated before `next()`       | Populated by `readBody()`, at the same moment as `ctx.body`              |
+<ApiTable
+  title="Individual parser helpers"
+  track="shared"
+  rows={[
+    { name: 'json({ limit, strict, type, rawBody, reviver, maxDepth, verify, lazy })', type: 'Middleware', defaultValue: "limit: '1mb'", behavior: 'Parses application/json and *+json. strict rejects primitive values.' },
+    { name: 'urlencoded({ limit, extended, parameterLimit, depth, type, rawBody, verify, lazy })', type: 'Middleware', defaultValue: "limit: '100kb'", behavior: 'Parses application/x-www-form-urlencoded. Blocks __proto__, constructor, and prototype keys.' },
+    { name: 'text({ limit, defaultCharset, type, rawBody, verify, lazy })', type: 'Middleware', defaultValue: "limit: '100kb'", behavior: 'Parses text/plain with charset validation.' },
+    { name: 'raw({ limit, type, verify, lazy })', type: 'Middleware', defaultValue: "limit: '100kb'", behavior: 'Parses application/octet-stream into a raw binary buffer.' },
+    { name: 'readBody(ctx, options?)', type: 'Promise<unknown>', behavior: 'Low-level bounded reader helper exported from @nextrush/body-parser.' },
+  ]}
+/>
 
-Use eager parsing when most requests need the body, when a malformed payload must be rejected before
-any handler runs, or through `@nextrush/express-bridge` (whose `req.body` is a synchronous getter).
-Measured on Bun 1.4.4, a 1 KB JSON `POST` whose handler never reads the body drops from 9.39 µs to
-6.45 µs per request (−31 %); a request that does read it pays roughly 0.4–0.5 µs more than eager
-parsing.
+## Error codes
 
----
+<ApiTable
+  title="BodyParserError codes"
+  track="shared"
+  rows={[
+    { name: 'ENTITY_TOO_LARGE', type: 'HTTP 413', behavior: 'Stream exceeded configured limit during bounded read.' },
+    { name: 'INVALID_JSON', type: 'HTTP 400', behavior: 'JSON syntax error.' },
+    { name: 'STRICT_MODE_VIOLATION', type: 'HTTP 400', behavior: 'JSON value was a primitive while strict: true.' },
+    { name: 'JSON_DEPTH_EXCEEDED', type: 'HTTP 400', behavior: 'Parsed JSON nesting exceeded maxDepth.' },
+    { name: 'INVALID_PARAMETER', type: 'HTTP 400', behavior: 'Prototype pollution key (__proto__, constructor, prototype).' },
+    { name: 'TOO_MANY_PARAMETERS', type: 'HTTP 413', behavior: 'URL-encoded parameter count exceeded parameterLimit.' },
+    { name: 'UNSUPPORTED_CONTENT_ENCODING', type: 'HTTP 415', behavior: 'Request declared a non-identity Content-Encoding.' },
+    { name: 'UNSUPPORTED_CONTENT_TYPE', type: 'HTTP 415', behavior: 'Content type not handled by this parser (including multipart/form-data).' },
+    { name: 'BODY_NOT_READ', type: 'HTTP 500', behavior: 'ctx.body read under lazy: true before await ctx.readBody() succeeded.' },
+  ]}
+/>
 
-## Integration Example
+## Common mistakes
 
-An API server with error handling, JSON parsing, and webhook signature verification:
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Expecting text or raw parsing from default bodyParser()"
+    symptom="ctx.body stays undefined on text/plain or application/octet-stream requests."
+    cause="bodyParser() enables only json and urlencoded by default."
+    fix="Pass bodyParser({ text: {}, raw: {} }) or mount text() and raw() on those routes."
+  />
+  <Mistake
+    severity="error"
+    title="Reading ctx.body synchronously when lazy: true is enabled"
+    symptom="Handler throws BodyParserError with code BODY_NOT_READ."
+    cause="In lazy mode, ctx.body throws loudly until await ctx.readBody() completes."
+    fix="Call const payload = await ctx.readBody() before accessing ctx.body."
+  />
+  <Mistake
+    severity="warn"
+    title="Sending multipart/form-data through bodyParser()"
+    symptom="Request fails with 415 UNSUPPORTED_CONTENT_TYPE."
+    cause="bodyParser() does not parse multipart file streams."
+    fix="Use @nextrush/form-data for multipart/form-data uploads."
+  />
+</MistakeList>
 
-```ts
-import { createApp } from '@nextrush/core';
-import { json, BodyParserError } from '@nextrush/body-parser';
-import { createHmac } from 'node:crypto';
+## Trade-offs
 
-const app = createApp();
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Bounded stream reading prevents OOM from oversized bodies, `strict: true` and `maxDepth` defend against malformed JSON, and `lazy: true` skips parsing on handlers that never read the body.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    `lazy: true` adds a small read step when handlers do consume the body and throws `BODY_NOT_READ` if synchronous `ctx.body` is accessed first.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Unbounded `request.arrayBuffer()` reads are simpler to write but expose the server to memory exhaustion attacks.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Fail-closed limits and explicit `lazy` opt-in balance safety and performance across API routes and webhooks.
+  </TradeoffCard>
+</TradeoffGrid>
 
-// Error handler (register before body parser)
-app.use(async (ctx, next) => {
-  try {
-    await next();
-  } catch (error) {
-    if (error instanceof BodyParserError) {
-      ctx.status = error.status;
-      ctx.json({ error: error.message, code: error.code });
-      return;
-    }
-    throw error;
-  }
-});
+## Exports and related docs
 
-// Parse JSON with raw body access for webhook verification
-app.use(json({ limit: '1mb', rawBody: true }));
-
-app.post('/webhook', async (ctx) => {
-  const signature = ctx.headers['x-signature'] as string;
-  const rawBody = ctx.rawBody as Buffer;
-
-  const expected = createHmac('sha256', process.env.WEBHOOK_SECRET!).update(rawBody).digest('hex');
-
-  if (signature !== expected) {
-    ctx.status = 401;
-    ctx.json({ error: 'Invalid signature' });
-    return;
-  }
-
-  ctx.json({ ok: true });
-});
+```ts title="Key imports"
+import { bodyParser, BodyParserError, json, raw, readBody, text, urlencoded } from '@nextrush/body-parser';
+import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, DEFAULT_PARAMETER_LIMITS, formatBytes, parseLimit } from '@nextrush/body-parser';
+import type { BodyParserOptions, JsonOptions, RawOptions, TextOptions, UrlEncodedOptions, VerifyCallback } from '@nextrush/body-parser';
 ```
 
----
-
-## Error Handling
-
-All parsers throw `BodyParserError` on failure. Each error includes `status` (HTTP status code), `code` (machine-readable string), and `expose` (whether the message is safe for clients).
-
-```ts
-import { BodyParserError } from '@nextrush/body-parser';
-
-app.use(async (ctx, next) => {
-  try {
-    await next();
-  } catch (error) {
-    if (error instanceof BodyParserError) {
-      ctx.status = error.status;
-      ctx.json({ error: error.message, code: error.code });
-      return;
-    }
-    throw error;
-  }
-});
-```
-
-### Error Codes
-
-| Code                       | Status | Cause                                                                 |
-| -------------------------- | ------ | --------------------------------------------------------------------- |
-| `ENTITY_TOO_LARGE`         | 413    | Body exceeds configured size limit                                    |
-| `INVALID_JSON`             | 400    | JSON syntax error                                                     |
-| `STRICT_MODE_VIOLATION`    | 400    | JSON value is a primitive in strict mode                              |
-| `JSON_DEPTH_EXCEEDED`      | 400    | JSON nesting depth exceeds `maxDepth`                                 |
-| `INVALID_URLENCODED`       | 400    | Malformed URL-encoded data                                            |
-| `TOO_MANY_PARAMETERS`      | 413    | URL-encoded parameter count exceeds `parameterLimit`                  |
-| `DEPTH_EXCEEDED`           | 400    | URL-encoded nesting exceeds `depth` limit                             |
-| `INVALID_PARAMETER`        | 400    | Prototype pollution attempt (`__proto__`, `constructor`, `prototype`) |
-| `UNSUPPORTED_CHARSET`      | 415    | Charset in Content-Type is not supported                              |
-| `UNSUPPORTED_CONTENT_TYPE` | 415    | Content type not handled (e.g. `multipart/form-data`)                 |
-| `BODY_READ_ERROR`          | 400    | Error reading request stream                                          |
-| `REQUEST_CLOSED`           | 400    | Connection closed before body was received                            |
-| `REQUEST_ABORTED`          | 400    | Client aborted the request                                            |
-| `BODY_NOT_READ`            | 500    | `ctx.body` read under `lazy: true` before `await ctx.readBody()`      |
-
----
-
-## Common Mistakes
-
-<Callout type="warn">
-  `bodyParser()` does **not** parse text or raw bodies by default. Pass `text: {}` or `raw: {}` in
-  the options to enable them.
-</Callout>
-
-- **Using `bodyParser()` and expecting text/raw parsing** — these are disabled by default. Enable them explicitly: `bodyParser({ text: {}, raw: {} })`.
-- **Setting the wrong size limit units** — limits accept `'b'`, `'kb'`, `'mb'`, `'gb'`. A bare number is treated as bytes.
-- **Expecting multipart form uploads to work** — this parser does not handle `multipart/form-data`. Use a dedicated multipart parser.
-- **Forgetting error handling** — without an error-catching middleware upstream, `BodyParserError` will crash your app.
-
----
-
-## Troubleshooting
-
-**`ctx.body` is `undefined` after parsing:**
-
-- Verify the request has a matching `Content-Type` header.
-- Check the HTTP method — `GET`, `HEAD`, `DELETE`, and `OPTIONS` requests are skipped.
-- Confirm no earlier middleware has already set `ctx.body`.
-
-**413 errors on valid payloads:**
-
-- Increase the `limit` option. The JSON default is `1mb`; URL-encoded, text, and raw default to `100kb`.
-
-**`UNSUPPORTED_CONTENT_TYPE` error:**
-
-- The combined parser throws this for `multipart/form-data` requests. Use a separate multipart parser.
-
-**`BODY_NOT_READ` error:**
-
-- `lazy: true` is active and something read `ctx.body` before awaiting the read. Call
-  `const body = await ctx.readBody()` first, or drop `lazy: true`.
-
----
-
-## Related
-
-- [Middleware Overview](/docs/reference) — All middleware packages
-- [@nextrush/cors](/docs/reference/cors) — CORS handling
-- [@nextrush/rate-limit](/docs/reference/rate-limit) — Rate limiting
+<Cards>
+  <Card title="@nextrush/form-data" href="/docs/reference/form-data">
+    Streaming multipart/form-data file upload middleware.
+  </Card>
+  <Card title="@nextrush/validation" href="/docs/reference/validation">
+    Standard Schema validation after body parsing.
+  </Card>
+  <Card title="@nextrush/compression" href="/docs/reference/compression">
+    Response compression with Gzip, Deflate, and Brotli.
+  </Card>
+</Cards>

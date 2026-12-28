@@ -4,354 +4,168 @@ description: Step-by-step guide to building a REST API with NextRush
 keywords: [api, apis, building, development, guides, nextrush, rest]
 ---
 
-Build a complete user management REST API with NextRush. You'll define routes, parse request bodies, throw typed errors, and return structured JSON responses.
-
-## What You Will Build
-
-A CRUD API for managing users:
-
-| Method   | Path             | Description    |
-| -------- | ---------------- | -------------- |
-| `GET`    | `/api/users`     | List all users |
-| `GET`    | `/api/users/:id` | Get user by ID |
-| `POST`   | `/api/users`     | Create a user  |
-| `PUT`    | `/api/users/:id` | Update a user  |
-| `DELETE` | `/api/users/:id` | Delete a user  |
-
-## Prerequisites
-
-- Node.js 24+
-- TypeScript 7.x with strict mode
-
-<PackageInstall packages={['nextrush', '@nextrush/body-parser']} />
-
-## Project Structure
-
-```
-src/
-├── index.ts          # Application entry point
-├── routes/
-│   └── users.ts      # User routes
-├── services/
-│   └── user.ts       # Business logic
-└── types/
-    └── user.ts       # Type definitions
-```
-
-## Step-by-Step
-
-<Steps>
-  <Step>
-    ### Define your types
-
-    Start with clear type definitions:
-
-    ```typescript title="src/types/user.ts"
-    export interface User {
-      id: string;
-      name: string;
-      email: string;
-      createdAt: Date;
-      updatedAt: Date;
-    }
-
-    export interface CreateUserInput {
-      name: string;
-      email: string;
-    }
-
-    export interface UpdateUserInput {
-      name?: string;
-      email?: string;
-    }
-    ```
-
-  </Step>
-  <Step>
-    ### Create a service layer
-
-    Separate business logic from HTTP handling:
-
-    ```typescript title="src/services/user.ts"
-    import type { User, CreateUserInput, UpdateUserInput } from '../types/user';
-
-    // In-memory store for demonstration
-    const users = new Map<string, User>();
-
-    export const userService = {
-      findAll(): User[] {
-        return Array.from(users.values());
-      },
-
-      findById(id: string): User | undefined {
-        return users.get(id);
-      },
-
-      create(input: CreateUserInput): User {
-        const id = crypto.randomUUID();
-        const now = new Date();
-
-        const user: User = {
-          id,
-          name: input.name,
-          email: input.email,
-          createdAt: now,
-          updatedAt: now,
-        };
-
-        users.set(id, user);
-        return user;
-      },
-
-      update(id: string, input: UpdateUserInput): User | undefined {
-        const existing = users.get(id);
-        if (!existing) return undefined;
-
-        const updated: User = {
-          ...existing,
-          ...input,
-          updatedAt: new Date(),
-        };
-
-        users.set(id, updated);
-        return updated;
-      },
-
-      delete(id: string): boolean {
-        return users.delete(id);
-      },
-    };
-    ```
-
-  </Step>
-  <Step>
-    ### Define routes
-
-    Register routes on the router with relative paths. The mount prefix is applied when you attach the router to the app.
-
-    ```typescript title="src/routes/users.ts"
-    import { createRouter, NotFoundError, BadRequestError } from 'nextrush';
-    import { userService } from '../services/user';
-    import type { CreateUserInput, UpdateUserInput } from '../types/user';
-
-    export const usersRouter = createRouter();
-
-    // GET /api/users
-    usersRouter.get('/', (ctx) => {
-      const users = userService.findAll();
-      ctx.json({
-        data: users,
-        total: users.length,
-      });
-    });
-
-    // GET /api/users/:id
-    usersRouter.get('/:id', (ctx) => {
-      const { id } = ctx.params;
-      const user = userService.findById(id);
-
-      if (!user) {
-        throw new NotFoundError(`User with ID "${id}" not found`);
-      }
-
-      ctx.json({ data: user });
-    });
-
-    // POST /api/users
-    usersRouter.post('/', (ctx) => {
-      const body = ctx.body as CreateUserInput;
-
-      if (!body.name || !body.email) {
-        throw new BadRequestError('Name and email are required');
-      }
-
-      const user = userService.create(body);
-
-      ctx.json({ data: user }, { status: 201, headers: { Location: `/api/users/${user.id}` } });
-    });
-
-    // PUT /api/users/:id
-    usersRouter.put('/:id', (ctx) => {
-      const { id } = ctx.params;
-      const body = ctx.body as UpdateUserInput;
-
-      const user = userService.update(id, body);
-
-      if (!user) {
-        throw new NotFoundError(`User with ID "${id}" not found`);
-      }
-
-      ctx.json({ data: user });
-    });
-
-    // DELETE /api/users/:id
-    usersRouter.delete('/:id', (ctx) => {
-      const { id } = ctx.params;
-      const deleted = userService.delete(id);
-
-      if (!deleted) {
-        throw new NotFoundError(`User with ID "${id}" not found`);
-      }
-
-      ctx.send('', 204);
-    });
-    ```
-
-    <Callout type="info">
-      Router paths are relative to the mount point. When you call `app.route('/api/users', usersRouter)`, a route registered as `/:id` matches requests to `/api/users/:id`.
-    </Callout>
-
-  </Step>
-  <Step>
-    ### Set up the application
-
-    Wire everything together:
-
-    ```typescript title="src/index.ts"
-    import { createApp, listen, errorHandler, notFoundHandler } from 'nextrush';
-    import { json } from '@nextrush/body-parser';
-    import { usersRouter } from './routes/users';
-
-    const app = createApp();
-
-    // Error handling (must be first)
-    app.use(errorHandler({
-      includeStack: process.env.NODE_ENV !== 'production',
-    }));
-
-    // Parse JSON bodies
-    app.use(json());
-
-    // Mount routes
-    app.route('/api/users', usersRouter);
-
-    // 404 handler (must be last)
-    app.use(notFoundHandler());
-
-    // Start server
-    await listen(app, 8080);
-    ```
-
-    <Callout type="warn">
-      Middleware order matters. The error handler wraps all downstream middleware, so it must be registered first. The 404 handler catches unmatched requests, so it must be last.
-    </Callout>
-
-  </Step>
-  <Step>
-    ### Verify your API
-
-    Start the server and test with curl:
-
-    ```bash
-    # Create a user
-    curl -X POST http://localhost:8080/api/users \
-      -H "Content-Type: application/json" \
-      -d '{"name": "Alice", "email": "alice@example.com"}'
-
-    # List all users
-    curl http://localhost:8080/api/users
-
-    # Get a specific user (replace with a real ID from the create response)
-    curl http://localhost:8080/api/users/<id>
-
-    # Update a user
-    curl -X PUT http://localhost:8080/api/users/<id> \
-      -H "Content-Type: application/json" \
-      -d '{"name": "Alice Updated"}'
-
-    # Delete a user
-    curl -X DELETE http://localhost:8080/api/users/<id>
-    ```
-
-    Expected responses:
-
-    - `POST` returns `201` with the created user
-    - `GET` returns `200` with `{ data: ... }`
-    - `PUT` returns `200` with the updated user
-    - `DELETE` returns `204` with an empty body
-    - Missing users return `404` with a structured error
-
-  </Step>
-</Steps>
-
-## Response Format
-
-The routes above follow a consistent response shape — a `data` envelope for single resources,
-`data` + `total`/`meta` for lists, and a structured error body for failures:
-
-```json
-// Single resource
-{ "data": { "id": "1", "name": "Alice", "email": "alice@example.com" } }
-
-// List
-{ "data": [ /* ... */ ], "total": 2 }
-
-// Error (thrown via a typed error class — see Error Handling)
-{ "error": "NotFoundError", "message": "User not found", "code": "NOT_FOUND", "status": 404 }
+<DocHero eyebrow="CRUD API walkthrough">
+
+Build a user management REST API with routing, JSON body parsing, typed HTTP errors, and predictable response envelopes.
+
+Both the functional router and the class-based controller use the same `nextrush` meta-package and produce identical HTTP responses.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>GET / POST / PUT / DELETE</DocHeroPill>
+  <DocHeroPill>Typed HTTP errors</DocHeroPill>
+  <DocHeroPill>Functional and class tracks</DocHeroPill>
+  <DocHeroPill>Zero extra DI deps</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">Define CRUD routes on a mounted `createRouter()` instance with relative paths</CheckItem>
+  <CheckItem tone="ok">Order `errorHandler()`, `json()`, routes, and `notFoundHandler()` correctly</CheckItem>
+  <CheckItem tone="ok">Return consistent `data` envelopes and throw `NotFoundError` or `BadRequestError`</CheckItem>
+  <CheckItem tone="ok">Add pagination, search filtering, and content negotiation</CheckItem>
+</CheckListCard>
+
+## Install dependencies
+
+Runtime order: Bun, Node >= 24, Edge, Lambda, Deno. Install `nextrush` and `@nextrush/body-parser`:
+
+<InstallPill pkg="nextrush @nextrush/body-parser" />
+
+## API endpoints and build flow
+
+| Method | Path | Response |
+| --- | --- | --- |
+| `GET` | `/api/users` | `200` with `{ data, total }` |
+| `GET` | `/api/users/:id` | `200` with `{ data }` or `404` |
+| `POST` | `/api/users` | `201` with `Location` header |
+| `PUT` | `/api/users/:id` | `200` with `{ data }` or `404` |
+| `DELETE` | `/api/users/:id` | `204` empty body or `404` |
+
+<StepFlow cols={4} label="REST API request pipeline">
+  <StepFlowItem step="01" title="Error handler" tone="err">
+    Register `errorHandler()` first so it wraps every downstream middleware and route.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Body parser" tone="bun">
+    Register `json()` from `@nextrush/body-parser` to parse bounded JSON payloads.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Mounted router" tone="fn">
+    Attach `usersRouter` at `/api/users`. Route paths inside stay relative (`/` and `/:id`).
+  </StepFlowItem>
+  <StepFlowItem step="04" title="404 catch-all" tone="warn">
+    Register `notFoundHandler()` last so unmatched routes return structured `404` JSON.
+  </StepFlowItem>
+</StepFlow>
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="REST API middleware execution order"
+  caption="errorHandler wraps the full stack; notFoundHandler runs only when nothing wrote a response."
+  legend={[
+    { label: 'Client request', tone: 'muted' },
+    { label: 'Error / middleware', tone: 'fn' },
+    { label: 'Route response', tone: 'ok' },
+  ]}
+  chart={`flowchart LR
+    C["HTTP Request"]:::input --> E["errorHandler()"]:::err
+    E --> B["json() parser"]:::gate
+    B --> R["/api/users router"]:::gate
+    R -->|Matched| OK["200 / 201 / 204"]:::ok
+    R -->|No match| NF["notFoundHandler() 404"]:::warn`}
+  axFallback={`Middleware order: HTTP request enters errorHandler() first, then json() body parser, then the mounted /api/users router. Matched requests return 200, 201, or 204. Unmatched requests fall through to notFoundHandler() which returns 404 JSON.`}
+/>
+
+## Shared types and service layer
+
+Keep domain types and business logic independent of HTTP context so both tracks reuse the same contracts:
+
+```typescript title="src/types/user.ts"
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateUserInput {
+  name: string;
+  email: string;
+}
+
+export interface UpdateUserInput {
+  name?: string;
+  email?: string;
+}
 ```
 
-`@nextrush/errors` exports one class per common status —  `NotFoundError`, `BadRequestError`,
-`UnauthorizedError`, `ForbiddenError`, and `ConflictError` are the ones a CRUD API reaches for most.
+## Implement the CRUD API
 
-<Callout type="info" title="Typed error classes">
-  Throwing `NotFoundError`, `BadRequestError`, `UnauthorizedError`, `ForbiddenError`, or
-  `ConflictError` from a handler is caught automatically and converted to the response shape
-  above — no manual try/catch needed. See [Error Handling](/docs/guides/api-development/error-handling) for the
-  full class list and custom error handling.
-</Callout>
+<TrackCodeTabs title="Users CRUD API" defaultTrack="fn">
+  <TrackPanel track="fn">
 
-## Adding Pagination
+```typescript title="src/routes/users.ts"
+import { createRouter, NotFoundError, BadRequestError } from 'nextrush';
+import type { User, CreateUserInput, UpdateUserInput } from '../types/user';
 
-For large datasets, add query-based pagination to the list endpoint:
+const users = new Map<string, User>();
+export const usersRouter = createRouter();
 
-```typescript
 usersRouter.get('/', (ctx) => {
-  const page = Number(ctx.query.page) || 1;
-  const limit = Number(ctx.query.limit) || 10;
+  const list = Array.from(users.values());
+  ctx.json({ data: list, total: list.length });
+});
 
-  const allUsers = userService.findAll();
-  const start = (page - 1) * limit;
-  const users = allUsers.slice(start, start + limit);
+usersRouter.get('/:id', (ctx) => {
+  const user = users.get(ctx.params.id);
+  if (!user) throw new NotFoundError(`User "${ctx.params.id}" not found`);
+  ctx.json({ data: user });
+});
 
-  ctx.json({
-    data: users,
-    meta: { total: allUsers.length, page, limit },
-  });
+usersRouter.post('/', (ctx) => {
+  const body = ctx.body as CreateUserInput;
+  if (!body.name || !body.email) {
+    throw new BadRequestError('Name and email are required');
+  }
+  const now = new Date();
+  const user: User = { id: crypto.randomUUID(), name: body.name, email: body.email, createdAt: now, updatedAt: now };
+  users.set(user.id, user);
+  ctx.json({ data: user }, { status: 201, headers: { Location: `/api/users/${user.id}` } });
+});
+
+usersRouter.put('/:id', (ctx) => {
+  const existing = users.get(ctx.params.id);
+  if (!existing) throw new NotFoundError(`User "${ctx.params.id}" not found`);
+  const updated: User = { ...existing, ...(ctx.body as UpdateUserInput), updatedAt: new Date() };
+  users.set(existing.id, updated);
+  ctx.json({ data: updated });
+});
+
+usersRouter.delete('/:id', (ctx) => {
+  if (!users.delete(ctx.params.id)) {
+    throw new NotFoundError(`User "${ctx.params.id}" not found`);
+  }
+  ctx.send('', 204);
 });
 ```
 
-## Adding Search
+```typescript title="src/index.ts"
+import { createApp, listen, errorHandler, notFoundHandler } from 'nextrush';
+import { json } from '@nextrush/body-parser';
+import { usersRouter } from './routes/users';
 
-Filter the list endpoint by a free-text query and an exact-match field:
+const app = createApp();
+app.use(errorHandler({ includeStack: process.env.NODE_ENV !== 'production' }));
+app.use(json());
+app.route('/api/users', usersRouter);
+app.use(notFoundHandler());
 
-```typescript
-usersRouter.get('/', (ctx) => {
-  let result = userService.findAll();
-
-  const search = ctx.query.q?.toLowerCase();
-  if (search) {
-    result = result.filter(
-      (user) => user.name.toLowerCase().includes(search) || user.email.toLowerCase().includes(search)
-    );
-  }
-
-  const name = ctx.query.name;
-  if (name) {
-    result = result.filter((user) => user.name === name);
-  }
-
-  ctx.json({ data: result, total: result.length });
-});
+await listen(app, 8080);
 ```
 
-## Using Class-Based Controllers
-
-For larger applications, you can use decorator-based controllers with dependency injection from
-`nextrush/class` — already included in the `nextrush` meta-package installed above, no additional
-packages required.
-
-<details>
-<summary>Full class-based controller implementation</summary>
+  </TrackPanel>
+  <TrackPanel track="cls">
 
 ```typescript title="src/controllers/users.controller.ts"
 import { Controller, Get, Post, Put, Delete, Body, Param, Service } from 'nextrush/class';
@@ -362,26 +176,17 @@ import type { User, CreateUserInput, UpdateUserInput } from '../types/user';
 class UserService {
   private users = new Map<string, User>();
 
-  findAll() {
-    return Array.from(this.users.values());
-  }
+  findAll() { return Array.from(this.users.values()); }
+  findById(id: string) { return this.users.get(id); }
 
-  findById(id: string) {
-    return this.users.get(id);
-  }
-
-  create(input: CreateUserInput) {
-    const user: User = {
-      id: crypto.randomUUID(),
-      ...input,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
+  create(input: CreateUserInput): User {
+    const now = new Date();
+    const user: User = { id: crypto.randomUUID(), ...input, createdAt: now, updatedAt: now };
     this.users.set(user.id, user);
     return user;
   }
 
-  update(id: string, input: UpdateUserInput) {
+  update(id: string, input: UpdateUserInput): User | undefined {
     const existing = this.users.get(id);
     if (!existing) return undefined;
     const updated = { ...existing, ...input, updatedAt: new Date() };
@@ -389,18 +194,18 @@ class UserService {
     return updated;
   }
 
-  delete(id: string) {
-    return this.users.delete(id);
-  }
+  delete(id: string) { return this.users.delete(id); }
 }
 
 @Controller('/users')
 export class UsersController {
-  constructor(private userService: UserService) {}
+  static readonly inject = [UserService] as const;
+  constructor(private readonly userService: UserService) {}
 
   @Get()
   findAll() {
-    return { data: this.userService.findAll() };
+    const data = this.userService.findAll();
+    return { data, total: data.length };
   }
 
   @Get('/:id')
@@ -412,9 +217,7 @@ export class UsersController {
 
   @Post()
   create(@Body() input: CreateUserInput) {
-    if (!input.name || !input.email) {
-      throw new BadRequestError('Name and email are required');
-    }
+    if (!input.name || !input.email) throw new BadRequestError('Name and email are required');
     return { data: this.userService.create(input) };
   }
 
@@ -427,109 +230,121 @@ export class UsersController {
 
   @Delete('/:id')
   remove(@Param('id') id: string) {
-    if (!this.userService.delete(id)) {
-      throw new NotFoundError('User not found');
-    }
+    if (!this.userService.delete(id)) throw new NotFoundError('User not found');
     return { success: true };
   }
 }
 ```
 
-Bootstrap with `registerControllers` — a registrar function you call once, awaited, before
-starting the server:
-
 ```typescript title="src/index.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp, listen, errorHandler, notFoundHandler } from 'nextrush';
 import { registerControllers } from 'nextrush/class';
 import { json } from '@nextrush/body-parser';
 
 const app = createApp();
-
+app.use(errorHandler());
 app.use(json());
-await registerControllers(app, {
-  root: './src',
-  prefix: '/api',
-});
+await registerControllers(app, { root: './src', prefix: '/api' });
+app.use(notFoundHandler());
 
 await listen(app, 8080);
 ```
 
-</details>
+  </TrackPanel>
+</TrackCodeTabs>
 
-## Common Patterns
+## Verify your API
 
-### Route Grouping
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Run in one terminal, then exercise the endpoints with curl."
+  outputs={[
+    {
+      label: 'POST /api/users',
+      status: '201 Created',
+      statusTone: 'ok',
+      request: `curl -i -X POST http://localhost:8080/api/users -H "Content-Type: application/json" -d '{"name":"Alice","email":"alice@example.com"}'`,
+      json: `{"data":{"id":"...","name":"Alice","email":"alice@example.com"}}`,
+    },
+    {
+      label: 'GET /api/users/missing',
+      status: '404 Not Found',
+      statusTone: 'warn',
+      request: 'curl -i http://localhost:8080/api/users/missing',
+      json: `{"error":"NotFoundError","message":"User not found","code":"NOT_FOUND","status":404}`,
+    },
+  ]}
+/>
+
+## Response format and common patterns
+
+<ApiTable
+  title="Standard response envelopes"
+  rows={[
+    { name: 'Single resource', type: '{ data: T }', behavior: 'Returned for GET /:id, POST, and PUT responses.' },
+    { name: 'List response', type: '{ data: T[], total: number }', behavior: 'Include meta: { total, page, limit } when paginating.' },
+    { name: 'Typed error', type: '{ error, message, code, status }', behavior: 'Generated automatically by errorHandler() for NotFoundError, BadRequestError, UnauthorizedError, ForbiddenError, and ConflictError.' },
+  ]}
+/>
+
+Add pagination, search, logging, or content negotiation on the same router:
 
 ```typescript
-import { createRouter } from 'nextrush';
-
-const users = createRouter();
-users.get('/', listUsers);
-users.get('/:id', getUser);
-
-const posts = createRouter();
-posts.get('/', listPosts);
-posts.get('/:id', getPost);
-
-app.route('/api/users', users);
-app.route('/api/posts', posts);
+usersRouter.get('/', (ctx) => {
+  const page = Number(ctx.query.page) || 1;
+  const limit = Number(ctx.query.limit) || 10;
+  const q = ctx.query.q?.toLowerCase();
+  const filtered = q
+    ? list.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+    : list;
+  const start = (page - 1) * limit;
+  ctx.json({ data: filtered.slice(start, start + limit), meta: { total: filtered.length, page, limit } });
+});
 ```
-
-### Request Logging Middleware
 
 ```typescript
 app.use(async (ctx) => {
   const start = Date.now();
   await ctx.next();
-  const duration = Date.now() - start;
-  app.logger.info(`${ctx.method} ${ctx.path} ${ctx.status} - ${duration}ms`);
+  app.logger.info(`${ctx.method} ${ctx.path} ${ctx.status} - ${Date.now() - start}ms`);
 });
 ```
 
-### Content Negotiation
+For content negotiation, read `ctx.get('accept') || 'application/json'` and call `ctx.html(...)` or `ctx.json(...)`. Note that `ctx.json()` returns `void`: never write `return ctx.json(...)`.
 
-```typescript
-usersRouter.get('/:id', (ctx) => {
-  const user = userService.findById(ctx.params.id);
-  if (!user) throw new NotFoundError('User not found');
+## Common mistakes
 
-  const accept = ctx.get('accept') || 'application/json';
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Returning ctx.json() from a handler"
+    symptom="TypeScript or response handling expects void, or code exits with confusing intent."
+    cause="ctx.json() mutates the response context and returns void, not a Web Response."
+    fix="Call ctx.json(payload) as a statement, and use an explicit return only to exit early."
+  />
+  <Mistake
+    severity="warn"
+    title="Registering notFoundHandler() before routes"
+    symptom="Every request returns 404 even for valid routes."
+    cause="notFoundHandler() runs immediately if nothing upstream has responded yet."
+    fix="Place errorHandler() first, json() and routers in the middle, and notFoundHandler() last."
+  />
+  <Mistake
+    severity="warn"
+    title="Repeating the mount prefix inside router paths"
+    symptom="Routes match /api/users/api/users/:id instead of /api/users/:id."
+    cause="app.route('/api/users', usersRouter) prepends the mount prefix to every child path."
+    fix="Define child routes as relative paths ('/' and '/:id')."
+  />
+</MistakeList>
 
-  if (accept.includes('text/html')) {
-    ctx.html(`<h1>${user.name}</h1><p>${user.email}</p>`);
-  } else {
-    ctx.json({ data: user });
-  }
-});
-```
-
-## What's Next?
+## Next steps
 
 <Cards>
-  <Card
-    title="Error Handling"
-    description="Learn about structured error handling patterns."
-    href="/docs/guides/api-development/error-handling"
-  />
-  <Card
-    title="Validation"
-    description="Add request validation with Zod."
-    href="/docs/guides/api-development/validation"
-  />
-  <Card title="Testing" description="Test your API endpoints." href="/docs/guides/testing/testing" />
-  <Card
-    title="Security"
-    description="Harden your API with rate limiting, CORS, and helmet."
-    href="/docs/guides/security/security"
-  />
-  <Card
-    title="Context API Reference"
-    description="Full context methods and properties."
-    href="/docs/concepts/context"
-  />
-  <Card
-    title="Router API Reference"
-    description="Segment trie routing — all methods and options."
-    href="/docs/reference/router"
-  />
+  <Card title="Error Handling" description="Structured error classes, errorHandler(), and 5xx redaction." href="/docs/guides/api-development/error-handling" />
+  <Card title="Validation" description="Validate request body, query, and params with Zod." href="/docs/guides/api-development/validation" />
+  <Card title="Testing" description="Test handlers, middleware, and live HTTP routes." href="/docs/guides/testing/testing" />
+  <Card title="Security" description="Add rate limits, helmet, CORS, and CSRF protection." href="/docs/guides/security/security" />
+  <Card title="Context" description="Full ctx properties, lazy getters, and response helpers." href="/docs/concepts/context" />
+  <Card title="Router Reference" description="Segment trie routing options and constraints." href="/docs/reference/router" />
 </Cards>

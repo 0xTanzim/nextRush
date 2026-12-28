@@ -1,0 +1,169 @@
+---
+title: 'Stage'
+package: '@nextrush/stage'
+description: "Portable middleware composition, unrolled fastpaths, stage executor, handler return settlement, and route security policy checks."
+keywords: [stage, compose, composePipeline, settleHandlerReturn, verifyRouteSecurityPolicy, reference, nextrush]
+---
+
+<DocHero eyebrow="Package reference">
+
+Middleware pipelines often allocate closure arrays on every request and diverge between router dispatch and compiled app dispatch.
+
+`@nextrush/stage` gives both `@nextrush/router` and `@nextrush/core` one portable execution engine: unrolled 0-to-4 middleware fastpaths, stage execution, handler return settlement, and `verifyRouteSecurityPolicy()`.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/stage</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>Subpaths: /exec &amp; /meta</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/stage" />
+
+<CheckListCard tone="info" pill="Included in core and router">
+  <CheckItem tone="info">Apps using `nextrush` or `@nextrush/core` already get `compose()` and stage execution transitively. Import `@nextrush/stage/exec` or `@nextrush/stage/meta` directly when building custom tooling or routers.</CheckItem>
+</CheckListCard>
+
+## Execution flow
+
+<DiagramFrame
+  title="Stage execution and settlement flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Middleware[]"]:::input --> B["compose / composePipeline"]:::input
+    B --> C{"stack.length 0..4?"}:::gate
+    C -->|yes| D["Unrolled fastpath runner"]:::ok
+    C -->|no| E["Cursor runner"]:::input
+    D --> F["Route handler"]:::input
+    E --> F
+    F --> G["settleHandlerReturn()"]:::ok
+    G --> H["Web Response / ctx.json / ctx.send"]:::ok`}
+  axFallback="compose or composePipeline checks middleware array length: lengths 0 to 4 select unrolled fastpath runners while longer stacks use the cursor runner. After the route handler returns, settleHandlerReturn maps plain objects, arrays, Response instances, binary streams, or primitives onto ctx."
+/>
+
+## Quick example on Bun
+
+```ts title="stage-check.ts"
+import { compose, settleHandlerReturn, verifyRouteSecurityPolicy } from '@nextrush/stage/exec';
+
+const verdict = verifyRouteSecurityPolicy({
+  policy: 'authorized',
+  capabilities: new Set(['authn']),
+  isMutation: true,
+});
+
+console.log(verdict);
+// { ok: false, violations: ['missing-authz'] }
+
+const run = compose([
+  async (ctx, next) => {
+    ctx.set('x-stage', 'active');
+    await next();
+  },
+]);
+
+export { run, settleHandlerReturn };
+```
+
+<TerminalRun
+  command="bun run stage-check.ts"
+  note="verifyRouteSecurityPolicy() flags missing authn, authz, or webhook-hmac capabilities before traffic hits the route."
+  outputs={[
+    {
+      label: 'Missing authz',
+      status: 'EXIT 0',
+      statusTone: 'ok',
+      request: 'bun run stage-check.ts',
+      log: 'verifyRouteSecurityPolicy evaluated policy "authorized"',
+      json: '{\n  "ok": false,\n  "violations": ["missing-authz"]\n}',
+    },
+  ]}
+/>
+
+## Exported API
+
+<ApiTable
+  title="@nextrush/stage/exec exports"
+  track="shared"
+  rows={[
+    {
+      name: 'compose(middleware, options?)',
+      type: 'ComposedMiddleware',
+      defaultValue: 'warnDoubleResponse: false',
+      behavior: 'Composes middleware into one async onion function using unrolled fastpaths for 0 to 4 items and a cursor runner for larger stacks.',
+    },
+    {
+      name: 'composePipeline(middleware, warnDoubleResponse, terminalLast)',
+      type: 'ComposedMiddleware',
+      behavior: 'Lower-level composer used by @nextrush/core and @nextrush/router with owner and security-audit collection.',
+    },
+    {
+      name: 'settleHandlerReturn(ctx, value)',
+      type: 'void | Promise<void>',
+      behavior: 'Writes unresponded handler return values: plain objects/arrays via ctx.json(), Response via adoptResponse, binary/streams and primitives via ctx.send().',
+    },
+    {
+      name: 'verifyRouteSecurityPolicy(input)',
+      type: 'RouteSecurityPolicyVerdict',
+      behavior: 'Checks whether route capabilities satisfy public, authenticated, authorized, or webhook-hmac policies. Returns ok and violations[].',
+    },
+    {
+      name: 'stampMiddlewareMeta(fn, meta)',
+      type: 'Middleware',
+      behavior: 'Re-exported from @nextrush/stage-meta to attach middleware name and category metadata.',
+    },
+  ]}
+/>
+
+## Subpath map
+
+| Subpath | Contents | Use when |
+|---|---|---|
+| `@nextrush/stage` | Re-exports `./exec` and `./meta` | Convenience imports |
+| `@nextrush/stage/exec` | `compose`, `composePipeline`, `settleHandlerReturn`, `verifyRouteSecurityPolicy`, and stage-meta taggers | Runtime execution engines and routers |
+| `@nextrush/stage/meta` | Re-exports `@nextrush/stage-meta` | Metadata-only checks without pulling runners |
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Sharing one executor between `@nextrush/router` and `@nextrush/core` prevents middleware-order drift and double-next discrepancies.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Callers modifying middleware arrays must pass a new stack because `compose()` snapshots `[...middleware]` at compose time.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    title="Passing a non-function entry into compose()"
+    symptom="compose() throws TypeError: Middleware must be a function at boot."
+    cause="composePipeline() validates the array and every element eagerly before returning a runner."
+    fix="Pass only middleware functions, and filter optional entries out before calling compose()."
+  />
+  <Mistake
+    title="Returning a value after already calling ctx.json()"
+    symptom="The returned value is silently ignored by settleHandlerReturn()."
+    cause="settleHandlerReturn() returns immediately when ctx.responded is true so it never double-writes headers."
+    fix="Use either ctx.json(payload) with no return value, or return payload directly in class controllers."
+  />
+</MistakeList>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/stage-meta" href="/docs/reference/stage-meta">
+    Stage kinds, effect bitmasks, symbols, and defineMiddleware().
+  </Card>
+  <Card title="IR compiler & invariants" href="/docs/architecture/ir-compiler">
+    How CompiledAppIR uses stage metadata to enforce IR-INV-01..12.
+  </Card>
+  <Card title="Middleware internals" href="/docs/architecture/middleware-internals">
+    Deep dive into onion unwinding and fastpaths.
+  </Card>
+</Cards>

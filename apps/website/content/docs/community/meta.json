@@ -1,5 +1,6 @@
 {
   "title": "Community",
+  "icon": "Users",
   "description": "Contributing guidelines and how to get involved.",
   "pages": ["index", "contributing", "roadmap", "changelog"]
 }

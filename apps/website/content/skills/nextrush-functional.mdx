@@ -1,0 +1,98 @@
+---
+title: NextRush Functional Skill
+description: >
+  Pure Functional skill for application developers building Bun-first
+  APIs, SaaS backends, Auth, CRUD, Realtime, and Edge/Lambda/Next.js apps with
+  createApp(), createRouter(), and nextrush.error.v1.
+skillName: nextrush-functional
+package: nextrush
+difficulty: beginner
+tags:
+  - functional
+  - bun-first
+  - app-development
+  - recipes
+  - security
+---
+
+## What Is This?
+
+The **nextrush-functional** skill helps **application developers** build
+APIs, SaaS backends, Auth, CRUD services, Realtime streams, and
+Edge/Lambda/Next.js apps on the pure Functional NextRush track (`createApp`,
+`createRouter`, `(ctx, next) => await next()`). It excludes `@Controller`,
+`@Service`, `@Module`, and DI decorators so assistant context stays small and
+track-pure.
+
+## Real-World App Recipes Included
+
+- **Auth & Security** — stateless Bearer APIs with `helmet()` + `cors()` + `rateLimit()`, or cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
+- **CRUD, DB & Pagination** — typed routes, validation boundaries, and paginated list queries.
+- **Config, Logging & Health** — centralized env config, structured logs, and health checks.
+- **File Uploads & OpenAPI** — bounded multipart handling and OpenAPI spec generation.
+- **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes plus opt-in `application/problem+json` interop.
+
+## Install or Download
+
+```bash
+npx skills add 0xTanzim/nextrush --skill nextrush-functional
+```
+
+Download from GitHub or [`/skills.json`](/skills.json) for **Claude**,
+**ChatGPT**, **Cursor**, **GitHub Copilot**, **Codex**, and **Gemini CLI**.
+
+## Key Rules
+
+- Default to Bun via `@nextrush/adapter-bun`; fall back to Node >= 24 via `serve()` from `nextrush`.
+- Register `app.use(errorHandler())` before routes and route mounts.
+- Use `helmet()` + `cors()` + `rateLimit()` for stateless Bearer APIs; never call bare `security()` without `csrf` options (`secret` >= 32 chars, `getSessionIdentifier` or `sessionBinding: 'none'`, and `allowedOrigins` when `originCheck` is enabled).
+- Read request headers with `ctx.get(name)` — never call `ctx.headers.get(name)`.
+- Keep shared app logic and portable middleware free of `node:*`, `process`, `Buffer`, `Deno`, and `Bun` imports.
+- Do not import `nextrush/class` or decorator APIs in a Functional project.
+
+## Quick Start (Bun-first, Stateless API)
+
+```typescript
+import { serve } from '@nextrush/adapter-bun';
+import { cors } from '@nextrush/cors';
+import { helmet } from '@nextrush/helmet';
+import { rateLimit } from '@nextrush/rate-limit';
+import { createApp, createRouter, errorHandler } from 'nextrush';
+
+const app = createApp();
+app.use(errorHandler());
+app.use(helmet());
+app.use(cors());
+app.use(rateLimit());
+
+const users = createRouter();
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+app.route('/api/users', users);
+
+await serve(app, { port: 3000 });
+```
+
+For cookie-auth browser apps, configure `security()` with explicit `csrf` options
+(and mount `cors()` separately if cross-origin access is needed):
+
+```typescript
+import { security } from '@nextrush/security';
+
+app.use(
+  security({
+    csrf: {
+      secret: csrfSecret, // >= 32 random chars from runtime config
+      sessionBinding: 'none', // or getSessionIdentifier: (ctx) => ctx.state.sessionId
+      allowedOrigins: ['https://app.example.com'],
+    },
+  }),
+);
+```
+
+## Related Resources
+
+- Functional context bundle: [`/llms-functional.txt`](/llms-functional.txt)
+- AX manifest: [`/ax.json`](/ax.json)
+- Skills catalog: [`/skills.json`](/skills.json)
+- Skill hub: [`nextrush`](/skills/nextrush)
+- Source: [`skills/nextrush-functional/`](https://github.com/0xTanzim/nextRush/tree/main/skills/nextrush-functional)

@@ -1,229 +1,77 @@
 ---
 title: NextRush Documentation
-description: Minimal, modular Node.js backend framework with a zero-dependency functional core and multi-runtime support.
-keywords: [documentation, index, nextrush]
+description: "Visual-first, multi-runtime TypeScript backend framework: Bun-first, Node >= 24, Edge, Lambda, and Deno with strictly separated Functional and Class-Based tracks."
+keywords: [documentation, index, nextrush, bun, typescript]
 ---
 
-# NextRush
+<DocHero eyebrow="One app.fetch across every runtime">
 
-> Minimal, modular HTTP framework for Node.js, Bun, Deno, and the edge — a zero-dependency
-> functional core, with a class-based runtime when you want one.
+NextRush is a **runtime-independent, Web-Standards-first TypeScript backend framework**. Core packages carry zero third-party runtime dependencies and zero `node:*` imports, so one `app.fetch` runs unchanged across **Bun (#1)**, **Node >= 24**, **Edge Workers**, **AWS Lambda**, and **Deno**.
 
-## What brings you to NextRush today?
-
-<Cards>
-  <Card title="🚀 Starting fresh" href="/docs/getting-started">
-    Start with the mental model, then build a working API in about twenty minutes.
-  </Card>
-  <Card title="⚡ I'm building an API" href="/docs/guides">
-    Task-oriented guides — routing, validation, middleware, auth, testing.
-  </Card>
-  <Card title="🔄 I'm migrating from another framework" href="/docs/migrate">
-    Concept mapping from Express, Koa, Fastify, or NestJS, with real before/after code.
-  </Card>
-  <Card title="🌐 I'm targeting Node, Bun, Deno, or the edge" href="/docs/concepts/runtime-compatibility">
-    How the same application code runs unmodified across every supported runtime.
-  </Card>
-  <Card title="📚 I need the API reference" href="/docs/reference">
-    Every package's exports, types, and options, organized by capability.
-  </Card>
-  <Card title="🏗 I want to contribute" href="/docs/architecture">
-    Package hierarchy, design principles, and how to submit a change.
-  </Card>
-</Cards>
-
-## Why NextRush
-
-- **Small core** — routing, middleware, and context in a core under 3,000 lines.
-- **Zero-dependency functional path** — `createApp`/`createRouter`/`listen` pull in no runtime
-  dependencies at all.
-- **Composable** — install a package per capability instead of taking on a bundled framework.
-- **Explicit** — no hidden middleware, no implicit magic; you see what runs and in what order.
-- **Type-safe** — TypeScript strict mode throughout, no `any` in the public surface.
-- **Multi-runtime** — the same request-handling code runs on Node.js, Bun, Deno, and the edge.
-
-## Quick facts
-
-| Property | Value |
-| --- | --- |
-| Latest (core packages) | `4.0.2` |
-| Runtimes | Node.js · Bun · Deno · Edge (Cloudflare Workers, Vercel Edge) |
-| Module format | ESM-only, permanently — no CommonJS build |
-| Requirements | Node.js ≥ 22 |
-| Dependencies | Zero external runtime dependencies across both functional and `nextrush/class` paths |
-| Language | TypeScript, strict mode |
-| License | MIT |
-
-## Who is this for?
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose NextRush if you want</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>A backend framework whose core you can read end to end in an afternoon</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>To install a capability only when you need it, instead of a fixed bundle</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>The same application code to run on Node.js, Bun, Deno, and edge runtimes</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>Both a functional style (`createApp`/`createRouter`) and a class-based style with dependency injection, in the same framework</span>
-      </li>
-  </ul>
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first</DocHeroPill>
+  <DocHeroPill>Node &gt;= 24</DocHeroPill>
+  <DocHeroPill>Zero runtime deps</DocHeroPill>
+  <DocHeroPill>Functional &amp; Class tracks</DocHeroPill>
 </div>
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Not a fit if you want</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>A full-stack framework with server-side rendering or a built-in frontend</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Convention-over-configuration with generated boilerplate you don't read</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>A framework with a large plugin marketplace already built out — NextRush's middleware catalog is deliberately smaller and in-house</span>
-      </li>
-  </ul>
-</div>
+</DocHero>
 
-## Quick start
+## Watch one request end to end
 
-<PackageInstall packages={['nextrush']} dev={['tsx', 'typescript', '@types/node']} />
+Before reading a single paragraph of theory, step through how NextRush processes a real HTTP request. Toggle **Simulate 401** or switch runtimes from Bun to Deno:
 
-```ts title="app.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+<RequestFlightVisualizer />
 
-const app = createApp();
-const router = createRouter();
-
-router.get('/', (ctx) => ctx.json({ message: 'Hello NextRush!' }));
-
-app.route('/', router);
-await listen(app, 8080);
-```
-
-```bash
-npx tsx app.ts   # → visit http://localhost:8080
-```
-
-**Most developers learn next:** [Routing](/docs/concepts/routing) →
-[Middleware](/docs/concepts/middleware) → [Context](/docs/concepts/context).
-
-Prefer to scaffold a project instead? [Quick Start](/docs/getting-started/create-nextrush) generates a
-runnable project with your style, runtime, and middleware preset in one command.
-
-## What can you build?
-
-<HighlightGrid>
-  <HighlightItem icon="globe" title="REST APIs and internal services" description="Explicit routing and middleware on one Context." />
-  <HighlightItem icon="layers" title="Class-based applications" description="Dependency injection, guards, and interceptors for larger teams." />
-  <HighlightItem icon="puzzle" title="WebSocket and real-time services" description="WebSocket connections alongside your HTTP routes." />
-  <HighlightItem icon="zap" title="Streaming responses" description="Server-Sent Events and NDJSON responses, built for AI and agentic apps." />
-  <HighlightItem icon="gauge" title="Edge and serverless functions" description="The same handlers on Workers, Vercel Edge, or Lambda — code shared with a Node.js deployment." />
-</HighlightGrid>
-
-## Runs everywhere
-
-The same application code — routing, middleware, context — runs unmodified across every
-supported runtime. Each adapter translates the platform's native request/response into the same
-Context API, so a change of runtime is a deployment decision, not a rewrite.
-
-<RuntimeSupport support={{ node: 'full', bun: 'full', deno: 'full', edge: 'partial', serverless: 'partial' }} />
-
-Edge and serverless are marked partial because they run on Web-standard `Request`/`Response`
-without Node's `node:*` APIs — see [Runtime compatibility](/docs/concepts/runtime-compatibility)
-for exactly what that changes.
-
-## Documentation roadmap
-
-<Mermaid chart="
-flowchart TD
-  Start([🏠 Start Here]):::start
-  Start --> Tutorials[🎓 Tutorials / Learn by building]:::node
-  Tutorials --> Concepts[💡 Concepts / Understand the ideas]:::node
-  Concepts --> Guides[🛠 Guides / Accomplish a specific task]:::node
-  Guides --> Recipes[📋 Recipes / Copy a production-ready solution]:::node
-  Recipes --> Reference[📚 Reference / Look up an API]:::node
-  Guides --> Architecture[🏗 Architecture / Understand framework internals]:::arch
-
-  classDef start fill:#F16913,stroke:#C5530E,color:#fff
-  classDef node fill:#F16913,stroke:#C5530E,color:#fff
-  classDef arch fill:#64748b,stroke:#475569,color:#fff
-" />
-
-Concepts explain *why* something works the way it does, once. Guides and recipes explain *how* to
-use it. Reference lists *what* is available. If a page starts re-explaining a concept, it should
-be linking to one instead — that's how this documentation stays consistent as it grows.
-
-## Learning paths
+## Choose your path
 
 <Cards>
-  <Card title="🟢 New here" href="/docs/getting-started">
-    Quick start → Core concepts → First guide.
+  <Card title="Start with Bun (60 seconds)" href="/docs/getting-started/quick-start">
+    Install, run your first API, and inspect structured error envelopes.
   </Card>
-  <Card title="🟡 Building an API" href="/docs/guides">
-    Routing → Middleware → Validation → Testing.
+  <Card title="Explore Core Visual Concepts" href="/docs/concepts">
+    Interactive Segment Trie, Middleware Onion, Context Anatomy, DI Scopes, and SSE Streaming.
   </Card>
-  <Card title="🔵 Migrating" href="/docs/migrate">
-    Coming from Express, Koa, Fastify, or NestJS? Start here.
+  <Card title="Pick a Target Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno with live adapter sockets.
+  </Card>
+  <Card title="Compare Frameworks" href="/docs/getting-started/comparison">
+    Honest side-by-side matrix against Hono, Fastify, Express, and NestJS.
+  </Card>
+  <Card title="Interactive CLI" href="/docs/getting-started/cli">
+    Preview human-readable `--plain` tables beside deterministic Agent JSON schemas.
+  </Card>
+  <Card title="API Reference" href="/docs/reference">
+    Every package export, type signature, and error code contract.
   </Card>
 </Cards>
 
-## Core concepts
+## Two pure tracks, never mixed
+
+NextRush supports both **Functional** and **Class-Based** architectures without forcing them together on the same page:
+
+- **`ƒ Functional` (`nextrush`):** `createApp()`, `createRouter()`, and `(ctx, next) => await next()`. Zero decorators, zero DI container. Agent bundle: `/llms-functional.txt`.
+- **`@ Class-Based` (`nextrush/class`):** `@Controller`, `@Get`, `static readonly inject` (zero `reflect-metadata`, requires `experimentalDecorators: true`), Guards, Interceptors, and Exception Filters. Agent bundle: `/llms-class.txt`.
+
+## Core visual concepts
 
 <Cards>
-  <Card title="Routing" href="/docs/concepts/routing" />
-  <Card title="Middleware" href="/docs/concepts/middleware" />
-  <Card title="Context" href="/docs/concepts/context" />
-  <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle" />
-  <Card title="Dependency injection" href="/docs/concepts/dependency-injection" />
-  <Card title="Extensions" href="/docs/concepts/extensions" />
-</Cards>
-
-## Popular guides
-
-<Cards>
-  <Card title="Building REST APIs" href="/docs/guides/api-development/rest-api" />
-  <Card title="Class-Based Controllers" href="/docs/guides/api-development/class-based" />
-  <Card title="Request Validation" href="/docs/guides/api-development/validation" />
-  <Card title="Security" href="/docs/guides/security/security" />
-</Cards>
-
-## Popular recipes
-
-<Cards>
-  <Card title="JWT Authentication" href="/docs/recipes/authentication/jwt-authentication" />
-  <Card title="Per-User Rate Limiting" href="/docs/recipes/authentication/rate-limiting" />
-  <Card title="Paginate a List Endpoint" href="/docs/recipes/database/pagination" />
-  <Card title="Background Jobs" href="/docs/recipes/queue/background-jobs" />
-</Cards>
-
-## Reference & internals
-
-<Cards>
-  <Card title="API reference" href="/docs/reference">
-    Looking for a specific package's API? Go straight here.
+  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
+    Watch URLs walk a branching tree in O(depth) with static priority and `<int>` gates.
   </Card>
-  <Card title="Internals" href="/docs/architecture">
-    Package hierarchy, design principles, and how requests actually flow.
+  <Card title="Middleware Onion" href="/docs/concepts/middleware">
+    Swap ring order, bounce 401 short-circuits, and inspect missing `await next()` bugs.
   </Card>
-</Cards>
-
-## Community
-
-<Cards>
-  <Card title="GitHub" href="https://github.com/0xTanzim/nextRush" />
-  <Card title="RFCs & ADRs" href="/docs/architecture/rfcs" />
-  <Card title="Contributing" href="/docs/community/contributing" />
-  <Card title="Changelog" href="/docs/community/changelog" />
+  <Card title="Context Anatomy" href="/docs/concepts/context">
+    Click raw HTTP slices to inspect `ctx.params`, lazy `ctx.query`, `ctx.get()`, and bounded bodies.
+  </Card>
+  <Card title="Error Shield (nextrush.error.v1)" href="/docs/concepts/errors">
+    Flip between Development `fix` hints and Production secret redaction.
+  </Card>
+  <Card title="DI Scopes (@Class)" href="/docs/concepts/dependency-injection">
+    Compare Singleton vs Request-Scoped disposal across concurrent requests.
+  </Card>
+  <Card title="SSE Streaming & AbortSignal" href="/docs/concepts/streaming">
+    Stream live AI tokens, disconnect the client, and resume with `Last-Event-ID`.
+  </Card>
 </Cards>

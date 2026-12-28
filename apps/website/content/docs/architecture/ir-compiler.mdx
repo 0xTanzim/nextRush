@@ -1,0 +1,265 @@
+---
+title: IR compiler and invariants
+description: "How compileApp() lowers routes and middleware into CompiledAppIR, runs IR passes, and enforces IR-INV-01 through IR-INV-12 with NR_IR_* diagnostics."
+keywords: [architecture, ir, compiler, invariants, verifyIR, compileApp, NR_IR_INVARIANT_VIOLATION, nextrush]
+---
+
+<DocHero eyebrow="Compiler architecture">
+
+NextRush compiles registered routes, middleware, and extensions into one immutable `CompiledAppIR` before dispatch begins.
+
+Every compilation pass runs `verifyIR()` across twelve invariants (`IR-INV-01` through `IR-INV-12`). A broken pass or unsafe transform fails at boot with an `NR_IR_*` error instead of serving a misordered security chain.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>CompiledAppIR</DocHeroPill>
+  <DocHeroPill>IR-INV-01 to 12</DocHeroPill>
+  <DocHeroPill>3 NR_IR_* codes</DocHeroPill>
+  <DocHeroPill>Fail-fast boot</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you will learn">
+  <CheckItem tone="ok">How `compileApp(app)` lowers an `Application` into `CompiledAppIR` and runs registered passes</CheckItem>
+  <CheckItem tone="ok">What each of the three `NR_IR_*` compiler error codes means and where it is thrown</CheckItem>
+  <CheckItem tone="ok">Every rule enforced by `IR-INV-01` through `IR-INV-12` in `verifyIR()`</CheckItem>
+  <CheckItem tone="ok">Common mistakes that trigger IR failures when writing custom passes or observers</CheckItem>
+</CheckListCard>
+
+## Compilation pipeline
+
+`compileApp(app)` separates route planning from runtime request handling. Transforms inspect or annotate the IR before dispatch, and `verifyIR()` runs at three boundaries: `pre-pass`, `post-transform`, and `final`.
+
+<StepFlow cols={4} label="IR compilation stages">
+  <StepFlowItem step="01" title="Build IR" tone="info">
+    `plan-builder.ts` collects routes, global stack stages, fallback stages, and metadata into `CompiledAppIR`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Verify pre-pass" tone="fn">
+    `verifyIR()` checks stage order, route uniqueness, schema version, and metadata before any pass mutates the graph.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Run IR passes" tone="cls">
+    `pass-manager.ts` sorts `PASS_REGISTRY` by `order` (for example, `telemetry` at `100`) and applies each pass inside `applyPass()`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Verify final" tone="ok">
+    `verifyIR()` confirms security effects, `authPolicy`, mount ownership, and `stackModel` survived every transform intact.
+  </StepFlowItem>
+</StepFlow>
+
+<DiagramFrame
+  title="IR compilation and verification flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Application"]:::input --> B["plan-builder.ts"]:::input
+    B --> C{"verifyIR (pre-pass)"}:::gate
+    C -->|pass| D["pass-manager.ts"]:::input
+    C -->|fail| E["NR_IR_INVARIANT_VIOLATION"]:::err
+    D --> F{"assertIrSchemaVersion"}:::gate
+    F -->|mismatch| G["NR_IR_SCHEMA_MISMATCH"]:::err
+    F -->|pass| H{"verifyIR (post / final)"}:::gate
+    H -->|fail| E
+    H -->|pass| I["CompiledApp"]:::ok
+    D -->|throws| J["NR_IR_PASS_FAILED"]:::err`}
+  axFallback="Application enters plan-builder.ts, passes verifyIR pre-pass, runs sorted IR passes through pass-manager.ts, checks assertIrSchemaVersion (throwing NR_IR_SCHEMA_MISMATCH on drift), verifies post-transform and final invariants (throwing NR_IR_INVARIANT_VIOLATION), or wraps unexpected pass errors in NR_IR_PASS_FAILED before emitting CompiledApp."
+/>
+
+## Compiler error codes
+
+These three boot-time error codes are thrown as `NextRushError` with HTTP status `500` inside `packages/core/src/compiler/`.
+
+<ApiTable
+  title="NR_IR_* compiler error codes"
+  track="shared"
+  rows={[
+    {
+      name: 'NR_IR_INVARIANT_VIOLATION',
+      type: 'status: 500',
+      behavior: 'Thrown by verify-ir.ts and plan-builder.ts when any IR-INV-01..12 check fails. details.invariant holds the exact IR-INV-* ID, and details.passName names the offending pass when present.',
+    },
+    {
+      name: 'NR_IR_SCHEMA_MISMATCH',
+      type: 'status: 500',
+      behavior: 'Thrown by ir-schema.ts and pass-manager.ts when CompiledAppIR.irSchemaVersion does not match CURRENT_IR_SCHEMA_VERSION from @nextrush/stage-meta.',
+    },
+    {
+      name: 'NR_IR_PASS_FAILED',
+      type: 'status: 500',
+      behavior: 'Thrown by pass-manager.ts and application.ts when a pass name is duplicated, a pass throws a non-IR error, or a plan observer throws during compile.',
+    },
+  ]}
+/>
+
+## IR invariants (`IR-INV-01` to `IR-INV-12`)
+
+Every check below lives in `packages/core/src/compiler/verify-ir.ts` and runs on every `compileApp(app)` call.
+
+<ApiTable
+  title="IR-INV-* invariant catalog"
+  track="shared"
+  rows={[
+    {
+      name: 'IR-INV-01',
+      type: 'Stage & route uniqueness',
+      behavior: 'Rejects duplicate StageIR entries, invalid StageKind values, non-function stage handlers, FILTER stages before HANDLER, pre-stages after HANDLER, routes without exactly 1 HANDLER stage, duplicate route.id values, and duplicate normalized method+pattern keys.',
+    },
+    {
+      name: 'IR-INV-02',
+      type: 'Parameter alignment',
+      behavior: 'Verifies every route parameter entry aligns with the route pattern segments.',
+    },
+    {
+      name: 'IR-INV-03',
+      type: 'RouteCaps & executionTier',
+      behavior: 'Rejects invalid RouteCaps bitmasks or executionTier names, enforces tier1-onion when HAS_ONION_WRAPPER is set, and forbids onion stages on route-first-lean routes.',
+    },
+    {
+      name: 'IR-INV-04',
+      type: 'Allow header on ANY routes',
+      behavior: 'Requires allowHeader whenever route.isAnyMethod is true.',
+    },
+    {
+      name: 'IR-INV-05',
+      type: 'syncDispatchSafe guard',
+      behavior: 'Forbids syncDispatchSafe: true when telemetry or a global fallback stage is active.',
+    },
+    {
+      name: 'IR-INV-06',
+      type: 'irSchemaVersion match',
+      behavior: 'Requires CompiledAppIR.irSchemaVersion to match CURRENT_IR_SCHEMA_VERSION across every transform.',
+    },
+    {
+      name: 'IR-INV-07',
+      type: 'Mount ownership partition',
+      behavior: 'Ensures each route is claimed by at most one mounted guard segment.',
+    },
+    {
+      name: 'IR-INV-08',
+      type: 'Security & authPolicy preservation',
+      behavior: 'Blocks passes from dropping, reordering, or replacing security stages, placing ENFORCES_AUTHZ before ENFORCES_AUTHN, moving READS_BODY ahead of a security gate, stripping securityCapabilities or stage effects, mutating app routing/production flags, using getter-based authPolicy, or changing route.handler away from its HANDLER stage.',
+    },
+    {
+      name: 'IR-INV-09',
+      type: 'Mount prefix alignment',
+      behavior: 'Requires every route pattern to stay inside its declared mountPrefix.',
+    },
+    {
+      name: 'IR-INV-10',
+      type: 'Telemetry opt-out parity',
+      behavior: 'Rejects routes that set metadata.trace: false while still carrying RouteCaps.HAS_TELEMETRY.',
+    },
+    {
+      name: 'IR-INV-11',
+      type: 'Acyclic metadata',
+      behavior: 'Rejects cyclic object references inside IR metadata before inspection or serialization.',
+    },
+    {
+      name: 'IR-INV-12',
+      type: 'Global stack & fallback parity',
+      behavior: 'Requires hasGlobalFallback to match fallbackStages and requires every compiled route pre-stage list to match stackModel.',
+    },
+  ]}
+/>
+
+## Inspecting compiler failures on Bun
+
+When an IR invariant fails, read `err.code`, `err.details.invariant`, and `err.fix` directly from the thrown `NextRushError`.
+
+```ts title="verify-ir-check.ts"
+import { compileApp, createApp } from '@nextrush/core';
+import { NextRushError } from '@nextrush/errors';
+import { createRouter } from '@nextrush/router';
+
+const app = createApp({ router: createRouter() });
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+try {
+  const compiled = compileApp(app);
+  console.log({ routes: compiled.ir.routes.length, schema: compiled.ir.irSchemaVersion });
+} catch (err) {
+  if (err instanceof NextRushError) {
+    console.error({
+      code: err.code,
+      invariant: err.details?.invariant,
+      passName: err.details?.passName,
+      fix: err.fix,
+    });
+  }
+  throw err;
+}
+```
+
+<TerminalRun
+  command="bun run verify-ir-check.ts"
+  note="Compiled IR passes all 12 invariants before serving traffic; a broken pass prints the exact IR-INV-* code and fix."
+  outputs={[
+    {
+      label: 'Valid app',
+      status: 'EXIT 0',
+      statusTone: 'ok',
+      request: 'bun run verify-ir-check.ts',
+      log: 'verifyIR(pre-pass -> post-transform -> final) passed',
+      json: '{\n  "routes": 1,\n  "schema": 2\n}',
+    },
+    {
+      label: 'Stripped security stage',
+      status: 'IR-INV-08',
+      statusTone: 'err',
+      request: 'bun run verify-ir-check.ts',
+      log: 'NextRushError: IR-INV-08: Route GET /admin lost security capability "authz".',
+      json: '{\n  "code": "NR_IR_INVARIANT_VIOLATION",\n  "invariant": "IR-INV-08",\n  "passName": "custom-optimizer",\n  "fix": "Preserve security stages and provenance across IR transforms."\n}',
+    },
+  ]}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Catches reordered auth gates, dropped body limits, cyclic metadata, and schema drift once at boot instead of during live traffic.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Custom IR passes must preserve `irSchemaVersion`, security capabilities, stage order, and plain acyclic metadata objects.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    title="Mutating route metadata with a getter or cyclic reference"
+    symptom="Compilation aborts with IR-INV-08 (metadata getter threw / authPolicy is accessor) or IR-INV-11 (cyclic IR metadata)."
+    cause="verifyIR() rejects accessor properties on authPolicy and walks metadata with cycle detection to keep inspection and AX hashing deterministic."
+    fix="Write plain acyclic data objects for route.metadata and set authPolicy as a static RouteAuthPolicy string."
+  />
+  <Mistake
+    title="Reordering a transform pass without keeping security stages"
+    symptom="Compilation fails with NR_IR_INVARIANT_VIOLATION and details.invariant set to IR-INV-08."
+    cause="A pass removed, replaced, or moved an ENFORCES_AUTHN/ENFORCES_AUTHZ stage or pushed READS_BODY before a security gate."
+    fix="Clone non-security stages only, keep security stage identity and order unchanged, and never downgrade stage effects."
+  />
+  <Mistake
+    title="Forgetting to preserve irSchemaVersion in a pass output"
+    symptom="pass-manager.ts throws NR_IR_SCHEMA_MISMATCH after the custom pass runs."
+    cause="The pass returned a new object literal without copying irSchemaVersion from the input CompiledAppIR."
+    fix="Spread the incoming IR ({ ...ir, routes }) so irSchemaVersion stays equal to CURRENT_IR_SCHEMA_VERSION."
+  />
+</MistakeList>
+
+## Source files and related docs
+
+<Cards>
+  <Card title="@nextrush/core reference" href="/docs/reference/core">
+    Public compileApp(), compose(), and ApplicationOptions APIs.
+  </Card>
+  <Card title="Router internals" href="/docs/architecture/router-internals">
+    Segment trie structure and version-stamped lazy executor compilation.
+  </Card>
+  <Card title="Middleware internals" href="/docs/architecture/middleware-internals">
+    Onion execution model backed by @nextrush/stage/exec.
+  </Card>
+  <Card title="Error Explorer" href="/docs/errors">
+    Interactive catalog of HTTP nextrush.error.v1 runtime error codes.
+  </Card>
+</Cards>

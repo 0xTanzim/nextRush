@@ -1,26 +1,45 @@
 ---
-title: Overview
+title: Observability
 description: Start with one-line observability via @nextrush/observe, or compose @nextrush/logger, @nextrush/otel, and @nextrush/profiler as needed.
 keywords: [index, nextrush, observability, observe, otel, profiler, production]
 ---
 
-When something slows down or fails in production, you need correlated traces, metrics, and logs without wiring four separate libraries by hand. NextRush gives you a **single one-line entry point (`@nextrush/observe`)** that works identically for Functional and Class/DI apps, and scales up to OpenTelemetry export and CPU/heap profiling only when you install those optional packages.
+<DocHero eyebrow="Build & Ship · Observability">
 
-<Callout type="info" title="Low cognitive load by design">
-  Start with `observe('your-service')` (Functional) or `ObserveModule.forRoot('your-service')` (Class/DI). You only need `@nextrush/otel` when exporting to an OTLP backend, and `@nextrush/profiler` when capturing live CPU/heap profiles.
-</Callout>
+Correlated traces, metrics, and logs should not require wiring four libraries by hand. `@nextrush/observe` gives you one entry point for both Functional and Class/DI apps.
 
-## Start in 60 seconds (`@nextrush/observe`)
+Add `@nextrush/otel` only when exporting to an OTLP backend, and `@nextrush/profiler` only when capturing live CPU or heap profiles.
 
-Install `@nextrush/observe` alongside `nextrush` (it pulls in telemetry; add `@nextrush/otel` only when you want OTLP export):
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>One-line observe()</DocHeroPill>
+  <DocHeroPill>W3C traceparent</DocHeroPill>
+  <DocHeroPill>1000-series cap</DocHeroPill>
+  <DocHeroPill>Optional OTLP export</DocHeroPill>
+</div>
 
-```bash
-pnpm add @nextrush/observe
-# Optional: export traces, metrics, and logs to Aspire, Grafana, SigNoz, Sentry, or Jaeger
-pnpm add @nextrush/otel
-```
+</DocHero>
 
-### Functional apps
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to enable automatic tracing and metrics with `observe()` or `ObserveModule.forRoot()`.</CheckItem>
+  <CheckItem>How to launch a local .NET Aspire OTLP dashboard in one Docker command.</CheckItem>
+  <CheckItem>Which optional package to install for export, profiling, or middleware-only logging.</CheckItem>
+</CheckListCard>
+
+## Install `@nextrush/observe`
+
+Install `@nextrush/observe` alongside `nextrush`. Add `@nextrush/otel` only when exporting telemetry to an external collector.
+
+<TerminalRun
+  command="bun add @nextrush/observe"
+  note="Optional OTLP exporter: bun add @nextrush/otel"
+/>
+
+## Wire Functional or Class/DI apps
+
+Both tracks trace routes, middleware, and `@Service()` / `@Repository()` methods automatically. They propagate W3C `traceparent` / `tracestate`, redact `Authorization` and `Cookie` headers, cap metric cardinality at `1000` series, and expose dev-only routes (`/_nextrush/metrics`, `/_nextrush/traces/stream`, `/_nextrush/traces/recent`).
+
+<TrackCodeTabs title="Enable observability" defaultTrack="fn">
+  <TrackPanel track="fn">
 
 ```ts
 import { createApp } from 'nextrush';
@@ -29,11 +48,12 @@ import { observe } from '@nextrush/observe';
 const app = createApp({ telemetry: observe('orders-api') });
 
 app.get('/orders/:id', (ctx) => {
-  return { id: ctx.params.id };
+  ctx.json({ id: ctx.params.id });
 });
 ```
 
-### Class / DI apps
+  </TrackPanel>
+  <TrackPanel track="cls">
 
 ```ts
 import { Module } from 'nextrush/class';
@@ -47,42 +67,77 @@ import { ObserveModule } from '@nextrush/observe';
 export class AppModule {}
 ```
 
-Both styles automatically trace routes, middleware, and `@Service()` / `@Repository()` methods, propagate W3C `traceparent` / `tracestate`, redact sensitive headers (`Authorization`, `Cookie`), cap metric cardinality at `1000` series, and expose dev-only inspection endpoints (`/_nextrush/metrics`, `/_nextrush/traces/stream`, `/_nextrush/traces/recent`).
+  </TrackPanel>
+</TrackCodeTabs>
 
-## 5-second local dashboard (.NET Aspire)
+<DiagramFrame
+  title="Observability telemetry pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["HTTP request"]:::input --> B["observe() middleware"]:::gate
+    B --> C["Route and service spans"]:::ok
+    C --> D["Redaction and 1000-series cap"]:::warn
+    D --> E["Dev endpoints /_nextrush/*"]:::ok
+    D --> F["Optional @nextrush/otel OTLP"]:::ok
+  `}
+  axFallback={`Incoming HTTP requests pass through observe(), which creates route and service spans, redacts sensitive headers, caps metrics at 1000 series, and feeds both dev-only /_nextrush/* endpoints and optional @nextrush/otel OTLP export.`}
+/>
 
-If you installed `@nextrush/otel`, run a local OTLP collector + UI in one command and set `OTEL_EXPORTER_OTLP_ENDPOINT`:
+## Launch a local dashboard
 
-```bash
-docker run --rm -it -p 18888:18888 -p 4318:18889 \
-  -e DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true \
-  mcr.microsoft.com/dotnet/aspire-dashboard:latest
-```
+With `@nextrush/otel` installed, start a local .NET Aspire collector and point `OTEL_EXPORTER_OTLP_ENDPOINT` at port `4318`.
 
-```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 node dist/index.js
-```
+<TerminalRun
+  command="docker run --rm -it -p 18888:18888 -p 4318:18889 -e DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true mcr.microsoft.com/dotnet/aspire-dashboard:latest"
+  note="Run your app with: OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 bun run dist/index.js"
+  outputs={[
+    {
+      label: 'Dashboard URL',
+      status: 'Ready',
+      statusTone: 'ok',
+      log: 'Open http://localhost:18888 to inspect live traces, metrics, and correlated logs.',
+    },
+  ]}
+/>
 
-Open `http://localhost:18888` to inspect live traces, metrics, and correlated logs.
+## Choose the right package
 
-## Which package do I need?
+<ApiTable
+  title="Observability packages"
+  track="shared"
+  rows={[
+    {
+      name: '@nextrush/observe',
+      type: 'core bundle',
+      behavior: 'One-line observe() and ObserveModule, plus trace(), wrap(), tracedFetch(), captureError(), and dev trace UI.',
+    },
+    {
+      name: '@nextrush/otel',
+      type: 'optional exporter',
+      behavior: 'Zero-dep OTLP Protobuf/JSON wire codec and HTTP exporter auto-loaded by observe() for Grafana, Aspire, SigNoz, Sentry, or Datadog.',
+    },
+    {
+      name: '@nextrush/profiler',
+      type: 'optional profiler',
+      behavior: 'Capability-negotiated V8/JSC/Deno CPU flamegraphs, memory leak watchdog, and /_nextrush/profile.',
+    },
+    {
+      name: '@nextrush/logger',
+      type: 'middleware',
+      behavior: 'Structured HTTP request logs on ctx.log with correlation IDs and status-based log levels.',
+    },
+    {
+      name: '@nextrush/request-id',
+      type: 'middleware',
+      behavior: 'Standalone validated X-Request-Id propagation without full tracing.',
+    },
+  ]}
+/>
 
-| Your goal | Package | What it adds | Reference |
-| --- | --- | --- | --- |
-| Traces, metrics, wide events, dev trace UI | `@nextrush/observe` | One-line `observe()` / `ObserveModule`, `trace()`, `wrap()`, `tracedFetch()`, `captureError()` | [Observe Reference](/docs/reference/observe) |
-| Export to Grafana, Aspire, SigNoz, Sentry, Datadog | `@nextrush/otel` | Zero-dep OTLP Protobuf/JSON wire codec & HTTP exporter auto-loaded by `observe()` | [OTel Reference](/docs/reference/otel) |
-| Live CPU flamegraphs & memory leak watchdog | `@nextrush/profiler` | Capability-negotiated V8/JSC/Deno profiler + `/_nextrush/profile` | [Profiler Reference](/docs/reference/profiler) |
-| Middleware-only HTTP access logs & request IDs | `@nextrush/logger` / `@nextrush/request-id` | Structured request logs (`ctx.log`) and standalone `X-Request-Id` | [Logging](/docs/production/observability/logging) |
+## Compose middleware only
 
-<Callout type="tip" title="Next step">
-  Ready to add custom business spans, wrap database clients, propagate traces across `fetch()`, or test Class/DI services with `Tracer`? Read [Request Tracking & Tracing](/docs/production/observability/request-tracing).
-</Callout>
-
----
-
-## Middleware-only composition (`logger` + `responseTime`)
-
-If you only want HTTP request logs and `X-Response-Time` headers without full tracing, you can compose `@nextrush/logger` and `responseTime()` from `@nextrush/telemetry` directly. Register `responseTime()` before `logger()` so its timing covers the logger and route handler:
+If you want only HTTP access logs and `X-Response-Time` headers without tracing, register `responseTime()` before `logger()` so timing covers the logger and route handler.
 
 ```ts
 import { createApp } from 'nextrush';
@@ -102,3 +157,17 @@ app.get('/hello', (ctx) => {
 
 await listen(app, 8080);
 ```
+
+## Next steps
+
+<Cards>
+  <Card title="Request tracking and tracing" href="/docs/production/observability/request-tracing">
+    Add custom business spans, wrap database clients, propagate fetch() traces, and use @Span/@Metric.
+  </Card>
+  <Card title="Logging" href="/docs/production/observability/logging">
+    Configure log levels, child loggers, skip paths, and production defaults on ctx.log.
+  </Card>
+  <Card title="Observe reference" href="/docs/reference/observe">
+    Full API table for observe(), ObserveModule, and diagnostic endpoints.
+  </Card>
+</Cards>

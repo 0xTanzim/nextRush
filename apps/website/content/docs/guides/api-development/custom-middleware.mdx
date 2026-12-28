@@ -1,78 +1,90 @@
 ---
-title: Custom Middleware
+title: Custom middleware
 description: Build request logging and authentication middleware for NextRush using the factory pattern.
 keywords: [api, custom, development, guides, middleware, nextrush]
 ---
 
-## What You Will Build
+<DocHero eyebrow="Guide">
+Build two reusable middleware functions: a request logger that records method, path, status, and duration, and an authentication guard that validates bearer tokens into `ctx.state.user`.
 
-You will create two production-quality middleware functions:
+Use the factory pattern so options validate once at startup and the returned handler runs on every request without extra setup.
 
-1. **Request logger** — logs method, path, status, and duration for every request
-2. **Authentication guard** — validates bearer tokens and attaches user data to `ctx.state`
+<DocHeroPill>Factory pattern</DocHeroPill>
+<DocHeroPill>Onion execution</DocHeroPill>
+<DocHeroPill>Zero per-request config</DocHeroPill>
+<DocHeroPill>Typed errors</DocHeroPill>
+</DocHero>
 
-Along the way, you will learn the middleware type signature, the factory pattern, error handling, composition, and testing.
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How `next()` and `ctx.next()` map onto the onion execution pipeline.</CheckItem>
+  <CheckItem>How to write configurable middleware factories with `Middleware` and `Context` types.</CheckItem>
+  <CheckItem>How to compose middleware stacks, guard registration order, and unit-test handlers.</CheckItem>
+</CheckListCard>
 
-## Prerequisites
+## The middleware contract
 
-- A working NextRush application ([Task API Tutorial](/docs/getting-started/quick-start))
-- Basic understanding of async/await
-
-## The Middleware Contract
-
-Every middleware function receives two arguments:
+Every middleware function accepts a `Context` and a `Next` callback. Calling `next()` passes control to the next middleware in registration order and resolves after downstream work finishes.
 
 ```typescript
 import type { Context, Middleware, Next } from 'nextrush';
 
-// Formal signature
-type Middleware = (ctx: Context, next: Next) => void | Promise<void>;
-```
-
-`next` calls the downstream middleware and returns when that downstream work finishes. NextRush also wires `next` onto the context, so both styles work:
-
-```typescript
-// Style 1 — next parameter (traditional, Koa-compatible)
-const mw: Middleware = async (ctx, next) => {
-  console.log('before');
+const withNextParam: Middleware = async (ctx: Context, next: Next) => {
   await next();
-  console.log('after');
 };
 
-// Style 2 — ctx.next() (modern, one-argument)
-const mw2: Middleware = async (ctx) => {
-  console.log('before');
+const withContextNext: Middleware = async (ctx: Context) => {
   await ctx.next();
-  console.log('after');
 };
 ```
 
-<Callout type="info" title="Which style to use?">
-  Both styles are equivalent. Use `ctx.next()` in application code for brevity. Use the `next`
-  parameter when building reusable middleware that may be called outside the compose pipeline
-  (conditional wrappers, testing).
-</Callout>
+<DecisionCards cols={2}>
+  <DecisionCard verdict="use" title="Use the next parameter" pillLabel="Reusable">
+    Choose `(ctx, next)` for library or shared middleware that callers may invoke directly inside conditional wrappers or unit tests outside `compose()`.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Use ctx.next()" pillLabel="Concise">
+    Choose single-argument `(ctx) => ctx.next()` in application code where middleware always runs inside the NextRush pipeline.
+  </DecisionCard>
+</DecisionCards>
 
-Middleware executes in an **onion model** — code before `next()` runs on the way in, code after runs on the way out:
+<DiagramFrame
+  title="Onion execution order"
+  mode="mermaid"
+  track="fn"
+  chart={`flowchart LR
+    Req["Request"]:::input --> L1["Logger before"]:::gate
+    L1 --> A1["Auth before"]:::gate
+    A1 --> H["Route handler"]:::ok
+    H --> A2["Auth after"]:::gate
+    A2 --> L2["Logger after"]:::gate
+    L2 --> Res["Response"]:::input
+  `}
+  axFallback={`Requests run Logger before, Auth before, and the Route handler on the way in, then unwind through Auth after and Logger after on the way out.`}
+/>
 
-```
-Request → [MW1 before] → [MW2 before] → Handler
-                                            ↓
-Response ← [MW1 after] ← [MW2 after] ←────┘
-```
+## Build the logger and auth factories
 
-## Step 1 — Request Logger
+A factory function takes options, applies defaults once at boot, and returns a `Middleware`. Register the logger before auth so failed 401 responses still get a request ID and timing log.
 
-A logging middleware that records request duration and assigns a trace ID.
+<StepFlow cols={3} label="Middleware implementation steps">
+  <StepFlowItem step="01" title="Request logger" tone="bun">
+    Assign a UUID to `ctx.state.requestId`, set `X-Request-Id`, await `next()`, and log elapsed milliseconds.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Auth guard" tone="warn">
+    Skip excluded paths, verify the `authorization` header, set `ctx.state.user`, or throw `UnauthorizedError`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Error mapper" tone="err">
+    Wrap `next()` in `try/catch` to translate known database codes into `NotFoundError` or `ConflictError`.
+  </StepFlowItem>
+</StepFlow>
 
-```typescript
-import type { Middleware } from 'nextrush';
+```typescript title="src/middleware.ts"
+import { ConflictError, NotFoundError, UnauthorizedError, type Middleware } from 'nextrush';
 
 interface LoggerOptions {
   level?: 'debug' | 'info' | 'warn' | 'error';
 }
 
-function requestLogger(options: LoggerOptions = {}): Middleware {
+export function requestLogger(options: LoggerOptions = {}): Middleware {
   const { level = 'info' } = options;
 
   return async (ctx, next) => {
@@ -88,34 +100,14 @@ function requestLogger(options: LoggerOptions = {}): Middleware {
     console.log(`[${level.toUpperCase()}] ${ctx.method} ${ctx.path} ${ctx.status} ${ms}ms [${id}]`);
   };
 }
-```
-
-Register it:
-
-```typescript
-app.use(requestLogger({ level: 'debug' }));
-```
-
-The factory pattern — a function that returns a `Middleware` — is how all configurable middleware is built. The options are validated once at startup; the returned function runs per-request.
-
-## Step 2 — Authentication Middleware
-
-This middleware verifies a bearer token and short-circuits with an error when authentication fails.
-
-```typescript
-import type { Middleware } from 'nextrush';
-import { UnauthorizedError } from 'nextrush';
 
 interface AuthOptions {
-  /** Paths that skip authentication */
   exclude?: string[];
-  /** Header containing the token */
   header?: string;
-  /** Your token verification function */
   verify: (token: string) => Promise<{ id: string; role: string }>;
 }
 
-function auth(options: AuthOptions): Middleware {
+export function auth(options: AuthOptions): Middleware {
   const { exclude = [], header = 'authorization', verify } = options;
 
   return async (ctx, next) => {
@@ -139,32 +131,9 @@ function auth(options: AuthOptions): Middleware {
     await next();
   };
 }
-```
 
-Register it after your logger so requests are logged even when auth fails:
-
-```typescript
-app.use(requestLogger());
-app.use(
-  auth({
-    exclude: ['/health', '/login'],
-    verify: myTokenVerifier, // your implementation
-  })
-);
-```
-
-When authentication fails, `UnauthorizedError` produces a 401 response and skips all downstream middleware.
-
-## Step 3 — Error Handling
-
-Wrap `next()` in a try/catch to observe or transform errors thrown by downstream middleware.
-
-```typescript
-import type { Middleware } from 'nextrush';
-import { NotFoundError, ConflictError } from 'nextrush';
-
-function transformErrors(): Middleware {
-  return async (ctx, next) => {
+export function transformErrors(): Middleware {
+  return async (_ctx, next) => {
     try {
       await next();
     } catch (err: unknown) {
@@ -179,33 +148,19 @@ function transformErrors(): Middleware {
 }
 ```
 
-<Callout type="warn">
-  Never swallow errors silently. Always re-throw or respond explicitly. A catch block with no
-  `throw` hides failures from the error handler.
-</Callout>
+## Compose stacks and apply conditionally
 
-## Step 4 — Composition and Conditional Application
+Use `compose()` to bundle related middleware into one unit. Pass `next` as the second argument when calling a middleware directly inside a predicate wrapper.
 
-### Composing middleware into a single unit
-
-```typescript
-import { compose } from 'nextrush';
+```typescript title="src/compose.ts"
+import { compose, type Context, type Middleware } from 'nextrush';
+import { auth, requestLogger, transformErrors } from './middleware';
 
 const apiStack = compose([
-  requestLogger(),
-  auth({ exclude: ['/health'], verify: myTokenVerifier }),
+  requestLogger({ level: 'debug' }),
+  auth({ exclude: ['/health', '/login'], verify: myTokenVerifier }),
   transformErrors(),
 ]);
-
-app.use(apiStack);
-```
-
-### Applying middleware conditionally
-
-When calling middleware directly (outside `compose`), pass `next` as the second argument:
-
-```typescript
-import type { Context, Middleware } from 'nextrush';
 
 function when(predicate: (ctx: Context) => boolean, middleware: Middleware): Middleware {
   return async (ctx, next) => {
@@ -216,33 +171,42 @@ function when(predicate: (ctx: Context) => boolean, middleware: Middleware): Mid
   };
 }
 
-// Skip logging in production
+app.use(apiStack);
 app.use(when(() => process.env.NODE_ENV !== 'production', requestLogger()));
 ```
 
-## Step 5 — Middleware Order
+## Registration order matters
 
-<Callout type="warn">
-  Middleware runs in registration order. Security middleware must be registered before route
-  handlers.
-</Callout>
+Middleware runs in registration order. A route mounted before `auth()` bypasses token checks completely.
 
-```typescript
-// ✅ Correct order
-app.use(requestLogger());   // 1. Log every request
-app.use(auth({ ... }));     // 2. Authenticate
-app.route('/api', router);  // 3. Route to handlers
+<PatternCompare
+  title="Middleware registration order"
+  track="fn"
+  avoid={{
+    label: 'Route registered before auth',
+    filename: 'src/app.ts',
+    code: `app.route('/api', router);
+app.use(auth({ verify: myTokenVerifier }));`,
+    consequence: 'Requests match /api routes and return before auth() ever runs.',
+  }}
+  use={{
+    label: 'Logger and auth before routes',
+    filename: 'src/app.ts',
+    code: `app.use(requestLogger());
+app.use(auth({ exclude: ['/health'], verify: myTokenVerifier }));
+app.route('/api', router);`,
+    consequence: 'Every request gets logged and authenticated before any /api handler executes.',
+  }}
+/>
 
-// ❌ Wrong order — routes execute before auth
-app.route('/api', router);
-app.use(auth({ ... }));
-```
+## Test middleware directly
 
-## Verification — Testing Your Middleware
+Unit-test middleware with a minimal mock context and spy `next()` callback. Run the suite with `bun test`.
 
-```typescript
-import { describe, it, expect, vi } from 'vitest';
-import type { Context, Next } from 'nextrush';
+```typescript title="src/middleware.test.ts"
+import { describe, expect, it, mock } from 'bun:test';
+import type { Context } from 'nextrush';
+import { auth, requestLogger } from './middleware';
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   return {
@@ -250,10 +214,10 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
     path: '/test',
     status: 200,
     state: {},
-    get: vi.fn(),
-    set: vi.fn(),
-    json: vi.fn(),
-    next: vi.fn().mockResolvedValue(undefined),
+    get: mock(() => undefined),
+    set: mock(() => undefined),
+    json: mock(() => undefined),
+    next: mock(async () => undefined),
     ...overrides,
   } as unknown as Context;
 }
@@ -262,25 +226,21 @@ describe('requestLogger', () => {
   it('assigns a request ID and calls next', async () => {
     const mw = requestLogger();
     const ctx = createMockContext();
-    const next = vi.fn().mockResolvedValue(undefined);
+    const next = mock(async () => undefined);
 
     await mw(ctx, next);
 
     expect(ctx.state.requestId).toBeDefined();
     expect(ctx.set).toHaveBeenCalledWith('X-Request-Id', expect.any(String));
-    expect(next).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('auth', () => {
   it('throws UnauthorizedError when no token is present', async () => {
-    const mw = auth({
-      verify: vi.fn(),
-    });
-    const ctx = createMockContext({
-      get: vi.fn(() => undefined),
-    });
-    const next = vi.fn();
+    const mw = auth({ verify: mock(async () => ({ id: '1', role: 'user' })) });
+    const ctx = createMockContext();
+    const next = mock(async () => undefined);
 
     await expect(mw(ctx, next)).rejects.toThrow('Missing authentication token');
     expect(next).not.toHaveBeenCalled();
@@ -288,21 +248,40 @@ describe('auth', () => {
 });
 ```
 
-## Next Steps
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Swallowing errors in a catch block"
+    symptom="Requests hang or return 200 OK even after a downstream handler throws."
+    cause="A catch block logs the error and returns without re-throwing or writing a response."
+    fix="Re-throw unhandled errors so NextRush's error handler produces a consistent JSON response."
+  />
+  <Mistake
+    severity="warn"
+    title="Registering auth after routes"
+    symptom="Protected endpoints return 200 without an Authorization header."
+    cause="app.route() was called before app.use(auth(...))."
+    fix="Register logging, CORS, and auth middleware before mounting protected routers."
+  />
+</MistakeList>
+
+## Next steps
 
 <Cards>
   <Card
-    title="Middleware Concepts"
+    title="Middleware concepts"
     description="Deeper look at the onion model and execution flow."
     href="/docs/concepts/middleware"
   />
   <Card
-    title="Error Handling"
-    description="Built-in error classes and the error handler middleware."
+    title="Error reference"
+    description="Built-in error classes and JSON error envelopes."
     href="/docs/reference/errors"
   />
   <Card
-    title="Security Best Practices"
+    title="Security best practices"
     description="Helmet, CORS, rate limiting, and input validation."
     href="/docs/guides/security/security"
   />

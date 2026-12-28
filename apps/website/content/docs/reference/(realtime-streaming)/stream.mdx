@@ -1,248 +1,198 @@
 ---
 title: 'Streaming'
 package: '@nextrush/stream'
-description: 'Runtime-agnostic response streaming — text, Server-Sent Events, and NDJSON. Built for AI/agentic apps.'
+description: 'Runtime-agnostic response streaming for text, Server-Sent Events, and NDJSON with AbortSignal cancellation.'
 keywords: [nextrush, realtime, reference, stream, streaming]
 ---
 
-## Why This Package Exists
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/stream/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/stream/ARCHITECTURE.md)
+Hand-rolled streaming breaks on SSE multi-line escaping, differs between Node `ServerResponse` and Web `ReadableStream`, and leaks upstream LLM tokens when clients disconnect.
 
-LLM responses arrive as a sequence of tokens, not a single value. Streaming them correctly means solving four problems at once:
+`@nextrush/stream` provides `ctx.stream()`, `ctx.sse()`, and `ctx.ndjson()` wired into every NextRush adapter with backpressure and `AbortSignal` cancellation.
 
-- **SSE framing has several rules a hand-rolled implementation tends to miss.** Multi-line `data:` fields need per-line escaping, `event:`/`id:`/`retry:` fields must precede `data:`, and the terminating blank line is a common omission.
-- **Streaming code isn't portable across runtimes.** Node's `ServerResponse.write()` and the Fetch `Response`/`ReadableStream` model used by Bun, Deno, and edge runtimes are different APIs.
-- **Cancellation is usually missing.** When a client disconnects mid-response, nothing tells the handler to stop — the upstream LLM call keeps running and costing tokens nobody will read.
-- **Bypassing the Context API breaks the framework's contract.** Without a streaming primitive, the only escape hatch is `ctx.raw.res`.
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/stream</DocHeroPill>
+  <DocHeroPill>SSE + NDJSON + Text</DocHeroPill>
+  <DocHeroPill>AbortSignal Cancel</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-`@nextrush/stream` provides `ctx.stream()`, `ctx.sse()`, and `ctx.ndjson()` — wired into the platform adapters — so handlers never touch a raw response object.
+</DocHero>
 
-<Callout type="info" title="Already installed">
-  `@nextrush/stream` is a dependency of every `@nextrush/adapter-*` package. If you installed
-  `nextrush` or any adapter directly, `ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` are already
-  available — no separate install needed unless you import the package's types or errors directly.
-</Callout>
+<InstallPill pkg="@nextrush/stream" />
 
-## Installation
+<CheckListCard tone="info" pill="Included in adapters">
+  <CheckItem tone="info">Every `@nextrush/adapter-*` package depends on `@nextrush/stream`, so `ctx.stream()`, `ctx.sse()`, and `ctx.ndjson()` work out of the box.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/stream/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/stream/ARCHITECTURE.md). Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={['@nextrush/stream']} />
+## Interactive SSE streaming
 
-## Minimal Usage
+`SSEStreamWriter.write({ id, event, data })` formats each event frame, strips `\r` and `\n` from `event` and `id`, and stops upstream work when `writer.signal` aborts.
 
-Each method takes a callback that receives a protocol-specific writer. Write until done — the connection closes automatically when the callback resolves.
+<SseStreamVisualizer />
 
-```ts
-import { createApp, createRouter, listen } from 'nextrush';
+<DiagramFrame
+  title="Streaming lifecycle and cancellation flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["ctx.sse(async writer => ...)"]:::input --> B["StreamController"]:::gate
+    B --> C["writer.write() / writer.consume()"]:::gate
+    C --> D["formatSSE / encode"]:::gate
+    D --> E["ctx.sendStream()"]:::ok
+    E --> F["Bun/Deno/Edge: Response body / Node: eager pump"]:::ok
+    B -.->|"Client disconnects"| G["writer.signal aborts"]:::warn
+    G -.->|"StreamAbortedError"| C`}
+  axFallback={`ctx.sse(), ctx.stream(), and ctx.ndjson() create one StreamController per response to manage backpressure, source normalization, and cancellation. On Bun, Deno, and Edge the ReadableStream becomes the Response body; on Node an eager pump writes with drain backpressure. Client disconnects abort writer.signal and raise StreamAbortedError on further writes.`}
+/>
+
+## Quick example on Bun
+
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const router = createRouter();
 
 router.get('/chat', async (ctx) => {
   await ctx.sse(async (writer) => {
-    for (const token of ['Hello', ', ', 'world', '!']) {
-      await writer.write({ data: token });
-    }
-  });
-});
-
-app.route('/', router);
-listen(app, 8080);
-```
-
-## Mental Model
-
-```mermaid
-flowchart LR
-    A["ctx.sse(async writer => ...)"] --> B["StreamController"]
-    B --> C["writer.write() / writer.consume()"]
-    C --> D["formatSSE / encode"]
-    D --> E["ctx.sendStream()"]
-    E --> F["Node: eager pump\nBun/Deno/Edge: Response body"]
-    B -.->|"client disconnects"| G["writer.signal fires"]
-    G -.->|"StreamAbortedError"| C
-```
-
-`StreamController` owns cancellation, backpressure, and source normalization exactly once per response. `TextWriter`, `SSEWriter`, and `NDJSONWriter` are thin formatters on top of it — each knows one wire format and nothing else.
-
-## The Three Protocols
-
-<TypeTable
-  title="Context Methods"
-  types={{
-    'ctx.stream()': { type: '(run: StreamRun<TextStreamWriter>) => Promise<void>', description: 'Raw text/byte chunks. Content-Type: text/plain.' },
-    'ctx.sse()': { type: '(run: StreamRun<SSEStreamWriter>) => Promise<void>', description: 'Server-Sent Events. Content-Type: text/event-stream, sets Cache-Control: no-cache.' },
-    'ctx.ndjson()': { type: '(run: StreamRun<NDJSONStreamWriter>) => Promise<void>', description: 'Newline-delimited JSON. Content-Type: application/x-ndjson.' },
-  }}
-/>
-
-`StreamRun<W>` is `(writer: W) => Promise<void>` — your callback.
-
-### Text Streaming
-
-```ts
-router.get('/export', async (ctx) => {
-  await ctx.stream(async (writer) => {
-    await writer.write('id,name\n');
-    for (const row of rows) {
-      await writer.write(`${row.id},${row.name}\n`);
-    }
-  });
-});
-```
-
-`TextStreamWriter.write()` accepts `string | Uint8Array`.
-
-### Server-Sent Events
-
-```ts
-router.get('/chat', async (ctx) => {
-  await ctx.sse(async (writer) => {
-    for await (const token of llmStream) {
-      await writer.write({ data: token });
+    const tokens = ['Hello', ', ', 'world', '!'];
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (writer.aborted) break;
+      await writer.write({ id: String(i + 1), event: 'token', data: tokens[i] });
     }
     await writer.write({ event: 'done', data: '' });
   });
 });
+
+app.route('/', router);
+serve(app, { port: 3000 });
 ```
 
-`SSEStreamWriter.write()` accepts an `SSEEvent`:
-
-<TypeTable
-  title="SSEEvent"
-  types={{
-    data: { type: 'string | unknown', description: 'Payload. Objects are JSON.stringify-ed; strings are sent verbatim.' },
-    event: { type: 'string', description: 'Named event type.', optional: true },
-    id: { type: 'string', description: 'Event ID, exposed to the client as lastEventId.', optional: true },
-    retry: { type: 'number', description: 'Reconnection time in ms, suggested to the client.', optional: true },
-  }}
+<TerminalRun
+  command="curl -N http://localhost:3000/chat"
+  note="Run bun server.ts first. Always await ctx.sse(), ctx.stream(), or ctx.ndjson()."
+  outputs={[
+    {
+      label: 'SSE wire output',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /chat HTTP/1.1',
+      log: 'id: 1\nevent: token\ndata: Hello\n\nid: 2\nevent: token\ndata: , \n\nevent: done\ndata: ',
+    },
+    {
+      label: 'Client disconnect',
+      status: 'Aborted',
+      statusTone: 'warn',
+      log: 'writer.signal.aborted === true. StreamAbortedError caught at ctx.sse() boundary.',
+    },
+  ]}
 />
 
-`formatSSE()` handles multi-line `data` fields (one `data:` line per source line) and strips `\r`/`\n` from `event`/`id` to prevent field injection — a handler cannot corrupt the stream by writing attacker-controlled strings into these fields.
+## Context methods and event format
 
-### NDJSON
+<ApiTable
+  title="Streaming Context methods and SSEEvent"
+  track="shared"
+  rows={[
+    { name: 'ctx.stream(run)', type: '(writer: TextStreamWriter) => Promise<void>', behavior: 'Streams raw string or Uint8Array chunks with Content-Type: text/plain.' },
+    { name: 'ctx.sse(run)', type: '(writer: SSEStreamWriter) => Promise<void>', behavior: 'Streams Server-Sent Events with Content-Type: text/event-stream and Cache-Control: no-cache.' },
+    { name: 'ctx.ndjson(run)', type: '(writer: NDJSONStreamWriter) => Promise<void>', behavior: 'Streams JSON.stringify(value) + "\\n" lines with Content-Type: application/x-ndjson.' },
+    { name: 'SSEEvent.data', type: 'string | unknown', required: true, behavior: 'Strings send verbatim; objects are JSON-stringified. Multi-line strings emit one data: line per line.' },
+    { name: 'SSEEvent.event', type: 'string', behavior: 'Optional named event type. CR/LF characters are stripped to prevent header injection.' },
+    { name: 'SSEEvent.id', type: 'string', behavior: 'Optional event ID exposed to clients as Last-Event-ID on reconnect.' },
+    { name: 'SSEEvent.retry', type: 'number', behavior: 'Optional reconnection delay in milliseconds suggested to the client.' },
+  ]}
+/>
 
-```ts
+## Consuming async iterables and `StreamController`
+
+All writers share `consume(source)` for any `AsyncIterable` or Web `ReadableStream`. On disconnect, `consume()` stops pulling and calls `iterator.return()`.
+
+```ts title="consume.ts"
 router.get('/trace', async (ctx) => {
   await ctx.ndjson(async (writer) => {
-    for await (const step of agentSteps) {
-      await writer.write(step); // any JSON-serializable value
-    }
+    await writer.consume(agentSteps);
+  });
+});
+
+router.get('/export', async (ctx) => {
+  await ctx.stream(async (writer) => {
+    await writer.write('id,name\n');
+    await writer.write('1,Ada\n');
   });
 });
 ```
 
-Each `write()` call emits one `JSON.stringify(value)` followed by `\n`.
-
-## Consuming an Existing Async Iterable
-
-All three writers share `consume(source)` — pass an `AsyncIterable` or Web `ReadableStream` directly instead of writing a manual loop:
-
-```ts
-router.get('/chat', async (ctx) => {
-  const completion = await openai.chat.completions.create({ stream: true, ... });
-  await ctx.sse(async (writer) => {
-    await writer.consume(mapToSSEEvents(completion));
-  });
-});
-```
-
-`consume()` normalizes the source once (`StreamController.normalize()`), stops immediately if the client disconnects, and calls `iterator.return()` for cleanup — no dangling generators.
-
-## Cancellation
-
-Every writer exposes `signal: AbortSignal` and `aborted: boolean`, sourced from the client's disconnect:
-
-```ts
-await ctx.sse(async (writer) => {
-  for await (const token of llmStream) {
-    if (writer.aborted) break; // stop pulling from the upstream LLM call
-    await writer.write({ data: token });
-  }
-});
-```
-
-Pass `writer.signal` directly to an AI SDK's own `abortSignal` option so the upstream HTTP call actually stops when the client disconnects — the entire reason this package treats cancellation as a first-class concern rather than an afterthought.
-
-Writing after disconnect throws `StreamAbortedError` rather than silently dropping data:
-
-```ts
-import { StreamAbortedError } from '@nextrush/stream';
-
-try {
-  await ctx.sse(async (writer) => {
-    await writer.write({ data: 'first' });
-    await writer.write({ data: 'second' });
-  });
-} catch (err) {
-  if (err instanceof StreamAbortedError) {
-    // Client disconnected mid-stream — already handled internally, rarely
-    // needs a catch at the call site.
-  }
-}
-```
-
-`ctx.stream()`/`ctx.sse()`/`ctx.ndjson()` catch `StreamAbortedError` at their own boundary and close cleanly — it is never logged as a failure and never propagates to your route handler unless you explicitly re-throw it.
-
-## Backpressure
-
-`StreamController.enqueue()` checks the underlying stream's `desiredSize`. If the consumer's buffer is full, the write waits until the next `pull()` before continuing — a slow client cannot cause unbounded memory growth from a fast producer.
-
-## API Reference
-
-### `StreamController`
-
-Owns lifecycle for one streaming response: abort tracking, enqueue, backpressure, and source normalization. Constructed internally by `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()` — most code never instantiates it directly.
-
-<TypeTable
-  title="Methods"
-  types={{
-    'enqueue(chunk)': { type: '(chunk: Uint8Array) => Promise<void>', description: 'Enqueue raw bytes with backpressure. Throws StreamAbortedError if disconnected.' },
-    'enqueueText(text)': { type: '(text: string) => Promise<void>', description: 'UTF-8 encode and enqueue.' },
-    'normalize(source)': { type: '(source: AsyncIterable<T> | ReadableStream<T>) => AsyncIterator<T>', description: 'The single place that branches on source shape.' },
-    'onAbort(fn)': { type: '(fn: () => void) => void', description: 'Register a cleanup callback fired once on disconnect.' },
-  }}
+<ApiTable
+  title="StreamController and utilities"
+  track="shared"
+  rows={[
+    { name: 'enqueue(chunk)', type: '(chunk: Uint8Array) => Promise<void>', behavior: 'Enqueues raw bytes with desiredSize backpressure. Throws StreamAbortedError after disconnect.' },
+    { name: 'enqueueText(text)', type: '(text: string) => Promise<void>', behavior: 'UTF-8 encodes text and enqueues it with backpressure.' },
+    { name: 'normalize(source)', type: '(AsyncIterable<T> | ReadableStream<T>) => AsyncIterator<T>', behavior: 'Single normalization path across async iterables and Web ReadableStream.' },
+    { name: 'onAbort(fn)', type: '(fn: () => void) => void', behavior: 'Registers a cleanup callback fired once when the client disconnects.' },
+    { name: 'formatSSE(event)', type: '(event: SSEEvent) => string', behavior: 'Formats one SSEEvent into wire-format text for tests or custom framing.' },
+    { name: 'StreamAbortedError', type: 'class extends Error', behavior: 'Control-flow error thrown on writes after disconnect; caught cleanly by ctx.sse/stream/ndjson.' },
+  ]}
 />
 
-### `formatSSE(event)`
+## Common mistakes
 
-```ts
-function formatSSE(event: SSEEvent): string;
-```
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling stream.send() instead of writer.write()"
+    symptom="TypeScript reports Property 'send' does not exist on type 'SSEStreamWriter'."
+    cause="SSEStreamWriter uses write({ id, event, data }) for all SSE frames."
+    fix="Call await writer.write({ id, event, data }) inside the ctx.sse(async (writer) => ...) callback."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting to await ctx.sse() or ignoring writer.signal"
+    symptom="The handler returns before the stream completes, or upstream LLM calls keep running after disconnect."
+    cause="ctx.sse() returns Promise<void>, and upstream SDKs only cancel when passed writer.signal."
+    fix="Always await ctx.sse(...) and pass writer.signal to upstream fetch or LLM calls."
+  />
+  <Mistake
+    severity="warn"
+    title="Passing circular objects to ctx.ndjson()"
+    symptom="JSON.stringify throws a TypeError mid-stream."
+    cause="Each ndjson writer.write() serializes values with JSON.stringify()."
+    fix="Emit plain JSON-serializable records from your stream loop."
+  />
+</MistakeList>
 
-Formats one `SSEEvent` into its wire-format string. Exported for callers that need the raw framing without going through `ctx.sse()` (for example, testing).
+## Trade-offs
 
-### `StreamAbortedError`
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    One Web-standard streaming API across Bun, Node >= 24, Edge, Lambda, and Deno with automatic backpressure, field-injection protection, and disconnect cancellation.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    One-way server-to-client delivery only; clients cannot send frames over the same SSE response.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/websocket` when you need bidirectional messaging, rooms, or binary framing.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Catch `StreamAbortedError` at the `ctx.sse()`/`stream()`/`ndjson()` boundary so disconnects close cleanly without noisy error logs.
+  </TradeoffCard>
+</TradeoffGrid>
 
-```ts
-class StreamAbortedError extends Error {}
-```
+## Related docs
 
-Thrown by a writer's `write()`/`consume()` once the client has disconnected. A control-flow signal, not an HTTP error — nothing is sent because the client is already gone.
-
-## Runtime Compatibility
-
-Zero runtime dependencies beyond `@nextrush/types`. Built entirely on Web-standard `ReadableStream` and `AbortSignal`.
-
-| Runtime | Delivery model |
-| --- | --- |
-| Node.js 24+ | Eager pump via `ctx.raw.res.write()`, backpressure via the `drain` event |
-| Bun, Deno, Cloudflare Workers, Vercel Edge | Lazy — the `ReadableStream` becomes the `Response` body directly |
-
-## Common Mistakes
-
-<Callout type="warn">
-  Writing to a stream after the client disconnects throws `StreamAbortedError`. Check
-  `writer.aborted` inside long-running loops (especially ones pulling from an upstream LLM) instead
-  of relying on the exception to stop expensive work you could have skipped.
-</Callout>
-
-- **Awaiting the streaming call incorrectly.** `ctx.sse(callback)` returns a `Promise<void>` that resolves when the callback finishes — always `await` it, or the handler returns before the response completes.
-- **Ignoring `writer.signal`.** If the callback drives an external API call (LLM, upstream service), forward the signal so cancellation stops the call instead of only stopping local writes.
-- **Sending non-serializable values to `ctx.ndjson()`.** Each `write()` runs `JSON.stringify()`; a value containing a circular reference throws.
-
-## Related
-
-- [`@nextrush/openapi`](/docs/reference/openapi) — documents regular JSON routes; streaming routes are not represented in OpenAPI (no schema for a token stream)
-- [Request Lifecycle](/docs/concepts/request-lifecycle) — where response streaming fits relative to middleware and adapters
-- [Context](/docs/concepts/context) — the unified request/response API this package extends
+<Cards>
+  <Card title="@nextrush/openapi" href="/docs/reference/openapi">
+    Standard JSON route documentation (token streams are omitted from OpenAPI).
+  </Card>
+  <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
+    Where streaming runs relative to middleware and adapters.
+  </Card>
+  <Card title="Context" href="/docs/concepts/context">
+    Unified request and response API across runtimes.
+  </Card>
+</Cards>

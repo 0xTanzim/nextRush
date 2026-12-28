@@ -1,454 +1,225 @@
 ---
 title: 'Node.js'
 package: '@nextrush/adapter-node'
-description: Node.js HTTP adapter for NextRush
+description: 'Node.js HTTP and HTTPS adapter for NextRush with ALPN HTTP/2, graceful shutdown, and cluster support.'
 keywords: [nextrush, node, node.js, platforms, reference]
 ---
 
-Connect NextRush to Node.js's built-in HTTP server.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/ARCHITECTURE.md) · see also [Adapter Contract](/docs/architecture/adapters)
+`@nextrush/adapter-node` connects a NextRush `Application` to Node.js's built-in `http`, `https`, and `http2` servers with zero external runtime dependencies.
 
-| | |
-| --- | --- |
-| **Package** | `@nextrush/adapter-node` |
-| **Status** | Stable |
-| **Support tier** | Public — core (stable, semver-guarded) |
-| **Included in `nextrush`?** | Yes — `createApp`/`listen` use this adapter on Node |
-| **Runtime** | Node.js `>=24` only |
+It ships inside the `nextrush` meta package, supports automatic ALPN HTTP/2 negotiation when `tls` is passed, and requires Node.js `>=24`.
 
-<Callout type="info" title="Included in nextrush">
-  This adapter is included when you install the `nextrush` package. Install separately only when
-  using other runtimes alongside Node.js.
-</Callout>
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/adapter-node</DocHeroPill>
+  <DocHeroPill>Included in nextrush</DocHeroPill>
+  <DocHeroPill>Node.js >= 24</DocHeroPill>
+  <DocHeroPill>ALPN HTTP/2</DocHeroPill>
+</div>
 
-<PackageInstall packages={['@nextrush/adapter-node']} />
+</DocHero>
 
-<Callout type="warn" title="Node.js 24+ Required">
-  NextRush requires Node.js 24.0.0 or later. Earlier versions are not supported.
-</Callout>
+<InstallPill pkg="@nextrush/adapter-node" />
 
-## What It Provides
+<CheckListCard tone="info" pill="Included in nextrush">
+  <CheckItem tone="info">Apps installed with `nextrush` already bundle `@nextrush/adapter-node` and re-export `listen`.</CheckItem>
+  <CheckItem tone="info">Source docs: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/node/ARCHITECTURE.md), and [Adapter Contract](/docs/architecture/adapters).</CheckItem>
+</CheckListCard>
 
-The adapter exports server lifecycle functions and context utilities:
+## Request flow
 
-```typescript
-// Server functions
-import { serve, listen, createHandler } from '@nextrush/adapter-node';
-import type { ServeOptions, ServerInstance } from '@nextrush/adapter-node';
+Node hands raw `(IncomingMessage, ServerResponse)` objects to the adapter, preserving the original request line before URL parsing.
 
-// Context (advanced)
-import { NodeContext, createNodeContext } from '@nextrush/adapter-node';
+<DiagramFrame
+  title="Node.js adapter request flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["IncomingMessage + ServerResponse"]:::input --> B["createHandler(app)"]:::gate
+    B --> C{"Dot segment in raw URL?"}:::gate
+    C -->|Yes| D["400 Bad Request"]:::err
+    C -->|No| E["NodeContext + NodeBodySource"]:::ok
+    E --> F["Application pipeline"]:::ok
+    F --> G["Write ServerResponse"]:::ok`}
+  axFallback={`Node.js passes raw IncomingMessage and ServerResponse to createHandler(app). Because the request target is unparsed, dot segments are rejected with 400 before middleware runs. Valid requests construct NodeContext and NodeBodySource, run the Application pipeline, and write to ServerResponse.`}
+/>
 
-// Body source (advanced)
-import {
-  NodeBodySource,
-  createNodeBodySource,
-  createEmptyBodySource,
-} from '@nextrush/adapter-node';
-```
+## Quick start
 
-## Quick Start
-
-```typescript
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { serve } from '@nextrush/adapter-node';
-
-const app = createApp();
-const router = createRouter();
-
-router.get('/', (ctx) => {
-  ctx.json({ message: 'Hello from Node.js!' });
-});
-
-app.route('/', router);
-
-await serve(app, {
-  port: 8080,
-  onListen: ({ port }) => console.log(`Listening on port ${port}`),
-});
-```
-
-## Using the Meta Package
-
-The `nextrush` package includes this adapter:
-
-```typescript
+```ts title="server.ts"
 import { createApp, createRouter, listen } from 'nextrush';
 
 const app = createApp();
-const router = createRouter();
-
-router.get('/', (ctx) => ctx.json({ hello: 'world' }));
-
-app.route('/', router);
-await listen(app, 8080);
-```
-
-## serve()
-
-Start an HTTP server with full configuration:
-
-```typescript
-import { serve } from '@nextrush/adapter-node';
-
-const server = await serve(app, {
-  port: 8080,
-  host: '0.0.0.0',
-  timeout: 30000,
-  keepAliveTimeout: 5000,
-  onListen: ({ port, host }) => {
-    console.log(`Server running at http://${host}:${port}`);
-  },
-  onError: (error) => {
-    console.error('Server error:', error);
-  },
-});
-
-// Later: graceful shutdown
-await server.close();
-```
-
-### Options
-
-<TypeTable
-  title="ServeOptions"
-  types={{
-    port: { type: 'number', description: 'Port to listen on', default: '8080' },
-    host: { type: 'string', description: 'Host to bind to', default: "'0.0.0.0'" },
-    tls: {
-      type: '{ cert: string | Buffer; key: string | Buffer; ca?: string | Buffer }',
-      description:
-        'Enables HTTPS and negotiates HTTP/2 automatically via ALPN. Clients that do not offer h2 fall back to HTTP/1.1 over TLS.',
-      optional: true,
-    },
-    timeout: { type: 'number', description: 'Request timeout in milliseconds', default: '30000' },
-    keepAliveTimeout: {
-      type: 'number',
-      description: 'Keep-alive timeout in milliseconds',
-      default: '5000',
-    },
-    shutdownTimeout: {
-      type: 'number',
-      description:
-        'Graceful shutdown timeout in milliseconds. Forces closure if connections do not drain within this time.',
-      default: '30000',
-    },
-    onListen: {
-      type: '(info: { port: number; host: string }) => void',
-      description: 'Callback when server starts listening',
-      optional: true,
-    },
-    onError: {
-      type: '(error: Error) => void',
-      description: 'Custom error handler for uncaught server errors',
-      optional: true,
-    },
-    logger: {
-      type: 'Logger',
-      description: 'Logger for adapter diagnostics. Defaults to app.logger.',
-      optional: true,
-    },
-  }}
-/>
-
-```typescript
-interface ServerInstance {
-  server: Server; // Node.js http.Server
-  port: number; // Listening port
-  host: string; // Bound host
-  address(): { port: number; host: string }; // Get address info
-  close(): Promise<void>; // Graceful shutdown
-}
-```
-
-## listen()
-
-Shorthand for common case with default logging:
-
-```typescript
-import { listen } from '@nextrush/adapter-node';
-
-await listen(app, 8080);
-// Output: 🚀 NextRush listening on http://localhost:8080
-```
-
-## createHandler()
-
-Create a request handler for custom server setup.
-
-**Signature:**
-
-```typescript
-function createHandler(
-  app: Application,
-  options?: { logger?: Logger }
-): (req: IncomingMessage, res: ServerResponse) => void;
-```
-
-```typescript
-import { createHandler } from '@nextrush/adapter-node';
-import { createServer } from 'node:http';
-import { createServer as createHttpsServer } from 'node:https';
-
-const handler = createHandler(app);
-
-// Use with http
-const httpServer = createServer(handler);
-
-// Use with https
-const httpsServer = createHttpsServer(
-  {
-    key: privateKey,
-    cert: certificate,
-  },
-  handler
-);
-```
-
-## HTTPS & HTTP/2
-
-Pass a `tls` option to `serve()` to enable HTTPS. HTTP/2 is negotiated automatically via ALPN —
-clients that support it get `h2`; everything else falls back to HTTPS/1.1 transparently. There is
-no separate "protocol" option to configure — negotiation is the platform's job, not the
-application's.
-
-```typescript
-import { createApp } from '@nextrush/core';
-import { serve } from '@nextrush/adapter-node';
-import { readFileSync } from 'node:fs';
-
-const app = createApp();
-// ... configure app
-
-await serve(app, {
-  port: 443,
-  tls: {
-    cert: readFileSync('certificate.pem'),
-    key: readFileSync('private-key.pem'),
-    ca: readFileSync('ca.pem'), // optional — custom trust chain
-  },
-});
-```
-
-<Callout type="info" title="See it end to end">
-  For a full local-cert-to-production walkthrough (generating a dev certificate, verifying HTTP/2
-  negotiated, deploying behind a reverse proxy), see the
-  [HTTPS & HTTP/2 guide](/docs/guides/api-development/https-http2).
-</Callout>
-
-Need a raw `(req, res)` handler instead — for example, to hand off to your own
-`node:https`/`node:http2` server setup, or a test harness that brings its own `http.Server`? Use
-`createHandler()`:
-
-```typescript
-import { createHandler } from '@nextrush/adapter-node';
-import { createServer } from 'node:https';
-import { readFileSync } from 'node:fs';
-
-const handler = createHandler(app);
-
-const server = createServer(
-  { key: readFileSync('private-key.pem'), cert: readFileSync('certificate.pem') },
-  handler
-);
-
-server.listen(443);
-```
-
-## Graceful Shutdown
-
-```typescript
-import { serve } from '@nextrush/adapter-node';
-
-const server = await serve(app, { port: 8080 });
-
-// Handle shutdown signals
-async function shutdown() {
-  console.log('Shutting down...');
-  await server.close();
-  console.log('Server closed');
-  process.exit(0);
-}
-
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
-```
-
-Or wire it declaratively instead of listening for signals yourself:
-
-```typescript
-const server = await serve(app, {
-  port: 8080,
-  gracefulShutdown: true, // installs SIGTERM + SIGINT, using shutdownTimeout as the drain window
-});
-
-// Or override the signal set / drain timeout explicitly:
-const server2 = await serve(app, {
-  port: 8080,
-  gracefulShutdown: { signals: ['SIGTERM'], timeout: 5_000 },
-});
-```
-
-Omitting `gracefulShutdown` installs no signal handler — process behavior is unchanged.
-Registering a signal handler (either way) changes Node's default behavior for that signal
-(immediate exit) — coordinate directly if your own code also listens for the same signal.
-
-## Accessing Raw Objects
-
-Access Node.js `IncomingMessage` and `ServerResponse` when needed:
-
-```typescript
-router.get('/raw', (ctx) => {
-  const { req, res } = ctx.raw;
-
-  // Access Node.js-specific properties
-  const remoteAddress = req.socket.remoteAddress;
-  const httpVersion = req.httpVersion;
-
-  // Direct response manipulation (escape hatch)
-  res.writeHead(200, { 'X-Custom': 'value' });
-  res.end('Raw response');
-});
-```
-
-<Callout type="warn" title="Use Raw Objects Carefully">
-  When using `ctx.raw`, you bypass NextRush's response handling. Make sure you don't mix raw and
-  NextRush response methods.
-</Callout>
-
-## Request Paths and Dot Segments
-
-<Callout type="warn" title="Dot segments are rejected here — this platform preserves the target">
-  Node's HTTP server hands the request line to the application unparsed, so a target containing a
-  dot segment — `/files/../admin`, or the encoded `/files/%2e%2e/admin` — is rejected with `400`
-  before any middleware runs, and `ctx.path` holds the bytes the client sent.
-
-  That guarantee ends at this process's edge: put a proxy in front that resolves the segment first
-  and the framework never sees it. Authorise path rules against `ctx.path`, and reject unwanted raw
-  targets at the proxy. See
-  [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
-</Callout>
-
----
-
-## Performance Tuning
-
-### Timeouts
-
-```typescript
-await serve(app, {
-  port: 8080,
-  timeout: 60000, // 60s request timeout
-  keepAliveTimeout: 10000, // 10s keep-alive
-});
-```
-
-### Cluster Mode
-
-Scale across CPU cores:
-
-```typescript
-import cluster from 'node:cluster';
-import { cpus } from 'node:os';
-import { createApp } from '@nextrush/core';
-import { listen } from '@nextrush/adapter-node';
-
-if (cluster.isPrimary) {
-  const numCPUs = cpus().length;
-  console.log(`Primary ${process.pid} starting ${numCPUs} workers`);
-
-  for (let i = 0; i < numCPUs; i++) {
-    cluster.fork();
-  }
-
-  cluster.on('exit', (worker, code) => {
-    console.log(`Worker ${worker.process.pid} died (${code})`);
-    cluster.fork(); // Replace dead worker
-  });
-} else {
-  const app = createApp();
-  // ... configure app
-
-  await listen(app, 8080);
-  console.log(`Worker ${process.pid} started`);
-}
-```
-
-## Complete Example
-
-```typescript
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { serve } from '@nextrush/adapter-node';
-
-const app = createApp({
-  env: process.env.NODE_ENV as 'production' | 'development',
-});
-
-// Middleware
-app.use(async (ctx) => {
-  const start = Date.now();
-  await ctx.next();
-  console.log(`${ctx.method} ${ctx.path} - ${Date.now() - start}ms`);
-});
-
-// Error handler
-app.setErrorHandler((error, ctx) => {
-  console.error('Request error:', error);
-  ctx.status = 500;
-  ctx.json({ error: 'Internal Server Error' });
-});
-
-// Routes
 const router = createRouter();
 
 router.get('/health', (ctx) => {
   ctx.json({ status: 'healthy', runtime: 'node' });
 });
 
-router.get('/users/:id', (ctx) => {
-  ctx.json({ id: ctx.params.id });
-});
-
 app.route('/', router);
 
-// Start server
+await listen(app, 8080);
+```
+
+<TerminalRun
+  command="node server.ts"
+  note="Requires Node.js >= 24. Run node -v to verify before starting."
+  outputs={[
+    {
+      label: 'Startup log',
+      status: 'READY',
+      statusTone: 'ok',
+      log: 'NextRush listening on http://localhost:8080',
+    },
+    {
+      label: 'GET /health',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /health HTTP/1.1',
+      json: '{"status":"healthy","runtime":"node"}',
+    },
+  ]}
+/>
+
+## ServeOptions
+
+`serve(app, options?)` starts an HTTP or HTTPS server and resolves to a `ServerInstance`.
+
+<ApiTable
+  title="ServeOptions"
+  track="shared"
+  rows={[
+    { name: 'port', type: 'number', defaultValue: '8080', behavior: 'TCP port to listen on.' },
+    { name: 'host', type: 'string', defaultValue: "'0.0.0.0'", behavior: 'Host interface to bind.' },
+    { name: 'tls', type: '{ cert: string | Buffer; key: string | Buffer; ca?: string | Buffer }', behavior: 'Enables HTTPS and negotiates HTTP/2 automatically via ALPN, falling back to HTTP/1.1 over TLS.' },
+    { name: 'timeout', type: 'number', defaultValue: '30000', behavior: 'Request timeout in milliseconds.' },
+    { name: 'keepAliveTimeout', type: 'number', defaultValue: '5000', behavior: 'Keep-alive idle timeout in milliseconds.' },
+    { name: 'shutdownTimeout', type: 'number', defaultValue: '30000', behavior: 'Grace period in ms to drain connections before forcing closure.' },
+    { name: 'gracefulShutdown', type: 'boolean | GracefulShutdownOptions', behavior: 'Opt-in signal wiring for SIGTERM and SIGINT using shutdownTimeout, or custom { signals, timeout }.' },
+    { name: 'onListen', type: '(info: { port: number; host: string }) => void', behavior: 'Callback invoked after the server binds.' },
+    { name: 'onError', type: '(error: Error) => void', behavior: 'Custom handler for uncaught server errors.' },
+    { name: 'logger', type: 'Logger', defaultValue: 'app.logger', behavior: 'Logger for adapter diagnostics.' },
+  ]}
+/>
+
+## Adapter exports
+
+<ApiTable
+  title="Functions and ServerInstance"
+  track="shared"
+  rows={[
+    { name: 'serve(app, options?)', type: 'Promise<ServerInstance>', behavior: 'Starts an HTTP or HTTPS/HTTP2 server with full configuration control.' },
+    { name: 'listen(app, port?)', type: 'Promise<ServerInstance>', defaultValue: '8080', behavior: 'Shorthand wrapper over serve() with default startup logging.' },
+    { name: 'createHandler(app, options?)', type: '(req: IncomingMessage, res: ServerResponse) => void', behavior: 'Returns a Node request listener for custom http.createServer or https.createServer setups.' },
+    { name: 'server.server', type: 'Server', behavior: 'Underlying Node.js http.Server instance.' },
+    { name: 'server.port', type: 'number', behavior: 'Bound listening port.' },
+    { name: 'server.host', type: 'string', behavior: 'Bound host address.' },
+    { name: 'server.address()', type: '{ port: number; host: string }', behavior: 'Returns the bound port and host.' },
+    { name: 'server.close()', type: 'Promise<void>', behavior: 'Drains open connections up to shutdownTimeout and closes the server.' },
+  ]}
+/>
+
+## HTTPS, HTTP/2, and graceful shutdown
+
+Pass `tls` to negotiate HTTP/2 via ALPN automatically. See the [HTTPS and HTTP/2 guide](/docs/guides/api-development/https-http2) for certificate setup and reverse-proxy notes.
+
+```ts title="https-server.ts"
+import { readFileSync } from 'node:fs';
+import { serve } from '@nextrush/adapter-node';
+import { app } from './app';
+
 const server = await serve(app, {
-  port: Number(process.env.PORT) || 8080,
-  onListen: ({ port }) => {
-    console.log(`🚀 Server running on http://localhost:${port}`);
+  port: 443,
+  timeout: 60_000,
+  keepAliveTimeout: 10_000,
+  gracefulShutdown: true,
+  tls: {
+    cert: readFileSync('certificate.pem'),
+    key: readFileSync('private-key.pem'),
+    ca: readFileSync('ca.pem'),
   },
 });
 
-// Graceful shutdown
-process.on('SIGTERM', async () => {
-  await server.close();
-  process.exit(0);
-});
+void server;
 ```
 
-## TypeScript Types
+For multi-core scaling, fork workers with `node:cluster` and call `listen(app, 8080)` inside each worker process.
 
-```typescript
+## Raw objects and dot segments
+
+<ConceptCards cols={2}>
+  <ConceptCard title="ctx.raw escape hatch" tone="warn" badge="Advanced">
+    `ctx.raw` exposes `{ req: IncomingMessage, res: ServerResponse }`. Writing directly to `res` bypasses NextRush response handling. Never mix `res.writeHead()` or `res.end()` with `ctx.json()` on the same request.
+  </ConceptCard>
+  <ConceptCard title="Dot segments return 400" tone="ok" badge="Security">
+    Node preserves the raw request line, so `/files/../admin` and `/files/%2e%2e/admin` are rejected with `400` before middleware runs. That guarantee ends at this process edge if a reverse proxy normalizes paths first. See [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
+  </ConceptCard>
+</ConceptCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Mixing ctx.raw.res with NextRush response methods"
+    symptom="ERR_HTTP_HEADERS_SENT or corrupted response payloads."
+    cause="Calling res.writeHead() or res.end() directly bypasses NextRush's internal response tracking."
+    fix="Use either ctx.raw.res for the entire response or NextRush methods like ctx.json() and ctx.send()."
+  />
+  <Mistake
+    severity="warn"
+    title="Assuming gracefulShutdown leaves Node default signal exit intact"
+    symptom="Custom SIGTERM listeners conflict with the adapter shutdown flow."
+    cause="Registering SIGTERM or SIGINT handlers (via gracefulShutdown or process.on) overrides Node's default immediate exit."
+    fix="Coordinate shutdown logic in one place when your process already registers signal listeners."
+  />
+  <Mistake
+    severity="warn"
+    title="Running on Node.js older than 24"
+    symptom="Unsupported runtime failures or missing Web-standard globals."
+    cause="@nextrush/adapter-node targets Node.js >= 24.0.0."
+    fix="Upgrade to Node.js 24 or later before deploying."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Widest ecosystem compatibility, automatic ALPN HTTP/2 with `tls`, raw request-target preservation for dot-segment `400` checks, and inclusion in the `nextrush` package.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Higher cold-start and per-request overhead than native `Bun.serve()` in microbenchmarks.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/adapter-bun` for Bun-native throughput or `@nextrush/adapter-edge` for isolate deployments.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Default adapter inside `nextrush` because Node.js >= 24 offers strict wire fidelity and universal production hosting.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { createHandler, listen, serve } from '@nextrush/adapter-node';
+import { createNodeContext, NodeContext } from '@nextrush/adapter-node';
+import { createEmptyBodySource, createNodeBodySource, NodeBodySource } from '@nextrush/adapter-node';
 import type { ServeOptions, ServerInstance } from '@nextrush/adapter-node';
-
-import type { Application } from '@nextrush/core';
-
-import type { IncomingMessage, ServerResponse } from 'node:http';
 ```
-
-## See Also
 
 <Cards>
-  <Card title="@nextrush/core" href="/docs/reference">
-    Application class documentation.
+  <Card title="Platforms overview" href="/docs/reference/platforms">
+    Compare all NextRush runtime adapters.
   </Card>
   <Card title="@nextrush/adapter-bun" href="/docs/reference/platforms/bun">
-    Bun adapter for faster performance.
+    Native Bun.serve() adapter.
   </Card>
-  <Card title="Runtime Detection" href="/docs/reference/runtime">
-    Cross-runtime abstractions.
+  <Card title="HTTPS and HTTP/2 guide" href="/docs/guides/api-development/https-http2">
+    Local certificates, ALPN negotiation, and proxy setup.
+  </Card>
+  <Card title="@nextrush/runtime" href="/docs/reference/runtime">
+    Cross-runtime capability detection.
   </Card>
 </Cards>

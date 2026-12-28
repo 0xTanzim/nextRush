@@ -1,23 +1,22 @@
 {
   "title": "Documentation",
   "root": true,
-  "description": "NextRush framework documentation \u2014 concepts, guides, and API reference.",
+  "description": "NextRush framework documentation: visual-first concepts, pure Functional and Class-Based tracks, and API reference.",
   "pages": [
     "index",
     "getting-started",
     "---Learn---",
     "concepts",
+    "---Build & Ship---",
     "guides",
     "recipes",
-    "examples",
-    "---Reference---",
     "production",
-    "architecture",
-    "reference",
-    "errors",
     "---Support---",
-    "migrate",
+    "help",
     "community",
-    "help"
+    "---Internals---",
+    "architecture",
+    "errors",
+    "reference"
   ]
 }

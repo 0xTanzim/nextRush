@@ -1,6 +1,8 @@
 {
   "title": "Architecture",
-  "description": "How NextRush works internally — design principles, contracts, the router and DI internals, package hierarchy, RFCs, and versioning.",
+  "icon": "Network",
+  "root": true,
+  "description": "How NextRush works internally: design principles, contracts, router and DI internals, package hierarchy, RFCs, and versioning.",
   "pages": [
     "index",
     "design-principles",
@@ -8,16 +10,15 @@
     "router-internals",
     "capability-composition",
     "package-hierarchy",
-    "session-position",
     "benchmarks",
     "---Internals---",
+    "ir-compiler",
     "di-internals",
     "middleware-internals",
     "adapters",
     "---History---",
     "rfcs",
-    "versioning",
-    "release-handbook"
+    "versioning"
   ],
   "references": ["../reference", "../getting-started", "../production"]
 }

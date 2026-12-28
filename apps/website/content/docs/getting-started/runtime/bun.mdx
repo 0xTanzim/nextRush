@@ -1,208 +1,45 @@
 ---
 title: Bun
-description: Install NextRush on Bun, run a hello-world server on Bun.serve(), and see exactly where the Bun adapter's import path diverges from Node's.
+description: Install NextRush on Bun, run a server on Bun.serve() or native app.fetch, and see the exact import line that differs from Node.
 keywords: [bun, getting, nextrush, runtime, started]
 difficulty: beginner
-estimatedTime: 10 minutes
 prerequisites: []
 ---
 
-<DocHero eyebrow="Runtime · Fast startup">
+<DocHero eyebrow="Runtime · Bun">
 
-**Fast startup, native TypeScript.** Bun runs your `.ts` files directly — no `tsx`, no separate
-transpile step — and starts significantly faster than Node. The `createApp`/`createRouter` API is
-identical; only the adapter import changes. The tradeoff is a younger runtime with a smaller
-production track record than Node.
+Bun runs TypeScript files directly with fast cold start and no separate transpile step. Your `createApp()`, `createRouter()`, middleware, and route handlers stay identical to Node; only the adapter import changes.
 
-<PageMeta
-  items={[
-    { icon: 'zap', value: 'Fast startup', label: 'Main benefit' },
-    { icon: 'code', value: 'Native TS', label: 'No build step' },
-    { icon: 'clock', value: '~10 min', label: 'Reading time' },
-    { icon: 'level', value: 'Beginner', label: 'Level' },
-  ]}
-/>
+Use `@nextrush/adapter-bun` when you want explicit `listen()` or `serve()` options and a 30-second request timeout. You can also export `default app` directly for zero-adapter `app.fetch` boot.
+
+<DocHeroPill>Native TypeScript</DocHeroPill>
+<DocHeroPill>Bun.serve() engine</DocHeroPill>
+<DocHeroPill>Built-in --hot reload</DocHeroPill>
+<DocHeroPill>30s default timeout</DocHeroPill>
 
 </DocHero>
 
-## Where Bun fits
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>Install `nextrush` and `@nextrush/adapter-bun` on Bun 1.x or newer.</CheckItem>
+  <CheckItem>Start a server with `listen(app, 8080)` or zero-adapter `export default app`.</CheckItem>
+  <CheckItem>Avoid accidentally booting Node's HTTP server under Bun's compatibility layer.</CheckItem>
+</CheckListCard>
 
-| Runtime | Best for | Tradeoff |
-| --- | --- | --- |
-| [Node](/docs/getting-started/runtime/node) | Production APIs, long-running servers, full ecosystem | Heavier footprint than Bun or edge |
-| **Bun · this page** | Local dev speed, native TypeScript, fast cold start | Younger ecosystem, some `node:*` gaps |
-| [Deno](/docs/getting-started/runtime/deno) | Secure by default, permission model | Smaller package ecosystem |
-| [Edge](/docs/getting-started/runtime/edge) | Global low latency, Cloudflare/Vercel | No long-running server, `node:*` limited |
-| [Serverless](/docs/getting-started/runtime/serverless) | Pay-per-request, auto-scaling | Cold starts, no persistent state |
+## Install and run in three steps
 
-Not sure which runtime fits? See the [runtime decision guide](/docs/getting-started/runtime/decision-guide).
+<InstallPill pkg="nextrush @nextrush/adapter-bun" />
 
-## What changes from Node
-
-This is the first question everyone asks. Almost nothing:
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createApp()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createRouter()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Route registration</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Middleware</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>`listen()` import — comes from `@nextrush/adapter-bun`, not `nextrush`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Runtime underneath — `Bun.serve()`, not `node:http`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No `tsx` needed — Bun runs `.ts` directly</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Hot reload — `bun --hot run src/index.ts`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Identical</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-One import line. That's the real divergence.
-
-<RuntimeSupport
-  support={{ node: 'full', bun: 'full', deno: 'full', edge: 'partial', serverless: 'partial' }}
-  links={{ node: '/docs/getting-started/runtime/node', deno: '/docs/getting-started/runtime/deno', edge: '/docs/getting-started/runtime/edge', serverless: '/docs/getting-started/runtime/serverless' }}
-/>
-
-<SupportNote />
-
-## Before you begin
-
-<ul className="doc-checklist">
-
-<li>
-
-Bun installed ([bun.sh](https://bun.sh/docs/installation))
-
-</li>
-
-<li>
-
-A terminal
-
-</li>
-
-<li>
-
-~10 minutes
-
-</li>
-
-</ul>
-
-## Set up Bun
-
-<nav aria-label="Setup steps" className="not-prose my-4 flex flex-wrap gap-1.5">
-  <a href="#confirm-your-bun-version" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>1</span>
-    Confirm version
-  </a>
-  <a href="#install-nextrush-and-the-bun-adapter" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>2</span>
-    Install
-  </a>
-  <a href="#run-a-hello-world-server" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>3</span>
-    Run hello-world
-  </a>
-  <a href="#why-bun-diverges-from-node" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>4</span>
-    Why it diverges
-  </a>
-</nav>
-
-<div className="install-steps">
-
-<Steps>
-
-### Confirm your Bun version
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> `@nextrush/adapter-bun` targets Bun's stable `Bun.serve()` surface.
-
-```bash
-bun --version
-# needs to read 1.x.x or higher
-```
-
-If Bun isn't installed yet, follow the [install instructions](https://bun.sh/docs/installation)
-before continuing.
-
-### Install NextRush and the Bun adapter
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> Unlike Node, the main `nextrush` package does not bundle the Bun adapter — you add `@nextrush/adapter-bun` alongside it.
-
-<PackageInstall packages={["nextrush", "@nextrush/adapter-bun"]} />
-
-Or scaffold instead:
-
-```bash
-bunx create-nextrush my-api --runtime bun
-```
-
-<Callout type="info" title="Behind the scenes">
-  `createApp` and `createRouter` still come from `nextrush`, so they work
-the same on every runtime. `listen`, `serve`, and `createHandler` come from
-`@nextrush/adapter-bun` — the `listen()` in the main package is wired to the Node adapter.
-</Callout>
-
-<Callout type="info">
-  **Zero-Adapter Export (Universal Fetch)**: Because NextRush applications expose a first-class `app.fetch` handler, you can also export the application directly to Bun's native server without an adapter:
-  ```ts
-  import { createApp } from 'nextrush';
-  const app = createApp();
-  app.get('/', (ctx) => ctx.json({ status: 'ok' }));
-  export default app; // Bun automatically invokes app.fetch
-  ```
-  Use `@nextrush/adapter-bun` when you need explicit `serve()` options, port configuration, or access to `server.requestIP`.
-</Callout>
-
-<Callout type="warn">
-**This is the one place Bun's setup differs from Node's.** `import { listen } from 'nextrush'`
-starts a Node server even when running under Bun (Bun's Node-compat layer makes that import
-resolve, but it never reaches `Bun.serve()`). Import `listen`/`serve` from
-`@nextrush/adapter-bun` explicitly to run on Bun's native server.
-</Callout>
-
-### Run a hello-world server
-
-Create `src/index.ts`:
+<StepFlow cols={3} label="Bun setup steps">
+  <StepFlowItem step="01" title="Check Bun version" tone="bun">
+    Run `bun --version` and confirm Bun `1.x.x` or newer is installed.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Install adapter" tone="info">
+    Add `nextrush` and `@nextrush/adapter-bun`. The main package bundles the Node adapter, not Bun's.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Run with hot reload" tone="ok">
+    Start `bun --hot run src/index.ts` and verify `GET /` returns `{"runtime":"bun","status":"ok"}`.
+  </StepFlowItem>
+</StepFlow>
 
 ```ts title="src/index.ts"
 import { createApp, createRouter } from 'nextrush';
@@ -219,158 +56,105 @@ app.route('/', router);
 await listen(app, 8080);
 ```
 
-Run it:
+For zero-adapter startup, replace `listen(app, 8080)` with `export default app;`. Bun calls `app.fetch` automatically. Use `@nextrush/adapter-bun` when you need explicit `serve()` options, port configuration, or `server.requestIP`.
 
-```bash
-bun run src/index.ts
-```
+<TerminalRun
+  command="bun --hot run src/index.ts"
+  note="Or scaffold a complete project with: bun create nextrush my-api --runtime bun"
+  defaultOpen
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -i http://localhost:8080/',
+      json: '{"runtime":"bun","status":"ok"}',
+    },
+  ]}
+/>
 
-<p className="not-prose mt-4 flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-medium text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Expected result — <code>curl http://localhost:8080/</code> returns <code>{"{"}"runtime": "bun", "status": "ok"{"}"}</code></span>
-</p>
+## Compare boot imports across runtimes
 
-<Callout type="info" title="Behind the scenes">
-  `listen(app, 8080)` from `@nextrush/adapter-bun` calls `Bun.serve()`
-directly. Each request goes to the NextRush router through the same Context API Node uses, and
-`ctx.runtime` reads `'bun'` because the adapter decides that value. Hot reload is built in:
-bun --hot run src/index.ts restarts the server on every file change, with no NextRush setup
-needed.
-</Callout>
+<RuntimeDiffStrip />
 
-### Why Bun diverges from Node
+<ApiTable
+  title="What stays the same vs what differs from Node"
+  rows={[
+    {
+      name: 'App and routing API',
+      type: 'Same',
+      behavior: 'createApp(), createRouter(), Context API, middleware, and route registration are identical.',
+    },
+    {
+      name: 'Adapter import',
+      type: 'Different',
+      behavior: 'Import listen, serve, and createHandler from @nextrush/adapter-bun instead of nextrush.',
+    },
+    {
+      name: 'HTTP server',
+      type: 'Different',
+      behavior: 'Calls Bun.serve() directly instead of node:http. ctx.runtime reports "bun".',
+    },
+    {
+      name: 'Request timeout',
+      type: 'Matched',
+      defaultValue: '30s',
+      behavior: 'Bun.serve() lacks a Node-style request timeout, so the adapter adds a 30-second timeout.',
+    },
+    {
+      name: 'Body size limit',
+      type: 'Matched',
+      defaultValue: '1 MB',
+      behavior: 'The adapter caps request body reads at the same 1 MB default used on Node.',
+    },
+    {
+      name: 'TypeScript execution',
+      type: 'Different',
+      behavior: 'Bun runs .ts files natively with no tsx binary or separate build step during development.',
+    },
+  ]}
+/>
 
-Your server is now running. Before moving on, it's worth understanding what's genuinely different —
-and what isn't.
+## Avoid common Bun setup mistakes
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API, route registration, and middleware — identical to Node</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Nothing in your route handlers is Bun-specific</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>The code you wrote in Step 3 runs as-is</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>The import path (Step 2) is the real divergence</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Bun's built-in server has no request timeout like Node's HTTP server does — the adapter adds its own 30-second timeout (the same default as Node)</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Request body: Bun reads the full body before NextRush sees it, so the adapter caps it at the same 1 MB default</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-`@nextrush/adapter-bun` is a Stable, independently-versioned package — CI-tested against a real Bun
-runtime, not Node's Bun-compat layer. See the [Bun adapter reference](/docs/reference/platforms/bun)
-for its full surface.
-
-</Steps>
-
-</div>
-
-## Bun baseline complete
-
-Confirm the server answers:
-
-```bash
-curl -i http://localhost:8080/
-# → HTTP/1.1 200 OK
-# → {"runtime":"bun","status":"ok"}
-```
-
-Your project now looks like:
-
-```text
-my-api/
-  package.json
-  src/
-    index.ts
-```
-
-<p className="not-prose flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-semibold text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Baseline complete — a real NextRush server on Bun. The only thing that changed from Node was one import line.</span>
-</p>
-
-## What you learned
-
-<Takeaways>
-  <Takeaway title="Same app code everywhere">
-    The core app code is the same on every runtime — `createApp`, `createRouter`, and route registration are identical on Bun and Node.
-  </Takeaway>
-  <Takeaway title="The adapter comes from its own package">
-    `listen`, `serve`, and `createHandler` come from `@nextrush/adapter-bun`, not the main `nextrush` package.
-  </Takeaway>
-  <Takeaway title="Stable, tested on real Bun">
-    The adapter ships independently and is Stable — CI-tested against real Bun, not Node's compat layer.
-  </Takeaway>
-</Takeaways>
-
-## The same app, every runtime
-
-The code you wrote runs on every runtime NextRush supports. Only the adapter import changes:
-
-<MentalModelFlow steps={['createApp()', 'Router', 'Handler', 'Bun adapter', 'Running']} />
-
-```ts
-// Node:      import { listen } from 'nextrush';  // adapter included
-// Bun:       import { listen } from '@nextrush/adapter-bun';    // ← you are here
-// Deno:      import { listen } from '@nextrush/adapter-deno';
-// Edge:      import { serve } from '@nextrush/adapter-edge';
-// Serverless import { handler } from '@nextrush/adapter-serverless';
-```
-
-The route handler, middleware, and Context API never change. You learned one runtime today — the
-same code runs on all of them.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Importing listen() from nextrush on Bun"
+    symptom="Server starts without error, but ctx.runtime is 'node' instead of 'bun'."
+    cause="Bun resolves nextrush's bundled Node adapter through its Node compatibility layer instead of calling Bun.serve()."
+    fix="Import { listen } from '@nextrush/adapter-bun', or export default app to use app.fetch directly."
+  />
+  <Mistake
+    severity="info"
+    title="Expecting node:* behavior in every third-party library"
+    symptom="A dependency throws a missing-API error when running under Bun."
+    cause="Bun covers most node:* modules, but some edge APIs still diverge from Node >= 24."
+    fix="Check the dependency against Bun's Node compatibility docs or run the package on Node >= 24 if required."
+  />
+</MistakeList>
 
 ## Next steps
 
-<div className="next-steps">
-
 <Cards>
-  <Card title="Task API Tutorial" href="/docs/getting-started/quick-start">
-    Go past hello-world on the runtime you set up: routing, a JSON body, and a real 404. ~20 min · Beginner
-  </Card>
-  <Card title="Deploy to production" href="/docs/production/deployment/bun">
-    Docker and Bun-runtime deployment paths for a NextRush server on Bun.
-  </Card>
-  <Card title="Bun adapter reference" href="/docs/reference/platforms/bun">
-    The full `@nextrush/adapter-bun` surface — `serve()`, `createHandler()`, and Bun-specific utilities.
-  </Card>
-  <Card title="Runtime decision guide" href="/docs/getting-started/runtime/decision-guide">
-    Not sure which runtime? This guide matches your constraints to the right one.
-  </Card>
-</Cards>
-
-</div>
-
-## Continue learning
-
-<Cards>
-  <Card title="Runs on any runtime" href="/docs/concepts/runtime-compatibility">
-    Why Node, Bun, Deno, and the edge all run identical application code.
-  </Card>
-  <Card title="Back to Node" href="/docs/getting-started/runtime/node">
-    The baseline runtime this page diverged from — every example there runs unmodified.
-  </Card>
+  <Card
+    title="Bun adapter reference"
+    description="Full API for listen(), serve(), createHandler(), and Bun-specific options."
+    href="/docs/reference/platforms/bun"
+  />
+  <Card
+    title="Deploy on Bun"
+    description="Docker and production runtime setup for Bun-based NextRush servers."
+    href="/docs/production/deployment/bun"
+  />
+  <Card
+    title="Task API tutorial"
+    description="Build routes, validate JSON bodies, and return honest 404 responses."
+    href="/docs/getting-started/quick-start"
+  />
+  <Card
+    title="Runtime compatibility"
+    description="Understand how one app runs across Bun, Node 24+, Edge, Lambda, and Deno."
+    href="/docs/concepts/runtime-compatibility"
+  />
 </Cards>

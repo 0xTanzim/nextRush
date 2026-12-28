@@ -1,12 +1,25 @@
 ---
 title: Node.js
-description: Deploy a NextRush app to Node.js using @nextrush/adapter-node.
+description: Deploy a NextRush app to Node.js using @nextrush/adapter-node and http.createServer.
 keywords: [deployment, nextrush, node, node.js, production]
 ---
 
-`@nextrush/adapter-node` connects a NextRush `Application` to Node's built-in `http.createServer`.
-It's the default target — the `nextrush` meta package re-exports it directly, so
-`import { listen } from 'nextrush'` already runs on Node.js with no extra install.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-node` connects a NextRush `Application` to Node's built-in `http.createServer`.
+
+  The `nextrush` meta package re-exports this adapter directly, so `import { listen } from 'nextrush'` runs on Node.js with zero extra packages.
+
+  <DocHeroPill>Node.js &gt;= 24.0.0</DocHeroPill>
+  <DocHeroPill>Default meta target</DocHeroPill>
+  <DocHeroPill>Graceful SIGTERM drain</DocHeroPill>
+  <DocHeroPill>Reverse-proxy support</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How `listen()` and `serve()` boot your app and drain requests on `SIGTERM`.</CheckItem>
+  <CheckItem>Which `ServeOptions` tune socket, keep-alive, and shutdown timeouts.</CheckItem>
+  <CheckItem>When to enable `proxy: true` and when to skip PM2 or systemd inside containers.</CheckItem>
+</CheckListCard>
 
 ## Minimal deployment
 
@@ -16,42 +29,48 @@ import { createApp, createRouter, listen } from 'nextrush';
 const app = createApp();
 const router = createRouter();
 
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 await listen(app, Number(process.env.PORT ?? 8080));
 ```
 
-```bash
-node dist/index.js
-```
+<TerminalRun
+  command="node dist/index.js"
+  note="listen() calls serve(), waits for app.ready(), and logs startup through app.logger."
+  outputs={[
+    {
+      label: 'Health check',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -sS http://localhost:8080/health',
+      json: '{"status":"ok"}',
+    },
+  ]}
+/>
 
-`listen()` is a thin wrapper: it calls `serve()` and logs a startup line through
-`app.logger`. `serve()` itself calls `app.ready()` (boots any registered extensions), creates the
-Node.js server, and resolves once it's bound.
+<CheckListCard tone="warn" pill="No log without a logger">
+  <CheckItem tone="warn" icon="alert">
+    `createApp()` defaults `this.logger` to a no-op logger. Pass a real logger such as `@nextrush/logger` via `createApp({ logger })` if you need startup lines or request logs on stdout.
+  </CheckItem>
+</CheckListCard>
 
-<Callout type="warn" title="No log without a logger">
-  `createApp()`'s default logger is a no-op — `listen()`'s startup message and any
-  `ctx`/`app.logger` calls produce no output until you attach a real logger (e.g.
-  `@nextrush/logger`) via `createApp({ logger })`. Don't assume you'll see console output in
-  production without configuring one.
-</Callout>
+## Production options
 
-## `serve()` options that matter in production
-
-`@nextrush/adapter-node`'s `serve(app, options)` accepts:
-
-<TypeTable
+<ApiTable
   title="ServeOptions (@nextrush/adapter-node)"
-  types={{
-    port: { type: 'number', description: 'Port to listen on.', default: '8080' },
-    host: { type: 'string', description: 'Host/interface to bind to.', default: "'0.0.0.0'" },
-    timeout: { type: 'number', description: 'Per-request socket timeout in ms (`server.timeout`).', default: '30000' },
-    keepAliveTimeout: { type: 'number', description: 'Keep-alive timeout in ms (`server.keepAliveTimeout`).', default: '5000' },
-    shutdownTimeout: { type: 'number', description: 'Grace period to drain in-flight requests during `close()` before force-closing.', default: '30000' },
-    onListen: { type: '(info: { port: number; host: string }) => void', description: 'Called once the server is bound.', optional: true },
-    onError: { type: '(error: Error) => void', description: 'Custom handler for uncaught server-level errors.', optional: true },
-  }}
+  track="shared"
+  rows={[
+    { name: 'port', type: 'number', defaultValue: '8080', behavior: 'Port passed to http.Server.listen().' },
+    { name: 'host', type: 'string', defaultValue: "'0.0.0.0'", behavior: 'Network interface to bind.' },
+    { name: 'timeout', type: 'number', defaultValue: '30000', behavior: 'Per-request socket timeout in ms (server.timeout).' },
+    { name: 'keepAliveTimeout', type: 'number', defaultValue: '5000', behavior: 'Idle keep-alive timeout in ms (server.keepAliveTimeout).' },
+    { name: 'shutdownTimeout', type: 'number', defaultValue: '30000', behavior: 'Grace period in ms to drain active requests during close() before force-closing.' },
+    { name: 'onListen', type: '(info: { port: number; host: string }) => void', behavior: 'Optional callback invoked once the server socket binds.' },
+    { name: 'onError', type: '(error: Error) => void', behavior: 'Optional handler for uncaught server-level errors.' },
+  ]}
 />
 
 ```ts title="src/index.ts"
@@ -60,7 +79,10 @@ import { serve } from '@nextrush/adapter-node';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 const server = await serve(app, {
@@ -72,35 +94,30 @@ const server = await serve(app, {
 });
 
 process.on('SIGTERM', async () => {
-  await server.close(); // drains in-flight requests, then tears down extensions
+  await server.close();
   process.exit(0);
 });
 ```
 
-`server.close()` stops accepting new connections, waits up to `shutdownTimeout` for in-flight
-requests to drain, then calls `app.close()` for extension teardown. See
-[Reliability](/docs/production/reliability) for the full graceful-shutdown pattern, including
-which signals to handle and how health checks should react during drain.
+`server.close()` stops accepting new connections, waits up to `shutdownTimeout` for active requests to finish, and calls `app.close()` for extension teardown. See [Reliability](/docs/production/reliability) for the full shutdown checklist.
 
 ## Behind a reverse proxy
 
-If NextRush sits behind nginx, an ALB, or a platform load balancer, enable `proxy: true` so
-`ctx.ip` reads `X-Forwarded-For` from a trusted upstream instead of the raw socket address:
+If NextRush runs behind nginx, an ALB, or a platform load balancer, enable `proxy: true` so `ctx.ip` reads `X-Forwarded-For`:
 
 ```ts
 const app = createApp({ proxy: true });
 ```
 
-<Callout type="error" title="Only trust proxies you control">
-  `proxy: true` makes NextRush trust client-supplied `X-Forwarded-For` headers. Enabling it
-  behind an untrusted or misconfigured proxy lets clients spoof their own IP — only set this
-  when a proxy you control is guaranteed to overwrite that header on every request.
-</Callout>
+<CheckListCard tone="err" pill="Security warning">
+  <CheckItem tone="err" icon="alert">
+    `proxy: true` trusts client-supplied `X-Forwarded-For` headers. Enable it only when a proxy you control overwrites that header on every inbound request.
+  </CheckItem>
+</CheckListCard>
 
-## Running under a process manager
+## Process managers
 
-A raw `node dist/index.js` process won't restart itself after a crash and won't survive a
-reboot. Two common approaches:
+A raw `node dist/index.js` process does not restart after a crash or reboot. Choose one supervisor:
 
 <Tabs items={['systemd', 'PM2']}>
   <Tab value="systemd">
@@ -118,7 +135,6 @@ reboot. Two common approaches:
     ExecStart=/usr/bin/node dist/index.js
     Restart=on-failure
     RestartSec=2
-    # systemd sends SIGTERM by default — matches the shutdown handler above.
     KillSignal=SIGTERM
     TimeoutStopSec=35
 
@@ -126,52 +142,39 @@ reboot. Two common approaches:
     WantedBy=multi-user.target
     ```
 
-    ```bash
-    sudo systemctl enable --now nextrush-app
-    sudo systemctl status nextrush-app
-    ```
+    <TerminalRun command="sudo systemctl enable --now nextrush-app && sudo systemctl status nextrush-app" />
   </Tab>
   <Tab value="PM2">
-    ```bash
-    pm2 start dist/index.js --name nextrush-app
-    pm2 save
-    pm2 startup   # generates a boot script for your init system
-    ```
+    <TerminalRun command="pm2 start dist/index.js --name nextrush-app && pm2 save && pm2 startup" />
 
-    See [Scaling — process managers](/docs/production/scaling#a-process-manager-pm2-or-your-platforms-equivalent)
-    for when to use PM2's cluster mode versus letting a container orchestrator manage replicas
-    instead — don't run both at once.
+    See [Scaling](/docs/production/scaling#a-process-manager-pm2-or-your-platforms-equivalent) for when to use PM2 cluster mode instead of orchestrator replicas. Do not stack both at once.
   </Tab>
 </Tabs>
 
-<Callout type="info" title="On a container platform, skip the process manager">
-  If you're deploying to Kubernetes, ECS, or Cloud Run, the orchestrator already restarts
-  crashed containers and manages replica count. Run one process per container (see
-  [Docker](/docs/production/deployment/docker)) instead of adding PM2/systemd inside it.
-</Callout>
+<DecisionCards cols={2} variant="grid">
+  <DecisionCard verdict="use" title="Containers (K8s, ECS, Cloud Run)" pillLabel="One process">
+    Skip PM2 and systemd inside containers. Let the orchestrator restart crashed containers and scale replicas. See [Docker](/docs/production/deployment/docker).
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Bare-metal or VM hosts" pillLabel="Use supervisor">
+    Run under systemd or PM2 so crashes trigger automatic restarts and `SIGTERM` reaches your shutdown handler.
+  </DecisionCard>
+</DecisionCards>
 
 ## Environment setup
 
-```bash
-# .env (never commit this file)
+```bash title=".env (do not commit)"
 NODE_ENV=production
 PORT=8080
 ```
 
-```ts
-const PORT = Number(process.env.PORT ?? 8080);
-```
+`NODE_ENV=production` switches `createApp()` to redacted production error responses. See [Configuration](/docs/production/configuration) for environment defaults and secret management.
 
-`NODE_ENV=production` is read by `createApp()` to decide default error-response verbosity —
-see [Configuration](/docs/production/configuration) for the full list of environment-driven
-defaults and how to externalize secrets.
+## Requirements and related guides
 
-## Requirements
+- Node.js `>= 24.0.0` (declared in `@nextrush/adapter-node`'s `package.json` `engines` field)
 
-- Node.js >= 24.0.0 (declared in `@nextrush/adapter-node`'s `package.json` `engines` field)
-
-## Related
-
-- [Docker](/docs/production/deployment/docker) — containerize this same app
-- [Reliability](/docs/production/reliability) — graceful shutdown, health checks, timeouts
-- [Configuration](/docs/production/configuration) — environment variables and secrets
+<Cards>
+  <Card title="Docker" description="Containerize the Node.js adapter with a build-tested Dockerfile." href="/docs/production/deployment/docker" />
+  <Card title="Reliability" description="Graceful shutdown, health checks, and timeouts." href="/docs/production/reliability" />
+  <Card title="Configuration" description="Environment variables and secret handling." href="/docs/production/configuration" />
+</Cards>
