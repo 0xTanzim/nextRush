@@ -4,6 +4,7 @@
     "@nextrush/body-parser": "../../../../../packages/middleware/body-parser/dist/index.js",
     "@nextrush/core": "../../../../../packages/core/dist/index.js",
     "@nextrush/errors": "../../../../../packages/errors/dist/index.js",
+    "@nextrush/errors/capabilities": "../../../../../packages/errors/dist/capabilities.js",
     "@nextrush/errors/structured": "../../../../../packages/errors/dist/structured.js",
     "@nextrush/http-codec": "../../../../../packages/http-codec/dist/index.js",
     "@nextrush/http-codec/encoding": "../../../../../packages/http-codec/dist/encoding.js",
