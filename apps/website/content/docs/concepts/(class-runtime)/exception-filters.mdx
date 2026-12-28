@@ -1,546 +1,310 @@
 ---
-title: Exception Filters
-description: How NextRush lets a controller or route declare its own error-to-response mapping — scoped, typed handling that sits beside the framework's default HttpError response, not instead of it.
-keywords: [class, concepts, exception, filters, nextrush, runtime]
+title: Exception filters
+description: Pure Class-Based error handling with @UseFilter, @Catch, and ExceptionFilter to turn guard, validation, and handler throws into nextrush.error.v1 responses.
+keywords: [exception filters, UseFilter, Catch, ExceptionFilter, errors, nextrush.error.v1, nextrush/class]
 ---
 
-<DocHero eyebrow="Scoped, typed catch block">
+<DocHero eyebrow="Scoped error boundaries">
 
-The default error handling already turns any thrown error into a safe response — [errors](/docs/concepts/errors) covers that global boundary. But a `UserController` and a `BillingController` can want the *same* thrown error to become a different shape: one a `404` with a `resourceType` field, the other a `404` with an `invoiceId`. Push both into the one global handler and it grows a branch per controller, coupling unrelated features through shared error-handling code.
+Scattering `try/catch` blocks across controller methods causes inconsistent error shapes and leaks internal details when a catch block is missed.
+
+In the `@ Class-Based` track (`nextrush/class`), **`@UseFilter`** (singular) pairs with **`@Catch`** to turn guard, validation, interceptor, and handler throws into `nextrush.error.v1` responses.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Singular @UseFilter</DocHeroPill>
+  <DocHeroPill>Typed @Catch first</DocHeroPill>
+  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+  <DocHeroPill>Fail-closed prod</DocHeroPill>
+</div>
 
 </DocHero>
 
 ## What you'll learn
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** why a single global error handler can't express every controller's domain-specific error shape</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** how `@Catch(...)` + `@UseFilter(...)` scope a typed error-to-response mapping to one controller or route</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Recognize** how a filter differs from a plain `try/catch` and from the framework's default `HttpError` handling</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Choose** between a global error handler and a scoped filter for a given error case</span>
-    </li>
-  </ul>
-</div>
-
-
-## The problem
-
-The direct way to give one controller a custom error shape is a `try/catch` around every method that can throw it:
-
-```ts
-// The hand-rolled approach — every method repeats its own catch and response shape.
-import { Controller, Get } from 'nextrush/class';
-import { NotFoundError } from 'nextrush';
-import type { Context } from 'nextrush';
-
-declare function findUser(id: string): Promise<unknown>;
-
-@Controller('/users')
-class UserController {
-  @Get('/:id')
-  async findById(ctx: Context) {
-    try {
-      const user = await findUser(ctx.params.id);
-      if (!user) throw new NotFoundError('User not found');
-      return user;
-    } catch (error) {
-      if (error instanceof NotFoundError) {
-        ctx.status = 404;
-        ctx.json({ error: 'Resource not found', resourceType: 'user' }); // this controller's shape
-        return;
-      }
-      throw error; // anything else still needs to escape correctly
-    }
-  }
-}
-```
-
-<Callout type="warn">
-  Every method that can throw `NotFoundError` repeats the same `catch`, the same `instanceof` check, and the same response shape. Add a second route to the controller and the block is copy-pasted; forget the `throw error` at the bottom and an error type this `catch` wasn't meant for is silently swallowed instead of reaching the framework's default handling.
-</Callout>
-
-## Why this matters
-
-<Callout type="info">
-  A per-method `try/catch` is exactly the duplication [errors](/docs/concepts/errors) already solves at the application level — repeated here at the controller level. Domain-specific error shaping is a real, recurring need (a `resourceType` field here, an `invoiceId` there), but solving it by hand-rolling a `catch` in every handler reintroduces the drift the global error handler was built to remove: one method's `catch` block quietly diverges from another's, and the fallthrough `throw error` that keeps unrelated errors working correctly gets left out more often than not.
-</Callout>
-
-## The solution
-
-NextRush lets a controller or route declare its own error-to-response mapping with an **exception filter**.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Declare with `@Catch(...)`</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">A class that declares which errors it handles with `@Catch(...)`. A filter only ever sees errors thrown while its controller or route runs, and only for the types its `@Catch` names.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Respond with `catch(error, ctx)`</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">It turns a thrown error into a response with `catch(error, ctx)`, attached via `@UseFilter(...)`.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Unmatched falls through unchanged</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Anything else is rethrown, unchanged, straight to the framework's default `HttpError` handling.</p>
-  </div>
-</div>
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Filters are resolved from the DI container, so — like [guards](/docs/concepts/guards) and [interceptors](/docs/concepts/interceptors) — a filter's constructor can inject services such as a logger or an error-tracking client.</p>
-</div>
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> thrown errors jump straight to `@UseFilter`, skipping outbound interceptors</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `collectMatchingFilters()` orders typed `@Catch(SpecificError)` filters before catch-all `@Catch()` filters</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `toErrorEnvelope()` keeps dev diagnostics separate from fail-closed production redaction</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to rethrow by returning `undefined` versus settling a response</CheckItem>
+</CheckListCard>
 
 ## Core idea
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">Think of a filter as a **scoped, typed catch block** that the framework wires around a controller or route for you.</p>
-  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">It is not a replacement for the framework's default error handling — it is a narrower catch that runs first, for specific error types, on specific routes, and hands off to the default handling for everything it doesn't recognize. A plain `try/catch` you write by hand has no such handoff: you own deciding what to rethrow, and a forgotten `throw error` breaks it.</p>
-</div>
+Select **Handler Throw 500** below to watch control jump directly from the throwing handler to `@Catch Filter`, skipping the outbound interceptor:
 
-## Mental model
+<ClassPipelineVisualizer />
 
-<FilterFlowExplorer label="Walk the branches" />
+Flip between **Development** and **Production** in the Error Shield below to inspect how `toErrorEnvelope()` redacts `500` faults while preserving `schema`, `code`, `status`, and `traceId`:
 
-<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+<ErrorShieldVisualizer />
 
-<Mermaid label="Diagram: the full sequence, all stages."
-  chart="
-sequenceDiagram
-    actor Client
-    participant Handler
-    participant Runner as Filter runner
-    participant Filter as Matched filter
-    participant Default as Default error handler
-    Client->>Handler: request to a filtered route
-    Handler--xRunner: throws (guard, params, or method body)
-    activate Runner
-    alt a filter's @Catch matches the error
-        Runner->>Filter: resolve from DI, call catch(error, ctx)
-        activate Filter
-        Filter->>Filter: set status and send JSON
-        Filter-->>Client: filter's response
-        deactivate Filter
-    else no attached filter matches
-        Runner--xDefault: rethrow unchanged
-        activate Default
-        Default-->>Client: default HttpError response
-        deactivate Default
-    end
-    deactivate Runner
-"/>
+<StepFlow cols={4} label="Exception filter dispatch">
+  <StepFlowItem step="01" title="Collect" tone="fn">
+    NextRush collects filters from method `@UseFilter`, controller `@UseFilter`, then app-level `registerControllers({ filters })`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Prioritize" tone="bun">
+    `collectMatchingFilters()` puts typed `@Catch(ErrorClass)` matches ahead of catch-all `@Catch()` filters.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Invoke" tone="warn">
+    The first filter returning a non-`undefined` value (or writing `ctx.responded = true`) settles the response.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Fallback" tone="ok">
+    If no filter handles the error, `GuardForbiddenError` becomes 403, `ValidationError` uses its status, and other errors rethrow to the app boundary.
+  </StepFlowItem>
+</StepFlow>
 
-Both branches start the same way — the handler throws and the runner catches it. Don't read the two outcomes as "handled vs. crashed": the "no match" branch isn't a failure, it's the filter runner stepping aside so the error reaches exactly the [default handling](/docs/concepts/errors) it would have reached with no filters attached at all.
+## Matching and specificity rules
 
-## Quick example
+`collectMatchingFilters()` runs two passes over the merged filter list (method -> controller -> app):
 
-Attach a filter to one controller, and only the error type it declares is affected — everything else keeps using the framework's default response:
+1. **Typed filters first:** every filter decorated with `@Catch(ErrorA, ErrorB)` where `error instanceof ErrorClass` is true runs first, in registration order.
+2. **Catch-all filters second:** filters with no `@Catch` arguments (or `@Catch()` with an empty list) run only after all matching typed filters return `undefined` without responding.
 
-```ts title="app.ts"
-import { createApp, listen } from 'nextrush';
-import { Controller, Get, Service, Catch, UseFilter, registerControllers } from 'nextrush/class';
-import type { ExceptionFilter } from 'nextrush/class';
-import type { Context } from 'nextrush';
-import { NotFoundError } from 'nextrush';
+This means a typed `@Catch(InvoiceLockedError)` on a controller runs *before* a catch-all `@Catch()` on a method.
 
-// A filter: declare what it catches with @Catch, respond with catch(error, ctx).
-@Service()
-@Catch(NotFoundError)
-class NotFoundFilter implements ExceptionFilter {
-  catch(error: unknown, ctx: Context): void {
-    ctx.status = 404;
-    ctx.json({ error: 'Resource not found', resourceType: 'user' });
+## Runnable Class-Based example
+
+This Bun example catches a domain `InvoiceLockedError` with a typed filter that emits `nextrush.error.v1` through `toErrorEnvelope()`:
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { readActiveTraceId, toErrorEnvelope } from '@nextrush/errors';
+import { createApp, NextRushError } from 'nextrush';
+import {
+  Catch,
+  Controller,
+  Get,
+  Injectable,
+  Param,
+  UseFilter,
+  registerControllers,
+  type ExceptionFilter,
+  type RouteContext,
+} from 'nextrush/class';
+
+const isProduction = Bun.env.NODE_ENV === 'production';
+
+class InvoiceLockedError extends NextRushError {
+  constructor(invoiceId: string) {
+    super(`Invoice ${invoiceId} is already finalized`, {
+      status: 409,
+      code: 'INVOICE_LOCKED',
+      fix: 'Create a credit note instead of modifying a finalized invoice.',
+      severity: 'warn',
+      retryable: false,
+    });
   }
 }
 
-@UseFilter(NotFoundFilter)
-@Controller('/users')
-class UserController {
-  @Get('/:id')
-  findById(): never {
-    throw new NotFoundError('User not found'); // caught by NotFoundFilter
+@Injectable({ scope: 'singleton' })
+@Catch(InvoiceLockedError)
+class InvoiceLockedFilter implements ExceptionFilter<InvoiceLockedError> {
+  catch(error: InvoiceLockedError, ctx: RouteContext) {
+    const envelope = toErrorEnvelope(error, {
+      isProduction,
+      traceId: readActiveTraceId(ctx),
+    });
+    ctx.status = error.status;
+    ctx.json(envelope);
   }
 }
 
-const app = createApp();
-await registerControllers(app, { controllers: [UserController] });
-listen(app, 8080);
+@Controller('/billing')
+@UseFilter(InvoiceLockedFilter)
+class BillingController {
+  @Get('/invoices/:id')
+  getInvoice(@Param('id') id: string) {
+    if (id === 'locked') {
+      throw new InvoiceLockedError(id);
+    }
+    return { id, status: 'open' };
+  }
+
+  @Get('/debug/crash')
+  crash() {
+    throw new Error('ECONNREFUSED billing-db-01:5432');
+  }
+}
+
+const app = createApp({
+  env: isProduction ? 'production' : 'development',
+  logger: console,
+});
+
+registerControllers(app, [BillingController]);
+
+await serve(app, { port: 3000 });
 ```
 
-No `try/catch` sits in `findById`. The thrown `NotFoundError` is caught by the filter runner, matched against `NotFoundFilter`'s `@Catch(NotFoundError)`, and turned into the controller's own `404` shape — a `BadRequestError` thrown from the same handler would not match and would fall straight through to the default error response instead.
+> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. On native Stage 3 decorators, configure `filters: [InvoiceLockedFilter]` inside `defineController()` instead.
 
-## How it works
+<TerminalRun
+  command="bun run src/index.ts"
+  note="InvoiceLockedFilter handles 409 domain errors while unknown 500 throws fall through to the app boundary."
+  outputs={[
+    {
+      label: 'Matched typed filter (409)',
+      status: '409 Conflict',
+      statusTone: 'warn',
+      request: 'GET /billing/invoices/locked',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "InvoiceLockedError",\n  "code": "INVOICE_LOCKED",\n  "message": "Invoice locked is already finalized",\n  "status": 409,\n  "fix": "Create a credit note instead of modifying a finalized invoice."\n}',
+    },
+    {
+      label: 'Unmatched crash in production (500)',
+      status: '500 Internal Server Error',
+      statusTone: 'err',
+      request: 'GET /billing/debug/crash',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "Internal Server Error",\n  "code": "INTERNAL_ERROR",\n  "message": "Internal Server Error",\n  "status": 500\n}',
+    },
+  ]}
+/>
 
-**Example** — a class-level filter covering every route, and a method-level filter overriding it for one route:
+## Returning a value vs passing through
 
-```ts title="orders.controller.ts"
-import { Service, Catch, UseFilter, Controller, Post } from 'nextrush/class';
-import type { ExceptionFilter } from 'nextrush/class';
-import type { Context } from 'nextrush';
+Inside `catch(error, ctx)`:
 
-class PaymentDeclinedError extends Error {}
+- **Write to `ctx`:** call `ctx.json(envelope, status)` or set `ctx.status = ...; ctx.json(...)`. Because `ctx.responded` becomes `true`, filter iteration stops.
+- **Return a non-`undefined` value:** NextRush passes the return value through `settlePlain(ctx, filtered)` and stops filter iteration.
+- **Return `undefined` without responding:** NextRush treats the error as unhandled by this filter and moves to the next matching filter (or rethrows to `app.setErrorHandler()`).
 
-@Service()
-@Catch() // no arguments — a catch-all
-class GenericErrorFilter implements ExceptionFilter {
-  catch(_error: unknown, ctx: Context): void {
-    ctx.status = 500;
-    ctx.json({ error: 'Something went wrong' });
+## API reference
+
+<ApiTable
+  title="Exception filter API (nextrush/class)"
+  track="cls"
+  caption="Real exports for exception filtering in nextrush/class"
+  rows={[
+    { name: 'UseFilter(...filters)', type: 'DualClassAndMethodDecorator', required: true, behavior: 'Attaches one or more ExceptionFilter classes or instances to a controller or route method.', anchor: 'ef-use-filter' },
+    { name: 'Catch(...errors)', type: 'ClassDecorator', behavior: 'Declares error constructors matched by instanceof. Omit arguments for a catch-all filter.', anchor: 'ef-catch' },
+    { name: 'ExceptionFilter<TError>', type: '{ catch(error: TError, ctx: RouteContext): unknown }', required: true, behavior: 'Contract implemented by filter classes and instances.', anchor: 'ef-interface' },
+    { name: 'FilterInput', type: 'Constructor<ExceptionFilter> | ExceptionFilter', required: true, behavior: 'Union accepted by @UseFilter, registerControllers({ filters }), and defineController({ filters }).', anchor: 'ef-input' },
+    { name: 'getCatchErrors(target)', type: '(target: unknown) => readonly ErrorConstructor[]', behavior: 'Reads the error constructors registered by @Catch() on a filter class.', anchor: 'ef-get-catch' },
+  ]}
+/>
+
+<PatternCompare
+  title="Using singular @UseFilter and toErrorEnvelope()"
+  track="cls"
+  avoid={{
+    label: 'Hand-rolled error JSON inside a filter',
+    filename: 'src/billing.controller.ts',
+    code: `import { Catch, Controller, UseFilter, type RouteContext } from 'nextrush/class';
+
+@Catch(NextRushError)
+class DomainErrorFilter {
+  catch(err: NextRushError, ctx: RouteContext) {
+    ctx.json({ code: err.code, message: err.message }, err.status);
   }
 }
 
-@Service()
-@Catch(PaymentDeclinedError)
-class PaymentDeclinedFilter implements ExceptionFilter {
-  catch(error: unknown, ctx: Context): void {
-    ctx.status = 402;
-    ctx.json({ error: 'Payment declined', reason: (error as Error).message });
+@Controller('/billing')
+@UseFilter(DomainErrorFilter)
+export class BillingController {}`,
+    consequence: 'Drops schema, traceId, and production redaction rules enforced by toErrorEnvelope().',
+  }}
+  use={{
+    label: 'Singular @UseFilter with toErrorEnvelope()',
+    filename: 'src/billing.controller.ts',
+    code: `import { toErrorEnvelope } from '@nextrush/errors';
+import { Catch, Controller, UseFilter, type ExceptionFilter, type RouteContext } from 'nextrush/class';
+
+@Catch(NextRushError)
+class DomainErrorFilter implements ExceptionFilter<NextRushError> {
+  catch(err: NextRushError, ctx: RouteContext) {
+    ctx.status = err.status;
+    ctx.json(toErrorEnvelope(err, { isProduction: true }));
   }
 }
 
-@UseFilter(GenericErrorFilter) // covers every route on the controller
-@Controller('/orders')
-class OrderController {
-  @UseFilter(PaymentDeclinedFilter) // checked first, for this route only
-  @Post()
-  create(): never {
-    throw new PaymentDeclinedError('Card declined');
-  }
-}
-```
-
-**Observation** — `create()`'s thrown error is handled by `PaymentDeclinedFilter`, not `GenericErrorFilter`, even though the catch-all would also match. Any other route on `OrderController` with no method-level filter falls back to `GenericErrorFilter` for whatever it throws.
-
-**Explanation** — a few rules from the filter runner produce that behavior:
-
-<GuideAccordion icon="terminal" iconColor="blue" title="@Catch declares the match, instanceof decides it" defaultOpen>
-  `@Catch(NotFoundError)` matches `NotFoundError` and its subclasses. `@Catch()` with no arguments — or no `@Catch` at all — makes the filter a **catch-all** that matches any thrown value, as `GenericErrorFilter` does above.
-</GuideAccordion>
-
-<GuideAccordion icon="list" iconColor="purple" title="Method-level before class-level">
-  The runner builds one precedence list per route — its method-level filters first, then its class-level filters — and walks it in order. `PaymentDeclinedFilter` wins over `GenericErrorFilter` because it's method-level, not because it was declared more specifically; a method-level catch-all would beat a class-level specific filter the same way.
-</GuideAccordion>
-
-<GuideAccordion icon="zap" iconColor="amber" title="First match wins">
-  Once a filter's `@Catch` types match, its `catch(error, ctx)` is called and no further filter in the list is consulted, even one that would also have matched.
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="green" title="Unmatched errors rethrow unchanged">
-  If no attached filter's `@Catch` types match, the error propagates exactly as it would with no filters attached at all — straight to the [default `HttpError` handling](/docs/concepts/errors), with the same status and body it would otherwise produce.
-</GuideAccordion>
-
-<GuideAccordion icon="list-checks" iconColor="blue" title="Resolved from the DI container">
-  A filter class is instantiated through the same container as controllers and [services](/docs/concepts/dependency-injection), so its constructor can declare injected collaborators — a logger, an error-tracking client — exactly as a service can.
-</GuideAccordion>
-
-
-The exact metadata storage and precedence-list construction live in the [`@nextrush/class` reference](/docs/reference/class/decorators) — a concept teaches the model, not every internal.
-
-<Callout type="warn" title="A filter that itself throws is not caught by another filter">
-  If a filter's own `catch()` method throws, that error is not re-routed through the remaining
-  filters in the list — it propagates out of the filter runner the way any other uncaught error
-  would. Keep a filter's `catch()` implementation simple and defensive.
-</Callout>
-
-## Typical use cases
-
-Filters fit a controller or route that needs to answer one specific error type differently from the application's default:
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Domain-specific error shapes** — a `resourceType` field on a 404 in one controller, an `invoiceId` on the same error type in another.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Third-party or ORM error translation** — catching a database driver's own error class and mapping it to your API's response shape, without teaching the global handler about that driver.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Auditing a specific failure** — a filter that logs or records an error (via an injected service) before producing the same response the default handler would have.</span>
-    </li>
-  </ul>
-</div>
-
-
-Reach for the [default `HttpError` handling](/docs/concepts/errors) instead when every route can share one response shape — that's the common case, and filters are the exception, not the default.
-
-## Configuration
-
-`@UseFilter` takes no options object — only a rest list of filter classes, and where you attach it is the configuration:
-
-```ts title="composing-filters.ts"
-import { Service, Catch, UseFilter, Controller, Get } from 'nextrush/class';
-import type { ExceptionFilter } from 'nextrush/class';
-import type { Context } from 'nextrush';
-
-class ConflictError extends Error {}
-
-@Service()
-@Catch(ConflictError)
-class ConflictFilter implements ExceptionFilter {
-  catch(_error: unknown, ctx: Context): void {
-    ctx.status = 409;
-    ctx.json({ error: 'Conflict' });
-  }
-}
-
-@UseFilter(ConflictFilter) // covers every route on the controller
-@Controller('/posts')
-class PostController {
-  @Get()
-  list() {} // ConflictFilter applies, but list() never throws it in practice
-
-  @Get('/:id')
-  findById() {} // same coverage — class-level filters apply to every method
-}
-```
-
-`@Catch(...)` is the other configuration point: pass one or more error constructors to scope a filter, or omit them for a catch-all. There is no options surface for either decorator beyond these two — a filter's behavior is entirely in its `catch()` method body.
-
-## Performance
-
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
-  <span className="w-full">a route's filter precedence list is built once, when its handler is constructed, not re-read from metadata per request. On the success path a filtered route costs nothing extra; on a thrown error, matching walks the precedence list until the first `instanceof` hit.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
-  <span className="w-full">a singleton filter (`@Service()` default) resolves to one shared instance across every request; the list itself is a small array shared by the route.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
-  <span className="w-full">filters only run on the error path, so they never enter the throughput budget of successful requests. Order filters most-specific-first within a single `@UseFilter(A, B)` call when more than one could match the same error, since the first match wins. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.</span>
-</p>
-</div>
-
-
-## Security
-
-A filter controls exactly what a matched error's response looks like, so what it exposes is entirely on the filter author.
-
-<GuideAccordion icon="shield" iconColor="red" title="Re-introducing a leak the default handler prevents" defaultOpen>
-  <p><strong>Threat:</strong> a filter's `catch()` writes the raw error message or a stack trace into the response body.</p>
-
-  <p><strong>Why:</strong> unlike the [default handler](/docs/concepts/errors), a filter has no built-in `expose` check — it controls the response directly.</p>
-
-  <p><strong>Safe default:</strong> mirror the default's exposed/non-exposed distinction — send a generic body for anything that isn't a deliberate client-facing error.</p>
-
-  <p><strong>Avoid:</strong> interpolating `(error as Error).message` or `.stack` straight into `ctx.json()`.</p>
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="red" title="A catch-all filter hiding an unexpected error type">
-  <p><strong>Threat:</strong> `@Catch()` matches everything, including error types the filter author never considered.</p>
-
-  <p><strong>Why:</strong> a catch-all filter intercepts before the default handler ever sees the error, so its response — not the framework's — is what the client and your logs get.</p>
-
-  <p><strong>Safe default:</strong> scope `@Catch(...)` to the specific types you intend to handle; reserve catch-alls for a deliberate, audited fallback.</p>
-
-  <p><strong>Avoid:</strong> an unscoped `@Catch()` used as a shortcut instead of a considered decision.</p>
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="red" title="Losing visibility into rethrown errors">
-  <p><strong>Threat:</strong> an error a filter didn't match still needs to be logged or monitored the way the default handler logs it.</p>
-
-  <p><strong>Why:</strong> the default handling still runs for a rethrown error, so this isn't a gap — but a filter's *matched* errors bypass whatever logging the default handler does, unless the filter does its own.</p>
-
-  <p><strong>Safe default:</strong> inject a logger into a filter and log deliberately, the same way you would in a custom [error handler](/docs/concepts/errors).</p>
-
-  <p><strong>Avoid:</strong> assuming a matched error is still observed somewhere else.</p>
-</GuideAccordion>
-
-
-<Callout type="warn">
-  A filter's `catch()` has no automatic `expose` protection — unlike the framework's default
-  `HttpError` handling, it is your code writing the response body. Treat a filter exactly like a
-  hand-written error handler for the types it declares, with the same discipline about what's
-  safe to send.
-</Callout>
+@Controller('/billing')
+@UseFilter(DomainErrorFilter)
+export class BillingController {}`,
+    consequence: 'Compiles cleanly, emits nextrush.error.v1, and strips unsafe fields on 5xx errors in production.',
+  }}
+/>
 
 ## Trade-offs
 
-**Why a scoped, declared catch over a hand-rolled `try/catch`** — it isolates a controller's domain-specific error shaping into a reusable, injectable unit, with the framework guaranteeing the fallthrough to default handling that hand-rolled code has to remember on its own.
-
-<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>No repeated `catch`/`instanceof`/rethrow boilerplate per method.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>An unmatched error is guaranteed to fall through correctly, because the runner (not application code) does the rethrow.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>A filter is DI-resolved and unit-testable in isolation.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>The mapping is visible in the controller's decorators.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Filters apply only to class-based controller routes, not functional routes.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>A filter's `catch()` has no built-in `expose` safety net, so leak-prevention is back on the author for whatever it handles.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>An overly broad catch-all can intercept more than intended.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The [default `HttpError` handling](/docs/concepts/errors) for anything that can share one response shape across the app. A custom `errorHandler()` for an app-wide reshaping that still applies everywhere. A filter specifically when *one* controller or route needs a genuinely different shape for *one* error type.</p>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Scoping error handling the same way [guards](/docs/concepts/guards) and [interceptors](/docs/concepts/interceptors) scope their concerns keeps the class runtime consistent: declare the concern next to the controller it applies to, resolve it from the same DI container, and let anything undeclared fall through to the layer below.</p>
-  </div>
-</div>
-
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Keeps controller methods focused on the happy path.</CheckItem>
+    <CheckItem tone="ok">Typed `@Catch(ErrorClass)` filters run ahead of catch-all filters regardless of scope.</CheckItem>
+    <CheckItem tone="ok">Full DI support so filters can inject loggers or telemetry reporters.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Adding a filter disables the zero-filter short-circuit path for guards and validation so those throws can reach the filter.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Use `app.setErrorHandler()` when every route shares one global `toErrorEnvelope()` boundary.</CheckItem>
+    <CheckItem tone="info">Keep custom status codes directly on `NextRushError` subclasses to avoid writing one-off filters.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Pairing `@UseFilter` with `toErrorEnvelope()` gives controllers scoped customization while preserving one wire contract across runtimes.
+  </TradeoffCard>
+</TradeoffGrid>
 
 ## Decision guide
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose an exception filter when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>One controller or route needs a response shape for a specific error type that differs from the application's default</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You want that mapping declared next to the controller, resolved from DI, and testable on its own</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You're translating a third-party or domain error into your API's shape without teaching the global handler about it</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Reach for the default HttpError handling instead when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Every route can share one consistent response shape — that's the common case, and it needs zero filters</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>You're changing app-wide behavior (logging, `includeStack`, a global body shape) — that's [`errorHandler()` options](/docs/concepts/errors), not a per-controller filter</span>
-      </li>
-  </ul>
-</div>
-
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use @UseFilter when">
+    <CheckItem tone="ok">A controller or route needs custom formatting, headers, or logging for a specific domain error class.</CheckItem>
+    <CheckItem tone="ok">You need to catch `GuardForbiddenError` or `ValidationError` before it leaves the route.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Use app.setErrorHandler() instead when">
+    <CheckItem tone="info">All routes share the same `toErrorEnvelope()` serialization and logging rules.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid in exception filters">
+    <CheckItem tone="warn" icon="alert">Importing a plural filter decorator, writing `ctx.status(code)` (on `RouteContext`, `status` is a numeric property), or exposing raw stack traces in production.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
 
 ## Common mistakes
 
 <MistakeList>
   <Mistake
-    severity="warn"
-    title="Forgetting @Catch(...) and getting an unintended catch-all"
-    symptom="The filter silently intercepts error types it was never written to handle."
-    cause="A filter class with no @Catch at all is treated exactly like @Catch() — a catch-all — which happens by accident more often than by design."
-    fix="Always declare the specific error types a filter is meant for, unless a catch-all is the deliberate design."
-  />
-  <Mistake
-    severity="warn"
-    title="Expecting filter order to matter for disjoint error types"
-    symptom="Filters for different error types run in list order, but only the type-matching filter ever executes — reordering changes nothing."
-    cause="Order matters for which filter wins when several could match the same error."
-    fix="If two filters in one @UseFilter(A, B) call handle different error types, only the one whose type actually matches ever runs."
+    severity="error"
+    title="Trying to import a plural filter decorator"
+    symptom="Import error: Module 'nextrush/class' has no exported member 'UseFilters'."
+    cause="NextRush exports the singular decorator @UseFilter."
+    fix="Import and apply the singular @UseFilter(...) decorator."
   />
   <Mistake
     severity="error"
-    title="Expecting a filter to catch errors from outside the controller method's execution"
-    symptom="An error thrown before the controller resolves is expected to hit a filter that never sees it."
-    cause="A filter feels like it wraps the request, the way middleware does."
-    fix="Know that a filter wraps guard evaluation, parameter resolution, and the method body for one route — not earlier middleware."
+    title="Calling ctx.status(409) as a method"
+    symptom="TypeError: ctx.status is not a function."
+    cause="On RouteContext in nextrush/class, status is a writable number property and json(data, status?) accepts status as its second argument."
+    fix="Use ctx.status = 409; ctx.json(envelope); or ctx.json(envelope, 409)."
   />
   <Mistake
-    severity="error"
-    title="Writing a filter that leaks error detail the default handler would have hidden"
-    symptom="Clients receive raw error messages or stack traces that the default handler would have hidden."
-    cause="The default handler's expose safety net doesn't carry over automatically."
-    fix="Apply the same exposed/non-exposed discipline inside catch() that the default handler applies."
+    severity="warn"
+    title="Expecting outbound interceptors to run after a throw"
+    symptom="Post-next() interceptor logic does not run when a handler throws."
+    cause="Thrown errors unwind straight to @UseFilter without executing lines after await next()."
+    fix="Put cleanup or timing metrics in a finally block inside the interceptor, and formatting inside the filter."
   />
 </MistakeList>
 
-
 ## Key takeaways
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>A filter is a class that declares which errors it handles with `@Catch(...)` and turns one into a response with `catch(error, ctx)`, attached via `@UseFilter(...)`.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`@Catch(Type)` matches via `instanceof` (covering subclasses); `@Catch()` or no `@Catch` at all is a catch-all.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Method-level filters are checked before class-level filters; within the resulting list, the first filter whose type matches wins and no later filter runs for that error.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>An error no attached filter matches is rethrown unchanged, straight to the framework's [default `HttpError` handling](/docs/concepts/errors) — filters narrow the default, they don't replace it.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Filters are resolved from the DI container, so a filter's constructor can inject services like a logger, exactly as a controller or [service](/docs/concepts/dependency-injection) can.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>A filter's `catch()` has no built-in `expose` safety net — unlike the default handler, leak-prevention for what a filter's `catch()` sends is on the filter author.</span>
-    </li>
-  </ul>
-</div>
-
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Always import singular `@UseFilter` from `nextrush/class`.</CheckItem>
+  <CheckItem tone="ok">Typed `@Catch(SpecificError)` filters run before catch-all `@Catch()` filters.</CheckItem>
+  <CheckItem tone="ok">Unmatched filters return `undefined` to continue to the next filter or app boundary.</CheckItem>
+  <CheckItem tone="ok">Use `toErrorEnvelope()` from `@nextrush/errors` to emit `nextrush.error.v1` safely.</CheckItem>
+  <CheckItem tone="ok">Assign `ctx.status = code` (property) or pass `ctx.json(body, code)`. Never `return ctx.json(...)`.</CheckItem>
+  <CheckItem tone="ok">On Stage 3 decorators, configure `filters: [...]` inside `defineController()`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Errors" href="/docs/concepts/errors">
-    The default HttpError handling a filter narrows — and falls through to when nothing matches.
+  <Card title="Error handling" href="/docs/concepts/errors">
+    Deep dive into `NextRushError`, `toErrorEnvelope()`, and production redaction.
   </Card>
   <Card title="Guards" href="/docs/concepts/guards">
-    The access-control layer that runs before a filtered route's method body.
+    See how denied guards throw `GuardForbiddenError` into `@UseFilter`.
   </Card>
-  <Card title="Interceptors" href="/docs/concepts/interceptors">
-    The layer that wraps a successful call — filters are the layer for a failed one.
-  </Card>
-  <Card title="Dependency injection & scopes" href="/docs/concepts/dependency-injection">
-    How a filter class gets its injected services and what its scope means.
-  </Card>
-  <Card title="Error handling guide" href="/docs/guides/api-development/error-handling">
-    The task-oriented walkthrough for wiring both the default handler and scoped filters.
-  </Card>
-  <Card title="@nextrush/class reference" href="/docs/reference/class/decorators">
-    The full @Catch, @UseFilter, and ExceptionFilter signatures.
+  <Card title="Class pipeline and lifecycle" href="/docs/concepts/lifecycle">
+    Review the complete execution order from middleware through `onRequestEnd()`.
   </Card>
 </Cards>

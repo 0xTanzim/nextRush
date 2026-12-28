@@ -1,35 +1,50 @@
 ---
 title: 'Testing'
 package: '@nextrush/testing'
-description: Isolated, type-safe test modules for NextRush class-based controllers and services, with DI overrides and in-memory request routing.
+description: 'Isolated, type-safe test modules for NextRush class-based controllers and services with DI overrides and in-memory routing.'
 keywords: [dev, nextrush, reference, testing]
 ---
 
-## Purpose
+<DocHero eyebrow="Package reference">
 
-Testing a class-based controller usually means either spinning up a real
-HTTP server or hand-wiring a DI container per test. `@nextrush/testing`
-gives you a `createTestModule()` builder that compiles an isolated
-container + router per test, drives requests through the real router match
-and handler (no network socket), and lets you override any provider with a
-fake.
+Testing a class-based controller usually forces you to bind an HTTP socket or manually assemble a DI container for every test case.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/testing/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/testing/ARCHITECTURE.md)
+`@nextrush/testing` exposes `createTestModule()` to compile an isolated container and router per test, dispatch requests in memory through the real router and handler, and override any provider with a fake.
 
-## Install
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/testing</DocHeroPill>
+  <DocHeroPill>Isolated Container</DocHeroPill>
+  <DocHeroPill>In-Memory Routing</DocHeroPill>
+  <DocHeroPill>DI Overrides</DocHeroPill>
+</div>
 
-<PackageInstall packages={['@nextrush/testing']} dev={['@nextrush/testing']} />
+</DocHero>
 
-<Callout type="info" title="Not part of the nextrush meta package">
-  `@nextrush/testing` is a standalone dev dependency — it is not re-exported through `nextrush`.
-  It depends directly on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, and
-  `@nextrush/class` (all hard dependencies, not peers), so controllers and services are imported
-  from `@nextrush/class` directly in test files, not from the `nextrush/class` subpath.
-</Callout>
+<InstallPill pkg="@nextrush/testing" />
 
-## Minimal usage
+<CheckListCard tone="info" pill="Standalone dev dependency">
+  <CheckItem tone="info">`nextrush` does not re-export `@nextrush/testing`. Install it directly as a dev dependency.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/testing/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/testing/ARCHITECTURE.md). Import controllers and services from `@nextrush/class` in test files.</CheckItem>
+</CheckListCard>
 
-```ts
+## Test module lifecycle
+
+<DiagramFrame
+  title="createTestModule() isolation flow"
+  mode="mermaid"
+  track="cls"
+  chart={`flowchart LR
+    A["createTestModule()"]:::input --> B[".override(token)"]:::gate
+    B --> C[".compile()"]:::gate
+    C --> D["Fresh container + router"]:::ok
+    D --> E["ref.request(method, path, body?)"]:::ok
+    E --> F["ref.close() -> onShutdown()"]:::ok`}
+  axFallback={`createTestModule() configures controllers and providers, applies optional .override() fakes, compiles a fresh container and router in .compile(), executes real handlers via .request(), and runs onShutdown() hooks on .close().`}
+/>
+
+## Quick example
+
+```ts title="user.controller.test.ts"
 import { createTestModule } from '@nextrush/testing';
 import { Controller, Get, Service } from '@nextrush/class';
 
@@ -50,43 +65,115 @@ class UserController {
   }
 }
 
-const testModule = createTestModule({
+const ref = await createTestModule({
   controllers: [UserController],
   providers: [UserService],
-});
-
-const ref = await testModule.compile();
+})
+  .override(UserService)
+  .useValue({ getUser: (id: string) => ({ id, name: 'Fake' }) })
+  .compile();
 
 const response = await ref.request('GET', '/users/123');
-// response.status === 200
-// response.body === { id: '123', name: 'Alice' }
-
 await ref.close();
 ```
 
-## Reference
+<TerminalRun
+  command="bun test user.controller.test.ts"
+  note="Each .compile() call produces an isolated container and router with no shared singletons."
+  outputs={[
+    {
+      label: 'response from ref.request()',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /users/123 (in-memory)',
+      json: '{"status":200,"body":{"id":"123","name":"Fake"}}',
+    },
+    {
+      label: 'Unmatched route',
+      status: 'Error',
+      statusTone: 'err',
+      log: 'Error: No route matched: GET /missing',
+    },
+  ]}
+/>
 
-`createTestModule(config?: TestModuleConfig): TestModuleBuilder`
-- `config.controllers?: Function[]` — controller classes to register.
-- `config.providers?: ModuleProvider[]` — bare classes or provider configs (`useValue`/`useClass`/`useFactory`).
+## API reference
 
-`TestModuleBuilder`
-- `.override(token).useValue(value)` / `.useClass(cls)` / `.useFactory(fn, inject?)` — replace a provider for this compiled module only; each returns the builder for chaining.
-- `.compile(): Promise<TestModuleRef>` — builds a fresh, isolated container + router and registers the configured controllers against it.
+<ApiTable
+  title="createTestModule and TestModuleBuilder"
+  track="cls"
+  rows={[
+    { name: 'createTestModule(config?)', type: 'TestModuleBuilder', behavior: 'Creates a builder from optional controllers and providers.' },
+    { name: 'config.controllers', type: 'Function[]', behavior: 'Controller classes to register on the isolated router.' },
+    { name: 'config.providers', type: 'ModuleProvider[]', behavior: 'Bare classes or provider configs (useValue, useClass, useFactory).' },
+    { name: '.override(token).useValue(value)', type: 'TestModuleBuilder', behavior: 'Replaces a provider with a fixed value for this compiled module only.' },
+    { name: '.override(token).useClass(cls)', type: 'TestModuleBuilder', behavior: 'Replaces a provider with a substitute class.' },
+    { name: '.override(token).useFactory(fn, inject?)', type: 'TestModuleBuilder', behavior: 'Replaces a provider with a factory function and optional inject tokens.' },
+    { name: '.compile()', type: 'Promise<TestModuleRef>', behavior: 'Builds a fresh container and router and registers all configured controllers.' },
+  ]}
+/>
 
-`TestModuleRef`
-- `.get<T>(token: Token<T>): T` — resolve a provider from the isolated container.
-- `.request(method, path, body?): Promise<{ status: number; body: unknown }>` — matches the path against the compiled router and invokes the real handler; throws if no route matches.
-- `.close(): Promise<void>` — closes the underlying application, triggering every resolved service's `onShutdown()`.
+<ApiTable
+  title="TestModuleRef"
+  track="cls"
+  rows={[
+    { name: '.get<T>(token)', type: 'T', behavior: 'Resolves a provider from the isolated container.' },
+    { name: '.request(method, path, body?)', type: 'Promise<{ status: number; body: unknown }>', behavior: 'Matches the path against the compiled router and runs the real handler. Throws if no route matches.' },
+    { name: '.close()', type: 'Promise<void>', behavior: 'Closes the underlying application and calls onShutdown() on every resolved service.' },
+  ]}
+/>
 
 ## Guarantees
 
-- Each `.compile()` call produces a fresh container and router — singletons are never shared across compiled modules.
-- Request-scoped providers (`@Service({ scope: 'request' })`) get a fresh instance per `.request()` call, matching production request-scope semantics.
-- `.close()` runs `OnShutdown` hooks in the same order `registerControllers` uses in production.
+<CheckListCard tone="ok" pill="Isolation guarantees">
+  <CheckItem>Each `.compile()` call builds a fresh container and router so singletons never leak across tests.</CheckItem>
+  <CheckItem>Request-scoped providers (`@Service({ scope: 'request' })`) get a new instance on every `.request()` call.</CheckItem>
+  <CheckItem>`.close()` invokes `onShutdown()` hooks in the same order `registerControllers()` uses in production.</CheckItem>
+</CheckListCard>
 
-## Troubleshooting
+## Common mistakes
 
-<Callout type="warn" title="No route matched">
-  `.request()` throws `Error: No route matched: <method> <path>` if the compiled module's controllers don't expose that route — check the controller's `@Controller` prefix and method decorator path match what you're requesting.
-</Callout>
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Requesting a path with no matching route"
+    symptom="ref.request() throws Error: No route matched: <method> <path>."
+    cause="No controller registered on the test module exposes that HTTP method and path combination."
+    fix="Verify the controller is included in config.controllers and that its @Controller prefix plus method decorator path match the request."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting to call ref.close() after a test"
+    symptom="Services implementing onShutdown() keep timers or handles open across test runs."
+    cause="Lifecycle teardown only executes when ref.close() is called."
+    fix="Await ref.close() in a finally block or afterEach hook."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Fast, deterministic controller tests with real routing, DI scopes, and clean provider overrides.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    In-memory dispatch skips real TCP sockets, HTTP header serialization quirks, and adapter-specific behavior.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Full server tests catch socket-level issues but run slower and risk port collisions in parallel CI jobs.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Use `createTestModule()` for unit and integration logic, and pair it with a small suite of real HTTP smoke tests.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/class" href="/docs/reference/class/controllers">
+    Controller decorators and route registration.
+  </Card>
+  <Card title="@nextrush/di" href="/docs/reference/class/di">
+    Dependency injection scopes and onShutdown() hooks.
+  </Card>
+</Cards>

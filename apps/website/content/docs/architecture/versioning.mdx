@@ -1,48 +1,41 @@
 ---
 title: Versioning & Compatibility
-description: NextRush's real, mixed-version reality across 41 public packages — verified per package.json, not assumed — and the semver/changesets policy that governs releases.
+description: NextRush's mixed-version reality across 47 public packages, Changesets fixed/independent policy, ESM-only rule, and Node >=24 floor.
 keywords: [architecture, compatibility, nextrush, versioning]
 ---
 
 <DocHero eyebrow="No single framework-wide version">
 
-The actual, current split — verified directly against every package's package.json — and the
-release policy from `.changeset/config.json` and the root [README](https://github.com/0xTanzim/nextRush/blob/main/README.md).
+The real version split verified directly against every package's `package.json`, alongside the release policy in `.changeset/config.json` and the root [README](https://github.com/0xTanzim/nextRush/blob/main/README.md).
 
-<div className="not-prose mt-1 flex flex-wrap items-center gap-2">
-  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--status-info)_35%,transparent)] bg-[color-mix(in_srgb,var(--status-info)_14%,var(--color-fd-card))] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--status-info-text)]" style={{ animationDelay: '0ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" />8 fixed @ 4.4.0</span>
-  <span aria-hidden className="px-0.5 text-sm font-semibold text-[var(--text-secondary)]">→</span>
-  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)] bg-[var(--brand-wash)] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--brand-link)]" style={{ animationDelay: '140ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--brand-solid)]" />33 independent</span>
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>8 fixed @ 4.4.0</DocHeroPill>
+  <DocHeroPill>39 independent</DocHeroPill>
+  <DocHeroPill>ESM-only</DocHeroPill>
+  <DocHeroPill>Node >=24 floor</DocHeroPill>
 </div>
 
 </DocHero>
 
-<Callout type="warn" title="Never state a single version for the whole framework">
-  41 public packages exist across several version lines. A page, example, or announcement that
-  cites one "NextRush X.Y.Z" version as if it covered every package is wrong for most of them —
-  verify per-package before citing a version anywhere in this documentation.
-</Callout>
+<CheckListCard tone="warn" pill="Never cite one framework version">
+  <CheckItem tone="warn" icon="alert">47 public packages span several version lines. Always verify and cite the specific package's `package.json` version rather than a single "NextRush X.Y.Z" number.</CheckItem>
+</CheckListCard>
 
-## The real split, scripted from source
+## The real split from source
 
-Scanning every workspace manifest (51 projects, 41 of them publishable; the rest are private
-test fixtures, harnesses, and example apps) gives a spread rather than two tidy lines. The eight
-fixed-group packages are at `4.4.0`. The other 33 public packages sit on their own semver tracks:
+`pnpm validate:package-registry` currently discovers 47 publishable packages under `packages/**`. The split is:
 
-- **@nextrush/body-parser** at `4.3.0`, **@nextrush/cors** at `4.2.0`, and **@nextrush/helmet** at `4.0.2`
-- **@nextrush/compression** at `3.1.1`; **@nextrush/logger** at `2.0.1`
-- **@nextrush/dev** at `1.1.5`; **create-nextrush** at `1.3.3`
-- The remainder between `0.1.2` and `1.3.0`
+- **8 fixed-group packages** at `4.4.0`
+- **`@nextrush/body-parser`** at `4.3.0`, **`@nextrush/cors`** at `4.2.0`, **`@nextrush/helmet`** at `4.0.2`
+- **`@nextrush/compression`** at `3.1.1`, **`@nextrush/logger`** at `2.0.1`
+- **`@nextrush/dev`** at `1.1.5`, **`create-nextrush`** at `1.3.3`
+- Remainder between `0.1.2` and `1.3.0`
 
-See the [Compatibility Matrix](/docs/help/compatibility-matrix) for the exact per-package table.
+See the [Compatibility Matrix](/docs/help/compatibility-matrix) for the full per-package table.
 
-This is not a mistake to fix — it's the accurate current state, reflecting when each package was
-introduced relative to the core line, not a coupled framework-wide release number.
+## The `fixed` group
 
-## The `fixed` group: which packages actually version together
-
-`.changeset/config.json` defines a `fixed` group — packages [Changesets](https://github.com/changesets/changesets)
-bumps together on every release, regardless of which one changed:
+`.changeset/config.json` bumps these 8 packages together on every release regardless of which one changed:
 
 ```json
 "fixed": [
@@ -53,147 +46,64 @@ bumps together on every release, regardless of which one changed:
 ]
 ```
 
+Two details to keep accurate:
 
-Two things worth naming precisely rather than rounding up:
-
-- This fixed group has **8** packages. **@nextrush/class** (`1.2.0`), **@nextrush/body-parser**
-  (`4.3.0`), **@nextrush/compression** (`3.1.1`), **@nextrush/cors** (`4.2.0`),
-  **@nextrush/helmet** (`4.0.2`), and **@nextrush/stream** (`1.2.0`) are **not** in the fixed group.
-  Some share the core major, but a future release can bump the fixed group without moving them.
-  Don't assume "same major today" means "versions together going forward" for any package outside
-  this exact list.
-- Every other package (33 public packages) is **not** in any `fixed` or `linked` group
-  (`"linked": []` — empty) — each releases independently, on its own semver track, whenever it
-  has a change worth publishing.
-
-**updateInternalDependencies: "patch"** means when a fixed-group package bumps, packages that
-depend on it get an automatic patch bump to their declared version range — not a synchronized
-version number.
+- `@nextrush/class` (`1.2.0`), `@nextrush/body-parser` (`4.3.0`), `@nextrush/compression` (`3.1.1`), `@nextrush/cors` (`4.2.0`), `@nextrush/helmet` (`4.0.2`), and `@nextrush/stream` (`1.2.0`) are **not** in the fixed group.
+- The other 39 public packages have no fixed or linked group (`"linked": []`). With `updateInternalDependencies: "patch"`, dependents receive a patch bump to their declared range when a fixed-group package bumps.
 
 ## Semantic versioning policy
 
-From the project's own README, unchanged by this rebuild:
+Applied independently per package:
 
-- **Major** (`x.0.0`) — Breaking API changes.
-- **Minor** (`0.x.0`) — New features, backward-compatible.
-- **Patch** (`0.0.x`) — Bug fixes, security patches.
-- **Pre-release** (`-alpha.x`, `-beta.x`) — Unstable, API may change.
+| Bump | Meaning |
+| --- | --- |
+| Major (`x.0.0`) | Breaking API changes |
+| Minor (`0.x.0`) | New backward-compatible features |
+| Patch (`0.0.x`) | Bug fixes and security patches |
+| Pre-release (`-alpha.x`, `-beta.x`) | Unstable API that may change |
 
-This policy applies per package, independently — a `1.0.x` middleware package and the `4.4.0`
-core group each follow it on their own timeline. A breaking change to `@nextrush/rate-limit`
-alone would take it to `2.0.0` without implying anything about the core group's next version.
+## Cross-version compatibility
 
-## Compatibility across the split
-
-There is currently **no cross-version compatibility matrix requirement to satisfy** — every
-package's own `package.json` declares its `@nextrush/*` peer/dependency requirements against the
-current `4.4.0` core packages directly (in-repo they use the workspace protocol, which Changesets
-rewrites to concrete semver ranges on publish; see the [generated dependency
-graph](/docs/architecture/package-hierarchy#dependency-graph-generated-from-source)), and each
-package's manifest today lists exactly one current version. A compatibility matrix becomes
-meaningful once either line has multiple concurrently-supported major versions in the wild —
-tracked as future work, not a gap in this page.
-
-## What this means when you write documentation or release notes
-
-- Cite the exact version from the specific package's `package.json` — never one framework-wide
-  version as if it covered every package.
-- If describing a change that touches a `fixed`-group package, the other 7 fixed-group members
-  bump too, even if their own code didn't change — this is expected Changesets behavior, not a
-  spurious diff.
-- If describing a package outside the fixed group, its version history is independent of the core
-  line's — a `1.0.x` package existing "for a shorter time" doesn't mean it is less stable; it
-  means it started its own semver count later.
+Every package currently declares its `@nextrush/*` requirements directly against the current `4.4.0` core packages (`workspace:*` in-repo, rewritten to concrete semver ranges on publish). A multi-version compatibility matrix becomes relevant only once multiple major versions are supported concurrently.
 
 ## Module format: ESM-only, permanently
 
-**NextRush is ESM-only. This is a ratified, permanent architectural decision — not a default,
-not "for now," and not open for reconsideration absent a new decision.** No `@nextrush/*`
-package's `exports` map will ever declare a `require` condition. CommonJS output is not
-published, is not a roadmap item, and will not be added.
+NextRush is permanently ESM-only. No `@nextrush/*` package `exports` map will ever declare a `require` condition, and CommonJS output will not be added.
 
-Why this is the decision, not merely the current state:
+<ConceptCards cols={2}>
+  <ConceptCard title="No dual-package hazard" tone="ok">
+    Loading both CJS and ESM copies of a package in one process can split module-level singletons and `WeakMap` metadata stores silently. ESM-only eliminates that bug by construction.
+  </ConceptCard>
+  <ConceptCard title="Native require(esm)" tone="info">
+    On Node `>=22.12` (below NextRush's `>=24` floor), CommonJS callers can run `require('nextrush')` natively on synchronous import graphs, or use `const { createApp } = await import('nextrush')`.
+  </ConceptCard>
+  <ConceptCard title="No doubled maintenance" tone="info">
+    Dual-publishing 47 packages would double verification of `exports`, types, source maps, and runtime behavior on every release.
+  </ConceptCard>
+  <ConceptCard title="CI-enforced" tone="ok" code="validate:esm-only">
+    `pnpm validate:esm-only` (`scripts/validate-esm-only.ts`, part of `pnpm verify`) fails if any published package gains a `require` condition or drops `"type": "module"`.
+  </ConceptCard>
+</ConceptCards>
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">The dual-package hazard is a real risk on singleton/stateful paths.</strong> If a CJS-loaded copy and an ESM-loaded copy of the same package both existed in one process, module-level singletons, registries, or <code>WeakMap</code> metadata stores could silently split into two instances with no exception. ESM-only eliminates this class of bug by construction; dual-publishing would reintroduce it.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">NextRush's Node engine floor is <code>&gt;=24</code>.</strong> Modern Node LTS lines (22.12+) already let a CommonJS project <code>require()</code> a synchronous ESM module natively — the strongest historical argument for dual-publishing (require() literally cannot load ESM) is already covered by the runtime NextRush mandates.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">Dual-publishing is a permanent, doubled maintenance cost</strong>, not a one-time change — every release across 41 publishable packages would need to verify the <strong className="font-semibold text-[var(--text-primary)]">exports</strong> map, both module conditions, types, source maps, and singleton/runtime behavior twice, forever.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">The framework's own architecture already assumes ESM</strong> — <strong className="font-semibold text-[var(--text-primary)]">verbatimModuleSyntax</strong>, <strong className="font-semibold text-[var(--text-primary)]">import type</strong>, decorator metadata via SWC, and the package <strong className="font-semibold text-[var(--text-primary)]">exports</strong> maps all already commit to it.</span>
-    </li>
-  </ul>
-</div>
+Dual-publish (ESM + CJS) was evaluated and rejected in `docs/audits/03-gap-checklist.md` (task T051).
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm leading-relaxed text-[var(--text-secondary)]"><strong className="font-semibold text-[var(--text-primary)]">Enforced in CI, not merely documented:</strong> <code>pnpm validate:esm-only</code> (<code>scripts/validate-esm-only.ts</code>, run as part of <strong className="font-semibold text-[var(--text-primary)]">pnpm verify</strong>) fails the build if any published package's <strong className="font-semibold text-[var(--text-primary)]">exports</strong> map ever gains a <strong className="font-semibold text-[var(--text-primary)]">require</strong> condition, or if <code>"type": "module"</code> is ever dropped from a package's package.json.</p>
-</div>
+## Node engine floor: `>=24`
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm font-semibold text-[var(--text-primary)]">If you consume NextRush from a CommonJS project:</p>
-  <ul className="mt-2.5 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span>On Node ≥22.12 with a synchronous import graph, <code>require('nextrush')</code> works natively via Node's own ESM-in-CJS interop — no code change needed on NextRush's side.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span>Otherwise, use a dynamic import: <code>const {'{ createApp }'} = await import('nextrush');</code>.</span>
-    </li>
-  </ul>
-</div>
+Every published package declares `"engines": { "node": ">=24.0.0" }`. This is a deliberate target floor rather than a hard API minimum:
 
-Dual-publish (ESM + CJS) was formally evaluated and rejected — see `docs/audits/03-gap-checklist.md`
-(task T051) for the full comparison against the alternative.
+- `AbortSignal.any()` (used for cancellation and timeout composition) only requires Node `>=20.3`.
+- Native `require(esm)` interop requires Node `>=22.12`.
+- NextRush targets modern TypeScript-first, ESM-first Node apps on the current LTS instead of carrying multiple supported floors.
 
-## Node engine floor: `>=24`, and why it's `>=24` and not `>=22`
-
-Every published package declares `"engines": { "node": ">=24.0.0" }`. This is a **deliberate
-choice, not a hard technical minimum** — worth stating plainly, because the gap between "what
-the floor requires" and "what the floor actually needs" is real:
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">What actually requires ≥24:</strong> the ESM-only posture above leans on Node 22.12's native <code>require(esm)</code> interop for synchronous import graphs (see the module-format section) — that specific guarantee needs the ≥22.12 LTS backport, not merely ≥20.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">What does <em>not</em> require ≥24:</strong> <code>AbortSignal.any()</code>, used for request cancellation and timeout composition across the adapters, only needs Node <strong className="font-semibold text-[var(--text-primary)]">≥20.3</strong> — Node 20 LTS would have been sufficient for this alone.</span>
-    </li>
-    <li className="flex items-start gap-2.5">
-      <span className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" aria-hidden />
-      <span><strong className="font-semibold text-[var(--text-primary)]">Why <code>&gt;=24</code> anyway:</strong> NextRush targets modern, TypeScript-first, ESM-first Node applications — not the broadest possible range of historical Node deployments. Once that audience is fixed, floors follow from it: staying on the newest LTS keeps the framework aligned with where the ecosystem (and the runtime interop guarantee above) is heading, rather than carrying two supported floors for a marginal compatibility gain. This mirrors the ESM-only decision's own reasoning (see above) — a deliberate, stated boundary rather than an accidental one.</span>
-    </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm leading-relaxed text-[var(--text-secondary)]"><strong className="font-semibold text-[var(--text-primary)]">When this would be reconsidered:</strong> if concrete adopter demand for Node 20 LTS support materializes and the ESM-in-CJS interop guarantee is not the deciding factor for that adopter (e.g. they already use dynamic <code>import()</code>), the floor is revisited — it is a decision, not a technical wall, and is documented here specifically so it can be reopened deliberately rather than debated from scratch each time it comes up.</p>
-</div>
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-  <p className="text-sm leading-relaxed text-[var(--text-secondary)]"><strong className="font-semibold text-[var(--text-primary)]">Current CI reality (stated plainly, not glossed over):</strong> CI today runs against a single pinned Node version (26, via the shared <code>setup-toolchain</code> action) — there is no Node 24/26 version matrix yet, despite that matrix being part of T003's original acceptance criteria. The <strong className="font-semibold text-[var(--text-primary)]">&gt;=24</strong> floor is therefore validated by the single Node-26 run plus the engine-floor rationale above, not by a dedicated multi-version matrix. Closing that gap is tracked separately, not by this change.</p>
-</div>
-
-
+<CheckListCard tone="warn" pill="Current CI reality">
+  <CheckItem tone="warn" icon="alert">CI currently runs on a single pinned Node version (26 via `setup-toolchain`) without a Node 24/26 matrix. The `>=24` floor is validated by the Node 26 run and engine rationale, not yet by a multi-version matrix.</CheckItem>
+</CheckListCard>
 
 <Cards>
   <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
     The real dependency edges behind this version split.
   </Card>
   <Card title="Packages Directory" href="/packages">
-    Browse all 41 packages with their current version and status badges.
+    Browse all 47 packages with their current version and status badges.
   </Card>
 </Cards>

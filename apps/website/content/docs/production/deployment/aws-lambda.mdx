@@ -4,87 +4,86 @@ description: Deploy a NextRush app to AWS Lambda behind a Function URL or API Ga
 keywords: [aws, deployment, lambda, nextrush, production]
 ---
 
-`@nextrush/adapter-serverless`'s `createLambdaHandler` wraps a NextRush `Application` in the
-plain AWS Lambda handler contract — `(event, context?) => Promise<result>`. It detects Lambda
-Function URL, API Gateway HTTP API (payload format 2.0), and API Gateway REST API (payload
-format 1.0) events automatically, so you never name a provider or touch a mapper yourself. Under
-the hood it reuses `@nextrush/adapter-edge`'s fetch engine — the same per-invocation execution
-model (stateless, timeout races the handler, warm-instance reuse) that runs Cloudflare Workers,
-translated from a Lambda event to a Web `Request` and back. See [Event mapping](/docs/concepts/event-mapping)
-for how that translation works.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-serverless` wraps a NextRush `Application` in the plain AWS Lambda handler contract `(event, context?) => Promise<result>`.
 
-## Installation
+  `createLambdaHandler` auto-detects Function URL, API Gateway HTTP API (2.0), and REST API (1.0) events and runs them through `@nextrush/adapter-edge`'s fetch engine.
 
-<PackageInstall packages={['@nextrush/core', '@nextrush/adapter-serverless']} />
+  <DocHeroPill>Node.js 24.x Lambda</DocHeroPill>
+  <DocHeroPill>Function URL &amp; API Gateway</DocHeroPill>
+  <DocHeroPill>Response streaming</DocHeroPill>
+  <DocHeroPill>Warm-instance reuse</DocHeroPill>
+</DocHero>
 
-## Minimal deployment — Function URL
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to deploy `createLambdaHandler` behind a Function URL or API Gateway without naming a mapper.</CheckItem>
+  <CheckItem>Why building `createApp()` at module scope preserves warm-instance reuse.</CheckItem>
+  <CheckItem>How to stream chunks with `createLambdaStreamingHandler` and size `timeout` below AWS limits.</CheckItem>
+</CheckListCard>
+
+## Install
+
+<InstallPill pkg="@nextrush/core @nextrush/router @nextrush/adapter-serverless" />
+
+## Minimal deployment (Function URL)
 
 ```ts title="index.ts"
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createLambdaHandler } from '@nextrush/adapter-serverless';
 
-// Module scope — runs once per cold start, reused across every warm invocation.
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 export const handler = createLambdaHandler(app);
 ```
 
-Package `index.ts` plus your `node_modules` into a zip and deploy it as a Node.js function with
-a public Function URL:
+Package `index.ts` and `node_modules` into a zip, then create the function and public Function URL:
 
-```bash
-zip -r function.zip . -x "*.git*"
-
-aws lambda create-function \
-  --function-name my-nextrush-api \
-  --runtime nodejs24.x \
-  --handler index.handler \
-  --role arn:aws:iam::<account-id>:role/<execution-role> \
-  --zip-file fileb://function.zip \
+<TerminalRun
+  command="zip -r function.zip . -x '*.git*'"
+  note="Deploy with the nodejs24.x runtime and an execution role carrying AWSLambdaBasicExecutionRole."
+  outputs={[
+    {
+      label: 'Create function and URL',
+      status: 'AWS CLI',
+      statusTone: 'info',
+      log: `aws lambda create-function \\
+  --function-name my-nextrush-api \\
+  --runtime nodejs24.x \\
+  --handler index.handler \\
+  --role arn:aws:iam::<account-id>:role/<execution-role> \\
+  --zip-file fileb://function.zip \\
   --timeout 10
 
-aws lambda create-function-url-config \
-  --function-name my-nextrush-api \
+aws lambda create-function-url-config \\
+  --function-name my-nextrush-api \\
   --auth-type NONE
 
-aws lambda add-permission \
-  --function-name my-nextrush-api \
-  --statement-id FunctionURLAllowPublicAccess \
-  --action lambda:InvokeFunctionUrl \
-  --principal '*' \
-  --function-url-auth-type NONE
-```
+aws lambda add-permission \\
+  --function-name my-nextrush-api \\
+  --statement-id FunctionURLAllowPublicAccess \\
+  --action lambda:InvokeFunctionUrl \\
+  --principal '*' \\
+  --function-url-auth-type NONE`,
+    },
+  ]}
+/>
 
-`--auth-type NONE` makes the URL publicly invocable with no IAM signing — put your own
-authentication in NextRush middleware (`app.use(...)`) rather than relying on Function URL auth
-alone; `AuthType: AWS_IAM` is the alternative if every caller can sign requests with AWS
-credentials.
+`--auth-type NONE` makes the URL publicly invocable without IAM signing. Enforce application auth inside NextRush middleware (`app.use(...)`), or switch to `AuthType: AWS_IAM` when every caller can sign requests.
 
-<Callout type="warn" title="Build the app at module scope, not inside the handler">
-  `createApp()` and `createLambdaHandler()` must run once, outside the exported `handler`
-  function. Lambda keeps a "warm" instance alive between invocations and reuses it; building the
-  app inside `handler` re-boots it on every single invocation and defeats warm reuse entirely —
-  the cold-start cost you'd otherwise pay once repeats on every request instead.
-</Callout>
+## API Gateway
 
-## API Gateway instead of a Function URL
-
-`createLambdaHandler` accepts the same event from API Gateway HTTP API (payload format 2.0) or
-REST API (payload format 1.0) with no code change — point API Gateway's Lambda proxy integration
-at the same function, and swap `create-function-url-config` for an API Gateway resource/route.
-The handler detects which of the three event shapes it received and maps it identically; you
-don't choose or configure this.
+`createLambdaHandler` accepts events from API Gateway HTTP API (payload format 2.0) and REST API (payload format 1.0) with zero code changes. Point API Gateway's Lambda proxy integration at the same function instead of creating a Function URL. See [Event mapping](/docs/concepts/event-mapping) for how each shape translates to `Context`.
 
 ## Response streaming
 
-The default `createLambdaHandler` buffers the full response body before returning it, because
-that's the shape a plain Lambda result requires. For a lower time-to-first-byte or an unbounded
-response body, use `createLambdaStreamingHandler` instead — it writes chunks to Lambda's
-`responseStream` as your app produces them via `ctx.sendStream(...)`:
+`createLambdaHandler` buffers the full response body before returning. For lower time-to-first-byte or unbounded streams, swap to `createLambdaStreamingHandler`:
 
 ```ts title="index.ts"
 import { createApp } from '@nextrush/core';
@@ -101,39 +100,49 @@ app.use((ctx) => {
 export const handler = createLambdaStreamingHandler(app);
 ```
 
-Deploying a streaming handler additionally requires configuring the function for
-`RESPONSE_STREAM` invoke mode (via a Function URL's `InvokeMode`, or a Lambda alias/version
-configured for streaming) — this is an AWS-side setting, not something `createLambdaStreamingHandler`
-configures for you.
+Configure the Function URL or alias for `RESPONSE_STREAM` invoke mode on the AWS side. NextRush does not configure invoke mode for you.
 
-## Timeout
+## Timeout and requirements
 
 ```ts
 export const handler = createLambdaHandler(app, { timeout: 5000 });
 ```
 
-`timeout` races the handler and returns a `504`-shaped result on expiry instead of hanging until
-Lambda's own function timeout kills the invocation outright. Set it below whatever you configure
-as the function's own `--timeout` (Lambda's hard limit, 900s max) so NextRush's timeout fires
-first and produces an observable response rather than a bare platform-level termination.
+`timeout` races the handler and returns a `504`-shaped result before Lambda kills the invocation. Set it below the function's `--timeout` value (up to 900 s max).
 
-## Requirements
+- Runtime: Node.js 24.x (`nodejs24.x`).
+- IAM: execution role with `AWSLambdaBasicExecutionRole` plus only the permissions your routes call.
 
-- Node.js 24.x Lambda runtime (`nodejs24.x`) — matches this repo's engine floor.
-- An execution role with, at minimum, the AWS-managed `AWSLambdaBasicExecutionRole` (CloudWatch
-  Logs write access); add further permissions only for what your route handlers actually call.
+<CheckListCard tone="info" pill="Verification status">
+  <CheckItem tone="info" icon="alert">
+    `@nextrush/adapter-serverless` passes its full conformance suite in-process under Node and vitest, not yet on a live Lambda invocation in CI. Check the [compatibility matrix](/docs/help/compatibility-matrix) before pinning a production version.
+  </CheckItem>
+</CheckListCard>
 
-<Callout type="info" title="Verification status">
-  `@nextrush/adapter-serverless` passes its full conformance suite, but that suite currently runs
-  in-process under Node/vitest rather than on a real Lambda invocation in CI — see the
-  [compatibility matrix](/docs/help/compatibility-matrix)'s runtime support table for the exact
-  🟡 status and what it does and doesn't cover before pinning a production version.
-</Callout>
+## Common Lambda mistakes
 
-## Related
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Creating the app inside the exported handler"
+    symptom="Every Lambda request pays cold-start latency even on warm containers."
+    cause="Calling `createApp()` and `createLambdaHandler()` inside `handler` rebuilds routes and middleware on every invocation."
+    fix="Move `createApp()`, route registration, and `createLambdaHandler(app)` to module scope so warm instances reuse them."
+  />
+  <Mistake
+    severity="warn"
+    title="Leaving timeout above Lambda's --timeout"
+    symptom="Slow requests terminate abruptly with a bare platform error instead of a 504 JSON payload."
+    cause="AWS kills the invocation before NextRush's timeout race can fire."
+    fix="Set `{ timeout }` in `createLambdaHandler(app, { timeout })` lower than the configured Lambda `--timeout`."
+  />
+</MistakeList>
 
-- [Serverless runtime tutorial](/docs/getting-started/runtime/serverless) — the getting-started walkthrough this page's deployment content extends.
-- [Serverless adapter reference](/docs/reference/platforms/serverless) — the full `@nextrush/adapter-serverless` surface, including `createGoogleHandler`/`createAzureHandler` for Google Cloud Functions and Azure Functions.
-- [Google Cloud Functions](/docs/production/deployment/gcf) · [Azure Functions](/docs/production/deployment/azure-functions) — the sibling serverless platform pages.
-- [Event mapping](/docs/concepts/event-mapping) — how a Lambda event becomes the same `Context` every other adapter produces.
-- [Edge](/docs/production/deployment/edge) — the long-running-process alternative, and the fetch engine `createLambdaHandler` is built on.
+## Related guides
+
+<Cards>
+  <Card title="Serverless tutorial" description="Getting-started walkthrough for serverless runtimes." href="/docs/getting-started/runtime/serverless" />
+  <Card title="Serverless reference" description="Full @nextrush/adapter-serverless API surface." href="/docs/reference/platforms/serverless" />
+  <Card title="Google Cloud Functions" description="Sibling serverless deployment guide." href="/docs/production/deployment/gcf" />
+  <Card title="Azure Functions" description="Sibling serverless deployment guide." href="/docs/production/deployment/azure-functions" />
+</Cards>

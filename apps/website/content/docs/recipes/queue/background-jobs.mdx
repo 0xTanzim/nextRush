@@ -1,27 +1,46 @@
 ---
-title: Background Jobs / Deferred Work
-description: Run work after the response without blocking the request — and know when you actually need a real queue.
+title: Background jobs and deferred work
+description: Return 202 Accepted before deferred work finishes, and recognize when you need a durable external queue.
 keywords: [background, deferred, jobs, nextrush, queue, recipes, work]
 ---
 
-NextRush does not ship a job-queue package — there is no `@nextrush/queue` among its 35
-packages ([Packages directory](/packages)). For a single-process app, `setImmediate`/an
-async fire-and-forget call after `ctx.json()` covers "send a welcome email, don't make the
-client wait for it." For anything that must survive a crash or run across multiple instances,
-reach for a real queue (BullMQ + Redis, or a managed service) — this recipe shows the boundary,
-not a replacement for one.
+<DocHero eyebrow="Recipes · Queue & Deferred Work">
+  NextRush does not ship a `@nextrush/queue` package. For single-process tasks where occasional loss is acceptable, an in-memory queue lets you return `202 Accepted` before sending an email or writing an audit line.
 
-## Solution
+  When work must survive restarts or run across multiple instances, replace this helper with a durable queue such as BullMQ with Redis or a managed queue service.
+
+  <DocHeroPill>202 Accepted</DocHeroPill>
+  <DocHeroPill>Sequential drain</DocHeroPill>
+  <DocHeroPill>Not durable</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Deno</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="warn" pill="Durability boundary">
+  <CheckItem icon="alert">`InProcessQueue` holds jobs in RAM. A crash, redeploy, or restart drops pending jobs silently.</CheckItem>
+  <CheckItem>Use it for non-critical request decoupling in a single process.</CheckItem>
+  <CheckItem>Switch to BullMQ, Redis, SQS, or a managed queue the moment durability or multi-instance fan-out matters.</CheckItem>
+</CheckListCard>
+
+## Request decoupling flow
+
+<DiagramFrame
+  title="In-process deferred work vs HTTP response timing"
+  mode="mermaid"
+  track="fn"
+  chart={`flowchart LR
+    A[POST /signup]:::input --> B[jobs.enqueue task]:::gate
+    B --> C[Return 202 Accepted]:::ok
+    B -.->|Async drain loop| D[Run sendWelcomeEmail]:::warn
+    D -.->|Error caught| E[Log failure]:::err
+  `}
+  axFallback={`POST /signup pushes sendWelcomeEmail into InProcessQueue synchronously and returns 202 Accepted immediately. The queue drains jobs asynchronously one at a time, catching and logging any error without blocking the HTTP response.`}
+/>
+
+## In-process queue implementation
 
 ```ts title="src/jobs/in-process-queue.ts"
 type Job = () => Promise<void>;
 
-/**
- * Minimal in-process, in-memory job queue. Runs one job at a time, in order.
- * Jobs are lost on crash/restart — this is a request-decoupling tool, not a
- * durability guarantee. Reach for BullMQ/Redis (or a managed queue) the
- * moment "survives a restart" or "runs across multiple instances" matters.
- */
 class InProcessQueue {
   private queue: Job[] = [];
   private running = false;
@@ -36,7 +55,8 @@ class InProcessQueue {
     this.running = true;
 
     while (this.queue.length > 0) {
-      const job = this.queue.shift()!;
+      const job = this.queue.shift();
+      if (!job) continue;
       try {
         await job();
       } catch (err) {
@@ -58,10 +78,9 @@ import { sendWelcomeEmail } from './email';
 
 const app = createApp();
 
-app.post('/signup', (ctx) => {
-  const { email } = ctx.body as { email: string };
+app.post('/signup', async (ctx) => {
+  const { email } = (await ctx.body) as { email: string };
 
-  // Respond immediately; the email send happens after this handler returns.
   jobs.enqueue(() => sendWelcomeEmail(email));
 
   ctx.status = 202;
@@ -71,32 +90,65 @@ app.post('/signup', (ctx) => {
 listen(app, 8080);
 ```
 
-`ctx.next()` is irrelevant here — this is a route handler, not middleware — the point is that
-`jobs.enqueue()` returns synchronously and the response is sent before `sendWelcomeEmail`
-resolves. `202 Accepted` (rather than `200`/`201`) signals to the caller that the work is
-deferred, not necessarily done by the time the response arrives. See
-[Context](/docs/concepts/context) for `ctx.status`/`ctx.json`.
+`jobs.enqueue()` returns synchronously before `sendWelcomeEmail()` resolves. Returning `202 Accepted` instead of `200` tells the client the request was queued for background processing, not finished yet.
 
-<Callout type="error" title="Not durable">
-  `InProcessQueue` holds jobs in memory. A crash, redeploy, or `pm2 restart` between `enqueue()`
-  and the job running loses that job silently. If losing a queued email is unacceptable, this
-  pattern is the wrong tool — use a persisted queue instead.
-</Callout>
+## Choose the right execution model
 
-## Try It
+<DecisionCards cols={2}>
+  <DecisionCard verdict="use" title="In-process queue" bestFor="Best-effort work inside one process">
+    Use when you want fast `202` responses for non-critical tasks such as dev notifications or best-effort cache warming.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="External durable queue" bestFor="Billing, emails, or multi-instance deploys">
+    Use BullMQ with Redis, SQS, or Cloud Tasks when jobs must survive crashes, support retries, or scale across workers.
+  </DecisionCard>
+</DecisionCards>
 
-```bash
-curl -i -X POST http://localhost:8080/signup \
-  -H "Content-Type: application/json" \
-  -d '{"email":"new-user@example.com"}'
-```
+## Run and verify
 
-**Expected result:** `202 Accepted` with `{"status":"accepted"}` returned immediately, followed
-shortly after (in the server logs) by the welcome email actually sending — the client never
-waits for it.
+<TerminalRun
+  command="bun run src/index.ts"
+  note="The HTTP response returns immediately while the email runs in the background drain loop."
+  defaultOpen
+  outputs={[
+    {
+      label: 'Enqueue signup job',
+      status: '202 Accepted',
+      statusTone: 'ok',
+      request: `curl -i -X POST http://localhost:8080/signup -H "Content-Type: application/json" -d '{"email":"new-user@example.com"}'`,
+      json: '{\n  "status": "accepted"\n}',
+    },
+  ]}
+/>
 
-## Related
+## Common mistakes
 
-- [Packages directory](/packages) — confirms no queue/job package ships with NextRush
-- [Context](/docs/concepts/context) — `ctx.status`, `ctx.json`
-- [Reliability](/docs/production/reliability) — graceful shutdown considerations if you adopt this pattern (in-flight jobs on `SIGTERM`)
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Storing critical jobs in memory"
+    symptom="Welcome emails or invoice jobs vanish after a deploy or container restart."
+    cause="InProcessQueue stores callbacks only in process RAM with no persistence."
+    fix="Move critical workflows to a durable queue (such as BullMQ with Redis) with retry policies."
+  />
+  <Mistake
+    severity="warn"
+    title="Using this pattern on stateless Edge or Lambda"
+    symptom="Deferred jobs never finish after the response returns."
+    cause="Serverless and Edge isolates freeze or tear down execution right after sending the HTTP response."
+    fix="Publish messages to a queue service or use the runtime waitUntil() hook when supported."
+  />
+</MistakeList>
+
+## Related reading
+
+<Cards>
+  <Card title="Packages directory" href="/packages">
+    Confirms NextRush ships no built-in queue package.
+  </Card>
+  <Card title="Context" href="/docs/concepts/context">
+    Using `ctx.status` and `ctx.json()`.
+  </Card>
+  <Card title="Reliability" href="/docs/production/reliability">
+    Graceful shutdown considerations for in-flight work on `SIGTERM`.
+  </Card>
+</Cards>

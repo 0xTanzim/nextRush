@@ -17,6 +17,32 @@ Every NextRush error code is listed here. Responses carry the `code` field; bran
 
 </DocHero>
 
+## RFC 9457 Problem Details Interop
+
+NextRush core emits `nextrush.error.v1` JSON natively. When an external client or AI-agent API requires RFC 9457 `application/problem+json`, wrap the native error at your outermost error-handler boundary instead of replacing `NextRushError` inside handlers:
+
+```ts title="rfc9457-wrapper.ts"
+import { isNextRushError, type Middleware } from 'nextrush';
+
+export const problemDetails: Middleware = async (ctx, next) => {
+  try {
+    await next();
+  } catch (err) {
+    if (!isNextRushError(err)) throw err;
+    ctx.status = err.status;
+    ctx.set('content-type', 'application/problem+json');
+    ctx.send({
+      type: `https://nextrush.dev/docs/errors/${err.code}`,
+      title: err.code,
+      status: err.status,
+      detail: err.expose ? err.message : 'Request failed',
+      code: err.code,
+      ...(err.fix ? { fix: err.fix } : {}),
+    });
+  }
+};
+```
+
 ## Client errors (4xx)
 
 <div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">

@@ -1,33 +1,54 @@
 ---
 title: Caching
-description: Caching is an architectural pattern in NextRush, not a built-in feature — how to apply HTTP cache headers and a service-layer cache correctly.
+description: Apply HTTP cache headers and service-layer caching in NextRush without relying on a built-in cache package.
 keywords: [caching, nextrush, production]
 ---
 
-<Callout type="info" title="No built-in caching package">
-  NextRush does not ship a `@nextrush/cache` package. There is no middleware, extension,
-  or registrar for caching in the [package registry](/packages). Everything on this
-  page is a **pattern** you implement in your own application code — HTTP response
-  headers the browser/CDN respects, plus an optional cache layer in your own service
-  code. Nothing here is a NextRush feature.
-</Callout>
+<DocHero eyebrow="Build & Ship · Operations">
 
-## Why there's no framework-level cache
+NextRush does not ship a `@nextrush/cache` package, middleware, or registrar. Caching correctness depends on your data's invalidation rules, so NextRush keeps caching out of core and gives you HTTP header helpers on `ctx`.
 
-Caching correctness depends entirely on your data's invalidation semantics — how long a
-resource is valid, what invalidates it, and whether staleness is acceptable. A generic
-framework-level cache either guesses wrong for your domain or forces a configuration
-surface large enough to become its own subsystem. NextRush keeps caching out of the
-core and middleware layers and gives you the primitives — HTTP headers and a plain
-`ctx` — to build the cache that fits your data.
+Combine CDN and browser `Cache-Control` headers with an explicit `CacheStore` inside your service layer. Keep route handlers thin and never mark authenticated responses as `public`.
 
----
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>HTTP Cache-Control</DocHeroPill>
+  <DocHeroPill>Service-layer store</DocHeroPill>
+  <DocHeroPill>Explicit invalidation</DocHeroPill>
+  <DocHeroPill>Multi-instance safe</DocHeroPill>
+</div>
 
-## Pattern 1 — HTTP cache headers
+</DocHero>
 
-The cheapest and most effective cache is the one a browser or CDN applies without your
-server doing any work on a cache hit. Set `Cache-Control` with `ctx.set()`
-(`packages/adapters/node/src/context.ts`) on any response that is safe to cache:
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>Why NextRush excludes framework-level caching from core and middleware.</CheckItem>
+  <CheckItem>How to set `Cache-Control` directives safely with `ctx.set()`.</CheckItem>
+  <CheckItem>How to isolate a `CacheStore` inside your service layer instead of route handlers.</CheckItem>
+  <CheckItem>How to pick between TTL-only, write-through, and event-driven invalidation.</CheckItem>
+</CheckListCard>
+
+## Why there is no built-in cache
+
+A generic cache guesses wrong about how long a record stays valid, what mutates it, and whether stale reads are tolerable. NextRush avoids that guesswork and leaves caching in application code using plain Web and HTTP headers plus your own data store.
+
+<DiagramFrame
+  title="Request cache decision path"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Client request"]:::input --> B{"CDN or browser hit?"}:::gate
+    B -->|Yes| C["Serve cached response"]:::ok
+    B -->|No| D["NextRush handler"]:::input
+    D --> E{"Service cache hit?"}:::gate
+    E -->|Yes| F["Return cached record"]:::ok
+    E -->|No| G["Query DB and store TTL"]:::warn
+    G --> H["Set Cache-Control and send"]:::ok
+  `}
+  axFallback={`Request hits the browser or CDN cache first. On a miss, the NextRush handler delegates to the service layer, which checks its CacheStore before querying the database, storing the result with a TTL, and sending Cache-Control headers.`}
+/>
+
+## Pattern 1: HTTP cache headers
+
+The cheapest cache is a browser or CDN hit that never reaches your server. Set `Cache-Control` with `ctx.set()` (`packages/adapters/node/src/context.ts`) on responses that are safe to cache.
 
 ```typescript
 import { createApp, createRouter, listen } from 'nextrush';
@@ -38,8 +59,6 @@ const router = createRouter();
 router.get('/articles/:id', async (ctx) => {
   const article = await getArticle(ctx.params.id);
 
-  // Public, cacheable for 60s; a stale copy may be served for another 30s
-  // while a fresh copy is fetched in the background.
   ctx.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=30');
   ctx.json(article);
 });
@@ -48,47 +67,58 @@ app.route('/', router);
 listen(app, 8080);
 ```
 
-Verified: booting this exact handler and requesting it returns the header unchanged —
+Verify the header on the wire after booting your server:
 
-```bash
-$ curl -sD - -o /dev/null http://localhost:8931/articles/42
-HTTP/1.1 200 OK
+<TerminalRun
+  command="curl -sD - -o /dev/null http://localhost:8931/articles/42"
+  note="Confirm Cache-Control reaches clients unchanged."
+  outputs={[
+    {
+      label: 'Response headers',
+      status: '200 OK',
+      statusTone: 'ok',
+      log: `HTTP/1.1 200 OK
 Cache-Control: public, max-age=60, stale-while-revalidate=30
 Content-Type: application/json
-Content-Length: 37
-```
+Content-Length: 37`,
+    },
+  ]}
+/>
 
-<Callout type="warn" title="Never cache authenticated or per-user responses as public">
-  `public` tells any intermediary (CDN, shared proxy) it may cache and serve the
-  response to other users. A response containing per-user data must use
-  `private` (cacheable only by the requesting browser) or `no-store` (never cached),
-  never `public`.
-</Callout>
+<ApiTable
+  title="Common Cache-Control directives"
+  track="shared"
+  rows={[
+    {
+      name: 'no-store',
+      type: 'directive',
+      behavior: 'Blocks all caches. Use on authenticated or sensitive per-user responses.',
+    },
+    {
+      name: 'private, max-age=<n>',
+      type: 'directive',
+      behavior: 'Allows caching only in the requesting browser for n seconds.',
+    },
+    {
+      name: 'public, max-age=<n>',
+      type: 'directive',
+      behavior: 'Allows shared CDN and proxy caching for responses identical across callers.',
+    },
+    {
+      name: 'stale-while-revalidate=<n>',
+      type: 'directive',
+      behavior: 'Serves a stale copy for n seconds while refreshing in the background.',
+    },
+  ]}
+/>
 
-Common directives for an API:
+Conditional requests (`ETag` / `If-None-Match` and `Last-Modified` / `If-Modified-Since`) use the same approach. Compute the validator, send it with `ctx.set()`, and check the incoming request header before running expensive queries.
 
-| Directive | Use for |
-| --- | --- |
-| `no-store` | Any authenticated or per-user response |
-| `private, max-age=<n>` | Per-user data safe to cache in that user's browser only |
-| `public, max-age=<n>` | Identical response for all callers (public catalog, static lookups) |
-| `stale-while-revalidate=<n>` | Serve stale while refetching in the background — good for high-read, low-volatility data |
+## Pattern 2: Service-layer cache store
 
-Conditional requests (`ETag` / `If-None-Match`, `Last-Modified` / `If-Modified-Since`)
-follow the same pattern: compute the value from your data, set it with `ctx.set()`, and
-check the matching request header before doing the expensive work.
-
----
-
-## Pattern 2 — a cache layer in your service code
-
-For data that's expensive to compute or fetch but doesn't map cleanly to an HTTP
-response (an aggregated report, a third-party API result, a DB query used by multiple
-routes), put a cache in the service/domain layer — not in a middleware or the route
-handler.
+For expensive data shared across routes or third-party API calls, place caching in your service layer rather than inside middleware or route handlers.
 
 ```typescript
-// services/article-service.ts
 interface CacheStore {
   get<T>(key: string): Promise<T | undefined>;
   set<T>(key: string, value: T, ttlMs: number): Promise<void>;
@@ -112,44 +142,74 @@ class ArticleService {
 
   async updateArticle(id: string, data: UpdateArticleInput) {
     const updated = await this.db.update(id, data);
-    await this.cache.delete(`article:${id}`); // invalidate on write
+    await this.cache.delete(`article:${id}`);
     return updated;
   }
 }
 ```
 
-`CacheStore` is your own interface — implement it with an in-memory `Map` for a
-single-process deployment, or a Redis client for anything that scales to more than one
-process (see [Scaling](/docs/production/scaling) for why a single process's in-memory
-cache doesn't work once you run multiple instances). The route handler stays thin and
-calls one service method; it never talks to the cache directly — that's the same
-"business logic out of the handler" rule the project applies everywhere else.
+Implement `CacheStore` with a bounded `Map` only for single-process deployments. Use a shared store such as Redis whenever you run multiple instances (see [Scaling](/docs/production/scaling)).
 
-```typescript
-router.get('/articles/:id', async (ctx) => {
+<PatternCompare
+  title="Keep caching out of route handlers"
+  track="shared"
+  avoid={{
+    label: 'Direct cache in handler',
+    filename: 'routes.ts',
+    code: `router.get('/articles/:id', async (ctx) => {
+  const key = \`article:\${ctx.params.id}\`;
+  const hit = await redis.get(key);
+  if (hit) {
+    ctx.json(JSON.parse(hit));
+    return;
+  }
+  const article = await db.findById(ctx.params.id);
+  await redis.set(key, JSON.stringify(article));
+  ctx.json(article);
+});`,
+    consequence: 'Duplicates cache keys and invalidation rules across every route and makes unit testing require a live Redis client.',
+  }}
+  use={{
+    label: 'Service-owned cache',
+    filename: 'routes.ts',
+    code: `router.get('/articles/:id', async (ctx) => {
   const article = await articleService.getArticle(ctx.params.id);
   ctx.json(article);
-});
-```
+});`,
+    consequence: 'Centralizes TTL and write-through invalidation inside ArticleService so handlers remain thin.',
+  }}
+/>
 
----
+## Choose an invalidation strategy
 
-## Invalidation strategy
+<DecisionCards cols={3} variant="grid">
+  <DecisionCard verdict="use" title="TTL-only" bestFor="Public catalogs and read-heavy lists">
+    Accept bounded staleness up to the TTL window. Lowest operational complexity.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Write-through" bestFor="User profiles and CRUD records">
+    Delete or update the cache entry on every write inside the same service method.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Event-driven" bestFor="Multi-service or multi-instance clusters">
+    Publish invalidation events on writes so every process evicts stale keys promptly.
+  </DecisionCard>
+</DecisionCards>
 
-Pick one deliberately — an unstated invalidation strategy is a bug waiting to surface
-as stale data in production:
-
-- **TTL-only** — simplest. Accept that data can be stale for up to the TTL window.
-  Fine for data where staleness has low cost (a homepage list, a public catalog).
-- **Write-through invalidation** — the mutation that changes the data also deletes or
-  updates the cache entry (as in `updateArticle` above). Needed wherever staleness
-  after a write would be user-visible and confusing (e.g., a user's own profile).
-- **Event-driven invalidation** — a write in one service publishes an event that other
-  services/processes use to invalidate their own cache entries. Needed once caching
-  spans more than one process, since TTL-only or write-through within a single
-  process's memory won't reach the other instances.
-
----
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Marking authenticated responses as public"
+    symptom="One user sees another user's profile or private payload from a CDN or corporate proxy."
+    cause="The handler sent `Cache-Control: public` on a route that reads cookies or Authorization headers."
+    fix="Use `private, max-age=<n>` for browser-only caching or `no-store` for sensitive per-user endpoints."
+  />
+  <Mistake
+    severity="warn"
+    title="Using an in-memory Map across replicas"
+    symptom="Users see stale data on roughly half of requests after a write in a multi-instance deployment."
+    cause="Write-through invalidation ran only on the process that handled the mutation; sibling instances kept stale entries."
+    fix="Back `CacheStore` with Redis or broadcast invalidation events across instances."
+  />
+</MistakeList>
 
 ## Next steps
 
@@ -159,5 +219,8 @@ as stale data in production:
   </Card>
   <Card title="Dependency Injection" href="/docs/concepts/dependency-injection">
     Register a cache client as a singleton service and inject it into your services.
+  </Card>
+  <Card title="Package registry" href="/packages">
+    Confirm which official packages NextRush ships.
   </Card>
 </Cards>

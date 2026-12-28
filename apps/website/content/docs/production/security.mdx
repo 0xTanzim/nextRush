@@ -1,183 +1,115 @@
 ---
 title: Security Hardening Checklist
-description: Production-readiness posture for security — what to verify before shipping.
+description: Production security verification checklist for headers, CORS, CSRF, rate limits, secrets, errors, dependency audits, and body limits.
 keywords: [checklist, hardening, nextrush, production, security]
 ---
 
-This page is a **checklist**, not a tutorial. It tells you what to verify before an
-application ships, not how to wire each piece. For the how-to — middleware order,
-configuration examples, JWT auth — see the [Security guide](/docs/guides/security/security).
+<DocHero eyebrow="Build & Ship · Operations">
 
-Each item below links to the guide section or reference page that shows the
-implementation. Work through the checklist before a production release; re-run it
-after any change to middleware order, CORS origins, or secret handling.
+This page is a pre-ship verification checklist, not a setup tutorial. Walk through each group before a production release and re-check after changing middleware order, CORS origins, or secret handling.
 
----
+For middleware ordering, JWT setup, and full configuration examples, read the [Security guide](/docs/guides/security/security).
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Pre-ship checklist</DocHeroPill>
+  <DocHeroPill>Strict CORS & CSRF</DocHeroPill>
+  <DocHeroPill>Zero hardcoded secrets</DocHeroPill>
+  <DocHeroPill>Bounded request sizes</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## Security headers
 
-- [ ] `@nextrush/helmet` is registered, and registered early in the middleware chain
-      (before routing).
-- [ ] `contentSecurityPolicy` is not disabled. The default (`{ useDefaults: true }`)
-      is starting-point only — a real deployment defines its own `directives` for the
-      scripts, styles, and origins it actually serves.
-- [ ] HSTS (`hsts`) is enabled with `includeSubDomains` for any domain served entirely
-      over HTTPS. `preload` is opt-in and cannot be safely reversed quickly — verify
-      the domain is HTTPS-only everywhere before enabling it.
-- [ ] Cross-origin isolation headers (`crossOriginEmbedderPolicy`,
-      `crossOriginOpenerPolicy`, `crossOriginResourcePolicy`) match what the app
-      actually needs to embed or be embedded by — the defaults are restrictive
-      (`require-corp` / `same-origin` / `same-origin`) and can break legitimate
-      cross-origin asset loading if left unexamined.
+<CheckListCard tone="ok" pill="Helmet">
+  <CheckItem>`@nextrush/helmet` is registered early in the middleware chain, before routing.</CheckItem>
+  <CheckItem>`contentSecurityPolicy` is enabled with explicit `directives` matching scripts, styles, and origins your app serves.</CheckItem>
+  <CheckItem>`hsts` includes `includeSubDomains` for HTTPS-only domains; verify every subdomain supports HTTPS before enabling `preload`.</CheckItem>
+  <CheckItem>`crossOriginEmbedderPolicy`, `crossOriginOpenerPolicy`, and `crossOriginResourcePolicy` match your real asset-embedding requirements.</CheckItem>
+</CheckListCard>
 
-Reference: [`@nextrush/helmet`](/docs/reference/helmet) ·
-How-to: [Security guide — Security Headers](/docs/guides/security/security#security-headers-helmet)
+Reference: [`@nextrush/helmet`](/docs/reference/helmet) · Guide: [Security headers](/docs/guides/security/security#security-headers-helmet)
 
----
+## CORS and CSRF
 
-## CORS
+<CheckListCard tone="warn" pill="Origin & session">
+  <CheckItem>`origin` is an explicit allowlist or validator function, never `'*'` in production or paired with `credentials: true`.</CheckItem>
+  <CheckItem>`credentials: true` is enabled only on routes that send cookies or `Authorization` headers cross-origin.</CheckItem>
+  <CheckItem>`methods`, `allowedHeaders`, and preflight `maxAge` are scoped tightly to real API needs.</CheckItem>
+  <CheckItem>Cookie-authenticated routes register `@nextrush/csrf` with an env-provided `secret` at least 32 characters long, rotated on schedule.</CheckItem>
+  <CheckItem>Bearer-token-only APIs confirm CSRF middleware is omitted because browsers do not auto-attach `Authorization` headers cross-site.</CheckItem>
+</CheckListCard>
 
-- [ ] `origin` is an explicit list of allowed origins, or a validation function —
-      **never** a wildcard (`'*'`) in production. `@nextrush/cors` will not combine
-      wildcard origin with `credentials: true`; per
-      [`global-rules.instructions.md`](https://github.com/0xTanzim/nextRush) this
-      combination is never acceptable even outside that guard.
-- [ ] `credentials: true` is set only for routes that actually use cookies or
-      `Authorization` headers cross-origin — enabling it broadly widens the attack
-      surface for no benefit.
-- [ ] `methods` and `allowedHeaders` are scoped to what the API actually accepts, not
-      left at defaults that allow every method.
-- [ ] Preflight `maxAge` is set to reduce OPTIONS request volume, but is not so long
-      that a CORS policy change takes days to propagate to cached browsers.
+Reference: [`@nextrush/cors`](/docs/reference/cors) · [`@nextrush/csrf`](/docs/reference/csrf)
 
-Reference: [`@nextrush/cors`](/docs/reference/cors) ·
-How-to: [Security guide — CORS](/docs/guides/security/security#cors)
+## Rate limiting and request limits
 
----
+<CheckListCard tone="warn" pill="Abuse defense">
+  <CheckItem>`@nextrush/rate-limit` protects public endpoints globally, with stricter route-level limits on login, signup, and password reset.</CheckItem>
+  <CheckItem>`trustProxy` is explicitly set behind a reverse proxy or load balancer so throttling tracks client IPs instead of the proxy IP.</CheckItem>
+  <CheckItem>Multi-instance deployments use a shared rate-limit store instead of the default per-process memory store (see [Scaling](/docs/production/scaling)).</CheckItem>
+  <CheckItem>`@nextrush/body-parser` sets an explicit `limit`; `@nextrush/form-data` routes define upload-specific limits.</CheckItem>
+</CheckListCard>
 
-## CSRF protection
+Reference: [`@nextrush/rate-limit`](/docs/reference/rate-limit) · Guide: [Rate limiting](/docs/guides/security/security#rate-limiting)
 
-- [ ] If any route authenticates with cookies, `@nextrush/csrf` is registered and its
-      `secret` is at least 32 characters, sourced from an environment variable.
-- [ ] Bearer-token-only APIs (no cookie-based session) have confirmed CSRF does not
-      apply — a browser cannot attach an `Authorization` header on a cross-site
-      request, so token-only auth is not vulnerable to CSRF by construction. Do not
-      add CSRF middleware to a route that has no cookie-based auth; it adds cost with
-      no security benefit there.
-- [ ] The CSRF secret is rotated on the same schedule as other application secrets,
-      not left as a one-time setup value.
+## Secrets and error handling
 
-Reference: [`@nextrush/csrf`](/docs/reference/csrf) ·
-How-to: [Security guide — CSRF Protection](/docs/guides/security/security#csrf-protection)
+<CheckListCard tone="err" pill="Data exposure">
+  <CheckItem>Zero hardcoded secrets, API keys, or signing keys exist in source control or git history.</CheckItem>
+  <CheckItem>All secrets come from environment variables and startup fails immediately if a required secret is missing.</CheckItem>
+  <CheckItem>`.env` files stay out of version control, error responses, and log lines.</CheckItem>
+  <CheckItem>Global error handlers omit `error.stack`, `error.cause`, file paths, and raw DB errors from 5xx client payloads while logging full detail server-side.</CheckItem>
+</CheckListCard>
 
----
+Related: [Configuration](/docs/production/configuration) · [Observability](/docs/production/observability)
 
-## Rate limiting
+## Health endpoints and timing headers
 
-- [ ] Every publicly reachable endpoint has a rate limit — `@nextrush/rate-limit`
-      applied globally at minimum.
-- [ ] Authentication endpoints (login, register, password reset) have a stricter,
-      route-level limit than the global default — credential-guessing endpoints are
-      the highest-value target for abuse.
-- [ ] If the app runs behind a reverse proxy or load balancer, `trustProxy` is
-      explicitly configured. Without it, every request appears to originate from the
-      proxy's IP and the rate limiter throttles all users together instead of
-      per-client.
-- [ ] The rate-limit store matches the deployment topology: the default in-memory
-      store is per-process state — see [Scaling](/docs/production/scaling) for why
-      that matters once you run more than one instance.
-
-Reference: [`@nextrush/rate-limit`](/docs/reference/rate-limit) ·
-How-to: [Security guide — Rate Limiting](/docs/guides/security/security#rate-limiting)
-
----
-
-## Secrets management
-
-- [ ] No secret, API key, or credential is hardcoded in source — this is a
-      zero-tolerance rule, not a style preference (see
-      [`global-rules.instructions.md`](https://github.com/0xTanzim/nextRush) §2).
-- [ ] All secrets (CSRF secret, JWT signing key, database credentials, third-party API
-      keys) are read from environment variables at startup, and startup fails loudly
-      if a required secret is missing — not silently falling back to an insecure
-      default.
-- [ ] `.env` files are excluded from version control and from any error response or
-      log line.
-- [ ] Secrets are rotated on a defined schedule, and immediately on any suspected
-      compromise.
-
-For how environment variables are loaded and validated at startup, see
-[Configuration](/docs/production/configuration).
-
----
-
-## Error handling
-
-- [ ] The global error handler never serializes `error.stack`, `error.cause`, file
-      paths, or raw query/database errors into a client-facing response.
-- [ ] 5xx responses return a generic message; 4xx client errors may surface
-      `error.message` since that content is meant for the caller.
-- [ ] Errors are still logged in full detail server-side — hiding detail from the
-      client is not the same as losing observability. See
-      [Observability](/docs/production/observability) for structured error logging.
-
-How-to: [Security guide — Error Handling Security](/docs/guides/security/security#error-handling-security)
-
----
-
-## Dependency auditing
-
-- [ ] `pnpm audit` (or the equivalent for your package manager) runs in CI, not only
-      locally before a release.
-- [ ] Dependencies are pinned to exact or narrowly-ranged versions — open ranges
-      (`^`, `*`, `latest`) are avoided so an audit result is reproducible.
-- [ ] New dependencies are vetted for maintenance status and typosquatting risk before
-      being added, per the project's own dependency-management standard.
-
----
-
-## Request size limits
-
-- [ ] `@nextrush/body-parser`'s `limit` option is set explicitly — an unbounded body
-      size is a denial-of-service vector.
-- [ ] File-upload routes using `@nextrush/form-data` set a limit appropriate to the
-      upload type, rather than reusing the global JSON body limit.
-
----
-
-## Health endpoints
-
-- [ ] `/readyz` (from `@nextrush/health`) is not exposed through a public-facing
-      load balancer or gateway if its check-name breakdown (which dependencies
-      exist and their pass/fail state) should not be visible outside your cluster.
-- [ ] `livezPath`/`readyzPath` are exempted from `@nextrush/rate-limit` (or mounted
-      before it), so a legitimate high-frequency orchestrator probe is never
-      throttled as abusive traffic.
+<CheckListCard tone="info" pill="Operations">
+  <CheckItem>`/readyz` is shielded from public load balancers if its dependency check breakdown should remain cluster-internal.</CheckItem>
+  <CheckItem>`livezPath` and `readyzPath` are mounted before or exempted from `@nextrush/rate-limit` so orchestrator probes never get throttled.</CheckItem>
+  <CheckItem>`responseTime()` and `serverTiming()` headers are disabled or stripped on timing-sensitive routes such as authentication endpoints.</CheckItem>
+</CheckListCard>
 
 Reference: [`@nextrush/health`](/docs/reference/health)
 
----
+## Dependency auditing
 
-## Response-timing headers
+Run dependency audits in CI, not only before releases. Pin dependencies to exact or narrow versions so audit output stays reproducible.
 
-- [ ] `@nextrush/telemetry`'s `X-Response-Time`/`Server-Timing` headers (`responseTime()` / `serverTiming()`) are disabled or
-      stripped on routes where response latency itself is sensitive (e.g.
-      authentication endpoints) — precise timing can let an attacker distinguish
-      code paths (a valid vs. invalid username, a cache hit vs. miss) by latency
-      alone, independent of the response body or status code.
+<TerminalRun
+  command="bun audit"
+  note="Run in CI alongside lockfile verification."
+/>
 
----
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Running rate limiting behind a proxy without trustProxy"
+    symptom="One noisy client triggers HTTP 429 for every user behind the same load balancer."
+    cause="Without `trustProxy`, every request appears to come from the reverse proxy IP address."
+    fix="Set `trustProxy` explicitly to match your proxy hop count or trusted CIDRs."
+  />
+  <Mistake
+    severity="warn"
+    title="Leaving Server-Timing enabled on login endpoints"
+    symptom="Attackers can distinguish valid usernames from invalid ones using latency side channels."
+    cause="Precise `X-Response-Time` or `Server-Timing` headers expose execution-time differences."
+    fix="Disable or strip timing headers on authentication and secret-comparison routes."
+  />
+</MistakeList>
 
 ## Next steps
 
 <Cards>
   <Card title="Security guide" href="/docs/guides/security/security">
-    The how-to: middleware order, full configuration examples, JWT authentication.
+    Middleware ordering, configuration examples, and JWT authentication.
   </Card>
   <Card title="Scaling" href="/docs/production/scaling">
-    Why per-instance rate-limit state and in-memory sessions break under horizontal scale.
+    Why per-instance rate-limit stores break under horizontal scaling.
   </Card>
   <Card title="Observability" href="/docs/production/observability">
-    Logging auth failures and suspicious request patterns without leaking secrets.
+    Log authentication failures and suspicious traffic without leaking secrets.
   </Card>
 </Cards>

@@ -1,410 +1,341 @@
 ---
 title: Routing
-description: How NextRush maps a URL to its handler with a segment trie — a model whose matching cost tracks URL depth, not how many routes you have registered.
-keywords: [concepts, core, framework, nextrush, routing]
+description: How NextRush maps URLs to handlers using static Maps and a segment trie, so matching cost tracks URL depth instead of route count.
+keywords: [concepts, core, routing, segment trie, app.route, app.router, constraints, nextrush]
 ---
 
-<DocHero eyebrow="Cost tracks depth, not route count">
+<DocHero eyebrow="Before you match a route">
 
-Every request to your application must find the correct handler. That sounds trivial until your API grows from ten routes to two thousand — at which point route matching becomes part of the hot path every single request pays for. How that match scales is the difference between a request path that stays flat and one that quietly gets slower with every feature you ship.
+List-based routers scan regexes one by one and slow down quietly as your app grows.
+
+NextRush splits exact routes from dynamic ones: static paths hit a per-method **`Map` in `O(1)`**, while dynamic routes walk a **segment trie in `O(k)`** bounded by URL depth.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>O(1) static Maps</DocHeroPill>
+  <DocHeroPill>O(k) segment trie</DocHeroPill>
+  <DocHeroPill>6 inline constraints</DocHeroPill>
+  <DocHeroPill>405 allowedMethods()</DocHeroPill>
+</div>
 
 </DocHero>
 
 ## What you'll learn
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Why** linear, list-based routing slows down as an app grows</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**How** NextRush routes with a segment trie, and what that word means</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**How** named parameters and wildcards are captured during a match</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**When** route matching becomes an O(1) lookup instead of a tree walk</span>
-    </li>
-  </ul>
-</div>
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> linear, list-based routing slows down as an app grows</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> NextRush matches routes with a segment trie, and how that differs from a radix tree</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `app.route()` and `app.router` fit together without confusing the two</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> static lookups, inline constraints, and `allowedMethods()` apply</CheckItem>
+</CheckListCard>
 
+## Why list routing breaks
 
-## The problem
+Most routers keep routes in an array and test regexes one by one. At twenty routes it feels instant; at two thousand, every request pays a linear scan, registration order silently picks winners, and a loose regex can stall the event loop.
 
-The most direct way to route is a list: keep every route in an array and, per request, walk the list until one matches.
-
-```ts
-import type { HttpMethod } from '@nextrush/types';
-
-interface ListRoute {
-  method: HttpMethod;
-  pattern: RegExp;
-  handler: () => void;
-}
-
-function matchInList(routes: ListRoute[], method: HttpMethod, path: string): ListRoute | undefined {
-  // One pass over EVERY route, every request — cost grows with the route count.
-  return routes.find((route) => route.method === method && route.pattern.test(path));
-}
-```
-
-<Callout type="warn">
-  This is fine at twenty routes and a problem at two thousand: matching cost grows linearly with how many routes exist, and the *order* you register them in starts to change which one wins.
-</Callout>
-
-## Why this matters
-
-<Callout type="info">
-  Route matching runs on every request, before any of your handler code. A cost that scales with route count rarely shows up in development — it shows up months later as a slow p99 you can't explain, multiplied across every request the service will ever serve. Getting the data structure right once means the request path never becomes the thing you have to profile under load.
-</Callout>
-
-## The solution
-
-NextRush organizes routes in a **segment trie**.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Walk the URL itself</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Instead of comparing a request against every route, it walks the URL itself, one path segment at a time.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Cost tracks depth</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">As an application grows, matching time stays proportional to the depth of the URL — the number of segments — not to how many routes are registered.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_7%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_30%,transparent)]" style={{ animationDelay: '280ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Siblings are free</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">A thousand sibling routes cost the same to match as one.</p>
-  </div>
-</div>
+<ConceptCards cols={3}>
+  <ConceptCard title="Walk the URL itself" tone="info">
+    Matches one path segment at a time instead of scanning every route.
+  </ConceptCard>
+  <ConceptCard title="Cost tracks depth" tone="fn">
+    Lookup speed depends on URL segments, not total route count.
+  </ConceptCard>
+  <ConceptCard title="Siblings are free" tone="ok">
+    A thousand sibling routes cost the same to match as one.
+  </ConceptCard>
+</ConceptCards>
 
 ## Core idea
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-base font-semibold text-[var(--text-primary)]">A segment trie is a tree keyed by whole path segments (`users`, `:id`, `*`), not by individual characters.</p>
-  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">Registering a route walks the tree one node per segment, creating nodes as needed; matching walks the same tree. Because the walk descends one level per URL segment, the size of the rest of the tree never enters into a single match.</p>
-  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">The name is precise: branching on whole segments is deliberately **not** a radix tree, which compresses on shared character prefixes — a different structure with different trade-offs.</p>
+A **segment trie** is a tree keyed by whole URL segments, not individual characters.
+
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-info) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-info) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-info) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-bun-wash)', color: 'var(--ds-bun-text)' }}>GET</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/api</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/users</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-fn-wash)', color: 'var(--ds-fn-text)' }}>:id&lt;int&gt; (42)</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">/posts</span>
 </div>
+
+Branching on whole segments makes the tree simpler to inspect and debug (unlike a character-level radix tree).
 
 ## Mental model
 
-<TrieExplorer label="Walk the match" />
+Click any node on the tree to trace how NextRush resolves static hits, `<int>` gates, and wildcards:
 
-<Mermaid
-  chart="
-flowchart TB
-    root((/)) --> users[users]
-    root --> products[products]
-    users --> uid[':id']
-    uid --> posts[posts]
-    products --> pid[':id']
-    style root fill:#F16913,stroke:#C5530E,color:#fff
-    style uid fill:#f59e0b,stroke:#d97706,color:#fff
-    style pid fill:#f59e0b,stroke:#d97706,color:#fff
-"
+<SegmentTrieVisualizer />
+
+<DiagramFrame
+  title="Route lookup and priority flow"
+  mode="mermaid"
+  track="fn"
+  caption="Exact routes skip the trie walk; dynamic routes resolve by fixed segment rank before falling back to 404 or opt-in 405."
+  legend={[
+    { label: 'Input / check', tone: 'muted' },
+    { label: 'Match hit', tone: 'ok' },
+    { label: 'Priority / gate', tone: 'fn' },
+    { label: 'Reject / miss', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Req["Method + path"]:::input --> Gate{"Dot seg /<br/>Static Map"}:::gate
+    Gate -- Dot --> R400["400 Reject"]:::err
+    Gate -- Hit --> Hit["Dispatch handler"]:::ok
+    Gate -- Miss --> Walk["Trie walk<br/>0 static -> 1 constrained<br/>2 param -> 3 wildcard *"]:::gate
+    Walk -- Match --> Hit
+    Walk -- Miss --> Miss["404 / opt-in 405"]:::err`}
+  axFallback={`1. Incoming method and raw path.
+2. Dot-segment traversal (., .., or encoded equivalents) returns HTTP 400.
+3. Path is canonicalized (duplicate slashes collapsed, trailing slash stripped when strict is false, lookup key lowercased when caseSensitive is false).
+4. Static per-method Map is probed first in O(1).
+5. Dynamic routes walk the segment trie in fixed rank order: static (0), constrained param (1), plain param (2), wildcard * (3).
+6. Misses set status 404; with router.allowedMethods() mounted, another matching method returns 405 with Allow (or 200 empty body for OPTIONS).`}
 />
-
-Matching `GET /users/42/posts` descends `users → :id (captures 42) → posts` and returns that node's handler plus `{ id: '42' }`. Four segments, four steps.
-
-Don't memorize the tree — notice the one thing that matters: matching follows the **URL**, so its cost tracks how deep the URL is, never how many routes you registered.
 
 ## Quick example
 
+Switch between the Functional (`nextrush`) and Class-Based (`nextrush/class`) tracks. Both run on Bun with `@nextrush/adapter-bun` (for Node >= 24, import `serve` from `'nextrush'`).
+
+<TrackCodeTabs title="Complete Bun routing example">
+<TrackPanel track="fn">
+
 ```ts
-import { createApp, listen } from 'nextrush';
-import { createRouter } from '@nextrush/router';
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const users = createRouter();
 
-users.get('/', (ctx) => ctx.json([{ id: 1, name: 'Ada' }]));
-users.get('/:id', (ctx) => ctx.json({ id: ctx.params.id }));
+users.get('/me', (ctx) => ctx.json({ route: 'static-rank-0' }));
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+users.get('/:slug<slug>', (ctx) => ctx.json({ slug: ctx.params.slug }));
 
-app.route('/users', users); // every route lands under /users
-listen(app, 8080);
+app.route('/api/users', users);
+app.use(app.router.allowedMethods());
+
+await serve(app, { port: 3000 });
 ```
 
-A `Router` is a self-contained bundle of routes you build in one place and mount wherever you need it. That is the whole model: build small routers, compose them.
-
-## Two names, one router: `app.route()` vs `app.router`
-
-The names look like they belong together, and that is exactly the trap. One is a verb you call; the other is a noun — the app's own route table.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">app.route(prefix, router) — the verb</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Mounts a router you built somewhere else. It is how you compose: build a feature router, hand it to the app, and every route lands under the prefix.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">app.router — the noun</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The router the app owns — its own route table. `app.get()`, `app.post()`, `app.query()`, and the other verb methods delegate to it, so `app.get('/health', ...)` really means `app.router.get('/health', ...)`. `createApp()` from `nextrush` gives the app one automatically.</p>
-  </div>
-</div>
-
+</TrackPanel>
+<TrackPanel track="cls">
 
 ```ts
-import { createApp, createRouter } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { Controller, Get, Param, registerControllers } from 'nextrush/class';
 
-const app = createApp(); // app.router exists — app.get() works immediately
-app.get('/health', (ctx) => ctx.json({ ok: true })); // lives on app.router
+@Controller('/api/users')
+class UsersController {
+  @Get('/me')
+  me() {
+    return { route: 'static-rank-0' };
+  }
 
-const users = createRouter(); // a separate router
-users.get('/:id', (ctx) => ctx.json({ id: ctx.params.id }));
-app.route('/users', users); // mounted under /users
+  @Get('/:id<int>')
+  byId(@Param('id') id: string) {
+    return { id: Number(id) };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [UsersController]);
+
+await serve(app, { port: 3000 });
 ```
 
-You rarely need to name `app.router` yourself. Reach for it only when a feature you want lives on the router rather than on the app — prefix-scoped groups, redirects, 405 handling, or route-table introspection. The clean way is to keep the handle from creation, so the two names never collide:
+`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. On native Stage 3 decorators, use `defineController()` instead.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+## `app.route()` vs `app.router`
+
+| Name | Role | When to use it |
+| --- | --- | --- |
+| `app.route(prefix, router)` | **Verb** (mount) | Attach a separate feature router under a prefix. Bakes into the parent trie and seals the child when `parent.prefix` is empty and options match; otherwise mounts as middleware. |
+| `app.router` | **Noun** (property) | The app's own `readonly` route table. Methods like `app.get()` and `app.post()` delegate straight to it. |
+
+Keep the router handle when you need router-only methods (`group`, `redirect`, `allowedMethods`, `mount`, `match`, `reset`, `seal`):
 
 ```ts
 import { createApp, createRouter } from 'nextrush';
 
 const router = createRouter();
-router.redirect('/old', '/new', 301); // a router-only feature
+router.redirect('/old', '/new', 301);
 
-const app = createApp({ router }); // the same router becomes app.router
-app.get('/health', (ctx) => ctx.json({ ok: true })); // app.get delegates to it
+const app = createApp({ router });
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+app.use(router.allowedMethods());
 ```
-
-The full router-only API — `group`, `redirect`, `allowedMethods`, `getRoutes`, `reset` — is in the [`@nextrush/router` reference](/docs/reference/router).
-
-**The one-line distinction:** `app.get()` writes the app's own routes, `app.route()` mounts a feature router, and `app.router` is the property those verb methods delegate to — keep its handle from `createApp({ router })` and the names stop being ambiguous.
 
 ## How it works
 
-**Example** — register a static route and a dynamic one on the same router:
+Two mechanisms back every lookup:
 
-```ts
-import { createRouter } from '@nextrush/router';
+1. **Static routes (`O(1)` fast path):** Routes with no `:param` or `*` sit inside method-nested maps (`staticGet`, `staticPost`, and `staticRoutes`), so exact hits skip the trie walk and allocate no params object.
+2. **Dynamic routes (`O(k)` trie walk):** Routes with parameters or wildcards walk one node per URL segment in fixed rank order:
 
-const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ ok: true }));   // static
-router.get('/users/:id', (ctx) => ctx.json({ id: ctx.params.id })); // dynamic
-```
+<StepFlow cols={2} label="Segment priority order">
+  <StepFlowItem step="0" title="Static segment" tone="ok">
+    Exact text like `/api/users/me` always wins before any parameter at the same depth.
+  </StepFlowItem>
+  <StepFlowItem step="1" title="Constrained param" tone="fn">
+    Linear-time checks like `:id<int>` validate segment shape during traversal.
+  </StepFlowItem>
+  <StepFlowItem step="2" title="Named param" tone="info">
+    Plain `:id` matches any single non-empty segment.
+  </StepFlowItem>
+  <StepFlowItem step="3" title="Terminal wildcard" tone="warn">
+    Trailing `*` captures the rest of the URL into `ctx.params['*']`.
+  </StepFlowItem>
+</StepFlow>
 
-**Observation** — `GET /health` resolves without ever walking the tree, while `GET /users/42` descends exactly two nodes and captures `id`.
+Registration order never lets `:id` shadow `/me`. Two rank-1 constraints at the same segment (such as `:id<int>` and `:slug<slug>`) are tested in registration order, so register `<int>` before `<slug>`.
 
-**Explanation** — two mechanisms back that behavior:
+### Vetted inline parameter constraints
 
-<GuideAccordion icon="zap" iconColor="green" title="Static routes — the O(1) shortcut" defaultOpen>
-  A route with no `:param` or `*` is stored in a method-nested hash map and resolved with a single lookup — no tree walk at all, and most routes in a real app are static.
-</GuideAccordion>
+Arbitrary regexes like `:id(\d+)` are rejected at startup (`NR_RTR_INVALID_CONSTRAINT`) to prevent regex backtracking. Six linear-time constraints are built in:
 
-<GuideAccordion icon="list" iconColor="blue" title="Dynamic routes — the O(k) trie walk">
-  Walk the trie in O(k), where `k` is the segment count, capturing params and wildcards as they descend.
-</GuideAccordion>
+| Constraint | Accepts | Example |
+| --- | --- | --- |
+| `<int>` | 1 to 20 ASCII digits (`0-9`) | `/users/:id<int>` |
+| `<uuid>` | 36-char hyphenated hex (`8-4-4-4-12`) | `/orders/:id<uuid>` |
+| `<slug>` | Lowercase `a-z`, `0-9`, and `-` | `/posts/:slug<slug>` |
+| `<alpha>` | ASCII letters `a-z` and `A-Z` | `/lang/:code<alpha>` |
+| `<alnum>` | ASCII letters and digits | `/keys/:token<alnum>` |
+| `<a\|b>` | Literal enum values separated by `\|` | `/env/:stage<prod\|dev>` |
 
+Constraints verify **string shape only**. Still validate integer ranges, ownership, and permissions in your handler or with `@nextrush/validation`.
 
-You interact with none of this directly. The full internal design — the two-path matcher, executor compilation, the data structures — lives in the [`@nextrush/router` architecture](/docs/architecture/router-internals); a concept page teaches the model, not the implementation.
+<PatternCompare
+  title="Constraints vs manual handler checks"
+  track="fn"
+  avoid={{
+    label: 'Unconstrained param + manual regex',
+    filename: 'src/users.ts',
+    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    ctx.json({ error: 'Not found' }, 404);\n    return;\n  }\n  ctx.json({ id: Number(ctx.params.id) });\n});`,
+    consequence: 'Matches malformed URLs as valid hits, runs route middleware before rejecting, and mixes URL shape with handler logic.',
+  }}
+  use={{
+    label: 'Vetted inline constraint',
+    filename: 'src/users.ts',
+    code: `users.get('/:id<int>', (ctx) => {\n  ctx.json({ id: Number(ctx.params.id) });\n});\nusers.get('/:slug<slug>', (ctx) => {\n  ctx.json({ slug: ctx.params.slug });\n});`,
+    consequence: 'Rejects non-digits in linear time during trie traversal and lets sibling constraints coexist at the same depth.',
+  }}
+/>
 
 ## Typical use cases
 
-You reach for routing's dynamic features whenever a URL carries data or spans an open-ended path.
+| Use case | Example | Behavior |
+| --- | --- | --- |
+| **Nested params** | `router.get('/users/:userId/posts/:postId', fn)` | Captures both values into `ctx.params` in one descent. |
+| **Wildcard catch-all** | `router.get('/files/*', fn)` | Captures the remaining path in `ctx.params['*']` (end of path only). |
+| **Scoped groups** | `router.group('/admin', [requireAuth], cb)` | Applies a shared prefix and middleware together. |
+| **Safe redirects** | `router.redirect('/old', '/new', 301)` | Rejects unsafe targets at startup (`NR_RTR_UNSAFE_REDIRECT`). |
+| **405 + Allow** | `app.use(router.allowedMethods())` | Returns `405` when another method matches, `200` empty body for `OPTIONS`, and `Accept-Query` for `QUERY`. |
 
-```ts
-import { createRouter } from '@nextrush/router';
-
-const router = createRouter();
-
-router.get('/users/:userId/posts/:postId', (ctx) => {
-  const { userId, postId } = ctx.params; // both captured in one descent
-  ctx.json({ userId, postId });
-});
-
-router.get('/files/*', (ctx) => {
-  ctx.json({ path: ctx.params['*'] }); // /files/a/b.txt → "a/b.txt"
-});
-```
-
-Named parameters (`:id`) fit resource identifiers; a trailing wildcard (`*`) fits file paths and catch-all handlers. Both land in `ctx.params`.
+Real `@nextrush/router` methods: `route`, `all`, `redirect`, `use`, `mount`, `match`, `matchesMountPrefix`, `routes`, `allowedMethods`, `group`, `seal`, `compileRoutes`, `compileMatcher`, `reset`.
 
 ## Configuration
 
-A router takes three options that shape how it matches. They change behavior you have already met — prefixing, case, and trailing slashes — rather than adding new concepts.
+`createRouter(options)` accepts five verified options (`packages/router/src/state.ts`):
 
-```ts
-import { createRouter } from '@nextrush/router';
+| Option | Default | Effect |
+| --- | --- | --- |
+| `prefix` | `''` | Prepended to every route registered on this router. |
+| `caseSensitive` | `false` | When `false`, static segments match case-insensitively while param values keep their original case. |
+| `strict` | `false` | When `false`, `/users/` normalizes to `/users`. Set `true` to treat them as separate routes. |
+| `decode` | `true` | Percent-decodes matched parameter values on `ctx.params`. |
+| `captureOrigins` | `false` | Records source file, line, and column of route registrations for diagnostics. |
 
-const router = createRouter({
-  prefix: '/api/v1',    // prepended to every route registered on this router
-  caseSensitive: false, // static segments match case-insensitively (the default)
-  strict: false,        // a trailing slash is normalized away (the default)
-});
-
-router.get('/users', (ctx) => ctx.json({ ok: true })); // matches GET /api/v1/users
-```
-
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">prefix</span>
-  <span>Keeps a feature router unaware of where it is mounted — set the version or namespace at mount time, not on every path.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">caseSensitive</span>
-  <span>Lowercases *static* segments when `false`. Parameter **names and values always preserve their original case**, regardless of this setting.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">strict</span>
-  <span>Decides whether `/users` and `/users/` are the same route; left `false`, the trailing slash is normalized away.</span>
-</p>
-</div>
-
-
-The full option reference lives in the [`@nextrush/router` reference](/docs/reference/router); this page covers only what each one *means* for matching.
+By default, repeated slashes (`//api//users`) collapse to `/api/users`, and registering `GET` automatically derives a `HEAD` route unless you register an explicit `HEAD` handler.
 
 ## Performance
 
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
-  <span>static routes resolve in O(1) through the method-nested map; dynamic routes are O(k) in the URL's segment count. Neither depends on how many routes exist.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
-  <span>shared prefixes are stored once; the tree costs one node per unique segment, not one per route.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
-  <span>adding routes never slows matching. A thousand sibling routes under one prefix cost the same to match as one, and a router with only static routes skips the trie entirely.</span>
-</p>
-</div>
+<ConceptCards cols={3}>
+  <ConceptCard title="Complexity" tone="fn" badge="O(1) / O(k)">
+    Static routes hit a `Map` in `O(1)`. Dynamic routes walk `k` URL segments. Neither scales with route count.
+  </ConceptCard>
+  <ConceptCard title="Memory" tone="info" badge="1 node / seg">
+    Shared prefixes live in one trie node instead of storing duplicate route strings.
+  </ConceptCard>
+  <ConceptCard title="Scaling" tone="ok" badge="Flat">
+    Adding sibling routes under a prefix does not slow lookups. Static-only routers skip the trie entirely.
+  </ConceptCard>
+</ConceptCards>
 
-
-<Callout type="info">
-  Published throughput figures are being re-measured on a hardened harness, so this page states
-  complexity characteristics rather than point numbers. Run [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)
-  for numbers on your own hardware.
-</Callout>
+Throughput depends on your runtime, hardware, and route table, so this page states complexity guarantees rather than point RPS numbers. Run `apps/benchmark` to measure your own workload.
 
 ## Security
 
-Routing sits at the very front of every request, so its security properties matter before any of your own code runs.
+Routing runs before any application code, so treat every extracted segment as untrusted input:
 
-<GuideAccordion icon="shield" iconColor="red" title="Untrusted parameters" defaultOpen>
-  <p><strong>Threat:</strong> a captured `ctx.params.id` is attacker-controlled input.</p>
+<ConceptCards cols={2}>
+  <ConceptCard title="Untrusted params" tone="warn" badge="Validate">
+    The router extracts `:id` without checking auth, bounds, or business rules. Validate before querying a database or building a response.
+  </ConceptCard>
+  <ConceptCard title="Wildcard captures" tone="err" badge="Traversal risk">
+    Never join `ctx.params['*']` straight onto a filesystem path. Serve files through `@nextrush/static`, which guards against traversal.
+  </ConceptCard>
+  <ConceptCard title="Dot-segment rejection" tone="err" badge="HTTP 400">
+    Raw paths containing `.`, `..`, or `%2e%2e` return `400` during dispatch. Control characters in patterns fail at startup (`NR_RTR_INVALID_PATH`).
+  </ConceptCard>
+  <ConceptCard title="Method surface" tone="ok" badge="Safe defaults">
+    `router.all()` excludes `TRACE` and `CONNECT` (while supporting safe body-bearing `QUERY`). Duplicate registrations fail fast with `NR_RTR_ROUTE_CONFLICT`.
+  </ConceptCard>
+</ConceptCards>
 
-  <p><strong>Why:</strong> the router extracts it but does not validate it.</p>
+<details>
+<summary>Under the hood: startup diagnostic codes</summary>
 
-  <p><strong>Safe default:</strong> check type, range, and format before using it.</p>
+Router registration errors throw `RouterError` carrying `schema: 'nextrush.error.v1'` and a machine code:
 
-  <p><strong>Avoid:</strong> passing a raw param into a query, file path, or redirect target.</p>
-</GuideAccordion>
+- `NR_RTR_ROUTE_CONFLICT`: duplicate method and path registered.
+- `NR_RTR_PARAM_CONFLICT`: two different parameter names at the same depth and constraint.
+- `NR_RTR_DUPLICATE_PARAM`: same parameter name repeated inside one path.
+- `NR_RTR_INVALID_CONSTRAINT`: custom regex or unknown `<...>` constraint.
+- `NR_RTR_INVALID_WILDCARD`: mid-path or double-star (`**`) wildcard.
+- `NR_RTR_MOUNT_OPTIONS_MISMATCH`: `router.mount()` child options differ from parent (use `app.route()` to isolate options).
+- `NR_RTR_UNSAFE_REDIRECT`: redirect target failed safety validation.
 
-<GuideAccordion icon="shield" iconColor="red" title="Wildcard captures">
-  <p><strong>Threat:</strong> a `/files/*` route hands you an attacker-controlled remainder.</p>
-
-  <p><strong>Why:</strong> `*` captures the whole rest of the URL.</p>
-
-  <p><strong>Safe default:</strong> serve files through [`@nextrush/static`](/docs/reference/static), which guards against traversal.</p>
-
-  <p><strong>Avoid:</strong> joining the captured path straight onto a filesystem path.</p>
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="red" title="Method surface">
-  <p><strong>Threat:</strong> request smuggling and tunneling via `TRACE`/`CONNECT`.</p>
-
-  <p><strong>Why:</strong> those methods carry known risk.</p>
-
-  <p><strong>Safe default:</strong> `all()` deliberately excludes them (while including safe body-bearing `QUERY` routes), and duplicate registrations throw at startup rather than silently shadowing.</p>
-
-  <p><strong>Avoid:</strong> hand-registering `TRACE`/`CONNECT` handlers.</p>
-</GuideAccordion>
-
-
-<Callout type="warn">
-  A captured parameter is untrusted input. The matcher is ReDoS-aware (it walks the trie segment
-  by segment, regression-tested in the router's `match-safety` suite), but it never validates the
-  *values* it extracts — that is your handler's job.
-</Callout>
-
-```ts
-import { createRouter } from '@nextrush/router';
-
-const router = createRouter();
-
-router.get('/users/:id', (ctx) => {
-  const id = Number(ctx.params.id);
-  if (!Number.isInteger(id) || id < 1) {
-    return ctx.json({ error: 'id must be a positive integer' }, 400);
-  }
-  ctx.json({ id });
-});
-```
+</details>
 
 ## Trade-offs
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">O(k) matching independent of route count, an O(1) fast path for static routes, and shared prefixes stored once.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A little registration-time work to build the tree, and slightly more memory than a bare list for very small route sets.</p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>A character-level radix tree can be marginally more memory-dense for very large static route sets ([RFC-015](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) explores it as opt-in).</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>A plain list is fine below a handful of routes.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A segment trie optimizes for the property that actually matters as an app grows (match cost that ignores route count) while staying readable and debuggable, without the character-level complexity a radix tree adds for a payoff most apps never measure.</p>
-  </div>
-</div>
-
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">`O(k)` dynamic matching independent of route count, plus an `O(1)` fast path for static routes.</CheckItem>
+    <CheckItem tone="ok">Shared path prefixes are stored once across sibling routes.</CheckItem>
+    <CheckItem tone="ok">Fixed priority rules prevent route shadowing regardless of registration order.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Slightly more registration-time work and memory than a bare array for tiny route tables.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">A character-level radix tree can pack very large static sets slightly tighter at higher implementation complexity.</CheckItem>
+    <CheckItem tone="info">A plain list is fine below a handful of routes.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    A segment trie keeps matching cost independent of route count while remaining simple to inspect, debug, and reason about across Node, Bun, Edge, Lambda, and Deno.
+  </TradeoffCard>
+</TradeoffGrid>
 
 ## Decision guide
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Use the built-in router when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You are building an API or web app — this is the default and the right choice for nearly every application</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You want static routes, params, wildcards, groups, and mounting out of the box</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Avoid the default only when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>A measured benchmark *on your own route set* proves routing is your bottleneck — until then, changing it is premature optimization</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Choose a specialized structure when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>You are matching against a very large, mostly-static route table and have profiled the difference</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>You understand and accept the trade-offs of the alternative</span>
-      </li>
-  </ul>
-</div>
-
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use the built-in router when">
+    <CheckItem tone="ok">You are building an API or web app; this is the right default for nearly every project.</CheckItem>
+    <CheckItem tone="ok">You want static routes, typed constraints, wildcards, groups, and router composition out of the box.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid the default only when">
+    <CheckItem tone="warn" icon="alert">A measured benchmark on your own route set proves routing is the bottleneck. Until then, switching is premature optimization.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Choose a specialized pattern when">
+    <CheckItem tone="info">You need per-feature matching options (`caseSensitive`, `strict`, `decode`) isolated inside a mounted sub-router via `app.route()`.</CheckItem>
+    <CheckItem tone="info">You prefer decorator controllers (`@Controller`, `@Get`, `@Param`) with `registerControllers()` in `nextrush/class`.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
 
 ## Common mistakes
 
@@ -412,65 +343,57 @@ router.get('/users/:id', (ctx) => {
   <Mistake
     severity="warn"
     title="Registering the same method and path twice"
-    symptom="The router throws at startup, so you catch it immediately rather than shipping a shadowed route."
-    cause="Two features register /users independently."
-    fix="Register each method/path once — different methods on one path are fine."
+    symptom="Startup throws NR_RTR_ROUTE_CONFLICT immediately instead of shadowing the earlier route."
+    cause="Two modules register the same HTTP method and normalized path on one router."
+    fix="Register each method/path pair once. Different methods on the same path are fine."
   />
   <Mistake
     severity="error"
-    title="Forgetting to mount the router"
-    symptom="The routes silently return 404 with no error."
-    cause="createRouter() builds a router, but nothing matches until app.route(prefix, router)."
-    fix="Mount every router."
+    title="Forgetting to mount a sub-router"
+    symptom="Routes return 404 silently with no startup error."
+    cause="createRouter() creates a standalone router that receives no traffic until mounted."
+    fix="Mount every feature router with app.route('/prefix', router)."
   />
   <Mistake
     severity="warn"
     title="Confusing app.route() with app.router"
-    symptom="You reach for the property when you meant to mount, and the route never lands where you expected."
-    cause="The names sit side by side and both involve a router."
-    fix="app.route(prefix, router) mounts a router you built; app.router is the property app.get() writes to."
+    symptom="You reach for the property when you meant to mount a router, or wonder where app.get() registers."
+    cause="Both names sit side by side and refer to routing."
+    fix="Use app.route(prefix, router) to mount a feature router; app.router is the app's own router that app.get() writes to."
   />
   <Mistake
     severity="error"
-    title="Putting a wildcard mid-path"
-    symptom="The route matches far more — or less — than you intended."
-    cause="Expecting /*/files to match a prefix."
-    fix="Wildcard captures the rest of the URL, so it belongs at the end (/files/*)."
+    title="Putting a wildcard mid-path or using **"
+    symptom="Startup throws NR_RTR_INVALID_WILDCARD."
+    cause="Trying patterns like /*/files or /assets/** instead of a single terminal wildcard."
+    fix="Place a single * at the end (/assets/*) or use a named :segment parameter."
+  />
+  <Mistake
+    severity="warn"
+    title="Editing a router after mounting it"
+    symptom="Adding routes after app.route() or router.mount() throws because the child router is sealed."
+    cause="Baked mounts seal the child trie to guarantee deterministic dispatch."
+    fix="Register all routes and middleware on the router before mounting it."
+  />
+  <Mistake
+    severity="info"
+    title="Expecting 405 without mounting allowedMethods()"
+    symptom="Requests with the wrong HTTP method return 404 instead of 405."
+    cause="405 Method Not Allowed with the Allow header is opt-in middleware."
+    fix="Mount app.use(router.allowedMethods()) on the app or router."
   />
 </MistakeList>
 
-
 ## Key takeaways
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Route matching should not scale with the number of routes.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>A segment trie branches on whole path segments and shares common prefixes.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Static routes resolve through an O(1) hash map; dynamic routes walk the trie in O(k).</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Parameters and wildcards are captured during the traversal, into `ctx.params`.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>A captured parameter is untrusted input — validate it before use.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`app.route(prefix, router)` mounts a feature router; `app.router` is the app-owned router `app.get()` delegates to — keep its handle from `createApp({ router })` for router-only features.</span>
-    </li>
-  </ul>
-</div>
-
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Route matching stays independent of total route count.</CheckItem>
+  <CheckItem tone="ok">Static routes hit an `O(1)` `Map`; dynamic routes walk a segment trie in `O(k)`.</CheckItem>
+  <CheckItem tone="ok">Segment priority is fixed: static (0) -> constrained (1) -> param (2) -> wildcard (3).</CheckItem>
+  <CheckItem tone="ok">Use vetted inline constraints (`:id<int>`, `<uuid>`, `<slug>`) for shape checks; still validate ranges and permissions in your handler.</CheckItem>
+  <CheckItem tone="ok">`app.route(prefix, router)` mounts a feature router; `app.router` is the app-owned router that `app.get()` delegates to.</CheckItem>
+  <CheckItem tone="ok">Mount `router.allowedMethods()` when you want `405` and `Allow` responses.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
@@ -479,12 +402,12 @@ router.get('/users/:id', (ctx) => {
     How per-route and per-group middleware run around a matched handler.
   </Card>
   <Card title="Mount and group routes" href="/docs/guides/api-development/mounting-and-grouping-routes">
-    Put feature routers to work — compose them, mount them, share middleware across a group.
+    Compose feature routers, mount prefixes, and share middleware across groups.
   </Card>
   <Card title="@nextrush/router reference" href="/docs/reference/router">
-    The full router API surface — every option and method.
+    Full router API surface with every method and option signature.
   </Card>
-  <Card title="Router architecture" href="/docs/architecture/router-internals">
-    The two-path matcher and data structures behind the model.
+  <Card title="Error handling" href="/docs/concepts/errors">
+    How thrown errors normalize into the nextrush.error.v1 envelope.
   </Card>
 </Cards>

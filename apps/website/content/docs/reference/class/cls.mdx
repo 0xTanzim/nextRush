@@ -1,28 +1,55 @@
 ---
 title: '@nextrush/cls'
 package: '@nextrush/cls'
-description: API reference for zero-bubbling Continuation-Local Storage (AsyncLocalStorage) in functional and class-based NextRush apps.
-keywords: [cls, async-local-storage, request-context, clsMiddleware, clsMiddleware.slotted, ClsModule, CLS_STORE, createClsDecorator, nextrush]
+description: 'API reference for Continuation-Local Storage (AsyncLocalStorage) in functional and class-based NextRush apps.'
+keywords: [cls, async-local-storage, request-context, clsMiddleware, ClsModule, CLS_STORE, createClsDecorator, nextrush]
 ---
 
-## Purpose
+<DocHero eyebrow="Package reference">
 
-`@nextrush/cls` provides a typed, per-request ambient key-value store backed by `AsyncLocalStorage` (`node:async_hooks`). It lets singleton services, loggers, and plain helper functions read per-request metadata (`requestId`, `tenantId`, `userId`) without parameter drilling, DI request-scope bubbling, or pulling `@nextrush/di` into functional bundles.
+Passing `requestId` or `tenantId` through every service call pollutes function signatures, while putting request context into DI bubbles every dependent singleton to request scope.
 
-<Callout type="info" title="New to CLS?">
-  Read the [CLS Concept Guide](/docs/concepts/cls) first for a beginner-friendly walkthrough from plain JavaScript to NextRush singletons.
-</Callout>
+`@nextrush/cls` wraps `AsyncLocalStorage` (`node:async_hooks`) in a typed per-request store. Singleton services, loggers, and plain helpers read ambient request data with zero DI scope bubbling.
 
-## Installation
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/cls</DocHeroPill>
+  <DocHeroPill>AsyncLocalStorage</DocHeroPill>
+  <DocHeroPill>Slotted storage</DocHeroPill>
+  <DocHeroPill>Zero scope bubbling</DocHeroPill>
+</div>
 
-Install `@nextrush/cls` directly, or import from the peer-guarded `nextrush/cls` subpath when `@nextrush/cls` is installed alongside `nextrush`.
+</DocHero>
 
-<PackageInstall packages={['@nextrush/cls']} />
+<InstallPill pkg="@nextrush/cls" />
 
-## Minimal Usage
+<CheckListCard tone="info" pill="Runtime priority: Bun, Node >= 24, Edge (nodejs_compat), Deno">
+  <CheckItem tone="info">New to CLS? Start with the [CLS concept guide](/docs/concepts/cls) for a step-by-step walkthrough.</CheckItem>
+  <CheckItem tone="warn">Cloudflare Workers requires the `nodejs_compat` compatibility flag for `node:async_hooks`.</CheckItem>
+</CheckListCard>
 
-```ts
-import { createApp } from 'nextrush';
+## Context propagation flow
+
+`clsMiddleware()` runs downstream middleware and handlers inside `store.run()`. Helpers read the active store without passing `ctx`.
+
+<DiagramFrame
+  title="Per-request CLS store lifecycle"
+  mode="mermaid"
+  track="cls"
+  chart={`flowchart LR
+    A["Incoming request"]:::input --> B{"skip(ctx)?"}:::gate
+    B -->|Yes| C["Bypass AsyncLocalStorage"]:::warn
+    B -->|No| D["store.run() with initial or slotted scope"]:::ok
+    D --> E["Handlers and singletons call accessor.get()"]:::ok
+    E --> F["Outer store restored on settle"]:::ok`}
+  axFallback={`Incoming requests check skip(ctx). When not skipped, clsMiddleware calls store.run() with an initial object or a slotted scope. Downstream handlers and singleton services read values via accessor.get() or store.get(), and AsyncLocalStorage restores any outer store when the call settles.`}
+/>
+
+## Quick example on Bun
+
+This example uses `createClsStore({ keys })` with `clsMiddleware.slotted()` so setup writes directly to dense slots without allocating an intermediate object.
+
+```ts title="server.ts"
+import { createApp, serve } from 'nextrush';
 import { clsMiddleware, createClsStore } from 'nextrush/cls';
 
 interface RequestCtx extends Record<string, unknown> {
@@ -48,129 +75,76 @@ app.use(
   ),
 );
 
-app.get('/orders', () => {
-  console.log(`[${requestIdAcc.get()}] listed orders`);
-  return { ok: true };
+app.get('/orders', (ctx) => {
+  ctx.json({ requestId: requestIdAcc.get(), ok: true });
 });
+
+serve(app, { port: 3000 });
 ```
 
-## Public API
+<TerminalRun
+  command="curl -H 'x-request-id: req-42' http://localhost:3000/orders"
+  note="Run bun server.ts first, then verify the ambient requestId header propagates into the handler."
+  outputs={[
+    {
+      label: 'GET /orders with x-request-id',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /orders HTTP/1.1',
+      json: '{"requestId":"req-42","ok":true}',
+    },
+  ]}
+/>
 
-### `createClsStore<T>(options?)`
+## `createClsStore<T>(options?)`
 
-Creates an isolated `ClsStore<T>` backed by `AsyncLocalStorage` (custom `storage` supported for testing/polyfills). Throws `ClsUnsupportedRuntimeError` (`CLS_UNSUPPORTED_RUNTIME`) when `AsyncLocalStorage` is unavailable.
+Creates an isolated `ClsStore<T>` backed by `AsyncLocalStorage`. Throws `ClsUnsupportedRuntimeError` (`CLS_UNSUPPORTED_RUNTIME`) when `AsyncLocalStorage` is unavailable.
 
-```ts
-function createClsStore<T extends Record<string, unknown> = Record<string, unknown>>(
-  options?: CreateClsStoreOptions<T>,
-): ClsStore<T>;
-```
-
-<TypeTable
+<ApiTable
   title="CreateClsStoreOptions<T>"
-  types={{
-    keys: {
-      type: 'readonly (keyof T)[]',
-      description: 'Enables pre-sized slotted storage backed by dense packed arrays plus lazy null-prototype overflow for undeclared keys.',
-      optional: true,
-    },
-    storage: {
-      type: 'AsyncStorageLike | null',
-      description: 'Custom `AsyncLocalStorage`-compatible store implementation for mocks or specialized hosts.',
-      optional: true,
-    },
-  }}
+  track="cls"
+  rows={[
+    { name: 'keys', type: 'readonly (keyof T)[]', behavior: 'Enables pre-sized slotted storage backed by packed arrays plus lazy null-prototype overflow for undeclared keys.' },
+    { name: 'storage', type: 'AsyncStorageLike | null', behavior: 'Custom AsyncLocalStorage-compatible implementation for tests or polyfills.' },
+  ]}
 />
 
-<TypeTable
-  title="ClsStore<T> & ClsView<T> Methods"
-  types={{
-    'run(initial, fn)': {
-      type: '(initial: Partial<T>, fn: () => R) => R',
-      description: 'Runs `fn` (sync or async) inside an isolated store copying own enumerable and symbol keys from `initial`. Restores any outer store when `fn` settles.',
-    },
-    'get(key)': {
-      type: '<K extends keyof T>(key: K) => T[K] | undefined',
-      description: 'Reads `key` from the active store, or returns `undefined` outside an active `run()`.',
-    },
-    'getOrThrow(key)': {
-      type: '<K extends keyof T>(key: K) => NonNullable<T[K]>',
-      description: 'Reads `key`, throwing `ClsContextNotActiveError` (`CLS_CONTEXT_NOT_ACTIVE`) outside `run()` or `ClsError` (`CLS_KEY_NOT_FOUND`) when missing/nullish inside `run()`.',
-    },
-    'set(key, value)': {
-      type: '<K extends keyof T>(key: K, value: T[K]) => void',
-      description: 'Writes `value` into the active request store. Throws `ClsContextNotActiveError` outside `run()`.',
-    },
-    'has(key)': {
-      type: '(key: keyof T) => boolean',
-      description: 'Returns `true` if `key` was explicitly set (including explicit `undefined`), or `false` outside `run()`.',
-    },
-    'all()': {
-      type: '() => Readonly<Partial<T>> | undefined',
-      description: 'Returns a shallow readonly snapshot inside `run()`, or `undefined` outside any active context.',
-    },
-    'isActive()': {
-      type: '() => boolean',
-      description: 'Returns `true` inside an active `run()` context.',
-    },
-    'accessor(key)': {
-      type: '<K extends keyof T>(key: K) => ClsAccessor<T[K]>',
-      description: 'Returns a frozen `{ get, getOrThrow, set, has }` handle bound directly to `key` (or its slot index in `{ keys }` mode).',
-    },
-    'current()': {
-      type: '() => ClsView<T> | undefined',
-      description: 'Performs a single `getStore()` lookup and returns a bound `ClsView<T>` for multi-read/write scopes, or `undefined` outside `run()`.',
-    },
-  }}
+<ApiTable
+  title="ClsStore<T> and ClsView<T> methods"
+  track="cls"
+  rows={[
+    { name: 'run(initial, fn)', type: '(initial: Partial<T>, fn: () => R) => R', behavior: 'Runs fn inside an isolated store copying own enumerable and symbol keys from initial. Restores any outer store when fn settles.' },
+    { name: 'get(key)', type: '<K extends keyof T>(key: K) => T[K] | undefined', behavior: 'Reads key from the active store, or returns undefined outside run().' },
+    { name: 'getOrThrow(key)', type: '<K extends keyof T>(key: K) => NonNullable<T[K]>', behavior: 'Reads key. Throws CLS_CONTEXT_NOT_ACTIVE outside run(), or CLS_KEY_NOT_FOUND when missing or nullish inside run().' },
+    { name: 'set(key, value)', type: '<K extends keyof T>(key: K, value: T[K]) => void', behavior: 'Writes value into the active store. Throws ClsContextNotActiveError outside run().' },
+    { name: 'has(key)', type: '(key: keyof T) => boolean', behavior: 'Returns true if key was explicitly set (including undefined), or false outside run().' },
+    { name: 'all()', type: '() => Readonly<Partial<T>> | undefined', behavior: 'Returns a shallow readonly snapshot inside run(), or undefined outside run().' },
+    { name: 'isActive()', type: '() => boolean', behavior: 'Returns true inside an active run() context.' },
+    { name: 'accessor(key)', type: '<K extends keyof T>(key: K) => ClsAccessor<T[K]>', behavior: 'Returns a frozen { get, getOrThrow, set, has } handle bound to key (or its slot index in keys mode).' },
+    { name: 'current()', type: '() => ClsView<T> | undefined', behavior: 'Performs one getStore() lookup and returns a bound ClsView<T>, or undefined outside run().' },
+  ]}
 />
 
-### `clsMiddleware(store, setup?, options?)` & `clsMiddleware.slotted(...)`
+## Middleware and class runtime helpers
 
-Wraps downstream middlewares and route handlers inside `store.run(...)` with zero closure wrappers on the hot `next` call.
+Register `clsMiddleware()` before any route that reads from `store`.
 
-```ts
-function clsMiddleware<T extends Record<string, unknown>, TCtx = unknown>(
-  store: ClsStore<T>,
-  setup?: (ctx: TCtx) => Partial<T>,
-  options?: ClsMiddlewareOptions<TCtx>,
-): ClsMiddleware<TCtx>;
+```ts title="class-integration.ts"
+import { Controller, Get, Module } from 'nextrush/class';
+import { CLS_STORE, ClsModule, createClsDecorator, createClsStore, type ClsStore } from 'nextrush/cls';
 
-clsMiddleware.slotted<T extends Record<string, unknown>, TCtx = unknown>(
-  store: ClsStore<T>,
-  setup: (ctx: TCtx, scope: Pick<ClsView<T>, 'set'>) => void,
-  options?: ClsMiddlewareOptions<TCtx>,
-): ClsMiddleware<TCtx>;
-```
-
-- Always register `clsMiddleware` **before** routes that read from `store`.
-- Pass `{ skip: (ctx) => ... }` to bypass `AsyncLocalStorage` entry for routes such as `/health` or `/metrics`.
-- Use `clsMiddleware.slotted(...)` with `createClsStore({ keys })` to populate keys via `scope.set(key, value)` without allocating an intermediate setup object.
-
-### `createClsDecorator(store)`
-
-Creates a `@nextrush/class` parameter decorator (`@Cls(key?)`) backed by `store.accessor(key)` (or `store.all()` when omitted) without adding `@nextrush/class` as a runtime dependency of `@nextrush/cls`.
-
-```ts
+const store = createClsStore<{ requestId: string }>();
 const Cls = createClsDecorator(store);
 
 @Controller('/orders')
 class OrdersController {
-  @Get('/trace')
-  trace(@Cls('requestId') requestId?: string) {
-    return { requestId };
-  }
-}
-```
-
-### `ClsModule.forRoot(options?)` & `CLS_STORE`
-
-Integrates a `ClsStore` into `@nextrush/class` / `nextrush/class` DI graphs so `@Service()` singletons inject `CLS_STORE` without bubbling to `request` scope.
-
-```ts
-@Controller('/orders')
-class OrdersController {
   static readonly inject = [CLS_STORE] as const;
   constructor(private readonly cls: ClsStore<{ requestId: string }>) {}
+
+  @Get('/trace')
+  trace(@Cls('requestId') requestId?: string) {
+    return { requestId: requestId ?? this.cls.get('requestId') };
+  }
 }
 
 @Module({
@@ -180,45 +154,88 @@ class OrdersController {
 class AppModule {}
 ```
 
-<TypeTable
-  title="ClsModule.forRoot(options)"
-  types={{
-    store: {
-      type: 'ClsStore<T>',
-      description: 'Existing store instance to bind to `CLS_STORE`. Creates a new store if omitted.',
-      optional: true,
-    },
-    global: {
-      type: 'boolean',
-      description: 'Registers `CLS_STORE` globally across all modules without repeating `imports: [ClsModule]`.',
-      default: 'true',
-    },
-  }}
+Using `@Cls(...)` parameter decorators requires `experimentalDecorators: true` in `tsconfig.json`. Injecting `CLS_STORE` via `static readonly inject` works without parameter decorators.
+
+<ApiTable
+  title="Middleware and ClsModule options"
+  track="cls"
+  rows={[
+    { name: 'clsMiddleware(store, setup?, options?)', type: 'ClsMiddleware', behavior: 'Runs downstream middleware inside store.run(). Supports { skip: (ctx) => boolean }.' },
+    { name: 'clsMiddleware.slotted(store, setup, options?)', type: 'ClsMiddleware', behavior: 'Populates declared keys via scope.set(key, value) without allocating an intermediate object.' },
+    { name: 'createClsDecorator(store)', type: 'ParamDecoratorFactory', behavior: 'Returns a @Cls(key?) parameter decorator backed by store.accessor(key) or store.all().' },
+    { name: 'ClsModule.forRoot({ store?, global? })', type: 'DynamicModule', defaultValue: 'global: true', behavior: 'Binds CLS_STORE in DI so singleton services read ambient request context without scope bubbling.' },
+  ]}
 />
 
-## Error Codes
+## Error codes
 
-| Error Class | `.code` | When Thrown | Fix |
-| --- | --- | --- | --- |
-| `ClsContextNotActiveError` | `CLS_CONTEXT_NOT_ACTIVE` | `set()` or `getOrThrow()` called outside `store.run()` / `clsMiddleware()` | Register `clsMiddleware(store, ...)` before routes or wrap background jobs in `store.run(...)`. |
-| `ClsError` | `CLS_KEY_NOT_FOUND` | `getOrThrow(key)` called inside an active request, but `key` is unset, `undefined`, or `null` | Populate `key` in `clsMiddleware` `setup(ctx)` or call `cls.get(key)` for optional values. |
-| `ClsUnsupportedRuntimeError` | `CLS_UNSUPPORTED_RUNTIME` | `createClsStore()` called where `node:async_hooks` `AsyncLocalStorage` is missing or invalid `storage` supplied | Enable `nodejs_compat` on Cloudflare Workers or use `ctx.state` / `ROUTE_CONTEXT`. |
-| `ClsError` | `CLS_CLASS_UNAVAILABLE` | `createClsDecorator()` decorator executed without `@nextrush/class` loaded | Install and import `@nextrush/class` (`@Controller` / `registerControllers`) before decorating controllers. |
+<ApiTable
+  title="CLS error classes"
+  track="cls"
+  rows={[
+    { name: 'CLS_CONTEXT_NOT_ACTIVE', type: 'ClsContextNotActiveError', behavior: 'set() or getOrThrow() was called outside store.run() or clsMiddleware(). Register clsMiddleware before routes.' },
+    { name: 'CLS_KEY_NOT_FOUND', type: 'ClsError', behavior: 'getOrThrow(key) ran inside an active store where key is unset, undefined, or null.' },
+    { name: 'CLS_UNSUPPORTED_RUNTIME', type: 'ClsUnsupportedRuntimeError', behavior: 'node:async_hooks AsyncLocalStorage is unavailable or custom storage is invalid.' },
+    { name: 'CLS_CLASS_UNAVAILABLE', type: 'ClsError', behavior: 'createClsDecorator() executed without @nextrush/class loaded.' },
+  ]}
+/>
 
-## Runtime Compatibility
+## Runtime compatibility
 
-| Runtime | Supported? | Notes |
-| --- | --- | --- |
-| Node.js 24+ | Yes | Native `node:async_hooks` `AsyncLocalStorage` |
-| Bun | Yes | Native `node:async_hooks` `AsyncLocalStorage` |
-| Deno | Yes | Native `node:async_hooks` `AsyncLocalStorage` |
-| Cloudflare Workers | Conditional | Requires `nodejs_compat` compatibility flag in `wrangler.toml` |
+<ApiTable
+  title="Runtime support"
+  track="cls"
+  rows={[
+    { name: 'Bun', type: 'Supported', behavior: 'Native node:async_hooks AsyncLocalStorage.' },
+    { name: 'Node >= 24', type: 'Supported', behavior: 'Native node:async_hooks AsyncLocalStorage.' },
+    { name: 'Edge (Cloudflare Workers)', type: 'Conditional', behavior: 'Requires nodejs_compat flag in wrangler.toml.' },
+    { name: 'Deno', type: 'Supported', behavior: 'Native node:async_hooks AsyncLocalStorage.' },
+  ]}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Registering clsMiddleware after routes"
+    symptom="getOrThrow() throws CLS_CONTEXT_NOT_ACTIVE and get() returns undefined."
+    cause="Middleware registered after a matched route does not wrap that route inside store.run()."
+    fix="Call app.use(clsMiddleware(store, ...)) before registering routes or calling registerControllers()."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling getOrThrow() on an optional key"
+    symptom="Requests missing an optional header fail with CLS_KEY_NOT_FOUND."
+    cause="getOrThrow() rejects missing, undefined, and null values inside an active store."
+    fix="Use store.get(key) or accessor.get() when the key is optional, or populate a default in setup()."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Singleton services stay singleton with zero DI request-scope bubbling, and `keys` mode stores values in packed slots.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Depends on `node:async_hooks` `AsyncLocalStorage`, which needs `nodejs_compat` on Cloudflare Workers.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Pass `ctx.state` explicitly in functional handlers, or mark services `scope: 'request'` inside `@nextrush/di`.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Ambient context keeps request IDs, tenants, and trace handles accessible without rewriting every constructor signature.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
 
 <Cards>
-  <Card title="CLS Concept Guide" href="/docs/concepts/cls">
-    Beginner-friendly walkthrough with timeline diagrams and plain-JS examples.
+  <Card title="CLS concept guide" href="/docs/concepts/cls">
+    Walkthrough with timeline diagrams and plain JavaScript examples.
   </Card>
-  <Card title="DI Reference" href="/docs/reference/class/di">
-    Zero-reflection dependency injection, scopes, and `createToken`.
+  <Card title="Dependency Injection" href="/docs/reference/class/di">
+    Zero-reflection injection, scopes, and createToken().
   </Card>
 </Cards>

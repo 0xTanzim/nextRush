@@ -1,75 +1,114 @@
 ---
-title: NextRush Framework Skill
+title: NextRush App-Builder Skill Hub
 description: >
-  A unified agent skill for building Node.js HTTP APIs with NextRush.
-  Covers functional routing, decorator-based controllers, middleware, dependency
-  injection, and structured error handling.
+  Consumer-first hub skill for application developers building APIs, SaaS
+  backends, Auth, CRUD, Realtime, and Edge/Lambda/Next.js apps with NextRush.
+  Bun-first, track-pure routing to nextrush-functional and nextrush-class.
 skillName: nextrush
 package: nextrush
 difficulty: beginner
 tags:
-  - framework
-  - routing
-  - middleware
-  - controllers
-  - dependency-injection
-  - error-handling
+  - app-development
+  - bun-first
+  - multi-runtime
+  - recipes
+  - security
 ---
 
 ## What Is This?
 
-The **nextrush** skill is a single, unified agent skill that teaches AI coding
-assistants how to build with the NextRush framework. It follows the
-[Agent Skills](https://agentskills.io) open standard and works with GitHub
-Copilot, Claude, Cursor, and other AI tools.
+The **nextrush** skill is the consumer-first hub skill for **application
+developers** building production APIs, SaaS backends, Auth flows, CRUD services,
+Realtime streams, and Edge, AWS Lambda, Deno, or Next.js App Router apps with
+NextRush (not framework-internals maintenance). It follows the
+[Agent Skills](https://agentskills.io) open standard, defaults to **Bun-first**
+workflows, and locks each project to one pure programming track instead of
+mixing styles.
 
-## Install
+## Choose One Track Skill
+
+| Track | Skill | Entrypoint | Context Bundle |
+| --- | --- | --- | --- |
+| **Pure Functional** | [`nextrush-functional`](/skills/nextrush-functional) | `nextrush` | [`/llms-functional.txt`](/llms-functional.txt) |
+| **Pure Class-Based** | [`nextrush-class`](/skills/nextrush-class) | `nextrush/class` | [`/llms-class.txt`](/llms-class.txt) |
+
+Machine-readable catalogs: [`/ax.json`](/ax.json) (`nextrush.ax-manifest.v1`)
+and [`/skills.json`](/skills.json).
+
+## Real-World App Recipes Included
+
+- **Auth & Security** — stateless Bearer/API-key APIs with `helmet()` + `cors()` + `rateLimit()`, and cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
+- **CRUD, DB & Pagination** — validated request bodies, repository boundaries, and cursor/offset pagination patterns.
+- **Config, Logging & Health** — startup env validation, structured request logging, and liveness/readiness endpoints.
+- **File Uploads & OpenAPI** — bounded multipart uploads and OpenAPI schema generation.
+- **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes via `errorHandler()`, plus opt-in `application/problem+json` interop wrappers.
+
+## Install or Download
 
 ```bash
 npx skills add 0xTanzim/nextrush
 ```
 
-This copies the skill into your project so your AI assistant can reference it
-when writing NextRush code.
+Install a single track skill when you want minimal context:
 
-## What's Included
+```bash
+npx skills add 0xTanzim/nextrush --skill nextrush-functional
+npx skills add 0xTanzim/nextrush --skill nextrush-class
+```
 
-The skill covers all core NextRush capabilities through a main SKILL.md and
-detailed reference files:
+Download directly from GitHub (`skills/`) or [`/skills.json`](/skills.json) for
+use in **Claude**, **ChatGPT**, **Cursor**, **GitHub Copilot**, **Codex**, and
+**Gemini CLI**.
 
-| Topic           | Reference File                       | What You'll Learn                                          |
-| --------------- | ------------------------------------ | ---------------------------------------------------------- |
-| **Middleware**  | `references/middleware.md`           | Koa-style middleware, `validate()`, `createValidate()`, `validated(ctx)` |
-| **Functional**  | `references/functional-api.md`       | Functional routes, CRUD, params, query strings, pagination |
-| **Class API**   | `references/class-api.md`            | `@Controller`, decorators, guards, `@Service`, scopes, DI  |
-| **Errors**      | `references/errors.md`               | `HttpError` hierarchy, `errorHandler({ validationErrorStatus })`, custom errors |
-| **Context**     | `references/context.md`              | Context methods, request data, streaming, response options |
-
-## Quick Start
+## Quick Start (Bun-first, Stateless API)
 
 ```typescript
-import { createApp, createRouter, listen } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { cors } from '@nextrush/cors';
+import { helmet } from '@nextrush/helmet';
+import { rateLimit } from '@nextrush/rate-limit';
+import { createApp, createRouter, errorHandler } from 'nextrush';
 
 const app = createApp();
-const router = createRouter();
+app.use(errorHandler());
+app.use(helmet());
+app.use(cors());
+app.use(rateLimit());
 
-router.get('/', (ctx) => ctx.json({ message: 'Hello NextRush' }));
+const api = createRouter();
+api.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'bun' }));
+app.route('/api', api);
 
-app.route('/', router);
-await listen(app, 8080);
+await serve(app, { port: 3000 });
+```
+
+On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+
+For cookie-authenticated browser apps, pass required `csrf` options to `security()`
+(and mount `cors()` separately when cross-origin browser access is needed):
+
+```typescript
+import { security } from '@nextrush/security';
+
+app.use(
+  security({
+    csrf: {
+      secret: csrfSecret, // >= 32 random chars from runtime config
+      sessionBinding: 'none', // or getSessionIdentifier: (ctx) => ctx.state.sessionId
+      allowedOrigins: ['https://app.example.com'],
+    },
+  }),
+);
 ```
 
 ## Compatibility
 
-Works with any AI coding tool that supports the
-[Agent Skills specification](https://agentskills.io/specification):
-
-- **GitHub Copilot** — installs to `.github/skills/`
-- **Claude Code** — installs to `.claude/skills/`
-- **Cursor / Codex** — installs to `.agents/skills/`
+Works with **Claude**, **ChatGPT**, **Cursor**, **GitHub Copilot**, **Codex**,
+**Gemini CLI**, and any tool supporting the
+[Agent Skills specification](https://agentskills.io/specification).
 
 ## Source
 
 The skill source lives at
-[`skills/nextrush/`](https://github.com/0xTanzim/nextrush/tree/main/skills/nextrush)
+[`skills/nextrush/`](https://github.com/0xTanzim/nextRush/tree/main/skills/nextrush)
 in the NextRush repository.

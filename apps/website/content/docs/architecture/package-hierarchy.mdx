@@ -1,676 +1,198 @@
 ---
 title: Package Hierarchy
-description: NextRush's modular package structure — understand dependencies, responsibilities, and how packages fit together.
+description: NextRush's modular package structure, dependency rules, generated dependency graph, and LOC size targets.
 keywords: [architecture, hierarchy, nextrush, package]
 ---
 
-import { Mermaid } from '@/components/mdx';
-import { Card, Cards } from 'fumadocs-ui/components/card';
-
 <DocHero eyebrow="One responsibility per package">
 
-NextRush uses a modular monorepo architecture. Each package has a single responsibility and explicit dependencies.
+NextRush uses a modular monorepo where each package has one responsibility and explicit dependencies. Lower packages never import from higher packages, and `validate:architecture-boundaries` rejects workspace cycles (including test-only `devDependencies`).
 
-This page has two diagrams: "The Big Picture" below is a curated, hand-arranged diagram grouped
-by architectural layer (Foundation, Core, Adapters, …) for readability. The [Dependency Graph
-(Generated from Source)](#dependency-graph-generated-from-source) further down is mechanically
-produced from every package's real `package.json` — see the callout there for how, and trust it
-first if the two ever disagree.
+Trust the [generated dependency graph](#dependency-graph-generated-from-source) below if it ever disagrees with the curated layer overview.
 
-<div className="not-prose mt-5 grid gap-2.5 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--brand-link)]">types is the root</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">No internal dependencies — every other package builds on it.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Strict dependency rules</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Lower packages never import from higher packages, and workspace cycles (including test-only `devDependencies`) are rejected by `validate:architecture-boundaries`.</p>
-  </div>
-  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Trust the generated graph</p>
-    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Mechanically produced from every package's real `package.json` — trust it first if the two diagrams disagree.</p>
-  </div>
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>types is the root</DocHeroPill>
+  <DocHeroPill>54 scanned manifests</DocHeroPill>
+  <DocHeroPill>208 internal edges</DocHeroPill>
+  <DocHeroPill>Cycle-checked in CI</DocHeroPill>
 </div>
 
 </DocHero>
 
-## The Big Picture
+## Layer overview
 
-<div className="pkg-wide-diagram pkg-wide-diagram--curated">
-
-<Mermaid label="Curated, hand-arranged diagram grouped by architectural layer — trust the generated graph below it first if they disagree" chart={`
-graph TB
-    subgraph "Your Application"
-        APP[Your App]
+<DiagramFrame
+  title="Curated architectural layers (trust the generated graph below if they disagree)"
+  mode="mermaid"
+  track="shared"
+  chart={`graph TB
+    subgraph App["Application"]
+      APP["Your App"]:::input
+      NEXTRUSH["nextrush"]:::ok
     end
-
-    subgraph "Meta Package"
-        NEXTRUSH[nextrush]
+    subgraph Ext["Extensions & Class"]
+      class_pkg["class"]:::gate
+      LOGGER["logger"]:::gate
+      STATIC["static"]:::gate
+      TEMPLATE["template"]:::gate
+      WS["websocket"]:::gate
+      STREAM["stream"]:::gate
+      OPENAPI["openapi"]:::gate
     end
-
-    subgraph "Extensions Layer"
-        class_pkg[class]
-        LOGGER[logger]
-        STATIC[static]
-        TEMPLATE[template]
-        WS[websocket]
-        STREAM[stream]
-        OPENAPI[openapi]
+    subgraph MW["Middleware"]
+      CORS["cors"]:::gate
+      HELMET["helmet"]:::gate
+      BODY["body-parser"]:::gate
+      COMPRESS["compression"]:::gate
+      RATE["rate-limit"]:::gate
+      VALIDATION["validation"]:::gate
     end
-
-    subgraph "Middleware Layer"
-        CORS[cors]
-        HELMET[helmet]
-        BODY[body-parser]
-        COMPRESS[compression]
-        RATE[rate-limit]
-        VALIDATION[validation]
+    subgraph Core["Core"]
+      CORE["core"]:::ok
+      ROUTER["router"]:::ok
+      DI["di"]:::ok
     end
-
-    subgraph "Core Layer"
-        CORE[core]
-        ROUTER[router]
-        DI[di]
+    subgraph Adapters["Adapters"]
+      NODE["adapter-node"]:::gate
+      BUN["adapter-bun"]:::gate
+      DENO["adapter-deno"]:::gate
+      EDGE["adapter-edge"]:::gate
     end
-
-    subgraph "Adapter Layer"
-        NODE[adapter-node]
-        BUN[adapter-bun]
-        DENO[adapter-deno]
-        EDGE[adapter-edge]
+    subgraph Found["Foundation"]
+      TYPES["types"]:::ok
+      ERRORS["errors"]:::ok
+      RUNTIME["runtime"]:::ok
     end
-
-    subgraph "Foundation"
-        TYPES[types]
-        ERRORS[errors]
-        RUNTIME[runtime]
-    end
-
     APP --> NEXTRUSH
-    NEXTRUSH --> CORE
-    NEXTRUSH --> ROUTER
-    NEXTRUSH --> NODE
-    NEXTRUSH --> ERRORS
-
-    class_pkg --> DI
-    class_pkg --> ERRORS
-    class_pkg --> TYPES
-    class_pkg --> ROUTER
-
-    CORE --> TYPES
-    CORE --> ERRORS
-    CORE --> RUNTIME
-    CORE --> STREAM
+    NEXTRUSH --> CORE & ROUTER & NODE & ERRORS & TYPES
+    class_pkg --> DI & ERRORS & TYPES & ROUTER
+    CORE --> TYPES & ERRORS & RUNTIME & STREAM
     ROUTER --> TYPES
     DI --> TYPES
     ERRORS --> TYPES
-    RUNTIME --> TYPES
-    RUNTIME --> ERRORS
-
-    NODE --> CORE
-    NODE --> RUNTIME
-    NODE --> ERRORS
-    NODE --> STREAM
-    NODE --> TYPES
-    BUN --> CORE
-    BUN --> RUNTIME
-    BUN --> ERRORS
-    BUN --> STREAM
-    BUN --> TYPES
-    DENO --> CORE
-    DENO --> RUNTIME
-    DENO --> ERRORS
-    DENO --> STREAM
-    DENO --> TYPES
-    EDGE --> CORE
-    EDGE --> RUNTIME
-    EDGE --> ERRORS
-    EDGE --> STREAM
-    EDGE --> TYPES
-
-    LOGGER --> ERRORS
-    LOGGER --> TYPES
-    STATIC --> TYPES
-    TEMPLATE --> TYPES
-    WS --> ERRORS
-    WS --> TYPES
-
-    NEXTRUSH --> TYPES
-
-    CORS --> TYPES
-    HELMET --> TYPES
-    BODY --> TYPES
-    COMPRESS --> TYPES
-    RATE --> TYPES
-    VALIDATION --> TYPES
-    VALIDATION --> ERRORS
-    STREAM --> TYPES
-    OPENAPI --> TYPES
-
-`} />
-
-</div>
-
-## Package Categories
-
-### Foundation Layer
-
-These packages form the base of the hierarchy. They depend only on each other — never on higher layers.
-
-| Package             | Responsibility                  | Dependencies  |
-| ------------------- | -------------------------------- | ------------- |
-| `@nextrush/types`   | TypeScript types and interfaces | None          |
-| `@nextrush/errors`  | HTTP error classes              | types         |
-| `@nextrush/runtime` | Runtime detection, BodySource   | types, errors |
-
-```ts
-import type { Context, Middleware, Extension } from '@nextrush/types';
-import { NotFoundError, BadRequestError } from '@nextrush/errors';
-import { getRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
-```
-
-### Core Layer
-
-The essential packages that make up the framework:
-
-| Package            | Responsibility                      | Dependencies               |
-| ------------------- | ------------------------------------ | --------------------------- |
-| `@nextrush/core`   | Application, middleware composition | types, errors, runtime, stream |
-| `@nextrush/router` | Segment trie routing                | types                      |
-| `@nextrush/di`     | Boot-compiled DI container          | types                      |
-
-```ts
-import { createApp, compose } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { Service, Repository, createContainer } from '@nextrush/di';
-```
-
-### Adapter Layer
-
-Platform-specific HTTP handling:
-
-| Package                  | Runtime                 | Dependencies                 |
-| ------------------------ | ------------------------ | ----------------------------- |
-| `@nextrush/adapter-node` | Node.js 24+              | core, runtime, stream, errors, types |
-| `@nextrush/adapter-bun`  | Bun 1.5+                 | core, runtime, stream, errors, types |
-| `@nextrush/adapter-deno` | Deno 2.9+                | core, runtime, stream, errors, types |
-| `@nextrush/adapter-edge` | Cloudflare, Vercel Edge  | core, runtime, stream, errors, types |
-| `@nextrush/adapter-nextjs` | Next.js 14/15/16 (App Router) | adapter-edge, core, types |
-| `@nextrush/adapter-serverless` | AWS Lambda, API Gateway, GCF, Azure | adapter-edge, core, runtime, stream, errors, types |
-
-```ts
-import { listen } from '@nextrush/adapter-node';
-import { serve } from '@nextrush/adapter-bun';
-import { createFetchHandler } from '@nextrush/adapter-edge';
-```
-
-### Middleware Layer
-
-Reusable middleware packages. Most middleware depends only on `@nextrush/types` — with three exceptions. **@nextrush/cookies** and **@nextrush/validation** also depend on `@nextrush/errors` (cookies on **@nextrush/runtime** too), and **@nextrush/security** is a composite preset that depends on `@nextrush/core` plus the middleware it composes.
-
-| Package                 | Responsibility                     |
-| ------------------------ | ----------------------------------- |
-| `@nextrush/body-parser` | Parse JSON, form, multipart bodies |
-| `@nextrush/cors`        | Cross-Origin Resource Sharing       |
-| `@nextrush/helmet`      | Security headers                    |
-| `@nextrush/compression` | Response compression                |
-| `@nextrush/rate-limit`  | Rate limiting                       |
-| `@nextrush/request-id`  | Request ID generation               |
-| `@nextrush/cookies`     | Cookie parsing and setting          |
-| `@nextrush/validation`  | Standard Schema request validation |
-| `@nextrush/csrf`        | CSRF protection (signed double-submit cookie) |
-| `@nextrush/form-data`   | Streaming multipart/form-data parsing and uploads |
-| `@nextrush/health`      | Liveness and readiness health-check endpoints |
-| `@nextrush/security`    | Composite secure-by-default preset (helmet, cookies, CSRF, rate limit) |
-| `@nextrush/telemetry`   | Telemetry, metrics, trace context, timing middleware |
-| `@nextrush/openapi`     | OpenAPI 3.1 generation from route metadata |
-| `@nextrush/express-bridge` | Express/Connect middleware compatibility bridge |
-
-```ts
-import { json, urlencoded } from '@nextrush/body-parser';
-import { cors } from '@nextrush/cors';
-import { helmet } from '@nextrush/helmet';
-import { compression } from '@nextrush/compression';
-import { rateLimit } from '@nextrush/rate-limit';
-import { validate } from '@nextrush/validation';
-```
-
-### Class Runtime, Extensions & Registrars Layer
-
-`@nextrush/class` is the unified class-based API — it consolidates the former
-**@nextrush/decorators** and **@nextrush/controllers** split (both packages have been removed — see
-[Deprecations](/docs/migrate/deprecations)), and re-exports `@nextrush/di`. Beyond that, the
-remaining extensions layer is mostly middleware, plus one registrar and one Extension:
-
-| Package               | Responsibility                                                      | Dependencies                |
-| ---------------------- | --------------------------------------------------------------------- | ----------------------------- |
-| `@nextrush/class`     | Decorators, controller registration, modules, guards, interceptors, filters, lifecycle, request scope. Re-exports `@nextrush/di`. | di, errors, router, types |
-| `@nextrush/logger`    | Structured logging                                                    | @nextrush/log, errors, types        |
-| `@nextrush/static`    | Static file serving                                                    | types                        |
-| `@nextrush/template`  | Template engine support                                               | types                        |
-| `@nextrush/websocket` | WebSocket support                                                      | errors, types                        |
-| `@nextrush/stream`    | Runtime-agnostic response streaming (text, SSE, NDJSON)               | types                        |
-| `@nextrush/cls`       | AsyncLocalStorage ambient request context                             | — (peers: class, di)         |
-| `@nextrush/events`    | Event system (pub/sub) — the one Extension                            | errors (peer: core)          |
-
-```ts
-import { registerControllers, registerModule } from 'nextrush/class';
-import { logger } from '@nextrush/logger';
-import { serveStatic } from '@nextrush/static';
-```
-
-<Callout type="info" title="Decorators/controllers shims removed — import from nextrush/class">
-  `@nextrush/decorators` and `@nextrush/controllers` — the pre-consolidation split — have been
-  removed from the workspace. Import everything from `nextrush/class` directly; see
-  [Deprecations](/docs/migrate/deprecations) for the exact old-import → new-import map and the
-  automated codemod.
-</Callout>
-
-### Dev Tools
-
-| Package         | Responsibility                        | Dependencies                        |
-| ---------------- | --------------------------------------- | -------------------------------------- |
-| `@nextrush/dev` | Development server, build tools, CLI  | @swc/core  |
-| `@nextrush/testing` | Test utilities — test module builder with DI isolation | class, core, di, router, types |
-| `@nextrush/otel` | OTLP wire codec, exporter transport, OpenTelemetry bridge | telemetry, types |
-| `@nextrush/profiler` | CPU/heap profiler and memory-leak watchdog | runtime, types |
-| `create-nextrush` | Project scaffolding CLI | @clack/prompts |
-
-### Meta Package
-
-Convenience package that re-exports essentials:
-
-| Dependency               | Exports                               |
-| ------------------------- | ---------------------------------------- |
-| `@nextrush/core`         | `createApp`, `compose`, `Application`   |
-| `@nextrush/router`       | `createRouter`, `Router`, `endpoint`   |
-| `@nextrush/adapter-node` | `listen`, `serve`, `createHandler`     |
-| `@nextrush/errors`       | `HttpError`, all error subclasses      |
-| `@nextrush/types`        | `ContentType`, `HttpStatus`            |
-
-```ts
-import { createApp, createRouter, listen } from 'nextrush';
-```
-
-`nextrush/class` is a separate subpath export of the same meta package — it re-exports
-`@nextrush/class`'s full surface (decorators, DI, modules, guards, interceptors, filters,
-lifecycle) without pulling those symbols into the root **nextrush** import. `nextrush/cls` is
-another subpath export of the same meta package, for **@nextrush/cls**.
-
-## Dependency Rules
-
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm leading-relaxed text-[var(--ds-text-secondary)]"><span className="font-semibold text-[var(--color-fd-foreground)]">NextRush follows strict dependency rules:</span> lower packages never import from higher packages, and workspace cycles (including test-only `devDependencies`) are rejected by `validate:architecture-boundaries`. If you encounter an import error, check the hierarchy diagram above.</p>
-</div>
-
-### 1. types is the root — no internal dependencies
-
-```
-@nextrush/types → (none)
-```
-
-### 2. Foundation packages depend only on types
-
-<p className="text-sm text-[var(--text-secondary)]">Runtime additionally depends on errors.</p>
-
-```
-@nextrush/errors → types
-@nextrush/runtime → types, errors
-```
-
-### 3. Core packages depend on foundation
-
-```
-@nextrush/core → types, errors, runtime, stream
-@nextrush/router → types
-@nextrush/di → types
-```
-
-### 4. Adapters depend on core + runtime + foundation
-
-```
-@nextrush/adapter-node → core, runtime, stream, errors, types
-@nextrush/adapter-bun → core, runtime, stream, errors, types
-```
-
-### 5. Middleware depends only on types
-
-<p className="text-sm text-[var(--text-secondary)]">Cookies and validation additionally depend on errors (cookies also on runtime) — see the list below.</p>
-
-```
-@nextrush/cors → types
-@nextrush/body-parser → types
-@nextrush/cookies → errors, runtime, types
-@nextrush/validation → errors, types
-```
-
-### 6. The class runtime depends on di + foundation + core/router
-
-<p className="text-sm text-[var(--text-secondary)]">Router is a direct dependency; core is neither a dependency nor a peer — see the callout below.</p>
-
-```
-@nextrush/class → di, errors, router, types
-```
-
-<Callout type="warn" title="Neither core nor router is a peerDependency of class">
-  `packages/class/package.json` declares `@nextrush/di`, `@nextrush/errors`, `@nextrush/router`,
-  and `@nextrush/types` as `dependencies`, and declares no `peerDependencies` at all — verified
-  directly against the file, not inferred. `@nextrush/core` is neither a dependency nor a peer of
-  `@nextrush/class` today. Treat `@nextrush/class` as depending on the stack below it, same as
-  any other package in this hierarchy. `@nextrush/di` declares `@nextrush/types` in its
-  `dependencies` and imports it at runtime (for example `INSPECT_PROVIDER` in `src/ax.ts`),
-  alongside its zero-reflection WeakMap metadata and `static readonly inject`.
-</Callout>
-
-## Dependency Graph (Generated from Source)
-
-<Callout type="info" title="This graph is generated, not hand-drawn">
-  Everything below this line is produced by
-  [`apps/website/scripts/internals/generate-dependency-graph.mjs`](https://github.com/0xTanzim/nextRush/blob/main/apps/website/scripts/internals/generate-dependency-graph.mjs),
-  a script that walks every `packages/**/package.json`, reads its real `dependencies` field, and
-  emits the edges below. It does not read this `.mdx` file or any hand-maintained list — re-run
-  it after adding or changing a package's dependencies and the graph updates itself. Run it from
-  the repo root: `node apps/website/scripts/internals/generate-dependency-graph.mjs`.
-</Callout>
-
-The script scanned **47 `package.json` files** under `packages/` (41 public packages, the
-private `@nextrush/adapter-conformance` harness, and five private verification/test apps — see
-[Versioning & Compatibility](/docs/architecture/versioning)) and found **99 internal
-`@nextrush/*` edges** (external dependencies such as `@swc/core` or `@clack/prompts` are listed
-per-package below the graph, not as graph nodes — the graph's job is the internal hierarchy).
-
-<div className="pkg-wide-diagram pkg-wide-diagram--generated">
-
-<Mermaid label="Generated dependency graph: 47 packages, 99 internal edges — the exact edge list follows below" chart={`
-graph LR
-    adapter_bun["adapter-bun"]
-    adapter_conformance["adapter-conformance"]
-    adapter_deno["adapter-deno"]
-    adapter_edge["adapter-edge"]
-    adapter_nextjs["adapter-nextjs"]
-    adapter_node["adapter-node"]
-    adapter_serverless["adapter-serverless"]
-    body_parser["body-parser"]
-    class_pkg["class"]
-    cls["cls"]
-    compression["compression"]
-    cookies["cookies"]
-    core["core"]
-    cors["cors"]
-    csrf["csrf"]
-    dev["dev"]
-    di["di"]
-    errors["errors"]
-    events["events"]
-    express_bridge["express-bridge"]
-    form_data["form-data"]
-    health["health"]
-    helmet["helmet"]
-    logger["logger"]
-    openapi["openapi"]
-    otel["otel"]
-    profiler["profiler"]
-    rate_limit["rate-limit"]
-    request_id["request-id"]
-    router["router"]
-    runtime["runtime"]
-    security["security"]
-    static["static"]
-    stream["stream"]
-    telemetry["telemetry"]
-    template["template"]
-    testing["testing"]
-    types["types"]
-    validation["validation"]
-    websocket["websocket"]
-    create_nextrush["create-nextrush"]
-    nextjs_app_16["nextjs-app-16"]
-    nextrush["nextrush"]
-    nextrush_deploy_verification_azure["nextrush-deploy-verification-azure"]
-    nextrush_deploy_verification_gcf["nextrush-deploy-verification-gcf"]
-    nextrush_deploy_verification_lambda["nextrush-deploy-verification-lambda"]
-    nextrush_deploy_verification_vercel["nextrush-deploy-verification-vercel"]
-
-    adapter_bun --> core
-    adapter_bun --> errors
-    adapter_bun --> runtime
-    adapter_bun --> stream
-    adapter_bun --> types
-    adapter_deno --> core
-    adapter_deno --> errors
-    adapter_deno --> runtime
-    adapter_deno --> stream
-    adapter_deno --> types
-    adapter_edge --> core
-    adapter_edge --> errors
-    adapter_edge --> runtime
-    adapter_edge --> stream
-    adapter_edge --> types
-    adapter_nextjs --> adapter_edge
-    adapter_nextjs --> core
-    adapter_nextjs --> types
-    adapter_node --> core
-    adapter_node --> errors
-    adapter_node --> runtime
-    adapter_node --> stream
-    adapter_node --> types
-    adapter_serverless --> adapter_edge
-    adapter_serverless --> core
-    adapter_serverless --> errors
-    adapter_serverless --> runtime
-    adapter_serverless --> stream
-    adapter_serverless --> types
-    body_parser --> types
-    class_pkg --> di
-    class_pkg --> errors
-    class_pkg --> router
-    class_pkg --> types
-    compression --> types
-    cookies --> errors
-    cookies --> runtime
-    cookies --> types
-    core --> errors
-    core --> runtime
-    core --> stream
-    core --> types
-    cors --> types
-    csrf --> types
-    di --> types
-    errors --> types
-    events --> errors
-    express_bridge --> errors
-    express_bridge --> runtime
-    express_bridge --> types
-    form_data --> types
-    health --> types
-    helmet --> types
-    logger --> errors
-    logger --> types
-    openapi --> types
-    otel --> telemetry
-    otel --> types
-    profiler --> runtime
-    profiler --> types
-    rate_limit --> types
-    request_id --> types
-    router --> types
-    runtime --> errors
-    runtime --> types
-    security --> cookies
-    security --> core
-    security --> csrf
-    security --> helmet
-    security --> rate_limit
-    security --> types
-    static --> types
-    stream --> types
-    telemetry --> types
-    template --> types
-    testing --> class_pkg
-    testing --> core
-    testing --> di
-    testing --> router
-    testing --> types
-    validation --> errors
-    validation --> types
-    websocket --> errors
-    websocket --> types
-    nextjs_app_16 --> adapter_nextjs
-    nextjs_app_16 --> body_parser
-    nextrush --> adapter_node
-    nextrush --> core
-    nextrush --> errors
-    nextrush --> router
-    nextrush --> types
-    nextrush_deploy_verification_azure --> adapter_serverless
-    nextrush_deploy_verification_azure --> core
-    nextrush_deploy_verification_gcf --> adapter_serverless
-    nextrush_deploy_verification_gcf --> core
-    nextrush_deploy_verification_lambda --> adapter_serverless
-    nextrush_deploy_verification_lambda --> core
-    nextrush_deploy_verification_vercel --> adapter_edge
-    nextrush_deploy_verification_vercel --> core
-`} />
-
-</div>
-
-### Findings from the generated scan
-
-Running the script surfaced two facts worth stating plainly rather than folding into the curated
-diagram, since a hand-arranged diagram can hide exactly this kind of detail:
-
-- **`@nextrush/logger` depends on `@nextrush/log` (`^1.0.0`) and `@nextrush/errors` — a separately published external
-  package, not a workspace member.** It is one of the three named exceptions in [Design Principles](/docs/architecture/design-principles)
-  (`@clack/prompts` in `create-nextrush`, `@swc/core` in `@nextrush/dev`, and `@nextrush/log` here) —
-  the only external runtime dependency among the shipped framework packages beyond the
-  `@nextrush/*` workspace. Verified directly against
-  `packages/middleware/logger/package.json` — this is not a typo in the graph script, `@nextrush/log`
-  really is declared as a runtime dependency there.
-- **`nextrush` (the meta package) no longer depends on `@nextrush/decorators` or
-  `@nextrush/controllers`** — both were removed from its `dependencies` when the two shim
-  packages were deleted from the workspace (see [Deprecations](/docs/migrate/deprecations)). Its
-  runtime dependencies are `@nextrush/adapter-node`, `@nextrush/core`, `@nextrush/errors`,
-  `@nextrush/router`, and `@nextrush/types`; `@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, `@nextrush/telemetry`, and
-  `@nextrush/adapter-nextjs` are declared as optional peers for the `nextrush/class` and
-  `nextrush/nextjs` subpath exports.
-
-<details>
-<summary>Full generated edge list (47 packages, exact `dependencies` field)</summary>
-
-- **@nextrush/adapter-bun** `1.2.2` → @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/adapter-conformance** `1.0.1` → (none)
-- **@nextrush/adapter-deno** `1.2.2` → @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/adapter-edge** `1.1.3` → @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/adapter-nextjs** `1.2.1` → @nextrush/adapter-edge, @nextrush/core, @nextrush/types
-- **@nextrush/adapter-node** `4.4.0` → @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/adapter-serverless** `1.2.2` → @nextrush/adapter-edge, @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/body-parser** `4.3.0` → @nextrush/types
-- **@nextrush/class** `1.2.0` → @nextrush/di, @nextrush/errors, @nextrush/router, @nextrush/types
-- **@nextrush/cls** `1.0.2` → (none)
-- **@nextrush/compression** `3.1.1` → @nextrush/types
-- **@nextrush/cookies** `1.0.2` → @nextrush/errors, @nextrush/runtime, @nextrush/types
-- **@nextrush/core** `4.4.0` → @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
-- **@nextrush/cors** `4.2.0` → @nextrush/types
-- **@nextrush/csrf** `1.3.0` → @nextrush/types
-- **@nextrush/dev** `1.1.5` → (none) [external: @swc/core]
-- **@nextrush/di** `4.4.0` → @nextrush/types
-- **@nextrush/errors** `4.4.0` → @nextrush/types
-- **@nextrush/events** `1.0.2` → @nextrush/errors
-- **@nextrush/express-bridge** `0.1.2` → @nextrush/errors, @nextrush/runtime, @nextrush/types
-- **@nextrush/form-data** `1.0.2` → @nextrush/types
-- **@nextrush/health** `1.0.2` → @nextrush/types
-- **@nextrush/helmet** `4.0.2` → @nextrush/types
-- **@nextrush/logger** `2.0.1` → @nextrush/errors, @nextrush/log, @nextrush/types
-- **@nextrush/openapi** `1.2.0` → @nextrush/types
-- **@nextrush/otel** `1.0.0` → @nextrush/telemetry, @nextrush/types
-- **@nextrush/profiler** `1.0.0` → @nextrush/runtime, @nextrush/types
-- **@nextrush/rate-limit** `1.0.2` → @nextrush/types
-- **@nextrush/request-id** `1.0.2` → @nextrush/types
-- **@nextrush/router** `4.4.0` → @nextrush/types
-- **@nextrush/runtime** `4.4.0` → @nextrush/errors, @nextrush/types
-- **@nextrush/security** `1.0.2` → @nextrush/cookies, @nextrush/core, @nextrush/csrf, @nextrush/helmet, @nextrush/rate-limit, @nextrush/types
-- **@nextrush/static** `1.0.3` → @nextrush/types
-- **@nextrush/stream** `1.2.0` → @nextrush/types
-- **@nextrush/telemetry** `1.0.2` → @nextrush/types
-- **@nextrush/template** `1.0.2` → @nextrush/types
-- **@nextrush/testing** `1.0.6` → @nextrush/class, @nextrush/core, @nextrush/di, @nextrush/router, @nextrush/types
-- **@nextrush/types** `4.4.0` → (none)
-- **@nextrush/validation** `1.1.2` → @nextrush/errors, @nextrush/types
-- **@nextrush/websocket** `1.0.2` → @nextrush/errors, @nextrush/types
-- **create-nextrush** `1.3.3` → (none) [external: @clack/prompts]
-- **nextjs-app-16** `0.0.1` → @nextrush/adapter-nextjs, @nextrush/body-parser [external: next, nextrush, react, react-dom]
-- **nextrush** `4.4.0` → @nextrush/adapter-node, @nextrush/core, @nextrush/errors, @nextrush/router, @nextrush/types
-- **nextrush-deploy-verification-azure** `0.0.1` → @nextrush/adapter-serverless, @nextrush/core [external: @azure/functions]
-- **nextrush-deploy-verification-gcf** `0.0.1` → @nextrush/adapter-serverless, @nextrush/core [external: @google-cloud/functions-framework]
-- **nextrush-deploy-verification-lambda** `0.0.1` → @nextrush/adapter-serverless, @nextrush/core
-- **nextrush-deploy-verification-vercel** `0.0.1` → @nextrush/adapter-edge, @nextrush/core
-
-</details>
-
-## Package Size Targets
-
-Each package has a maximum size target to keep the framework lean:
-
-<Callout type="warn" title="Targets vs. today's source">
-  Measured with `wc -l` over each package's `src/` (tests excluded), most packages exceed their
-  targets today — `@nextrush/core` is **7,751 lines** (2,993 non-AX; the rest is the AX
-  introspection layer), `@nextrush/types` **2,193**, and `@nextrush/di` **4,143**. Among the
-  individually listed packages, only `@nextrush/openapi` (452 of its 600 target) sits under its
-  target. Read the targets below as budgets the packages are measured against, not as a
-  description of today's source.
-</Callout>
-
-| Package                  | Max LOC | Measured today        |
-| -------------------------- | -------- | --------------------- |
-| `@nextrush/types`        | 500      | 2,193                 |
-| `@nextrush/errors`       | 600      | 1,741                 |
-| `@nextrush/core`         | 1,500    | 7,751 (2,993 non-AX)  |
-| `@nextrush/router`       | 1,000    | 4,984                 |
-| `@nextrush/di`           | 400      | 4,143                 |
-| `@nextrush/adapter-*`    | 500      | 284–2,196 (6 adapters) |
-| `@nextrush/middleware/*` | 300      | 101–3,627 (16 packages) |
-| `@nextrush/extensions/*` | 600      | 617–1,388 (events, websocket) |
-| `@nextrush/stream`       | 300      | 897                   |
-| `@nextrush/openapi`      | 600      | 452                   |
-| `@nextrush/validation`   | 300      | 563                   |
-
-`@nextrush/class` has no fixed LOC ceiling in the current targets — it consolidates what were
-previously three separately-budgeted packages (decorators, di re-export, controllers). Measured
-today at **6,911 lines** (`wc -l` over `packages/class/src`, tests excluded).
-
-## Common Installation Patterns
-
-Choose the pattern that matches your project needs.
-
-<Tabs items={['Minimal', 'Meta Package', 'Full API', 'Class-based DI']}>
-  <Tab value="Minimal">
-    Functional style with direct package imports:
-
-    ```bash
-    npm install @nextrush/core @nextrush/router @nextrush/adapter-node
-    ```
-
-    ```ts
-    import { createApp } from '@nextrush/core';
-    import { createRouter } from '@nextrush/router';
-    import { listen } from '@nextrush/adapter-node';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => ctx.json({ hello: 'world' }));
-    app.route('/', router);
-    await listen(app, 8080);
-    ```
-
-  </Tab>
-  <Tab value="Meta Package">
-    Single package that re-exports all essentials:
-
-    ```bash
-    npm install nextrush
-    ```
-
+    RUNTIME --> TYPES & ERRORS
+    NODE & BUN & DENO & EDGE --> CORE & RUNTIME & ERRORS & STREAM & TYPES
+    LOGGER --> ERRORS & TYPES
+    STATIC & TEMPLATE & OPENAPI & STREAM --> TYPES
+    WS --> ERRORS & TYPES
+    CORS & HELMET & BODY & COMPRESS & RATE --> TYPES
+    VALIDATION --> TYPES & ERRORS
+  `}
+  axFallback={`NextRush packages sit in strict layers: Foundation (types, errors, runtime) at the bottom; Core (core, router, di) and Adapters (node, bun, deno, edge, serverless, nextjs) above them; Middleware, Extensions, and Class runtime beside them; and the nextrush meta package at the top.`}
+/>
+
+## Package layers and dependencies
+
+| Layer | Packages | Internal dependencies |
+| --- | --- | --- |
+| Foundation | `@nextrush/types`, `@nextrush/errors`, `@nextrush/runtime` | `types` has none; `errors` depends on `types`; `runtime` depends on `types`, `errors` |
+| Core | `@nextrush/core`, `@nextrush/router`, `@nextrush/di` | `core` depends on `types`, `errors`, `runtime`, `stream`; `router` and `di` depend on `types` |
+| Adapters | `adapter-node`, `adapter-bun`, `adapter-deno`, `adapter-edge`, `adapter-nextjs`, `adapter-serverless` | All depend on `core`, `types`; server/edge adapters also use `runtime`, `stream`, `errors`; `nextjs` and `serverless` layer on `adapter-edge` |
+| Middleware | `body-parser`, `cors`, `helmet`, `compression`, `rate-limit`, `request-id`, `cookies`, `validation`, `csrf`, `form-data`, `health`, `security`, `telemetry`, `openapi`, `express-bridge` | Most depend only on `types`. Exceptions: `cookies` (`errors`, `runtime`, `types`), `validation` (`errors`, `types`), `express-bridge` (`errors`, `runtime`, `types`), and composite `security` (`core`, `cookies`, `csrf`, `helmet`, `rate-limit`, `types`) |
+| Class & extensions | `@nextrush/class`, `logger`, `static`, `template`, `websocket`, `stream`, `cls`, `events` | `class` depends on `di`, `errors`, `router`, `types` (no `peerDependencies`, no `core` dep). `logger` uses `@nextrush/log`, `errors`, `types`. `events` uses `errors` (peer: `core`). `cls` has no direct deps (peers: `class`, `di`). |
+| Dev & tooling | `@nextrush/dev`, `@nextrush/testing`, `@nextrush/otel`, `@nextrush/profiler`, `create-nextrush` | `dev` uses `@swc/core`; `create-nextrush` uses `@clack/prompts`; `testing` uses `class`, `core`, `di`, `router`, `types`; `otel` uses `telemetry`, `types`; `profiler` uses `runtime`, `types` |
+| Meta package | `nextrush` (`nextrush`, `nextrush/class`, `nextrush/cls`, `nextrush/nextjs`) | Runtime deps: `adapter-node`, `core`, `errors`, `router`, `types`. Optional peers for subpaths: `class`, `di`, `cls`, `telemetry`, `adapter-nextjs` |
+
+<CheckListCard tone="info" pill="Removed shims and dependency note">
+  <CheckItem tone="info">`@nextrush/decorators` and `@nextrush/controllers` were removed from the workspace. Import everything from `nextrush/class` ([`@nextrush/class` reference](/docs/reference/class)).</CheckItem>
+  <CheckItem tone="warn" icon="alert">`packages/class/package.json` declares `di`, `errors`, `router`, and `types` as direct `dependencies` with zero `peerDependencies`. `@nextrush/core` is neither a dependency nor a peer of `@nextrush/class`.</CheckItem>
+</CheckListCard>
+
+## Dependency graph (generated from source)
+
+Generated by [`apps/website/scripts/internals/generate-dependency-graph.mjs`](https://github.com/0xTanzim/nextRush/blob/main/apps/website/scripts/internals/generate-dependency-graph.mjs) by scanning every `packages/**/package.json` `dependencies` field. Re-run `node apps/website/scripts/internals/generate-dependency-graph.mjs` from repo root after changing dependencies.
+
+The scan covered **54 `package.json` files** (47 public packages, `@nextrush/adapter-conformance`, `@nextrush/integration-tests`, and 5 private verification/test apps) and found **208 internal `@nextrush/*` edges**. External exceptions verified in source: `@nextrush/log` (`^1.0.0`) in `@nextrush/logger`, `@swc/core` in `@nextrush/dev`, and `@clack/prompts` in `create-nextrush`.
+
+<DisclosureList label="Generated dependency edges">
+  <DisclosureItem title="Full generated edge list (54 packages, exact dependencies field)" tone="info">
+
+- **@nextrush/adapter-bun** `1.2.2` -> core, errors, runtime, stream, types
+- **@nextrush/adapter-conformance** `1.0.1` -> (none)
+- **@nextrush/adapter-deno** `1.2.2` -> core, errors, http-codec, runtime, stream, types
+- **@nextrush/adapter-edge** `1.1.3` -> core, errors, runtime, stream, types
+- **@nextrush/adapter-nextjs** `1.2.1` -> adapter-edge, core, http-codec, runtime, types
+- **@nextrush/adapter-node** `4.4.0` -> core, errors, http-codec, runtime, stage, stage-meta, stream, types
+- **@nextrush/adapter-serverless** `1.2.2` -> adapter-edge, core, errors, http-codec, runtime, types
+- **@nextrush/ax** `1.0.0` -> core, errors, http-codec, runtime, schema, stage, stage-meta, stream, types
+- **@nextrush/body-parser** `4.3.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/class** `1.2.0` -> di, errors, http-codec, router, schema, stage, stage-meta, types
+- **@nextrush/cls** `1.0.2` -> stage-meta
+- **@nextrush/compression** `3.1.1` -> http-codec, stage-meta, types
+- **@nextrush/cookies** `1.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/core** `4.4.0` -> errors, http-codec, runtime, schema, stage, stage-meta, stream, types
+- **@nextrush/cors** `4.2.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/csrf** `1.3.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/dev** `1.1.5` -> errors, http-codec, runtime, stage-meta, types [external: `@swc/core`]
+- **@nextrush/di** `4.4.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/errors** `4.4.0` -> stage-meta, types
+- **@nextrush/events** `1.0.2` -> errors, stage-meta, types
+- **@nextrush/express-bridge** `0.1.2` -> errors, http-codec, runtime, types
+- **@nextrush/form-data** `1.0.2` -> http-codec, stage-meta, types
+- **@nextrush/health** `1.0.2` -> errors, stage-meta, types
+- **@nextrush/helmet** `4.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/http-codec** `1.0.0` -> types
+- **@nextrush/integration-tests** `0.0.0` -> (none)
+- **@nextrush/logger** `2.0.1` -> errors, `@nextrush/log`, stage-meta, types
+- **@nextrush/observe** `1.0.0` -> errors, http-codec, otel, profiler, stage-meta, telemetry, types
+- **@nextrush/openapi** `1.2.0` -> errors, http-codec, schema, stage-meta, types
+- **@nextrush/otel** `1.0.0` -> errors, http-codec, telemetry, types
+- **@nextrush/profiler** `1.0.0` -> errors, runtime, types
+- **@nextrush/rate-limit** `1.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/request-id** `1.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/router** `4.4.0` -> errors, http-codec, stage, stage-meta, types
+- **@nextrush/runtime** `4.4.0` -> errors, http-codec, stage, stage-meta, types
+- **@nextrush/schema** `1.0.0` -> http-codec, types
+- **@nextrush/security** `1.0.2` -> cookies, csrf, helmet, rate-limit, stage-meta, types
+- **@nextrush/stage** `1.0.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/stage-meta** `1.0.0` -> http-codec, types
+- **@nextrush/static** `1.0.3` -> errors, http-codec, stage-meta, types
+- **@nextrush/stream** `1.2.0` -> errors, http-codec, stage-meta, types
+- **@nextrush/telemetry** `1.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/template** `1.0.2` -> errors, http-codec, stage-meta, types
+- **@nextrush/testing** `1.0.6` -> body-parser, class, core, di, router
+- **@nextrush/types** `4.4.0` -> (none)
+- **@nextrush/validation** `1.1.2` -> errors, http-codec, schema, stage-meta, types
+- **@nextrush/websocket** `1.0.2` -> errors, http-codec, stage-meta, types
+- **create-nextrush** `1.3.3` -> (none) [external: `@clack/prompts`]
+- **nextjs-app-16** `0.0.1` -> adapter-nextjs, body-parser [external: next, nextrush, react, react-dom]
+- **nextrush** `4.4.0` -> adapter-node, core, errors, router, types
+- **nextrush-deploy-verification-azure** `0.0.1` -> adapter-serverless, core [external: `@azure/functions`]
+- **nextrush-deploy-verification-gcf** `0.0.1` -> adapter-serverless, core [external: `@google-cloud/functions-framework`]
+- **nextrush-deploy-verification-lambda** `0.0.1` -> adapter-serverless, core
+- **nextrush-deploy-verification-vercel** `0.0.1` -> adapter-edge, core
+
+</DisclosureItem>
+</DisclosureList>
+
+## Package size targets
+
+<CheckListCard tone="warn" pill="Targets vs. today's source">
+  <CheckItem tone="warn" icon="alert">Measured with `wc -l` over each package's `src/` (tests excluded), most packages exceed their target today. `@nextrush/core` is **7,751 lines** (2,993 non-AX; the rest is the AX introspection layer), `@nextrush/types` is **2,193**, and `@nextrush/di` is **4,143**. Only `@nextrush/openapi` (452 of 600) sits under its target. Read these numbers as budgets, not today's sizes.</CheckItem>
+</CheckListCard>
+
+| Package | Max LOC | Measured today |
+| --- | --- | --- |
+| `@nextrush/types` | 500 | 2,193 |
+| `@nextrush/errors` | 600 | 1,741 |
+| `@nextrush/core` | 1,500 | 7,751 (2,993 non-AX) |
+| `@nextrush/router` | 1,000 | 4,984 |
+| `@nextrush/di` | 400 | 4,143 |
+| `@nextrush/adapter-*` | 500 | 284 to 2,196 (6 adapters) |
+| `@nextrush/middleware/*` | 300 | 101 to 3,627 (16 packages) |
+| `@nextrush/extensions/*` | 600 | 617 to 1,388 (events, websocket) |
+| `@nextrush/stream` | 300 | 897 |
+| `@nextrush/openapi` | 600 | 452 |
+| `@nextrush/validation` | 300 | 563 |
+
+`@nextrush/class` has no fixed LOC ceiling (it consolidates the former decorators, DI re-export, and controllers packages) and measures **6,911 lines** (`wc -l` over `packages/class/src`, tests excluded).
+
+## Common installation patterns
+
+<InstallPill pkg="nextrush" />
+
+<TrackCodeTabs title="Meta package vs. class-based DI" defaultTrack="fn">
+  <TrackPanel track="fn">
     ```ts
     import { createApp, createRouter, listen } from 'nextrush';
 
@@ -681,43 +203,8 @@ Choose the pattern that matches your project needs.
     app.route('/', router);
     await listen(app, 8080);
     ```
-
-  </Tab>
-  <Tab value="Full API">
-    Example stack with security and parsing middleware:
-
-    ```bash
-    npm install nextrush @nextrush/cors @nextrush/helmet @nextrush/body-parser @nextrush/rate-limit
-    ```
-
-    ```ts
-    import { createApp, createRouter, listen } from 'nextrush';
-    import { cors } from '@nextrush/cors';
-    import { helmet } from '@nextrush/helmet';
-    import { json } from '@nextrush/body-parser';
-    import { rateLimit } from '@nextrush/rate-limit';
-
-    const app = createApp();
-    app.use(cors());
-    app.use(helmet());
-    app.use(json());
-    app.use(rateLimit({ window: '1m', max: 100 }));
-
-    const router = createRouter();
-    router.get('/', (ctx) => ctx.json({ hello: 'world' }));
-    app.route('/', router);
-
-    await listen(app, 8080);
-    ```
-
-  </Tab>
-  <Tab value="Class-based DI">
-    Decorator-based controllers with dependency injection:
-
-    ```bash
-    npm install nextrush
-    ```
-
+  </TrackPanel>
+  <TrackPanel track="cls">
     ```ts
     import { createApp, listen } from 'nextrush';
     import { Controller, Get, Service, registerControllers } from 'nextrush/class';
@@ -743,36 +230,14 @@ Choose the pattern that matches your project needs.
     registerControllers(app, [HomeController]);
     await listen(app, 8080);
     ```
+  </TrackPanel>
+</TrackCodeTabs>
 
-  </Tab>
-</Tabs>
-
-## Explore Packages
+## Explore packages
 
 <Cards>
-  <Card
-    title="Core Packages"
-    description="types, errors, core, router, runtime, di"
-    href="/docs/reference"
-  />
-  <Card
-    title="Adapters"
-    description="Node.js, Bun, Deno, Edge"
-    href="/docs/reference/platforms"
-  />
-  <Card
-    title="Middleware"
-    description="body-parser, cors, helmet, compression, and more"
-    href="/docs/reference"
-  />
-  <Card
-    title="Class Runtime"
-    description="Decorators, DI, modules, guards, interceptors, filters, lifecycle"
-    href="/docs/reference/class"
-  />
-  <Card
-    title="Tooling"
-    description="nextrush meta package, dev tools"
-    href="/docs/reference"
-  />
+  <Card title="Core Packages" description="types, errors, core, router, runtime, di" href="/docs/reference" />
+  <Card title="Adapters" description="Bun, Node, Edge, Lambda, Deno" href="/docs/reference/platforms" />
+  <Card title="Class Runtime" description="Decorators, DI, modules, guards, interceptors, filters" href="/docs/reference/class" />
+  <Card title="Versioning" description="Mixed-version split across 47 public packages" href="/docs/architecture/versioning" />
 </Cards>

@@ -5,93 +5,98 @@ description: 'Mount a NextRush application inside a Next.js App Router route han
 keywords: [next.js, nextjs, nextrush, platforms, reference]
 ---
 
-Bridge a NextRush `Application` into the seven exports a Next.js App Router `route.ts` needs —
-one function, zero request rewriting.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/ARCHITECTURE.md) · see also [Adapter Contract](/docs/architecture/adapters)
+`@nextrush/adapter-nextjs` bridges a NextRush `Application` into the seven HTTP-method exports required by a Next.js App Router `route.ts` with zero request rewriting.
 
-| | |
-| --- | --- |
-| **Package** | `@nextrush/adapter-nextjs` |
-| **Status** | Beta 🚧 |
-| **Support tier** | Public — stable surface once out of beta ([ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md)) |
-| **Included in `nextrush`?** | ✅ Yes — re-exported as `nextrush/nextjs` (optional peer, functional installs skip it) |
-| **Runtime** | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs |
-| **Requires** | Node `>=24` · Next.js `>=14.0.0` (App Router only) · TypeScript `>=7.x` |
+It reuses `@nextrush/adapter-edge`'s fetch engine unmodified and works anywhere Next.js App Router runs (Node >= 24, Bun, Deno, or Cloudflare via OpenNext).
 
-<Callout type="warn" title="App Router only">
-  The Pages Router is a permanent non-goal — it hands `(req, res)`, not a `Request`, and
-  supporting it would pull Node-specific code into what is otherwise a fully Web-standard
-  package. Migrate the route to `app/api/[[...route]]/route.ts`. See{' '}
-  <a href="#rejected-alternatives">rejected alternatives</a> for the full reasoning.
-</Callout>
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/adapter-nextjs</DocHeroPill>
+  <DocHeroPill>nextrush/nextjs</DocHeroPill>
+  <DocHeroPill>App Router only</DocHeroPill>
+  <DocHeroPill>Beta</DocHeroPill>
+</div>
 
----
+</DocHero>
 
-## Installation
+<InstallPill pkg="@nextrush/adapter-nextjs" />
 
-<PackageInstall packages={['@nextrush/adapter-nextjs']} />
+<CheckListCard tone="info" pill="Included as optional peer">
+  <CheckItem tone="info">Apps using `nextrush` can import `handle` from `nextrush/nextjs`. Functional installs without Next.js never resolve `next`.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Requires Next.js `>=14.0.0` App Router. The Pages Router is not supported because it passes `(req, res)` instead of a Web `Request`.</CheckItem>
+  <CheckItem tone="info">Source docs: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/nextjs/ARCHITECTURE.md), and [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md).</CheckItem>
+</CheckListCard>
 
-Already using `nextrush`? Import from `nextrush/nextjs` instead — same package, re-exported as an
-optional peer. A functional-only `pnpm add nextrush` never resolves it or `next`.
+## Dispatch flow
 
----
+`handle()` memoizes the `Application` once per module instance, builds one `createFetchHandler` engine, and wires `ctx.waitUntil()` to Next's `after()` when available.
 
-## Quick reference
+<DiagramFrame
+  title="Next.js App Router handle() dispatch flow"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
+    autonumber
+    participant N as Next.js route.ts
+    participant H as handle()
+    participant B as boot (memoized)
+    participant E as adapter-edge engine
 
-```typescript
-// src/server/app.ts
+    N->>H: GET(request, { params })
+    H->>B: ensureEngine()
+    B->>E: createFetchHandler(app, options)
+    H->>B: resolveAfter()
+    H->>E: engine(request, execCtx)
+    E-->>H: Response
+    H-->>N: Response (unmodified)`}
+  axFallback={`Next.js invokes one of the seven method handlers returned by handle(). On the first call, boot resolves AppSource into an Application, creates a single adapter-edge fetch engine, and probes Next's after() export for ctx.waitUntil(). Subsequent calls forward the unmodified Request directly to the engine and return its Response.`}
+/>
+
+## Quick start
+
+```ts title="src/server/app.ts"
 import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const api = createRouter();
-api.get('/hello', (ctx) => ctx.json({ message: 'Hello Next.js!' }));
+
+api.get('/hello', (ctx) => {
+  ctx.json({ message: 'Hello Next.js!' });
+});
+
 app.route('/api', api);
 
 export { app };
 ```
 
-```typescript
-// app/api/[[...route]]/route.ts
+```ts title="app/api/[[...route]]/route.ts"
+import { handle } from 'nextrush/nextjs';
 import { app } from '@/server/app';
-import { handle } from 'nextrush/nextjs';
 
 export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);
 ```
 
-For the full walkthrough — project structure, class-based apps, the Next 14 caching caveat — see
-the [Next.js tutorial](/docs/getting-started/frameworks/nextjs).
+<TerminalRun
+  command="bun run dev && curl -i http://localhost:3000/api/hello"
+  note="Start the Next.js dev server and request the mounted NextRush route."
+  outputs={[
+    {
+      label: 'GET /api/hello',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /api/hello HTTP/1.1',
+      json: '{"message":"Hello Next.js!"}',
+    },
+  ]}
+/>
 
----
+For async boot with class-based modules, pass a factory function to `handle()`:
 
-## API reference
-
-### `handle(app, options?)`
-
-Mounts an `Application` and returns all seven Next.js App Router HTTP-method exports.
-
-```typescript
-import { handle } from 'nextrush/nextjs';
-
-export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);
-```
-
-Also accepts a factory — sync or async — for apps that need to build asynchronously (class-based
-apps registering modules, for example). `AppModule` is an ordinary `@Module` class — see the
-[modules concept](/docs/concepts/modules) for how `@Module`/`@Controller`/`@Service` compose, and
-the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for the full, runnable version of this
-example:
-
-<Callout type="info" title="Zero-reflection decorators in Next.js">
-  `@nextrush/class` works with both Stage 3 decorators (TypeScript 5+ default) and legacy
-  `experimentalDecorators`, with **no `reflect-metadata` or `emitDecoratorMetadata` required**.
-  Declare constructor dependencies with `static readonly inject = [MyService] as const` or
-  `@inject(MyService)`. See the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for details.
-</Callout>
-
-```typescript
+```ts title="app/api/[[...route]]/route.ts"
 import { createApp } from 'nextrush';
 import { registerModule } from 'nextrush/class';
+import { handle } from 'nextrush/nextjs';
 import { AppModule } from '@/server/app.module';
 
 export const { GET, POST } = handle(async () => {
@@ -101,233 +106,93 @@ export const { GET, POST } = handle(async () => {
 });
 ```
 
-<TypeTable
-  title="NextHandlerOptions"
-  types={{
-    timeout: {
-      type: 'number',
-      description:
-        'Per-request timeout in milliseconds, raced against the handler. Returns a 504 Gateway Timeout on expiry. Pass-through to the underlying @nextrush/adapter-edge engine.',
-      default: '24000 (the edge engine default)',
-      optional: true,
-    },
-    onError: {
-      type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>',
-      description: 'Custom error → Response mapping. Pass-through to the underlying engine\'s default 500 handler.',
-      optional: true,
-    },
-  }}
+## API and options
+
+<ApiTable
+  title="handle() and exported types"
+  track="shared"
+  rows={[
+    { name: 'handle(source, options?)', type: 'NextRouteHandlers', behavior: 'Memoizes AppSource, builds a single @nextrush/adapter-edge engine, and returns GET, POST, PUT, PATCH, DELETE, HEAD, and OPTIONS handlers.' },
+    { name: 'options.timeout', type: 'number', defaultValue: '24000', behavior: 'Per-request timeout in ms raced to a 504 response. Passed through to createFetchHandler.' },
+    { name: 'options.onError', type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>', behavior: 'Custom error-to-Response handler passed through to createFetchHandler.' },
+    { name: 'AppSource', type: 'Application | (() => Application | Promise<Application>)', behavior: 'Static Application instance or sync/async factory called once at first request.' },
+    { name: 'NextRouteHandlers', type: '{ GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }', behavior: 'Exact seven HTTP method handlers supported by Next.js App Router route.ts.' },
+    { name: 'NextRouteContext', type: '{ params: Promise<Record<string, string | string[] | undefined>> }', behavior: 'Matches Next 15+ async RouteContext params signature.' },
+  ]}
 />
 
-### `type AppSource`
+## `ctx.waitUntil()`, dot segments, and QUERY
 
-An `Application`, or a (possibly async) factory producing one:
+<ConceptCards cols={2}>
+  <ConceptCard title="ctx.waitUntil() maps to Next after()" tone="info" badge="Lifecycle">
+    `handle()` probes Next's `after()` export once and wires `ctx.waitUntil()` to it. Synchronous throws from `after()` (such as outside a request scope) are swallowed to preserve the non-throwing `EdgeContext.waitUntil` contract.
+  </ConceptCard>
+  <ConceptCard title="No native HTTP QUERY export" tone="warn" badge="App Router limit">
+    Next.js App Router only recognizes seven named exports (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`), so `QUERY` is intentionally omitted (`supportsQuery: false`). Serve RFC 10008 `QUERY` routes directly from Bun, Node, Edge, Serverless, or Deno.
+  </ConceptCard>
+</ConceptCards>
 
-```typescript
-type AppSource = Application | (() => Application | Promise<Application>);
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using @nextrush/adapter-nextjs with the Pages Router"
+    symptom="Handler signature mismatch because pages/api receives (req, res) instead of Web Request."
+    cause="The Pages Router is a permanent non-goal to keep this package Web-standard and free of node:* imports."
+    fix="Move the route handler to app/api/[[...route]]/route.ts under the App Router."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting to declare the /api mount prefix in app.route()"
+    symptom="Requests to /api/hello return 404 inside Next.js."
+    cause="handle() never rewrites request URLs or strips mount prefixes so relative redirects and OpenAPI paths stay intact."
+    fix="Mount your router with app.route('/api', api) to match the catch-all route directory."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting 400 dot-segment rejection through Next.js"
+    symptom="Dot segments resolve before NextRush middleware executes."
+    cause="Next.js passes a Request whose URL was already parsed by Node or workerd."
+    fix="Authorize rules against ctx.path and block unwanted raw targets at the platform edge or WAF."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero request rewriting, one-line mounting into App Router `route.ts`, automatic `after()` wiring for `ctx.waitUntil()`, and identical behavior across Node, Bun, Deno, and OpenNext.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    App Router only (no Pages Router), no HTTP `QUERY` method export, and no adapter-injected prefix stripping.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/adapter-bun` or `@nextrush/adapter-node` for standalone API servers that need `QUERY` or raw HTTP targets.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Prepend-only routing keeps `url`, `path`, and `query` accurate without synthetic headers like `x-forwarded-prefix`.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { handle } from 'nextrush/nextjs';
+import type { AppSource, NextHandlerOptions, NextRouteContext, NextRouteHandlers } from '@nextrush/adapter-nextjs';
 ```
 
-### `type NextRouteHandlers`
-
-The shape `handle()` returns — exactly the seven methods Next.js route handlers support:
-
-```typescript
-type NextRouteHandlers = {
-  GET: RouteHandlerFn;
-  POST: RouteHandlerFn;
-  PUT: RouteHandlerFn;
-  PATCH: RouteHandlerFn;
-  DELETE: RouteHandlerFn;
-  HEAD: RouteHandlerFn;
-  OPTIONS: RouteHandlerFn;
-};
-```
-
-### `type NextRouteContext`
-
-The structural shape of Next's second handler argument — matches Next's own generated
-`RouteContext` type (`params` as a `Promise`, per Next 15+'s async-params convention):
-
-```typescript
-type NextRouteContext = {
-  params: Promise<Record<string, string | string[] | undefined>>;
-};
-```
-
----
-
-## Options
-
-| Option | Type | Required | Default | Description |
-| ------ | ---- | -------- | ------- | ----------- |
-| `timeout` | `number` | No | `24000` (the edge engine's default) | Per-request timeout in ms, raced to a `504` |
-| `onError` | `(error, ctx) => Response \| Promise<Response>` | No | the engine's default 500 handler | Custom error → `Response` mapping |
-
-Both options are pass-throughs to `@nextrush/adapter-edge`'s `createFetchHandler` — this package
-adds no timeout or error-handling logic of its own (see [Mental model](#mental-model) below).
-
----
-
-## Mental model
-
-`handle()` resolves the `Application` once (memoized for the life of the module instance), builds
-one `createFetchHandler` engine over it, and returns seven functions that all dispatch through
-that same engine. It adds no execution model, no context type, and no error handling of its own —
-every one of those is inherited from `@nextrush/adapter-edge` unmodified.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant N as Next.js route handler
-    participant H as handle()
-    participant B as boot (memoized)
-    participant E as adapter-edge engine
-
-    N->>H: GET(request, { params })
-    H->>B: ensureEngine()
-    alt first call
-        B->>B: resolve AppSource → Application
-        B->>E: createFetchHandler(app, options)
-    end
-    H->>B: resolveAfter() (memoized capability probe)
-    H->>E: engine(request, executionContext)
-    E-->>H: Response
-    opt status === 404
-        H->>H: diagnoseIfMismatched (dev only — logs, never rescues)
-    end
-    H-->>N: Response — always the engine's own, unmodified
-```
-
-**Invariant:** the request forwarded to the engine is never modified — no `Request`
-reconstruction, ever. Mount prefixes are declared by the application (`app.route()`), never
-inferred or configured by this package.
-
----
-
-## `ctx.waitUntil()` and `after()`
-
-Next.js supplies no execution context of its own the way Cloudflare or Vercel Edge do — without
-this adapter, `ctx.waitUntil()` silently no-ops under a hand-rolled bridge. `handle()` resolves
-Next's `after()` export as a capability probe (once, process-lifetime) and wires
-`ctx.waitUntil()` to it automatically when available:
-
-```typescript
-app.use(async (ctx) => {
-  ctx.waitUntil(
-    fetch('https://analytics.example.com/track', {
-      method: 'POST',
-      body: JSON.stringify({ path: ctx.path }),
-    })
-  );
-
-  ctx.json({ ok: true });
-});
-```
-
-<Callout type="warn" title="A synchronous throw from after() itself is swallowed">
-  `EdgeContext.waitUntil` is documented to never throw from the caller's perspective, and this
-  package preserves that contract even if the underlying `after()` implementation violates it
-  (e.g. Next's own "called outside a request scope" error). This is intentional, not a bug.
-</Callout>
-
----
-
-## Compatibility
-
-**Requirements**
-
-| Requirement | Version |
-| ----------- | ------- |
-| NextRush | `4.x` |
-| Next.js | `>=14.0.0` (App Router only) |
-| Node.js | `>=24` |
-| TypeScript | `>=7.x` |
-
-**Runtimes**
-
-| Runtime | Supported | Notes |
-| ------- | --------- | ----- |
-| Node.js `>=24` | ✅ | Next's default runtime |
-| Bun / Deno / Cloudflare (OpenNext) | ✅ | The package imports no runtime-specific API — verified by `packages/adapters/conformance`'s `nextjs` driver |
-
-**Integration**
-- **Peer dependencies:** `next >=14.0.0` (optional, resolved lazily)
-- **Depends on:** [`@nextrush/adapter-edge`](/docs/reference/platforms/edge) — reuses its fetch engine, unmodified
-- **Works with:** any NextRush middleware/class-runtime package — the mounted app is an ordinary `Application`
-- **Incompatible with:** the Pages Router — see [rejected alternatives](#rejected-alternatives)
-
----
-
-## Request Paths and Dot Segments
-
-<Callout type="warn" title="handle() sees what the platform already parsed">
-  `handle()` receives the `Request` Next.js built for the route, so the target has already been
-  through that platform's URL parser — Node or workerd, depending on where App Router is deployed.
-  Where that parser resolves dot segments, the application is dispatched to the resolved path and
-  the framework's `400` rejection cannot fire.
-
-  Authorise path rules against the path the application actually routed on (`ctx.path`), and reject
-  unwanted raw targets at the platform edge. See
-  [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
-</Callout>
-
-<Callout type="warn" title="App Router exports seven fixed methods (no native HTTP QUERY)">
-  Next.js App Router `route.ts` files only recognize `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
-  `HEAD`, and `OPTIONS`. Because Next.js cannot export a `QUERY` named handler,
-  `@nextrush/adapter-nextjs` intentionally omits `QUERY` (`supportsQuery: false` in the conformance
-  driver). Serve RFC 10008 `QUERY` endpoints directly from `@nextrush/adapter-node`,
-  `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, or
-  `@nextrush/adapter-serverless`.
-</Callout>
-
----
-
-## Rejected alternatives
-
-Recorded here because each was seriously considered during design — not obvious in hindsight:
-
-<details>
-<summary><strong>Stripping the mount prefix by rewriting the request</strong></summary>
-
-Rejected on correctness grounds. `@nextrush/runtime`'s context base computes `url`/`path`/`query`
-eagerly from `request.url` in its constructor, so a rewritten request makes the mount prefix
-permanently unrecoverable inside the handler — breaking relative redirects and any generated
-OpenAPI paths. The earlier design mitigated this with an `x-forwarded-prefix` header and a
-`getMountPath()` helper; both were deleted once prepend was adopted, because there was nothing
-left to undo.
-
-</details>
-
-<details>
-<summary><strong>Supporting the Pages Router</strong></summary>
-
-Rejected because it's the only reason this package would need `node:*` or a dependency on
-`@nextrush/adapter-node` — Pages hands `(req, res)`, not a `Request`. Supporting it would force a
-two-subpath split to keep that dependency out of Web-runtime bundles.
-
-</details>
-
-<details>
-<summary><strong>The adapter injecting the mount prefix at boot</strong></summary>
-
-Rejected because `@nextrush/core`'s application boot mounts the app-owned router once — an app
-shared between a Next route file and a standalone `listen()` call would then route differently
-depending on which host booted it first. Mount configuration belongs to the application, never
-to the adapter serving it.
-
-</details>
-
-Full design history: [RFC-024](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/024-adapter-nextjs.md),
-[ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md).
-
----
-
-## Related
-
-- [Next.js tutorial](/docs/getting-started/frameworks/nextjs) — the full walkthrough: installation, project
-  structure for a real API, class-based apps, and the Next 14 caching caveat.
-- [Platforms overview](/docs/reference/platforms) — understanding runtime adapters generally.
-- [@nextrush/adapter-edge](/docs/reference/platforms/edge) — the fetch-handler engine this package
-  builds on, unmodified.
-- [@nextrush/adapter-serverless](/docs/reference/platforms/serverless) — for AWS Lambda/GCF/Azure
-  Functions deployments with no Next.js involved.
+<Cards>
+  <Card title="Next.js tutorial" href="/docs/getting-started/frameworks/nextjs">
+    Full walkthrough with project structure and caching notes.
+  </Card>
+  <Card title="Platforms overview" href="/docs/reference/platforms">
+    Compare all NextRush runtime adapters.
+  </Card>
+  <Card title="@nextrush/adapter-edge" href="/docs/reference/platforms/edge">
+    Underlying fetch-handler engine.
+  </Card>
+  <Card title="@nextrush/adapter-serverless" href="/docs/reference/platforms/serverless">
+    AWS Lambda, GCF, Azure Functions, and Vercel Serverless.
+  </Card>
+</Cards>

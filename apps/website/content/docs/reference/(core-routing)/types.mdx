@@ -1,639 +1,191 @@
 ---
 title: 'Types'
 package: '@nextrush/types'
-description: Shared TypeScript type definitions for the NextRush ecosystem
+description: Zero-dependency TypeScript contracts for Context, Middleware, Router, Extension, Runtime, and AX envelopes.
 keywords: [core, nextrush, reference, routing, types]
 ---
 
-The types package provides shared TypeScript definitions for the entire NextRush ecosystem. It has **zero runtime dependencies**.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/types/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/types/ARCHITECTURE.md)
+Every package in a multi-runtime framework needs one shared contract for `Context`, `Middleware`, `Router`, and `Extension` without dragging runtime code into leaf bundles.
 
-<PackageInstall packages={['@nextrush/types']} />
+`@nextrush/types` contains pure TypeScript definitions with zero runtime dependencies. Types erase at compile time so every package can share contracts without dependency cycles or bundle bloat.
 
-<Callout type="info" title="Peer Dependency">
-  This package is typically installed as a peer dependency of other NextRush packages. You rarely
-  need to install it directly.
-</Callout>
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/types</DocHeroPill>
+  <DocHeroPill>Zero Dependencies</DocHeroPill>
+  <DocHeroPill>L1 Contract Leaf</DocHeroPill>
+  <DocHeroPill>Type-Only</DocHeroPill>
+</div>
 
-## What It Provides
+</DocHero>
 
-```typescript
-// Context and middleware types
-import type {
-  Context,
-  ContextState,
-  ContextOptions,
-  Middleware,
-  Next,
-  RouteHandler,
-  RouteParams,
-  QueryParams,
-} from '@nextrush/types';
+<InstallPill pkg="@nextrush/types" />
 
-// HTTP types
-import type {
-  HttpMethod,
-  CommonHttpMethod,
-  HttpStatusCode,
-  ContentTypeValue,
-  IncomingHeaders,
-  OutgoingHeaders,
-  ParsedBody,
-  ResponseBody,
-  ResponseHeaders,
-  ResponseOptions,
-  RawHttp,
-  NodeStreamLike,
-  WebStreamLike,
-} from '@nextrush/types';
+<CheckListCard tone="info" pill="Usually transitive">
+  <CheckItem tone="info">Apps using `nextrush` or `@nextrush/core` already resolve `@nextrush/types`. Install it directly only when authoring standalone plugins or custom adapters.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/types/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/types/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-// HTTP constants
-import { HttpStatus, ContentType, HTTP_METHODS } from '@nextrush/types';
+## Quick example
 
-// Extension types
-import type {
-  Extension,
-  ExtensionContext,
-  ExtensionHost,
-} from '@nextrush/types';
+Use type-only imports so nothing emits into your compiled bundle.
 
-// Router types
-import type {
-  Router,
-  RouterOptions,
-  Route,
-  RouteMatch,
-  RouteParam,
-  RoutePattern,
-} from '@nextrush/types';
+```ts title="typed-middleware.ts"
+import type { Context, ContextState, Middleware, Next } from '@nextrush/types';
 
-// Runtime types
-import type {
-  Runtime,
-  RuntimeInfo,
-  RuntimeCapabilities,
-  BodySource,
-  BodySourceOptions,
-} from '@nextrush/types';
-```
-
-## Context Interface
-
-The `Context` interface is the heart of NextRush. It provides unified access to request data and response methods.
-
-### Design Philosophy
-
-```typescript
-// INPUT (Request)
-ctx.method; // HTTP method
-ctx.url; // Full URL with query
-ctx.path; // Path without query
-ctx.query; // Parsed query params
-ctx.params; // Route parameters
-ctx.headers; // Request headers
-ctx.body; // Parsed request body
-ctx.ip; // Client IP
-
-// OUTPUT (Response)
-ctx.status; // Status code
-ctx.json(); // Send JSON
-ctx.send(); // Send text/buffer
-ctx.html(); // Send HTML
-ctx.redirect(); // Redirect
-
-// SHARED
-ctx.state; // Middleware state bag
-ctx.next(); // Call next middleware
-```
-
-### Full Interface
-
-```typescript
-interface Context {
-  // Request (read-only)
-  readonly method: HttpMethod;
-  readonly url: string;
-  readonly path: string;
-  readonly query: QueryParams;
-  readonly headers: IncomingHeaders;
-  readonly ip: string;
-  readonly runtime: Runtime;
-  readonly raw: RawHttp;
-  readonly bodySource: BodySource;
-
-  // Request body (set by body parser)
-  body: unknown;
-
-  // Route params (set by router)
-  params: RouteParams;
-
-  // Response
-  status: number;
-  json(data: unknown, statusOrOptions?: number | ResponseOptions): void;
-  send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void;
-  html(content: string, statusOrOptions?: number | ResponseOptions): void;
-  redirect(url: string, status?: number): void;
-
-  // Headers
-  get(field: string): string | undefined;
-  set(field: string, value: string | number | string[]): void;
-
-  // Error helpers
-  throw(status: number, message?: string): never;
-  assert(condition: unknown, status: number, message?: string): asserts condition;
-
-  // Middleware
-  next(): Promise<void>;
-  readonly responded: boolean;
-
-  // State
-  state: ContextState;
-}
-```
-
-`ResponseOptions` is `{ status?: number; headers?: ResponseHeaders }`, where `ResponseHeaders` is
-`Record<string, string | number | string[]>`. A status supplied there wins over the carried
-`ctx.status` and is recorded back onto it; accepted values are integers `200`–`599`.
-`Content-Length` is derived from the body and is rejected if supplied.
-
-### Property & Method Reference
-
-Public members on `Context` (defined in `packages/types/src/context.ts`):
-
-<TypeTable
-  title="Context"
-  types={{
-    method: { type: 'HttpMethod', description: 'Readonly uppercase HTTP request method (GET, POST, etc.)' },
-    url: { type: 'string', description: 'Readonly full request URL including query string' },
-    path: { type: 'string', description: 'Readonly normalized route path without query string' },
-    originalPath: { type: 'string', description: 'Original request path before router mounting prefixes are stripped', optional: true },
-    query: { type: 'QueryParams', description: 'Readonly parsed query string parameters' },
-    headers: { type: 'IncomingHeaders', description: 'Readonly lowercased request headers map' },
-    ip: { type: 'string', description: 'Readonly resolved client IP address' },
-    body: { type: 'unknown', description: 'Parsed request body set by body-parser middleware' },
-    params: { type: 'RouteParams', description: 'Route path parameters matched by the router' },
-    status: { type: 'number', description: 'HTTP response status code (defaults to 200)' },
-    responded: { type: 'boolean', description: 'Readonly flag indicating whether a response has been finalized' },
-    state: { type: 'ContextState', description: 'Per-request state bag for passing data across middleware and handlers' },
-    cookies: { type: 'CookieCapability', description: 'Readonly/writable request and response cookie helper' },
-    raw: { type: 'RawHttp', description: 'Readonly adapter-specific underlying request and response handles' },
-    runtime: { type: 'Runtime', description: 'Readonly detected runtime identifier (node, bun, deno, edge, or unknown)' },
-    platform: { type: 'PlatformId | undefined', description: 'Readonly active adapter platform identifier when available' },
-    bodySource: { type: 'BodySource', description: 'Readonly low-level request body stream/buffer handle for parsers' },
-    json: { type: '(data: unknown, statusOrOptions?: number | ResponseOptions) => void', description: 'Serialize and send a JSON response' },
-    send: { type: '(data: ResponseBody, statusOrOptions?: number | ResponseOptions) => void', description: 'Send a string, buffer, or body payload with content negotiation' },
-    html: { type: '(content: string, statusOrOptions?: number | ResponseOptions) => void', description: 'Send an HTML response with text/html content type' },
-    redirect: { type: '(url: string, status?: number) => void', description: 'Send a redirect response (defaults to 302)' },
-    throw: { type: '(status: number, message?: string) => never', description: 'Throw a structured HttpError for centralized error handling' },
-    assert: { type: '(condition: unknown, status: number, message?: string) => asserts condition', description: 'Assert truthiness or throw an HttpError with the given status' },
-    set: { type: '(field: string, value: string | number | string[]) => void', description: 'Set a response header' },
-    get: { type: '(field: string) => string | undefined', description: 'Read a case-insensitive request header' },
-    next: { type: '() => Promise<void>', description: 'Invoke the next middleware or downstream route handler' },
-    stream: { type: '(run: StreamRun<TextStreamWriter>) => Promise<void>', description: 'Stream plain-text or byte chunks incrementally' },
-    sse: { type: '(run: StreamRun<SSEStreamWriter>) => Promise<void>', description: 'Open a Server-Sent Events stream using Web Streams' },
-    ndjson: { type: '(run: StreamRun<NDJSONStreamWriter>) => Promise<void>', description: 'Stream newline-delimited JSON objects' },
-  }}
-/>
-
-## Middleware Type
-
-Middleware supports **both** modern and Koa-style syntax:
-
-```typescript
-// Modern syntax: ctx.next()
-const middleware: Middleware = async (ctx) => {
-  console.log('Before');
-  await ctx.next();
-  console.log('After');
-};
-
-// Koa-style: (ctx, next) parameter
-const middleware: Middleware = async (ctx, next) => {
-  console.log('Before');
-  await next();
-  console.log('After');
-};
-```
-
-The type signature supports both:
-
-```typescript
-type Next = () => Promise<void>;
-type Middleware = (ctx: Context, next: Next) => void | Promise<void>;
-type RouteHandler = Middleware; // Alias
-```
-
-## HTTP Types
-
-### HttpMethod
-
-```typescript
-type HttpMethod =
-  | 'GET'
-  | 'POST'
-  | 'PUT'
-  | 'DELETE'
-  | 'PATCH'
-  | 'HEAD'
-  | 'OPTIONS'
-  | 'TRACE'
-  | 'CONNECT';
-type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
-
-// Tuple for iteration (excludes TRACE and CONNECT for security reasons)
-const HTTP_METHODS: readonly HttpMethod[] = [
-  'GET',
-  'POST',
-  'PUT',
-  'DELETE',
-  'PATCH',
-  'HEAD',
-  'OPTIONS',
-];
-```
-
-### HttpStatusCode
-
-```typescript
-type HttpStatusCode =
-  | 200
-  | 201
-  | 202
-  | 204 // Success
-  | 301
-  | 302
-  | 303
-  | 304
-  | 307
-  | 308 // Redirect
-  | 400
-  | 401
-  | 403
-  | 404
-  | 405
-  | 406 // Client error
-  | 409
-  | 410
-  | 422
-  | 429 // Client error (continued)
-  | 500
-  | 501
-  | 502
-  | 503
-  | 504; // Server error
-```
-
-### Constants
-
-```typescript
-// HTTP status codes
-const HttpStatus = {
-  OK: 200,
-  CREATED: 201,
-  ACCEPTED: 202,
-  NO_CONTENT: 204,
-  MOVED_PERMANENTLY: 301,
-  FOUND: 302,
-  SEE_OTHER: 303,
-  NOT_MODIFIED: 304,
-  TEMPORARY_REDIRECT: 307,
-  PERMANENT_REDIRECT: 308,
-  BAD_REQUEST: 400,
-  UNAUTHORIZED: 401,
-  FORBIDDEN: 403,
-  NOT_FOUND: 404,
-  METHOD_NOT_ALLOWED: 405,
-  NOT_ACCEPTABLE: 406,
-  CONFLICT: 409,
-  GONE: 410,
-  UNPROCESSABLE_ENTITY: 422,
-  TOO_MANY_REQUESTS: 429,
-  INTERNAL_SERVER_ERROR: 500,
-  NOT_IMPLEMENTED: 501,
-  BAD_GATEWAY: 502,
-  SERVICE_UNAVAILABLE: 503,
-  GATEWAY_TIMEOUT: 504,
-} as const;
-
-// Content types
-const ContentType = {
-  JSON: 'application/json',
-  HTML: 'text/html',
-  TEXT: 'text/plain',
-  XML: 'application/xml',
-  FORM: 'application/x-www-form-urlencoded',
-  MULTIPART: 'multipart/form-data',
-  OCTET_STREAM: 'application/octet-stream',
-} as const;
-```
-
-## Extension Types
-
-Extensions are the rare (~0.1%) long-lived, app-scoped services that need a boot phase and a
-teardown phase — see [Extending NextRush](/docs/concepts/extensions) for when to reach for one
-instead of middleware or a registrar.
-
-```typescript
-interface ExtensionHost {
-  /** Register middleware on the application. */
-  use(middleware: Middleware): this;
-  /** Whether a decoration already occupies `name`. */
-  hasDecorator(name: string): boolean;
-}
-
-interface ExtensionContext {
-  /** The application instance — add middleware, read decorations. */
-  readonly app: ExtensionHost;
-  /** The app logger (structured, pluggable). */
-  readonly logger: Logger;
-  /** The app's DI container, if one was configured. */
-  readonly container?: Container;
-  /** Environment mode. */
-  readonly env: 'development' | 'production' | 'test';
-  /** This extension's own name (for scoped diagnostics). */
-  readonly name: string;
-  /** Attach a value to the app under `name`. Throws on name collision. */
-  decorate<V>(name: string, value: V): void;
-}
-
-interface Extension {
-  /** Unique name — used for collision detection, dependency assertion, diagnostics. */
-  readonly name: string;
-  /** Names of other extensions that MUST already be registered before this one. */
-  readonly needs?: readonly string[];
-  /** Set up the extension. Runs once, at `app.ready()`, in registration order. */
-  setup(ctx: ExtensionContext): void | Promise<void>;
-  /** Tear down on `app.close()`. Runs in reverse registration order. */
-  destroy?(): void | Promise<void>;
-}
-```
-
-<TypeTable
-  title="ExtensionContext"
-  types={{
-    app: {
-      type: 'ExtensionHost',
-      description: 'The subset of Application an extension may use during setup()',
-    },
-    logger: {
-      type: 'Logger',
-      description: 'The app logger',
-    },
-    container: {
-      type: 'Container',
-      description: "The app's per-app DI container, if one was configured",
-      optional: true,
-    },
-    env: {
-      type: "'development' | 'production' | 'test'",
-      description: 'Environment mode',
-    },
-    name: {
-      type: 'string',
-      description: "This extension's own name",
-    },
-    decorate: {
-      type: '<V>(name: string, value: V) => void',
-      description: 'Attach a value to the app under `name`. Throws on collision.',
-    },
-  }}
-/>
-
-There is no public `app.decorate()` — attaching a value to the app is only possible through
-`ctx.decorate()` inside `setup()`. The public, read-only check for a decoration from outside an
-extension is `app.hasDecorator(name)`.
-
-## Router Types
-
-### RouterOptions
-
-<TypeTable
-  title="RouterOptions"
-  types={{
-    prefix: { type: 'string', description: 'Path prefix for all routes', optional: true },
-    caseSensitive: {
-      type: 'boolean',
-      description: 'Case-sensitive matching',
-      optional: true,
-      default: 'false',
-    },
-    strict: {
-      type: 'boolean',
-      description: 'Strict trailing slash',
-      optional: true,
-      default: 'false',
-    },
-  }}
-/>
-
-### RouteMatch
-
-```typescript
-interface RouteMatch {
-  /** Route handler function */
-  handler: RouteHandler;
-
-  /** Extracted route parameters */
-  params: RouteParams;
-
-  /** Route-specific middleware */
-  middleware: Middleware[];
-}
-
-interface Route {
-  method: HttpMethod;
-  path: string;
-  handler: RouteHandler;
-  middleware?: Middleware[];
-}
-```
-
-## Runtime Types
-
-### Runtime
-
-```typescript
-type Runtime =
-  | 'node'
-  | 'bun'
-  | 'deno'
-  | 'deno-deploy'
-  | 'cloudflare-workers'
-  | 'vercel-edge'
-  | 'edge'
-  | 'unknown';
-```
-
-### RuntimeInfo
-
-```typescript
-interface RuntimeInfo {
-  runtime: Runtime;
-  version: string | undefined;
-  capabilities: RuntimeCapabilities;
-}
-```
-
-<TypeTable
-  title="RuntimeInfo"
-  types={{
-    runtime: { type: 'Runtime', description: 'Detected runtime identifier' },
-    version: { type: 'string | undefined', description: 'Runtime version string' },
-    capabilities: { type: 'RuntimeCapabilities', description: 'Feature support flags' },
-  }}
-/>
-
-### RuntimeCapabilities
-
-<TypeTable
-  title="RuntimeCapabilities"
-  types={{
-    nodeStreams: { type: 'boolean', description: 'Supports Node.js streams' },
-    webStreams: { type: 'boolean', description: 'Supports Web Streams API' },
-    fileSystem: { type: 'boolean', description: 'Supports file system operations' },
-    webSocket: { type: 'boolean', description: 'Supports WebSocket' },
-    fetch: { type: 'boolean', description: 'Supports native fetch API' },
-    cryptoSubtle: { type: 'boolean', description: 'Supports crypto.subtle API' },
-  }}
-/>
-
-## Body Source
-
-Cross-runtime abstraction for reading request bodies:
-
-```typescript
-interface BodySource {
-  /** Read body as UTF-8 string */
-  text(): Promise<string>;
-
-  /** Read body as Uint8Array buffer */
-  buffer(): Promise<Uint8Array>;
-
-  /** Read body as parsed JSON */
-  json<T = unknown>(): Promise<T>;
-
-  /** Get the underlying stream */
-  stream(): NodeStreamLike | WebStreamLike;
-
-  /** Whether the body has been consumed */
-  readonly consumed: boolean;
-
-  /** Content-Length header value (if available) */
-  readonly contentLength: number | undefined;
-
-  /** Content-Type header value (if available) */
-  readonly contentType: string | undefined;
-}
-```
-
-<TypeTable
-  title="BodySourceOptions"
-  types={{
-    limit: {
-      type: 'number',
-      description: 'Maximum body size in bytes',
-      optional: true,
-      default: '1048576 (1MB)',
-    },
-    encoding: {
-      type: "'utf-8' | 'utf8' | 'ascii' | 'latin1' | 'iso-8859-1' | 'utf-16le' | 'utf-16be'",
-      description: 'Encoding for text() method',
-      optional: true,
-      default: "'utf-8'",
-    },
-  }}
-/>
-
-## Type Utilities
-
-### RouteParams and QueryParams
-
-```typescript
-// Route params are always strings
-type RouteParams = Record<string, string>;
-
-// Query params can be string, array, or undefined
-type QueryParams = Record<string, string | string[] | undefined>;
-
-// Usage
-const id: string = ctx.params.id;
-const page: string | string[] | undefined = ctx.query.page;
-```
-
-### ContextState
-
-```typescript
-// Default state is Record<string | symbol, unknown>
-type ContextState = Record<string | symbol, unknown>;
-
-// Type your state for better safety
 interface AppState extends ContextState {
-  user?: { id: string; email: string };
   requestId: string;
 }
 
-// Usage
-ctx.state.user = { id: '123', email: 'user@example.com' };
-```
-
-## Common Import Patterns
-
-### Type-Only Imports
-
-```typescript
-// Import types only (no runtime code)
-import type { Context, Middleware, Extension } from '@nextrush/types';
-```
-
-### Constants
-
-```typescript
-// Import runtime constants
-import { HttpStatus, ContentType, HTTP_METHODS } from '@nextrush/types';
-
-ctx.status = HttpStatus.NOT_FOUND;
-ctx.set('Content-Type', ContentType.JSON);
-```
-
-### Extending Types
-
-```typescript
-import type { Context, ContextState } from '@nextrush/types';
-
-// Extend context state
-interface MyAppState extends ContextState {
-  user: { id: string; role: 'admin' | 'user' };
-  locale: string;
-}
-
-// Use in middleware
-const authMiddleware = async (ctx: Context) => {
-  const state = ctx.state as MyAppState;
-  state.user = await authenticate(ctx);
-  await ctx.next();
+export const requestTag: Middleware = async (ctx: Context, next: Next) => {
+  (ctx.state as AppState).requestId = crypto.randomUUID();
+  await next();
 };
 ```
 
-## Why Zero Dependencies?
+<TerminalRun
+  command="bun x tsc --noEmit typed-middleware.ts"
+  note="All exports in @nextrush/types are erased at compile time."
+  outputs={[
+    {
+      label: 'Typecheck',
+      status: 'exit 0',
+      statusTone: 'ok',
+      log: 'Zero runtime bytes emitted for type-only imports.',
+    },
+  ]}
+/>
 
-The types package has no runtime dependencies because:
+## Context interface
 
-1. **Tree-shaking**: Types are erased at compile time
-2. **No bloat**: Installing types doesn't add bundle size
-3. **Fast installs**: No transitive dependencies to resolve
-4. **Safe sharing**: Can be used by any package without conflicts
+Public members on `Context` defined in `packages/types/src/context.ts`. `ResponseOptions` is `{ status?: number; headers?: ResponseHeaders }`; `Content-Length` is derived automatically and rejected if supplied.
 
-## See Also
+<ApiTable
+  title="Context"
+  track="shared"
+  rows={[
+    { name: 'method', type: 'HttpMethod', behavior: 'Read-only uppercase HTTP method (includes QUERY).' },
+    { name: 'url', type: 'string', behavior: 'Read-only full request URL including query string.' },
+    { name: 'path', type: 'string', behavior: 'Read-only canonicalized route path. Prefer over originalPath for policy checks.' },
+    { name: 'originalPath', type: 'string | undefined', behavior: 'Raw request target before router canonicalization.' },
+    { name: 'query', type: 'QueryParams', behavior: 'Read-only parsed query parameters (string | string[] | undefined).' },
+    { name: 'headers', type: 'IncomingHeaders', behavior: 'Read-only lowercased request headers map.' },
+    { name: 'ip', type: 'string', behavior: 'Read-only resolved client IP address.' },
+    { name: 'body', type: 'unknown', behavior: 'Parsed body set by middleware. Stays undefined until readBody() resolves in lazy mode.' },
+    { name: 'readBody<T>()', type: 'Promise<T>', behavior: 'Reads and parses the body once, caching the result or error across concurrent calls.' },
+    { name: 'params', type: 'RouteParams', behavior: 'Route parameters matched by the router (Record<string, string>).' },
+    { name: 'status', type: 'number', defaultValue: '200', behavior: 'HTTP response status code.' },
+    { name: 'responded', type: 'boolean', behavior: 'Read-only flag set true once the response is finalized.' },
+    { name: 'state', type: 'ContextState', behavior: 'Per-request state bag (Record<string | symbol, unknown>).' },
+    { name: 'cookies', type: 'CookieCapability', behavior: 'Read and write cookie helper capability.' },
+    { name: 'raw', type: 'RawHttp', behavior: 'Adapter-specific underlying request and response handles.' },
+    { name: 'runtime / platform', type: 'Runtime / PlatformId | undefined', behavior: 'Detected runtime and active adapter platform identifier.' },
+    { name: 'bodySource', type: 'BodySource', behavior: 'Low-level single-consumption body reader.' },
+    { name: 'json(data, statusOrOptions?)', type: 'void', behavior: 'Serializes and sends JSON. Returns void.' },
+    { name: 'send(data, statusOrOptions?)', type: 'void', behavior: 'Sends string, bytes, or stream payload with content detection.' },
+    { name: 'html(content, statusOrOptions?)', type: 'void', behavior: 'Sends HTML with text/html content type.' },
+    { name: 'redirect(url, status?)', type: 'void', defaultValue: '302', behavior: 'Sends a redirect response.' },
+    { name: 'get(field) / set(field, value)', type: 'string | undefined / void', behavior: 'Reads request headers case-insensitively and sets response headers.' },
+    { name: 'throw(status, message?)', type: 'never', behavior: 'Throws a typed HttpError for centralized handling.' },
+    { name: 'assert(cond, status, message?)', type: 'asserts cond', behavior: 'Asserts truthiness or throws an HttpError.' },
+    { name: 'next()', type: 'Promise<void>', behavior: 'Invokes the next middleware or matched route handler.' },
+    { name: 'stream / sse / ndjson', type: 'Promise<void>', behavior: 'Streaming writers for plain text/bytes, Server-Sent Events, and NDJSON.' },
+  ]}
+/>
+
+## Extension, router, and runtime contracts
+
+<ApiTable
+  title="ExtensionContext and Extension"
+  track="shared"
+  rows={[
+    { name: 'Extension.name', type: 'string', behavior: 'Unique name used for collision detection and diagnostics.' },
+    { name: 'Extension.needs', type: 'readonly string[]', behavior: 'Names of extensions that must be registered before this one.' },
+    { name: 'Extension.setup(ctx)', type: 'void | Promise<void>', behavior: 'Runs once at app.ready() in registration order.' },
+    { name: 'Extension.destroy()', type: 'void | Promise<void>', behavior: 'Runs on app.close() in reverse registration order.' },
+    { name: 'ExtensionContext.app', type: 'ExtensionHost', behavior: 'Restricted subset of Application: use() and hasDecorator().' },
+    { name: 'ExtensionContext.logger / env / container', type: 'Logger / env / Container?', behavior: 'Active app logger, environment mode, and optional DI container.' },
+    { name: 'ExtensionContext.decorate(name, value)', type: 'void', behavior: 'Attaches a value to the app under name. Throws on collision.' },
+  ]}
+/>
+
+<ApiTable
+  title="Core type groups"
+  track="shared"
+  rows={[
+    { name: 'Middleware / RouteHandler / Next', type: 'function types', behavior: 'Supports both async (ctx) => { await ctx.next(); } and async (ctx, next) => { await next(); }.' },
+    { name: 'HttpMethod / CommonHttpMethod', type: 'union', behavior: 'Includes GET, POST, PUT, DELETE, PATCH, QUERY, HEAD, OPTIONS, TRACE, and CONNECT.' },
+    { name: 'HttpStatusCode', type: 'union', behavior: 'Standard 2xx, 3xx, 4xx, and 5xx integer status codes.' },
+    { name: 'RouterOptions / Route / RouteMatch', type: 'interfaces', behavior: 'Router configuration and match result contracts.' },
+    { name: 'Runtime / RuntimeInfo / RuntimeCapabilities', type: 'types', behavior: 'Cross-runtime identifiers and feature-support flags.' },
+    { name: 'BodySource / BodySourceOptions', type: 'interfaces', behavior: 'Single-consumption body reader with limit and encoding options.' },
+    { name: 'StandardSchemaV1 / StandardJSONSchemaV1', type: 'interfaces', behavior: 'Shared Standard Schema types for Zod, Valibot, and ArkType.' },
+    { name: 'NextRushErrorEnvelope / DoctorReport / RouteExplainReport', type: 'interfaces', behavior: 'AX diagnostic and CLI envelope contracts.' },
+  ]}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling ctx.headers.get('authorization')"
+    symptom="TypeError at runtime because ctx.headers is a plain record, not a Web Headers instance."
+    cause="IncomingHeaders is Readonly<Record<string, string | string[] | undefined>>."
+    fix="Use ctx.get('authorization') for case-insensitive header lookup."
+  />
+  <Mistake
+    severity="warn"
+    title="Writing return ctx.json(...)"
+    symptom="TypeScript flags returning void when a handler expects Promise<void> or void."
+    cause="ctx.json(), ctx.send(), and ctx.html() finalize the response and return void."
+    fix="Call ctx.json(...) as a standalone statement."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting HttpStatus or ContentType runtime values from @nextrush/types"
+    symptom="Runtime import fails in strict type-only builds."
+    cause="@nextrush/types is a zero-dependency contract package; runtime constants live in @nextrush/core and @nextrush/http-codec/http."
+    fix="Import HttpStatus and ContentType from nextrush or @nextrush/core, and use import type for @nextrush/types."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero runtime dependencies, zero bundle cost, and one contract leaf that prevents circular workspace dependencies across all 47 packages.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Pure type declarations cannot enforce runtime validation on their own; untrusted inputs still need runtime checks via `@nextrush/validation`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Duplicating interfaces per package avoids a shared leaf, but causes drift between core, router, middleware, and adapters.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Keep all shared contracts in one zero-dependency leaf package that every layer depends on inward.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import type { Context, ContextState, Middleware, Next, RouteHandler } from '@nextrush/types';
+import type { HttpMethod, HttpStatusCode, IncomingHeaders, ResponseOptions } from '@nextrush/types';
+import type { Extension, ExtensionContext, ExtensionHost, TeardownContext } from '@nextrush/types';
+import type { BodySource, Runtime, RuntimeCapabilities, RuntimeInfo } from '@nextrush/types';
+import type { NextRushDiagnosticError, NextRushErrorEnvelope, DoctorReport } from '@nextrush/types';
+```
 
 <Cards>
-  <Card title="@nextrush/core" href="/docs/reference">
-    Application and middleware that use these types.
+  <Card title="@nextrush/core" href="/docs/reference/core">
+    Application class and middleware composition using these types.
   </Card>
-  <Card title="Context Concept" href="/docs/concepts/context">
-    Deep dive into the Context API.
+  <Card title="Context concept" href="/docs/concepts/context">
+    Visual walkthrough of reading inputs and sending responses.
   </Card>
   <Card title="@nextrush/errors" href="/docs/reference/errors">
-    HTTP error classes.
+    HTTP error classes and wire envelopes.
   </Card>
 </Cards>

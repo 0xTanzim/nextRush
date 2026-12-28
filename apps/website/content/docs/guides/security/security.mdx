@@ -1,16 +1,44 @@
 ---
 title: Security Best Practices
-description: Harden your NextRush application — helmet, CORS, rate limiting, input validation, and error handling security.
+description: Harden your NextRush application with helmet, CORS, rate limiting, CSRF protection, input validation, and safe error handling.
 keywords: [best, guides, nextrush, practices, security]
 ---
 
-import { Mermaid } from '@/components/mdx';
+<DocHero eyebrow="Defense in depth">
 
-Security is layered. Each middleware adds one defense. Together they protect your application from the most common attack vectors.
+Security works in layers. Order middleware from the outermost defense inward so bad traffic stops before touching business logic or databases.
 
-<Mermaid
-  chart={`
-sequenceDiagram
+Every control below uses official `@nextrush/*` packages and respects platform boundaries for request path normalization.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Rate limit first</DocHeroPill>
+  <DocHeroPill>Helmet + strict CORS</DocHeroPill>
+  <DocHeroPill>CSRF for cookies</DocHeroPill>
+  <DocHeroPill>Canonical ctx.path</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">Order rate limiting, Helmet, CORS, CSRF, body limits, validation, and auth guards</CheckItem>
+  <CheckItem tone="ok">Configure exact CORS origins when `credentials: true` is enabled</CheckItem>
+  <CheckItem tone="ok">Authorize path rules against `ctx.path` and check `getRuntimeCapabilities().rawRequestTarget`</CheckItem>
+  <CheckItem tone="ok">Strip stack traces, causes, file paths, and SQL text from production errors</CheckItem>
+</CheckListCard>
+
+## Layered defense order
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="Layered security middleware sequence"
+  caption="Each layer rejects malicious or oversized requests before they reach your handler."
+  legend={[
+    { label: 'Client traffic', tone: 'muted' },
+    { label: 'Defense layer', tone: 'gate' },
+    { label: 'Handler response', tone: 'ok' },
+  ]}
+  chart={`sequenceDiagram
     participant C as Client
     participant RL as Rate Limit
     participant H as Helmet
@@ -21,418 +49,154 @@ sequenceDiagram
     participant Han as Route Handler
     C->>RL: Request
     RL->>H: within limit
-    H->>CO: headers set
+    H->>CO: security headers set
     CO->>B: origin allowed
-    B->>V: body parsed
+    B->>V: bounded body parsed
     V->>A: schema valid
     A->>Han: authorized
-    Han-->>C: Response
-`}
+    Han-->>C: Response`}
+  axFallback={`Layered security sequence: Client request passes through Rate Limit -> Helmet security headers -> CORS origin check -> Body Parser size limit -> Standard Schema Validation -> Auth Guard -> Route Handler -> Response.`}
 />
 
-## The Security Stack
-
-Register middleware in this order — outermost defenses first:
-
-```typescript
-import { createApp, createRouter, listen } from 'nextrush';
+```typescript title="src/index.ts"
+import { createApp, errorHandler } from 'nextrush';
 import { rateLimit } from '@nextrush/rate-limit';
 import { helmet } from '@nextrush/helmet';
 import { cors } from '@nextrush/cors';
+import { csrf } from '@nextrush/csrf';
 import { bodyParser } from '@nextrush/body-parser';
 
 const app = createApp();
+app.use(errorHandler({ includeStack: process.env.NODE_ENV !== 'production' }));
 
-// Layer 1: Rate limiting — stops abuse before any processing
-app.use(
-  rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // 100 requests per window
-  })
-);
-
-// Layer 2: Security headers — prevents XSS, clickjacking, MIME sniffing
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
 app.use(helmet());
+app.use(cors({
+  origin: ['https://yourdomain.com'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+  maxAge: 86400,
+}));
 
-// Layer 3: CORS — controls which origins can call your API
-app.use(
-  cors({
-    origin: ['https://yourdomain.com'],
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
-    credentials: true,
-  })
-);
+// Required for cookie-authenticated APIs (bearer-only APIs are immune to CSRF)
+const { protect } = csrf({ secret: process.env.CSRF_SECRET! }); // min 32 chars
+app.use(protect);
 
-// Layer 4: Body parsing — enforces size limits
-app.use(
-  bodyParser({
-    limit: '1mb',
-    type: ['application/json'],
-  })
-);
+app.use(bodyParser({ limit: '1mb', type: ['application/json'] }));
 ```
 
----
-
-## Rate Limiting
-
-Protect against brute force and DDoS attacks.
+Apply stricter rate limits to authentication routes:
 
 ```typescript
-import { rateLimit } from '@nextrush/rate-limit';
-
-// Global rate limit
-app.use(
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 100,
-  })
-);
-
-// Stricter limit for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5, // Only 5 login attempts per 15 minutes
+  max: 5,
   message: 'Too many login attempts',
 });
-
 authRouter.post('/login', authLimiter, loginHandler);
 ```
 
-<Callout type="warn" title="Behind a proxy?">
-  If your app runs behind Nginx, Cloudflare, or a load balancer, configure proxy trust so rate
-  limiting uses the real client IP, not the proxy IP.
-</Callout>
+If you deploy behind Nginx, Cloudflare, or a load balancer, configure proxy trust so rate limiting keys on the real client IP instead of the proxy address.
 
----
+## CORS, Helmet, and error safety
 
-## Security Headers (Helmet)
+<PatternCompare
+  title="CORS with credentials"
+  track="shared"
+  avoid={{
+    label: 'Wildcard origin with credentials',
+    code: `app.use(cors({\n  origin: '*',\n  credentials: true,\n}));`,
+    consequence: 'Browsers reject wildcard origins whenever credentials: true is enabled.',
+  }}
+  use={{
+    label: 'Explicit origin allowlist',
+    code: `app.use(cors({\n  origin: ['https://yourdomain.com', 'https://admin.yourdomain.com'],\n  credentials: true,\n}));`,
+    consequence: 'Allows cookies and auth headers only from trusted origins. Clients must send credentials: include.',
+  }}
+/>
 
-`@nextrush/helmet` sets secure HTTP headers by default.
+<PatternCompare
+  title="Production error responses"
+  track="shared"
+  avoid={{
+    label: 'Leaking internal error details',
+    code: `app.setErrorHandler((err, ctx) => {\n  ctx.status = 500;\n  ctx.json({ error: err.message, stack: err.stack });\n});`,
+    consequence: 'Exposes file paths, SQL queries, and dependency versions to attackers.',
+  }}
+  use={{
+    label: 'Redacting 5xx messages',
+    code: `app.setErrorHandler((err, ctx) => {\n  app.logger.error(err);\n  const status = err.status ?? 500;\n  ctx.status = status;\n  ctx.json({ error: status >= 500 ? 'Internal server error' : err.message });\n});`,
+    consequence: 'Logs full details server-side while returning safe JSON to clients.',
+  }}
+/>
 
-```typescript
-import { helmet } from '@nextrush/helmet';
+## Request paths and dot segments
 
-app.use(helmet());
-// Sets: X-Content-Type-Options, X-Frame-Options, X-XSS-Protection,
-//       Strict-Transport-Security, Content-Security-Policy, and more
-```
+NextRush exposes one canonical path per request on `ctx.path`: case folded, repeated slashes collapsed, and dot segments rejected with `400` before your first middleware runs. A target like `/files/../admin` never reaches `/files/admin`.
 
-To customize individual headers:
+Whether the raw dot segment reaches NextRush depends on the HTTP front end:
 
-```typescript
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-      },
-    },
-    hsts: {
-      maxAge: 31536000,
-      includeSubDomains: true,
-    },
-  })
-);
-```
+<ApiTable
+  title="Platform request-target handling"
+  rows={[
+    { name: 'Node (serve)', type: 'preserved', behavior: 'Dot-segment target is rejected with 400 by NextRush.' },
+    { name: 'Deno (Deno.serve)', type: 'preserved', behavior: 'Dot-segment target is rejected with 400 by NextRush.' },
+    { name: 'Bun (Bun.serve)', type: 'resolved by runtime', behavior: 'Dispatched as the resolved path before middleware runs.' },
+    { name: 'Edge (workerd)', type: 'resolved by parser', behavior: 'Cloudflare, Vercel Edge, and Netlify resolve before app code runs.' },
+    { name: 'Lambda / Next.js', type: 'resolved by platform', behavior: 'Dispatched as the resolved path.' },
+  ]}
+/>
 
-See [Helmet API Reference](/docs/reference/helmet) for all options.
-
----
-
-## CORS
-
-Control cross-origin access. Never use wildcard (`*`) in production with credentials.
-
-```typescript
-import { cors } from '@nextrush/cors';
-
-// Production CORS
-app.use(
-  cors({
-    origin: ['https://yourdomain.com', 'https://admin.yourdomain.com'],
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
-    maxAge: 86400, // Cache preflight for 24 hours
-  })
-);
-```
-
-<Callout type="error" title="Common mistake">
-  `origin: '*'` with `credentials: true` is rejected by browsers. Always specify exact origins when
-  using cookies or auth headers.
-</Callout>
-
-<Callout type="info" title="Cookie-based auth across origins">
-  `credentials: true` is only half of the cookie flow — the browser also discards `Set-Cookie`
-  from a cross-origin response unless the client fetch sends `credentials: 'include'`. See
-  [Cookies](/docs/reference/cookies) for the full flow.
-</Callout>
-
-See [CORS API Reference](/docs/reference/cors) for all options.
-
----
-
-## CSRF Protection
-
-If your app authenticates users with cookies rather than bearer tokens alone, add CSRF protection. Bearer-token-only APIs are not vulnerable to CSRF, since the browser cannot attach an `Authorization` header on a cross-site request — but cookie-based sessions are.
-
-```typescript
-import { csrf } from '@nextrush/csrf';
-
-const { protect } = csrf({ secret: process.env.CSRF_SECRET! }); // min 32 characters
-
-app.use(protect);
-```
-
-See [CSRF API Reference](/docs/reference/csrf) for the full token lifecycle, session binding, and origin-check options.
-
----
-
-## Input Validation
-
-Never trust client data. Validate at the boundary.
-
-### Functional Style
-
-The recommended approach is [`@nextrush/validation`](/docs/reference/validation) — it validates against any Standard Schema library and produces a consistent, secure error shape without hand-written conversion code:
-
-```typescript
-import { validate } from '@nextrush/validation';
-import { z } from 'zod';
-
-const CreateUserSchema = z.object({
-  name: z.string().min(1).max(100),
-  email: z.string().email(),
-  age: z.number().int().min(0).max(150).optional(),
-});
-
-router.post('/users', validate(CreateUserSchema), async (ctx) => {
-  const user = await createUser(ctx.body); // ctx.body is validated + coerced
-  ctx.status = 201;
-  ctx.json(user);
-});
-```
-
-For validation logic that needs finer control than `validate()` provides — for example a manual `safeParse()` combined with an async uniqueness check — throw `ValidationError` directly:
-
-```typescript
-import { z } from 'zod';
-import { ValidationError } from 'nextrush';
-import type { ValidationIssue } from 'nextrush';
-
-const CreateUserSchema = z.object({
-  name: z.string().min(1).max(100),
-  email: z.string().email(),
-  age: z.number().int().min(0).max(150).optional(),
-});
-
-router.post('/users', async (ctx) => {
-  const result = CreateUserSchema.safeParse(ctx.body);
-  if (!result.success) {
-    const issues: ValidationIssue[] = result.error.issues.map((issue) => ({
-      path: issue.path.join('.'),
-      message: issue.message,
-    }));
-    throw new ValidationError(issues);
-  }
-  const user = await createUser(result.data);
-  ctx.status = 201;
-  ctx.json(user);
-});
-```
-
-### Class-Based Style
-
-```typescript
-import { z } from 'zod';
-import { Controller, Post, Body } from 'nextrush/class';
-
-const CreateUserSchema = z.object({
-  name: z.string().min(1).max(100),
-  email: z.string().email(),
-});
-
-type CreateUser = z.infer<typeof CreateUserSchema>;
-
-@Controller('/users')
-class UserController {
-  @Post()
-  async create(@Body({ transform: CreateUserSchema.parseAsync }) data: CreateUser) {
-    return this.userService.create(data);
-  }
-}
-```
-
-See the [Validation guide](/docs/guides/api-development/validation) for complete patterns.
-
----
-
-## Request Paths and Dot Segments
-
-A path ACL is only as good as the path it reads. NextRush publishes one canonical path per request — `ctx.path` — with the case folded, repeated slashes collapsed, and **any dot segment rejected with `400`** before your first middleware runs. No target that spells `/files/../admin` reaches a handler registered at `/files/admin`, so a guard cannot be bypassed by re-spelling the path it was meant to protect.
-
-Rejecting the segment rather than resolving it is deliberate. Resolving it locally would answer a *different* question than the layer in front of the application already answered, and the two can disagree about which route was requested. See [breaking changes](/docs/migrate/breaking-changes) for the behavior note.
-
-### The platform decides first
-
-One part of this is not the framework's to remove. Whether a dot segment is *visible* at all is decided by the HTTP front end, before any application code runs: a runtime that parses the request line into a `URL` has already resolved the segment — every percent-encoded spelling included — and the original bytes are gone.
-
-| Platform | Request target | A dot-segment target ends up as |
-| --- | --- | --- |
-| Node (`serve`) | preserved | `400` from the framework |
-| Deno (`Deno.serve`) | preserved | `400` from the framework |
-| Bun (`Bun.serve`) | resolved by Bun | the resolved path, dispatched normally |
-| Edge (workerd, reached by Cloudflare, Vercel Edge, Netlify) | resolved by the isolate's parser | the resolved path, dispatched normally |
-| Serverless (Lambda behind API Gateway) | resolved by the adapter's event mapping | the resolved path, dispatched normally |
-| Next.js (`handle`) | whatever the platform that received it decided | the resolved path, dispatched normally |
-
-Ask the runtime instead of assuming:
+Check the capability at runtime instead of assuming:
 
 ```typescript
 import { getRuntimeCapabilities } from '@nextrush/runtime';
 
 const { rawRequestTarget } = getRuntimeCapabilities();
-// true  -> the application receives the target as the client wrote it
-// false -> the platform resolved it, or the property could not be proven
+// true  -> app sees raw client target
+// false -> platform resolved it, or property could not be proven
 ```
 
-`false` is also the answer where the property cannot be probed, an unrecognised runtime included — a capability that backs a security control is claimed only when it is known.
+Always authorize against `ctx.path`, never the raw client target. If raw dot segments must be rejected, enforce that at Node, Deno, or your upstream proxy/WAF.
 
-### Where to enforce a path rule
+## Security checklist
 
-- **Authorise on `ctx.path`.** It is the path the application actually routed on, on every platform, so a comparison against it cannot disagree with the router.
-- **Do not compare against the raw client target.** On a resolving platform no layer inside the process ever sees it.
-- **If the raw target itself must be rejected**, do it where it is still visible: terminate at Node or Deno, or reject that target at the proxy or WAF in front of the application — the same place TLS terminates and network rules already live.
+<CheckListCard tone="ok" pill="Pre-deploy checklist" cols={2}>
+  <CheckItem tone="ok">Rate limits on public routes and stricter limits on auth routes</CheckItem>
+  <CheckItem tone="ok">Helmet enabled with strict CSP and HSTS headers</CheckItem>
+  <CheckItem tone="ok">CORS uses exact origin allowlist with no wildcard</CheckItem>
+  <CheckItem tone="ok">CSRF enabled for cookie-authenticated sessions</CheckItem>
+  <CheckItem tone="ok">Body parser size limits set globally and per upload route</CheckItem>
+  <CheckItem tone="ok">All inputs validated with `@nextrush/validation`</CheckItem>
+  <CheckItem tone="ok">Path ACLs compare against `ctx.path`, not raw target</CheckItem>
+  <CheckItem tone="ok">Secrets loaded from environment; `pnpm audit` clean</CheckItem>
+</CheckListCard>
 
----
+## Common mistakes
 
-## Authentication
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Omitting CSRF protection on cookie-auth APIs"
+    symptom="Cross-site form or fetch requests execute authenticated mutations."
+    cause="Browsers attach session cookies automatically on cross-site requests."
+    fix="Add csrf({ secret }) from @nextrush/csrf on cookie-authenticated routes."
+  />
+  <Mistake
+    severity="warn"
+    title="Comparing ACLs against the raw request URL"
+    symptom="Bypass or mismatch on Bun, Edge, and Lambda runtimes."
+    cause="Those platforms resolve dot segments before application middleware runs."
+    fix="Authorize against ctx.path and reject raw dot segments at your WAF or proxy if required."
+  />
+</MistakeList>
 
-Use guards for route-level access control.
-
-```typescript
-import type { Context, Middleware } from 'nextrush';
-import { UnauthorizedError, ForbiddenError } from 'nextrush';
-
-// Auth middleware — runs on every request
-app.use(async (ctx) => {
-  const token = ctx.get('authorization')?.replace('Bearer ', '');
-  if (token) {
-    try {
-      ctx.state.user = verifyJWT(token);
-    } catch {
-      // Invalid token — continue without user (public routes still work)
-    }
-  }
-  await ctx.next();
-});
-
-// Route-level guard — ensures user is authenticated
-function requireAuth(ctx: Context) {
-  if (!ctx.state.user) throw new UnauthorizedError('Authentication required');
-  return ctx.next();
-}
-
-// Role-based guard
-function requireRole(...roles: string[]): Middleware {
-  return (ctx: Context) => {
-    if (!ctx.state.user) throw new UnauthorizedError('Authentication required');
-    if (!roles.includes(ctx.state.user.role)) {
-      throw new ForbiddenError('Insufficient permissions');
-    }
-    return ctx.next();
-  };
-}
-
-// Usage
-adminRouter.get('/users', requireAuth, requireRole('admin'), listUsers);
-```
-
-See the [Authentication guide](/docs/guides/authentication/authentication) for JWT implementation.
-
----
-
-## Error Handling Security
-
-Never expose internal details in error responses.
-
-```typescript
-app.setErrorHandler((error, ctx) => {
-  // Log the full error internally
-  console.error(error);
-
-  // Send safe response — no stack traces, no file paths
-  ctx.status = error.status ?? 500;
-  ctx.json({
-    error:
-      error.status === 500
-        ? 'Internal server error' // Hide internal error messages
-        : error.message, // Show client errors (400, 404, etc.)
-  });
-});
-```
-
-<Callout type="error" title="Never in production">
-  Never send `error.stack`, `error.cause`, file paths, or SQL queries in error responses. These give
-  attackers information about your application structure.
-</Callout>
-
----
-
-## Request Size Limits
-
-Prevent payload-based denial of service:
-
-```typescript
-app.use(
-  bodyParser({
-    limit: '1mb', // Max body size
-    type: ['application/json'], // Only accept JSON
-  })
-);
-```
-
-For file uploads, set appropriate limits per route:
-
-```typescript
-uploadRouter.post('/avatar', bodyParser({ limit: '5mb' }), handleUpload);
-uploadRouter.post('/document', bodyParser({ limit: '50mb' }), handleUpload);
-```
-
----
-
-## Security Checklist
-
-- [ ] Rate limiting on all public endpoints
-- [ ] Stricter rate limits on auth endpoints (login, register, reset)
-- [ ] Helmet enabled with default headers
-- [ ] CORS configured with specific origins (no wildcard)
-- [ ] CSRF protection on cookie-authenticated routes (`@nextrush/csrf`)
-- [ ] Body parser with size limits
-- [ ] All user input validated with schema (`@nextrush/validation` recommended)
-- [ ] Path ACLs compare against `ctx.path`, never the raw client target — see [Request Paths and Dot Segments](#request-paths-and-dot-segments), and note that a platform which resolves dot segments makes the framework's own rejection unreachable
-- [ ] Authentication middleware before business logic routes
-- [ ] Error handler hides stack traces and internal paths
-- [ ] No secrets in code — all from environment variables
-- [ ] HTTPS enforced in production (via reverse proxy or platform)
-- [ ] Dependencies audited (`pnpm audit`)
-- [ ] Logging captures auth failures and suspicious patterns
-
----
-
-## Next Steps
+## Next steps
 
 <Cards>
-  <Card title="Error Handling" href="/docs/guides/api-development/error-handling">
-    Build consistent error responses with typed error classes.
-  </Card>
-  <Card title="Authentication" href="/docs/guides/authentication/authentication">
-    Full JWT auth implementation with guards and RBAC.
-  </Card>
-  <Card title="Deployment" href="/docs/production/deployment">
-    Production deployment checklist and platform guides.
-  </Card>
+  <Card title="Authentication" description="JWT, Argon2id hashing, and role guards." href="/docs/guides/authentication/authentication" />
+  <Card title="Error Handling" description="Safe 5xx redaction and errorHandler() options." href="/docs/guides/api-development/error-handling" />
+  <Card title="Validation" description="Schema validation at the HTTP boundary." href="/docs/guides/api-development/validation" />
+  <Card title="Helmet Reference" description="All CSP, HSTS, and security header options." href="/docs/reference/helmet" />
 </Cards>

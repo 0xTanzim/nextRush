@@ -69,6 +69,30 @@ export async function GET() {
     '',
     appConfig.llms.intro,
     '',
+    '## Agent Quick Start (Read This First)',
+    '',
+    'Lock one track per project before generating code. Do not mix Functional and Class-Based APIs in the same codebase.',
+    '',
+    '- **DO** default to Bun via `@nextrush/adapter-bun`; fall back to Node >= 24 via `serve()` from `nextrush`.',
+    '- **DO** read request headers with `ctx.get(name)` — never call `ctx.headers.get(name)`.',
+    '- **DO** register `app.use(errorHandler())` before routes and mounts.',
+    '- **DO** branch on `error.code` (`nextrush.error.v1`) — never parse `error.message` strings.',
+    '- **DO** use `static readonly inject = [...] as const` in Class-Based apps — never import `reflect-metadata`.',
+    '- **DO** use singular class decorators (`@UseGuard`, `@UseInterceptor`, `@UseFilter`) — never plural NestJS names.',
+    '- **DO** use `helmet()` + `cors()` + `rateLimit()` for stateless Bearer APIs, or `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or `sessionBinding: \'none\'`) for cookie-auth apps — never call bare `security()`.',
+    '- **DO** keep core, router, and portable middleware free of `node:*`, `process`, `Buffer`, `Deno`, and `Bun` imports.',
+    '- **DO** verify live apps with `nextrush tree`, `doctor`, `request /path --trace`, `batch`, and `check`.',
+    '',
+    '## Track-Pure Agent Bundles',
+    '',
+    `- [Functional Track Only](${appEndpoints.llmsFunctionalTxt}): Pure Functional routes, middleware, streaming, and error contracts (zero @Controller/@Injectable noise)`,
+    `- [Class-Based Track Only](${appEndpoints.llmsClassTxt}): Pure nextrush/class controllers, modules, static readonly inject DI, guards, interceptors, and filters`,
+    `- [AX Manifest (JSON)](${appEndpoints.axJson}): Machine-readable runtime priority, tracks, adapters, 17 CLI commands, 15 schemas, and negative constraints`,
+    `- [Skills Index (JSON)](${appEndpoints.skillsJson}): NextRush application-developer skills catalog (nextrush, nextrush-functional, nextrush-class) for Claude, ChatGPT, Cursor, Copilot, Codex, and Gemini CLI`,
+    `- [Errors Catalog (JSON)](${appEndpoints.errorsJson}): All 41 stable nextrush.error.v1 error codes`,
+    `- [MCP Discovery (JSON)](${appEndpoints.mcpJson}): MCP-style discovery endpoints and tools`,
+    `- [Agent Spec (JSON)](${appEndpoints.agentSpecJson}): Generated agent specification`,
+    '',
   ];
 
   for (const sectionKey of orderedSections) {
@@ -104,7 +128,6 @@ export async function GET() {
     '## Optional',
     '',
     `- [Full Documentation](${appEndpoints.llmsFullTxt}): Complete concatenated documentation for all pages`,
-    `- [Skills Index](${appEndpoints.skillsJson}): Machine-readable skills catalog (JSON)`,
     ''
   );
 

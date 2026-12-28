@@ -42,12 +42,12 @@ test.describe('Homepage adoption and navigation', () => {
   test('announces the selected package manager', async ({ page }) => {
     await page.goto('/');
 
-    const pnpm = page.getByRole('button', { name: 'pnpm' });
+    const bun = page.getByRole('button', { name: 'bun' });
     const npm = page.getByRole('button', { name: 'npm', exact: true });
 
-    await expect(pnpm).toHaveAttribute('aria-pressed', 'true');
+    await expect(bun).toHaveAttribute('aria-pressed', 'true');
     await npm.click();
-    await expect(pnpm).toHaveAttribute('aria-pressed', 'false');
+    await expect(bun).toHaveAttribute('aria-pressed', 'false');
     await expect(npm).toHaveAttribute('aria-pressed', 'true');
   });
 });

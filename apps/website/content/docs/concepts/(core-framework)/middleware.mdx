@@ -1,491 +1,449 @@
 ---
 title: Middleware
-description: How NextRush runs every request through a Koa-style onion of async middleware — each layer sees the request going in and the response coming back out.
-keywords: [concepts, core, framework, middleware, nextrush]
+description: How NextRush runs requests through a Koa-style onion of async middleware, handles short-circuits and errors, and scopes layers across global and route pipelines.
+keywords: [middleware, onion model, compose, next, auth, logging, error propagation, nextrush]
 ---
 
 <DocHero eyebrow="The onion model">
 
-Every real request needs the same handful of things before it reaches your code: a parsed body, an authenticated user, a log line, a response timer. Write that work inside each handler and you copy it a hundred times. Forget it in one handler and you have a bug — or a security hole — that no one notices until production.
+Auth, request IDs, timing, and logs repeat across routes, and copying them into handlers lets endpoints slip past checks silently.
+
+NextRush layers async middleware like an onion: code **above `await next()`** runs inbound, and code **below it** unwinds outbound in reverse order.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>(ctx, next) => await next()</DocHeroPill>
+  <DocHeroPill>Reverse unwinding</DocHeroPill>
+  <DocHeroPill>401/403 short-circuit</DocHeroPill>
+  <DocHeroPill>Scoped groups</DocHeroPill>
+</div>
 
 </DocHero>
 
 ## What you'll learn
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** why cross-cutting work doesn't belong inside individual handlers</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Understand** how the Koa-style onion model lets one function see both the request and the response</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Recognize** what `ctx.next()` does, and why the order you register middleware in decides behavior</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>**Choose** when a concern belongs in middleware and when it belongs in a single handler</span>
-    </li>
-  </ul>
-</div>
-
-
-## The problem
-
-Cross-cutting concerns — authentication, logging, timing, CORS — apply to many routes, not one. The direct approach is to do that work at the top of every handler:
-
-```ts
-import { createRouter } from 'nextrush';
-
-declare function authenticate(token: string | undefined): { id: string } | null;
-
-const router = createRouter();
-
-// Every handler repeats the same preamble — and every new one can forget it.
-router.get('/users/:id', (ctx) => {
-  const start = Date.now();                             // timing
-  const user = authenticate(ctx.get('Authorization')); // auth
-  if (!user) { ctx.status = 401; return ctx.json({ error: 'Unauthorized' }); }
-  console.log(`${ctx.method} ${ctx.path}`);             // logging
-
-  ctx.json({ id: ctx.params.id });                      // the actual work is one line
-
-  ctx.set('X-Response-Time', `${Date.now() - start}ms`);
-});
-```
-
-<Callout type="warn" title="The one line that matters is buried">
-
-The one line that matters is buried under four that don't. Worse, the preamble is copy-pasted into every route, so a fix to the auth check has to be found and repeated everywhere, and a handler that omits it fails silently.
-
-</Callout>
-
-## Why this matters
-
-<Callout type="info" title="Solving a cross-cutting concern once">
-
-A handler is the code you write most of, and this duplication is paid on every one. Multiply it across a growing route table and a growing team, and "did this route remember to check auth?" becomes a question you can't answer by reading one file. The cost isn't a single dramatic bug — it's a steady drag on every change, and a security posture that depends on no one ever forgetting. Solving a cross-cutting concern once, in front of the handlers, removes both problems at the source.
-
-</Callout>
-
-## The solution
-
-NextRush lets you register **middleware**: async functions that wrap your handlers and run on every matched request.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Each middleware does its slice of work</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">parse, authenticate, log, time.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
-    <p className="font-mono font-semibold text-[var(--text-primary)]">ctx.next()</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">then calls `ctx.next()` to hand control to the next one.</p>
-  </div>
-  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
-    <p className="font-semibold text-[var(--text-primary)]">Control comes *back*</p>
-    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">after `next()` resolves, the same function can act before the handler runs and again after it produces a response.</p>
-  </div>
-</div>
-
-You write each concern once, in the pipeline, and every handler behind it inherits it.
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> onion middleware keeps paired work (timing, tracing, errors) inside one function</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `await next()` runs inbound in order and unwinds outbound in reverse</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> short-circuits (`401` / `403`) skip downstream handlers while keeping outer loggers active</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to mount middleware globally with `app.use()` vs scoped with `router.group()`</CheckItem>
+</CheckListCard>
 
 ## Core idea
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">Think of middleware as **concentric layers wrapped around your handler**, not a straight line of steps.</p>
-  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">A request travels inward through each layer to reach the handler, and the response travels back outward through the same layers in reverse. This is the **onion model** (the Koa-style pipeline): every middleware gets two moments — one on the way in, before `ctx.next()`, and one on the way out, after it.</p>
+Each layer wraps the next. With `logger` mounted before `auth`, every request travels inward, then unwinds back out through the exact same layers:
+
+<div className="not-prose ds-pastel-card my-4 flex flex-wrap items-center gap-2 px-4 py-3.5 font-mono text-xs" style={{ '--ds-pastel-bg': 'color-mix(in srgb, var(--ds-info) 6%, var(--ds-card))', '--ds-pastel-ring': 'color-mix(in srgb, var(--ds-info) 24%, var(--ds-line))', '--ds-pastel-glow': 'color-mix(in srgb, var(--ds-info) 18%, transparent)' }}>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-fn-wash)', color: 'var(--ds-fn-text)' }}>logger (in)</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">auth (in)</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-semibold" style={{ backgroundColor: 'var(--ds-bun-wash)', color: 'var(--ds-bun-text)' }}>handler</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 font-semibold text-[var(--ds-fg)]">auth (out)</span>
+  <span className="text-[var(--ds-fg-subtle)]">→</span>
+  <span className="rounded-md px-2 py-1 font-bold" style={{ backgroundColor: 'var(--ds-ok-wash)', color: 'var(--ds-ok-text)' }}>logger (out)</span>
 </div>
 
 ## Mental model
 
-<OnionExplorer label="Click each moment of the onion" />
+Toggle **Order: Logger -> Auth** against **Auth -> Logger** with **401 short-circuit** active to see why logging belongs outside authentication. Switch to **No next() (silent exit)** to watch what happens when a layer exits without calling downstream:
 
-<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+<MiddlewareOnionVisualizer />
 
-<Mermaid label="Diagram: outer Logger middleware runs before code, inner Auth middleware runs before code, handler builds the response, then after-code runs in reverse order back to the client."
-  chart="
-sequenceDiagram
+<StepFlow cols={4} label="Middleware onion execution stages">
+  <StepFlowItem step="01" title="Inbound" tone="fn">
+    Code above `await next()` runs in registration order, from outermost layer toward the handler.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Handler" tone="bun">
+    The matched route handler reads `ctx` and writes the response status, headers, and body.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Outbound unwind" tone="ok">
+    Control returns after `await next()` in reverse order, so the outermost layer finishes last.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Response" tone="info">
+    NextRush merges queued headers into the final Web `Response` and sends it to the client.
+  </StepFlowItem>
+</StepFlow>
+
+<DiagramFrame
+  mode="mermaid"
+  track="fn"
+  title="Middleware round-trip and 401 short-circuit"
+  caption="Outermost observability stays active when an inner auth guard returns early."
+  legend={[
+    { label: 'Inbound / active', tone: 'fn' },
+    { label: 'Short-circuit', tone: 'err' },
+    { label: 'Outbound unwind', tone: 'ok' },
+  ]}
+  chart={`sequenceDiagram
     actor Client
     participant Logger as Logger middleware
     participant Auth as Auth middleware
-    participant Handler
-    Client->>Logger: request enters the pipeline
+    participant Handler as Route handler
+    Client->>Logger: Incoming HTTP request
     activate Logger
-    Note over Logger: run code before await ctx.next()
-    Logger->>Auth: await ctx.next()
+    Logger->>Auth: await next()
     activate Auth
-    Note over Auth: run code before await ctx.next()
-    Auth->>Handler: await ctx.next()
-    activate Handler
-    Note over Handler: build the response
-    Handler-->>Auth: return
-    deactivate Handler
-    Note over Auth: run code after ctx.next()
-    Auth-->>Logger: return
+    alt Authorization header present
+      Auth->>Handler: await next()
+      activate Handler
+      Handler-->>Auth: ctx.json(data, 200)
+      deactivate Handler
+      Auth-->>Logger: Unwind auth
+      Logger-->>Client: 200 response with timing header
+    else Missing or invalid token
+      Auth-->>Logger: ctx.json(err, 401) and return
+      Logger-->>Client: 401 response still logged and timed
+    end
     deactivate Auth
-    Note over Logger: run code after ctx.next()
-    Logger-->>Client: response leaves the pipeline
-    deactivate Logger
-"/>
-
-The stacked activation bars are the onion: the Logger stays active for the entire request because it is the outermost layer, Auth stays active inside it, and the handler is deepest. Don't read this as four steps in a row — notice that each middleware's *after-`next()`* code runs on the way back out, in the **reverse** of registration order.
+    deactivate Logger`}
+  axFallback={`Normal request: Client -> Logger (in) -> Auth (in) -> Handler (200) -> Auth (out) -> Logger (out, adds timing header) -> Client.
+401 short-circuit: Client -> Logger (in) -> Auth (in, rejects without calling next()) -> Logger (out, logs 401 and adds timing header) -> Client. The route handler never executes.`}
+/>
 
 ## Quick example
 
-The smallest useful middleware measures how long the rest of the request took. It runs its "before" work, awaits the rest of the pipeline, then runs its "after" work — all in one function:
+Switch between Functional (`nextrush`) and Class-Based (`nextrush/class`). Both run on native `Bun.serve()` via `@nextrush/adapter-bun` (for Node >= 24, import `serve` from `'nextrush'`).
 
-```ts title="app.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+<TrackCodeTabs title="Request timing, auth, and route middleware">
+  <TrackPanel track="fn">
 
-const app = createApp();
-
-app.use(async (ctx) => {
-  const start = Date.now();
-  await ctx.next();                                  // hand off, then wait
-  ctx.set('X-Response-Time', `${Date.now() - start}ms`); // runs on the way out
-});
-
-const router = createRouter();
-router.get('/', (ctx) => ctx.json({ ok: true }));
-app.route('/', router);
-
-listen(app, 8080);
-```
-
-The header is set *after* `await ctx.next()`, which is the whole point of the onion: the timing middleware wraps everything downstream and finishes last.
-
-## How it works
-
-**Example** — register three middleware and watch when each half runs:
-
-```ts title="onion-order.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+```ts title="server.ts"
+import { compose, createApp, createRouter, type Middleware } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
 
 const app = createApp();
 
-app.use(async (ctx) => { console.log('1: before'); await ctx.next(); console.log('1: after'); });
-app.use(async (ctx) => { console.log('2: before'); await ctx.next(); console.log('2: after'); });
-
-const router = createRouter();
-router.get('/', (ctx) => { console.log('3: handler'); ctx.json({ ok: true }); });
-app.route('/', router);
-
-listen(app, 8080);
-
-// Any request logs:
-// 1: before
-// 2: before
-// 3: handler
-// 2: after
-// 1: after
-```
-
-**Observation** — the "before" lines run in registration order, the handler runs in the middle, and the "after" lines run in reverse. Middleware 1 opened first and closed last.
-
-**Explanation** — a middleware is any async function with this shape, and NextRush supports two equivalent ways to advance the chain:
-
-```ts
-import type { Middleware } from '@nextrush/types';
-
-// Modern — call ctx.next()
-const a: Middleware = async (ctx) => { await ctx.next(); };
-
-// Traditional — receive next as the second argument
-const b: Middleware = async (ctx, next) => { await next(); };
-```
-
-Both call the *same* underlying dispatch, so they behave identically — pick one style and stay consistent. Under the hood, `app.use()` collects your middleware into a stack and `compose()` folds that stack into one function. It gives each middleware a `next` that advances exactly one step, wires the same function to `ctx.next()`, and preserves the onion by awaiting each layer before unwinding. The internals — the composed dispatch, its fast paths, per-request isolation — belong to the [middleware internals](/docs/architecture/middleware-internals); a concept page teaches the model, not the machinery. `compose()` is also exported directly when you want to bundle several middleware into one reusable unit:
-
-```ts title="compose.ts"
-import { createApp, compose } from 'nextrush';
-import type { Middleware } from '@nextrush/types';
-
-const app = createApp();
-
-const requestId: Middleware = async (ctx) => {
-  ctx.set('X-Request-Id', crypto.randomUUID());
-  await ctx.next();
+const requestId: Middleware = async (ctx, next) => {
+  const id = ctx.get('x-request-id') ?? crypto.randomUUID();
+  ctx.state.requestId = id;
+  ctx.set('x-request-id', id);
+  await next();
 };
 
-const timer: Middleware = async (ctx) => {
-  const start = Date.now();
-  await ctx.next();
-  ctx.set('X-Response-Time', `${Date.now() - start}ms`);
+const timing: Middleware = async (ctx, next) => {
+  const started = performance.now();
+  await next();
+  ctx.set('x-response-time', `${(performance.now() - started).toFixed(1)}ms`);
+  console.log(`${ctx.method} ${ctx.path} -> ${ctx.status} (${String(ctx.state.requestId)})`);
 };
 
-const observability = compose([requestId, timer]); // one middleware, applied as a group
-app.use(observability);
-```
-
-`compose()` snapshots its array when you call it, so mutating the original array afterward changes nothing. Both `app.use()` and `compose()` reject a non-function argument with a `TypeError`, and calling `ctx.next()` twice in one middleware rejects with `next() called multiple times` — the pipeline fails loudly rather than corrupting the chain. The [request lifecycle](/docs/concepts/request-lifecycle) concept walks the full ordering, from adapter to router to handler.
-
-## Typical use cases
-
-Middleware is the right home for any concern that spans more than one route. Each of these reads from `ctx`, optionally shares a value on [`ctx.state`](/docs/concepts/context), and then calls `ctx.next()`:
-
-```ts title="cross-cutting.ts"
-import { createApp } from 'nextrush';
-
-declare function verifyToken(token: string): Promise<{ id: string }>;
-
-const app = createApp();
-
-// Authentication — attach the user for everything downstream.
-app.use(async (ctx) => {
-  const token = ctx.get('Authorization')?.replace('Bearer ', '');
-  if (token) ctx.state.user = await verifyToken(token);
-  await ctx.next();
-});
-
-// Authorization gate — stop the pipeline by NOT calling next().
-app.use(async (ctx) => {
-  if (!ctx.state.user) {
-    ctx.status = 401;
-    return ctx.json({ error: 'Unauthorized' }); // no ctx.next() → downstream never runs
+const requireAuth: Middleware = async (ctx, next) => {
+  const header = ctx.get('authorization');
+  if (!header?.startsWith('Bearer ')) {
+    ctx.json({ code: 'UNAUTHORIZED', message: 'Missing bearer token' }, 401);
+    return;
   }
-  await ctx.next();
+  const token = header.slice('Bearer '.length).trim();
+  if (token !== 'dev-token') {
+    ctx.json({ code: 'FORBIDDEN', message: 'Invalid token' }, 403);
+    return;
+  }
+  ctx.state.user = { id: 'usr_demo' };
+  await next();
+};
+
+const requireRole = (role: string): Middleware => async (ctx, next) => {
+  if (ctx.get('x-role') !== role) {
+    ctx.json({ code: 'FORBIDDEN', message: `Requires ${role} role` }, 403);
+    return;
+  }
+  await next();
+};
+
+app.setErrorHandler((err, ctx) => {
+  if (ctx.responded) return;
+  console.error('Unhandled error:', err.message);
+  ctx.json({ code: 'INTERNAL_ERROR', requestId: ctx.state.requestId }, 500);
 });
+
+app.use(compose([requestId, timing]));
+
+const api = createRouter();
+api.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+api.group('/v1', [requireAuth], (v1) => {
+  v1.get('/me', (ctx) => {
+    ctx.json({ user: ctx.state.user, requestId: ctx.state.requestId });
+  });
+
+  v1.delete('/cache', requireRole('admin'), (ctx) => {
+    ctx.json({ cleared: true });
+  });
+});
+
+app.route('/api', api);
+
+await serve(app, { port: 3000 });
 ```
 
-Auth, logging, timing, rate limiting, CORS, body parsing — all follow this shape. A middleware that decides a request should go no further sends a response and skips `ctx.next()`; omitting the call is how you deliberately short-circuit the chain. Route-level and group-level middleware follow the same model — see [routing](/docs/concepts/routing) for where they attach.
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```ts title="server.ts"
+import { createApp } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import {
+  Controller,
+  Delete,
+  Get,
+  UseGuard,
+  UseInterceptor,
+  UseMiddleware,
+  registerControllers,
+  type CanActivate,
+  type GuardContext,
+  type Interceptor,
+  type MiddlewareFn,
+  type RouteContext,
+} from 'nextrush/class';
+
+const requestId: MiddlewareFn = async (ctx, next) => {
+  const id = ctx.get?.('x-request-id') ?? crypto.randomUUID();
+  ctx.state.requestId = id;
+  ctx.set('x-request-id', id);
+  await next();
+};
+
+class TimingInterceptor implements Interceptor {
+  async intercept(ctx: RouteContext, next: () => unknown) {
+    const started = performance.now();
+    const result = await next();
+    ctx.set('x-response-time', `${(performance.now() - started).toFixed(1)}ms`);
+    return result;
+  }
+}
+
+class AuthGuard implements CanActivate {
+  canActivate(ctx: GuardContext): boolean {
+    if (ctx.get('authorization') !== 'Bearer dev-token') return false;
+    ctx.state.user = { id: 'usr_demo' };
+    return true;
+  }
+}
+
+class AdminGuard implements CanActivate {
+  canActivate(ctx: GuardContext): boolean {
+    return ctx.get('x-role') === 'admin';
+  }
+}
+
+@Controller('/api')
+@UseMiddleware(requestId)
+@UseInterceptor(TimingInterceptor)
+class ApiController {
+  @Get('/health')
+  health() {
+    return { ok: true };
+  }
+
+  @Get('/v1/me')
+  @UseGuard(AuthGuard)
+  me(ctx: RouteContext) {
+    return { user: ctx.state.user, requestId: ctx.state.requestId };
+  }
+
+  @Delete('/v1/cache')
+  @UseGuard(AuthGuard, AdminGuard)
+  clearCache() {
+    return { cleared: true };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [ApiController]);
+
+await serve(app, { port: 3000 });
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+<TerminalRun
+  command="bun server.ts"
+  note="Inspect sample JSON responses for public vs protected routes"
+  outputs={[
+    {
+      label: '/api/health',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:3000/api/health',
+      log: 'GET /api/health -> 200 (req_01J9...)  x-response-time: 0.4ms',
+      json: '{\n  "ok": true\n}',
+    },
+    {
+      label: '/api/v1/me (no token)',
+      status: '401 Unauthorized',
+      statusTone: 'err',
+      request: 'curl -s http://localhost:3000/api/v1/me',
+      log: 'GET /api/v1/me -> 401 (req_01J9...)  x-response-time: 0.2ms',
+      json: '{\n  "code": "UNAUTHORIZED",\n  "message": "Missing bearer token"\n}',
+    },
+  ]}
+/>
+
+## Ordering rules and failure modes
+
+| Rule | Behavior | Why it matters |
+| --- | --- | --- |
+| **Observability outermost** | Mount request ID, timing, and logging before CORS, rate limits, and auth. | `401` and `403` short-circuits still unwind through logs. |
+| **Security before routes** | Call `app.use()` before `app.route()`. After `ready()` / `serve()`, throws `APP_FROZEN`. | A layer protects only what executes inside it. |
+| **Short-circuit explicitly** | Write a response and `return` without calling `next()`. | Prevents silent empty `200` or `404` responses. |
+| **Never call `next()` twice** | Calling `next()` or `ctx.next()` twice rejects with `MIDDLEWARE_MULTIPLE_NEXT`. | Guards both unrolled (0 to 4) and cursor (5+) runners. |
+| **Always `await next()`** | Unawaited `next()` lets outbound code run before downstream async work finishes. | Timers lie, headers race finalization, errors escape `try/catch`. |
+| **Class-track order** | `app.use()` -> `@UseMiddleware` -> `@UseGuard` -> `@Validate` -> `@UseInterceptor` -> Handler -> `settle()` -> `@UseMiddleware` (out). | `@UseGuard` returns `403` directly unless wrapped by `@UseFilter` or `@UseMiddleware` (which throws `GuardForbiddenError`). |
 
 ## Performance
 
-<div className="not-prose my-5 grid gap-3.5">
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
-  <span className="min-w-0 w-full">`compose()` folds the stack once, at setup, not per request. Dispatch is index-based iteration over that snapshot, so a request pays for the number of middleware it passes through, nothing more. An empty stack takes a fast path that resolves immediately.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
-  <span className="min-w-0 w-full">the composed function and its snapshot are allocated once and shared across every request; a request adds only a small per-invocation guard, not a fresh copy of the chain.</span>
-</p>
-<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
-  <span className="min-w-0 w-full">cost grows with the *length* of the pipeline, so keep hot-path middleware lean and capture configuration at startup with a factory rather than recomputing it per request. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before optimizing.</span>
-</p>
-</div>
+<ConceptCards cols={3}>
+  <ConceptCard title="Unrolled fast path" tone="fn" badge="0-4 layers">
+    Stacks of 0 to 4 layers compile to unrolled runners instead of looping through a generic dispatcher.
+  </ConceptCard>
+  <ConceptCard title="Cursor dispatch" tone="info" badge="5+ layers">
+    Larger stacks switch to cursor dispatch and reuse the composed chain across every request.
+  </ConceptCard>
+  <ConceptCard title="Immutable snapshot" tone="ok" badge="compose()">
+    `compose()` snapshots its array at startup and rejects non-functions with `TypeError`. Later array edits change nothing.
+  </ConceptCard>
+</ConceptCards>
 
+Pass `{ warnDoubleResponse: true }` to `compose(layers, options)` in development to catch layers calling `next()` after `ctx.responded` is `true`.
 
 ## Security
 
-Middleware order is not a style choice — it is your security posture. A layer only protects what runs *inside* it, which is exactly what the onion guarantees and exactly what an out-of-order stack breaks.
+<ConceptCards cols={2}>
+  <ConceptCard title="Guard placement" tone="err" badge="Scope">
+    Auth and CSRF middleware protect only routes registered after them or inside their `router.group()`.
+  </ConceptCard>
+  <ConceptCard title="Untrusted ctx.state" tone="warn" badge="Validation">
+    `ctx.state` is a shared per-request bag. Validate request data before storing it; presence alone does not prove trust.
+  </ConceptCard>
+  <ConceptCard title="Post-commit errors" tone="warn" badge="Lifecycle">
+    Errors thrown after commit or flush are logged as warnings instead of overwriting the already-sent response.
+  </ConceptCard>
+  <ConceptCard title="Clean header writes" tone="ok" badge="Web Response">
+    On Web runtimes, `ctx.set()` after `await next()` succeeds as long as the response has not flushed yet.
+  </ConceptCard>
+</ConceptCards>
 
-<GuideAccordion icon="shield" iconColor="red" title="Ordering" defaultOpen>
-  <p><strong>Threat:</strong> auth, CORS, or rate-limit middleware registered after a route handler never runs before that handler.</p>
-
-  <p><strong>Why:</strong> the onion runs outer layers first, so a security layer must be registered before the code it guards.</p>
-
-  <p><strong>Safe default:</strong> register authentication, CORS, and rate limiting before business logic and route handlers.</p>
-
-  <p><strong>Avoid:</strong> mounting a route and then adding its guard afterward.</p>
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="red" title="Untrusted ctx.state">
-  <p><strong>Threat:</strong> a downstream middleware trusts a value an upstream one wrote.</p>
-
-  <p><strong>Why:</strong> `ctx.state` is shared, mutable, and only as trustworthy as whatever put data there.</p>
-
-  <p><strong>Safe default:</strong> validate anything derived from the request before writing it to `ctx.state`.</p>
-
-  <p><strong>Avoid:</strong> treating a `ctx.state` value as safe merely because it is present.</p>
-</GuideAccordion>
-
-<GuideAccordion icon="shield" iconColor="red" title="Error leakage">
-  <p><strong>Threat:</strong> an unhandled error sends a stack trace or file path to the client.</p>
-
-  <p><strong>Why:</strong> raw error objects expose internal structure.</p>
-
-  <p><strong>Safe default:</strong> wrap the pipeline in an error boundary that maps failures to safe responses — see [error handling](/docs/guides/api-development/error-handling).</p>
-
-  <p><strong>Avoid:</strong> returning `err.message` or `err.stack` to clients in production.</p>
-</GuideAccordion>
-
-
-<Callout type="warn">
-  If CORS or authentication middleware runs *after* your route handler, it has no effect at all. Security middleware must be registered before the routes it protects — order is the boundary.
-</Callout>
+<PatternCompare
+  title="Handling outbound work around await next()"
+  track="fn"
+  avoid={{
+    label: 'Unawaited next() and post-commit writes',
+    filename: 'bad-middleware.ts',
+    code: `app.use(async (ctx, next) => {\n  const start = performance.now();\n  next(); // missing await: outbound code races downstream\n  ctx.set('x-response-time', \`\${performance.now() - start}ms\`);\n  if (ctx.responded) {\n    ctx.json({ ok: true }); // ignored once committed\n  }\n});`,
+    consequence: 'Timing finishes before async handlers resolve, headers can miss the finalized response, and downstream errors escape try/catch.',
+  }}
+  use={{
+    label: 'Explicit inbound and outbound flow',
+    filename: 'good-middleware.ts',
+    code: `app.use(async (ctx, next) => {\n  const start = performance.now();\n  await next();\n  ctx.set('x-response-time', \`\${(performance.now() - start).toFixed(1)}ms\`);\n  if (!ctx.responded) {\n    ctx.json({ code: 'NOT_FOUND' }, 404);\n  }\n});`,
+    consequence: 'Outbound work runs strictly after downstream handlers finish, headers merge cleanly before finalization, and bodies are written only when uncommitted.',
+  }}
+/>
 
 ## Trade-offs
 
-**Why the onion model** — it optimizes for solving a cross-cutting concern in one place while still letting that concern act on both the request and the response.
-
-<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>Write a concern once instead of per handler.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>One function can bracket the whole request (open a span, close it; start a timer, stop it).</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>Errors thrown downstream propagate back up to an outer `try/catch`, so one boundary catches everything inside it.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>The execution order is nested rather than linear, which takes a moment to internalize.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>A forgotten `await` on `ctx.next()` breaks the "after" half.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>The order you register middleware in is load-bearing.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>A linear "before" pipeline with separate "after" hooks is simpler to picture but splits one concern (a timer's start and stop) across two places.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Putting logic directly in handlers avoids the pipeline but reintroduces the duplication this solves.</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
-    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The Koa-style onion is a proven model that keeps a cross-cutting concern in a single cohesive function and composes cleanly across every runtime, which matters more than the one-time cost of learning to read it inside-out.</p>
-  </div>
-</div>
-
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Paired start and stop work (timers, spans, error boundaries) lives inside one function.</CheckItem>
+    <CheckItem tone="ok">Short-circuiting (`401` / `403`) skips downstream handlers while still unwinding outer observability.</CheckItem>
+    <CheckItem tone="ok">Unrolled runners keep small stacks fast with zero extra per-request allocations.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Nested control flow depends strictly on registration order, so mounting a guard in the wrong spot changes behavior silently.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Plain helper functions are simpler for one-off logic used by a single route.</CheckItem>
+    <CheckItem tone="info">In class-based apps, `@UseGuard` and `@UseInterceptor` split auth checks from timing cleanly.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    The Koa-style onion model matches async/await naturally and runs identically across Bun, Node, Edge, Lambda, and Deno.
+  </TradeoffCard>
+</TradeoffGrid>
 
 ## Decision guide
 
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Put logic in middleware when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>The concern applies to many routes — auth, logging, timing, CORS, body parsing</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You need to act both before the handler and after the response is produced</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-        <span>You want one place to short-circuit requests that should not reach a handler</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Keep logic in the handler when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>It applies to a single route — a middleware that runs on one route is indirection with no payoff</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>The value never depends on the request — compute it once at startup, not per request</span>
-      </li>
-  </ul>
-</div>
-
-<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Move work off the request path entirely when</span>
-  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>It is CPU-intensive — middleware runs on every matched request, so offload heavy work to a queue or worker</span>
-      </li>
-  </ul>
-</div>
-
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use global middleware when">
+    <CheckItem tone="ok">Work applies to every request: request IDs, logging, timing, CORS, security headers, and global error handling (`app.use()`).</CheckItem>
+    <CheckItem tone="ok">Keep global layers fast because health checks pay the cost too.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Use group or route middleware when">
+    <CheckItem tone="info">Auth, role checks, tenant loading, or rate limits belong to a subtree (`router.group()`). Public routes skip the work.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid middleware for">
+    <CheckItem tone="warn" icon="alert">One-off route math (use a helper function) or CPU-heavy tasks like exports and image work (use background queues).</CheckItem>
+  </DecisionCard>
+</DecisionCards>
 
 ## Common mistakes
 
 <MistakeList>
   <Mistake
     severity="error"
-    title="Forgetting await on ctx.next()"
-    symptom="Your after code runs before the response is ready, and the request can complete out from under you — a race condition."
-    cause="next() returns a promise that is quick to overlook."
-    fix="Always await ctx.next() when code must run after downstream finishes."
+    title="Dropping await before next()"
+    symptom="Response times read near zero, headers miss the response, and downstream errors escape try/catch."
+    cause="Calling next() without await lets outbound code run while async handlers are still pending."
+    fix="Always write await next() when your layer has outbound code or error handling."
   />
   <Mistake
     severity="error"
-    title="Registering an error handler or auth guard too late"
-    symptom="The guard never runs for the routes it was meant to protect."
-    cause="Middleware is added in the order features are built, not the order they must run."
-    fix="Register outer concerns (error boundary, auth, CORS) first so they wrap everything after them."
+    title="Calling next() twice in one layer"
+    symptom="Request rejects with MIDDLEWARE_MULTIPLE_NEXT."
+    cause="A layer calls both next() and ctx.next(), or forgets return after an early next()."
+    fix="Call next() at most once per middleware invocation."
   />
   <Mistake
     severity="warn"
-    title="Calling ctx.next() more than once"
-    symptom="The dispatch rejects with next() called multiple times, so the mistake surfaces immediately instead of silently double-running downstream."
-    cause="Two branches each advance the chain."
-    fix="Call it exactly once per middleware."
+    title="Mounting logging inside auth middleware"
+    symptom="401 and 403 rejections vanish from access logs and timing headers."
+    cause="Auth short-circuits before reaching inner logging layers."
+    fix="Register requestId, timing, and logging before auth in app.use()."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling app.use() after ready() or serve()"
+    symptom="Startup throws APP_FROZEN."
+    cause="The middleware pipeline is sealed once the application initializes."
+    fix="Register all global middleware before app.ready() or serve()."
+  />
+  <Mistake
+    severity="warn"
+    title="Returning without calling next() or writing a body"
+    symptom="Clients receive an empty 200 (or 404 JSON envelope on Web runtimes)."
+    cause="Omitting next() stops the pipeline silently."
+    fix="Either call await next() or write a response explicitly before returning."
   />
 </MistakeList>
 
-
 ## Key takeaways
 
-<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
-  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Middleware exists to solve a cross-cutting concern once, in front of the handlers, instead of repeating it in each one.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>The onion model gives every middleware two moments: before `ctx.next()` on the way in, and after it on the way out.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>"Before" code runs in registration order; "after" code runs in reverse — the outermost middleware finishes last.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>`(ctx) => { await ctx.next() }` and `(ctx, next) => { await next() }` are identical; omitting `next()` deliberately short-circuits the pipeline.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Registration order is a security boundary — a layer only protects what runs inside it.</span>
-    </li>
-    <li className="flex items-start gap-2">
-      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-      <span>Errors thrown downstream propagate back up the onion, so one outer boundary can catch them all.</span>
-    </li>
-  </ul>
-</div>
-
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Code before `await next()` runs inbound; code after runs outbound in reverse order.</CheckItem>
+  <CheckItem tone="ok">Mount observability (`requestId`, `timing`, logging) outermost so `401`/`403` still log.</CheckItem>
+  <CheckItem tone="ok">Call `app.use()` before `app.route()`, `app.ready()`, or `serve()`.</CheckItem>
+  <CheckItem tone="ok">Always `await next()` and call it at most once per layer.</CheckItem>
+  <CheckItem tone="ok">Stacks of 0 to 4 layers use unrolled runners; 5+ use cursor dispatch.</CheckItem>
+  <CheckItem tone="ok">In `nextrush/class`, guards run before `@Validate` and `@UseInterceptor`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
+  <Card title="Context anatomy" href="/docs/concepts/context">
+    Inspect `ctx.get()`, `ctx.set()`, `ctx.state`, and `ctx.status` across runtimes.
+  </Card>
+  <Card title="Routing" href="/docs/concepts/routing">
+    Scope middleware with `router.group()`, `router.use()`, and `app.route()`.
+  </Card>
+  <Card title="Errors" href="/docs/concepts/errors">
+    See how thrown middleware errors become redacted production error envelopes.
+  </Card>
   <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
-    Where the middleware pipeline sits in the full journey from adapter to handler.
-  </Card>
-  <Card title="Write custom middleware" href="/docs/guides/api-development/custom-middleware">
-    Put the model to work — read input, share state, and pass control in your own middleware.
-  </Card>
-  <Card title="@nextrush/core reference" href="/docs/reference">
-    The full compose() and Application.use() surface — signatures and options.
-  </Card>
-  <Card title="Middleware internals" href="/docs/architecture/middleware-internals">
-    How compose() dispatches the stack and preserves the onion per request.
+    Follow a request from runtime adapter through middleware to response finalization.
   </Card>
 </Cards>

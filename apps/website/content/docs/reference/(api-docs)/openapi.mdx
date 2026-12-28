@@ -1,41 +1,62 @@
 ---
 title: 'OpenAPI'
 package: '@nextrush/openapi'
-description: 'Zero-config OpenAPI 3.1 generation — reads route metadata already captured by validate() and endpoint(), no duplicate schema definitions.'
+description: 'Zero-config OpenAPI 3.1 and 3.2 generation from route metadata captured by validate() and endpoint().'
 keywords: [api, docs, nextrush, openapi, reference]
 ---
 
-## Why This Package Exists
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/ARCHITECTURE.md)
+Maintaining OpenAPI specs separately from runtime validation causes schemas to drift until clients stop trusting the documentation.
 
-Most OpenAPI tooling makes you describe your data twice: once for runtime validation, once for the docs (decorators on every field, hand-written JSON Schema). The two drift apart, and teams stop maintaining the spec.
+`@nextrush/openapi` reads route metadata already recorded by `validate()`, `endpoint()`, and `nextrush/class` decorators, then generates and caches an OpenAPI 3.1 or 3.2 document on first request.
 
-NextRush's router already knows your routes and their schemas — when a route uses `validate(User)`, the router records that `User` is the request body via the Route Metadata System (`endpoint()` and `validate()` both contribute to `router.getRoutes()`). `@nextrush/openapi` reads what's already there and renders it. Nothing is restated.
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/openapi</DocHeroPill>
+  <DocHeroPill>OpenAPI 3.1 / 3.2</DocHeroPill>
+  <DocHeroPill>Standard Schema</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-```mermaid
-flowchart LR
-    V["validate(User)"] --> D["RouteDefinition[]"]
-    E["endpoint({ responses })"] --> D
-    D --> G["generateDocument()"]
-    G --> C["cached OpenAPI 3.1"]
-    C --> J["GET /openapi.json"]
-    C --> U["GET /docs (Swagger UI)"]
-```
+</DocHero>
 
-## Installation
+<InstallPill pkg="@nextrush/openapi" />
 
-<PackageInstall packages={['@nextrush/openapi']} />
+<CheckListCard tone="info" pill="Source and runtime order">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/ARCHITECTURE.md).</CheckItem>
+  <CheckItem tone="info">Zero runtime dependencies beyond `@nextrush/types`. Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
 
-## Minimal Usage
+## Generation pipeline
 
-```ts
+Route metadata enters once during registration. Document generation runs lazily on the first request to the spec endpoint and stays cached in memory for the process lifetime.
+
+<DiagramFrame
+  title="OpenAPI generation pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    V["validate(User)"]:::input --> D["RouteDefinition[]"]:::gate
+    E["endpoint({ responses })"]:::input --> D
+    D --> G["generateDocument()"]:::gate
+    G --> C["Cached OpenAPI 3.1 / 3.2"]:::ok
+    C --> J["GET /openapi.json"]:::ok
+    C --> U["GET /docs (Swagger UI)"]:::ok`}
+  axFallback={`validate() and endpoint() populate RouteDefinition entries. On first request to the spec route, generateDocument() builds the OpenAPI 3.1 or 3.2 document once, caches it in memory, and serves it at /openapi.json and /docs.`}
+/>
+
+## Quick example
+
+<TrackCodeTabs title="Generate OpenAPI from route metadata" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```ts title="server.ts"
 import { createApp, createRouter, endpoint, serve } from 'nextrush';
 import { validate } from '@nextrush/validation';
 import { openapi } from '@nextrush/openapi';
 import { z } from 'zod';
 
-const User = z.object({ name: z.string().min(1), email: z.string() });
+const User = z.object({ name: z.string().min(1), email: z.string().email() });
 
 const app = createApp();
 const router = createRouter();
@@ -51,31 +72,23 @@ router.post(
 );
 
 app.route('/', router);
-app.use(openapi({ router })); // GET /openapi.json + GET /docs
+app.use(openapi({ router }));
 serve(app, { port: 3000 });
 ```
 
-Visit `http://localhost:3000/docs` for Swagger UI, or `GET /openapi.json` for the raw document.
+  </TrackPanel>
+  <TrackPanel track="cls">
 
-<Callout type="info">
-  `endpoint()` is re-exported from `nextrush` so it sits next to `createRouter` — no need to import
-  from `@nextrush/router` directly.
-</Callout>
-
-## Using with Class Runtime (`nextrush/class`)
-
-Controllers built with `nextrush/class` feed the same route metadata pipeline automatically — zero duplicate schema definitions. Combine `@Validate(...)`, `@Returns(...)`, `@HttpCode(...)`, and `@Tags(...)` on controller methods and pass `app.router` to `openapi({ router: app.router })`:
-
-```ts
+```ts title="server.ts"
 import { createApp, serve } from 'nextrush';
 import {
-  Controller,
-  Post,
   Body,
-  Validate,
-  Returns,
+  Controller,
   HttpCode,
+  Post,
+  Returns,
   Tags,
+  Validate,
   registerControllers,
 } from 'nextrush/class';
 import { openapi } from '@nextrush/openapi';
@@ -98,129 +111,160 @@ class UsersController {
 
 const app = createApp();
 registerControllers(app, [UsersController]);
-app.use(openapi({ router: app.router })); // OpenAPI 3.1 from decorator metadata
+app.use(openapi({ router: app.router }));
 serve(app, { port: 3000 });
 ```
 
-`@Validate({ body, query, params, headers })` validates at runtime **and** populates OpenAPI `requestBody` / `parameters`, while `@Returns(201, User)`, `@HttpCode(201)`, and `@Tags('Users')` populate response schemas, status codes, and operation tags in the generated OpenAPI 3.1 document.
+  </TrackPanel>
+</TrackCodeTabs>
 
-## `openapi(options)`
-
-Create the OpenAPI plugin.
-
-**Signature:**
-
-```ts
-function openapi(options: OpenApiOptions): Middleware;
-```
-
-<TypeTable
-  title="OpenApiOptions"
-  types={{
-    router: { type: 'Pick<Router, "getRoutes">', description: 'The router whose routes to document. Only getRoutes() is read, and only once — never on the request path.' },
-    info: { type: 'OpenApiInfo', description: 'Document info block.', optional: true, default: "{ title: 'API', version: '1.0.0' }" },
-    path: { type: 'string', description: 'Path serving the JSON spec.', default: "'/openapi.json'" },
-    docs: { type: 'string | false', description: 'Path serving the docs UI. Pass false to disable.', default: "'/docs'" },
-    exclude: { type: 'readonly string[]', description: 'Path prefixes to omit from the spec.', optional: true },
-    enabled: { type: 'boolean', description: 'Whether the spec is served at all.', default: 'true' },
-    openapiVersion: { type: "'3.1.0' | '3.2.0'", description: "Target OpenAPI version. Auto-upgrades to '3.2.0' when active QUERY routes exist; throws if '3.1.0' is forced with QUERY routes.", optional: true, default: "auto ('3.1.0' or '3.2.0')" },
-    toJsonSchema: { type: '(schema: StandardSchemaV1) => unknown', description: 'Override schema-to-JSON-Schema conversion.', optional: true },
-  }}
+<TerminalRun
+  command="curl -s http://localhost:3000/openapi.json"
+  note="Run bun server.ts first, then fetch the generated JSON document or open /docs in a browser."
+  outputs={[
+    {
+      label: 'GET /openapi.json',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /openapi.json HTTP/1.1',
+      json: `{
+  "openapi": "3.1.0",
+  "info": { "title": "API", "version": "1.0.0" },
+  "paths": {
+    "/users": {
+      "post": {
+        "summary": "Create a user",
+        "responses": { "201": { "description": "Response" } }
+      }
+    }
+  }
+}`,
+    },
+    {
+      label: 'GET /docs',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /docs HTTP/1.1',
+      log: 'content-type: text/html; charset=utf-8 (loads swagger-ui-dist)',
+    },
+  ]}
 />
 
-**Behavior:** the document is generated lazily on the **first** request to the spec route — by which point every route and plugin has already registered, so installation order never matters — then cached in memory for the process lifetime. Route dispatch never touches the generator.
+## Options
 
-<Callout type="info" title="Automatic OpenAPI 3.2.0 upgrade for HTTP QUERY routes">
-  OpenAPI added native `paths[path].query` support in **3.2.0**. When `openapiVersion` is omitted,
-  `@nextrush/openapi` emits `'3.1.0'` for standard routes and automatically upgrades to `'3.2.0'`
-  when any non-excluded route uses the HTTP `QUERY` method. Media types declared via `acceptQuery()`
-  or `@AcceptQuery(...)` populate the operation's `requestBody.content` keys automatically.
-</Callout>
+`openapi(options)` returns a `Middleware` and accepts `OpenApiOptions`.
 
-## What Gets Documented
+<ApiTable
+  title="OpenApiOptions"
+  track="shared"
+  rows={[
+    { name: 'router', type: 'Pick<Router, "getRoutes">', required: true, behavior: 'Router whose routes are documented. getRoutes() is called once on first spec request.' },
+    { name: 'info', type: 'OpenApiInfo', defaultValue: "{ title: 'API', version: '1.0.0' }", behavior: 'OpenAPI document info object.' },
+    { name: 'path', type: 'string', defaultValue: "'/openapi.json'", behavior: 'Path serving the generated JSON document.' },
+    { name: 'docs', type: 'string | false', defaultValue: "'/docs'", behavior: 'Path serving Swagger UI. Pass false to disable.' },
+    { name: 'exclude', type: 'readonly string[]', behavior: 'Path prefixes omitted from the generated spec.' },
+    { name: 'enabled', type: 'boolean', defaultValue: 'true', behavior: 'Controls whether spec and UI routes are served.' },
+    { name: 'openapiVersion', type: "'3.1.0' | '3.2.0'", defaultValue: 'auto', behavior: "Emits '3.1.0' by default and auto-upgrades to '3.2.0' when active QUERY routes exist." },
+    { name: 'toJsonSchema', type: '(schema: StandardSchemaV1) => unknown', behavior: 'Custom override for converting Standard Schema objects to JSON Schema.' },
+  ]}
+/>
 
-| Source | Becomes |
+<ConceptCard title="Automatic OpenAPI 3.2.0 upgrade for HTTP QUERY routes" tone="info" badge="Spec">
+  OpenAPI added native `paths[path].query` support in 3.2.0. When `openapiVersion` is omitted, `@nextrush/openapi` emits `'3.1.0'` for standard routes and upgrades to `'3.2.0'` when any non-excluded route uses `QUERY`. Media types declared with `acceptQuery()` or `@AcceptQuery(...)` populate `requestBody.content` keys.
+</ConceptCard>
+
+## Metadata mapping and schema conversion
+
+| Source | Generated OpenAPI field |
 | --- | --- |
-| `validate(schema)` request body | `requestBody` (`application/json`) |
-| `validate({ query })` | query `parameters`, decomposed from the schema's properties |
-| `validate({ params })` or the path pattern | path `parameters` (`/users/:id` → `/users/{id}`) |
-| `endpoint({ responses })` | `responses` by status code |
+| `validate(schema)` body | `requestBody` (`application/json`) |
+| `validate({ query })` | query `parameters` decomposed from schema properties |
+| `validate({ params })` or path pattern | path `parameters` (`/users/:id` becomes `/users/{id}`) |
+| `endpoint({ responses })` | `responses` keyed by status code |
 | `endpoint({ summary, description, tags, deprecated })` | operation metadata |
-| `endpoint({ visibility: 'internal' })` | omitted from the spec entirely |
+| `endpoint({ visibility: 'internal' })` | omitted from the spec |
 
-Routes with no metadata still appear as untyped operations — nothing silently disappears from the spec.
+Converter packages load through dynamic `import()` based on `~standard.vendor`.
 
-## Schema Conversion
-
-There is no universal Standard Schema → JSON Schema converter, so `@nextrush/openapi` vendor-dispatches on the schema's `~standard.vendor`:
-
-| Library | Converter used | Requirement |
+| Library | Converter | Requirement |
 | --- | --- | --- |
-| Zod | `z.toJSONSchema` | **Zod 4+** — Zod 3.24 implements Standard Schema (so `validate()` works) but has no JSON Schema export |
-| Valibot | `@valibot/to-json-schema` | Loaded as an optional peer dependency |
-| ArkType | `schema.toJsonSchema()` | Method on the schema itself |
-| Anything else | — | Renders as untyped (`{}`) unless you supply `toJsonSchema` |
-
-Converter packages are loaded via dynamic `import()` and never bundled — their absence is caught and falls through to the untyped `{}` shape rather than failing document generation.
-
-## Security
-
-<Callout type="warn" title="The spec is public by default">
-  Anyone who can reach `/openapi.json` can read your entire route surface, including field names and
-  types. Gate it in production if that's sensitive: `openapi({ router, enabled: process.env.NODE_ENV
-  !== 'production' })`.
-</Callout>
-
-- `endpoint({ visibility: 'internal' })` keeps a single route out of the spec without touching route registration.
-- `exclude` drops path prefixes (e.g. `/internal`) without decorating every route under them.
-- The Swagger UI page loads `swagger-ui-dist` from the `unpkg` CDN — self-host the bundle if your CSP disallows third-party scripts.
-
-## Runtime Compatibility
-
-Zero runtime dependencies beyond `@nextrush/types`. Runs anywhere NextRush runs: Node.js 24+, Bun, Deno, Cloudflare Workers, Vercel Edge.
+| Zod | `z.toJSONSchema` | Zod 4+ (Zod 3.24 lacks JSON Schema export) |
+| Valibot | `@valibot/to-json-schema` | Optional peer dependency |
+| ArkType | `schema.toJsonSchema()` | Method on the schema instance |
+| Other | None | Renders as `{}` unless `toJsonSchema` is supplied |
 
 ## Programmatic API
 
-The document generator that powers `openapi()` is exported directly — use it
-if you need the raw OpenAPI document without mounting the middleware (e.g.
-to write it to a file at build time, or feed it to a different serving
-mechanism).
+Use `generateDocument()` to emit the spec at build time without mounting middleware.
 
-```ts
-function generateDocument(
-  routes: readonly RouteDefinition[],
-  options: Pick<OpenApiOptions, 'info' | 'exclude' | 'toJsonSchema'>
-): Promise<OpenApiDocument>;
-```
-
-```ts
-import { generateDocument } from '@nextrush/openapi';
+```ts title="emit-spec.ts"
+import { extractPathParams, generateDocument, toOpenApiPath } from '@nextrush/openapi';
 
 const doc = await generateDocument(router.getRoutes(), {
   info: { title: 'My API', version: '2.0.0' },
 });
+
+toOpenApiPath('/users/:id');
+extractPathParams('/users/:id/posts/:postId');
 ```
 
-This is a pure transform — no I/O, no router coupling, no caching. `openapi()`
-calls it once (lazily, on first request) and caches the result; calling it
-yourself runs the full conversion every time.
+<ConceptCard title="The spec is public by default" tone="warn" badge="Security">
+  Any caller who can reach `/openapi.json` can inspect every documented route, field name, and type. Gate it with `enabled: process.env.NODE_ENV !== 'production'`, hide single routes with `endpoint({ visibility: 'internal' })`, or drop prefixes with `exclude`. Swagger UI loads `swagger-ui-dist` from `unpkg`; self-host it if your CSP blocks third-party scripts.
+</ConceptCard>
 
-Two small path-pattern helpers `generateDocument` uses internally are also
-exported, for cases where you're building custom OpenAPI tooling on top of
-NextRush's route metadata:
+## Common mistakes
 
-```ts
-function toOpenApiPath(path: string): string;
-function extractPathParams(path: string): string[];
-```
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Forcing openapiVersion '3.1.0' when QUERY routes exist"
+    symptom="Document generation throws an error mentioning HTTP QUERY routes and OpenAPI 3.2.0."
+    cause="OpenAPI 3.1.0 has no native query operation key."
+    fix="Omit openapiVersion to allow automatic upgrade to '3.2.0', or exclude the QUERY routes from the spec."
+  />
+  <Mistake
+    severity="warn"
+    title="Using Zod 3.24 and expecting full JSON Schema output"
+    symptom="Generated requestBody and response schemas render as empty {} objects."
+    cause="Zod 3.24 implements Standard Schema for validation but does not export z.toJSONSchema."
+    fix="Upgrade to Zod 4+ or pass a custom toJsonSchema converter function to openapi()."
+  />
+  <Mistake
+    severity="error"
+    title="Exposing /openapi.json in production without gating"
+    symptom="Internal route paths and payload schemas are readable by unauthenticated clients."
+    fix="Set enabled: process.env.NODE_ENV !== 'production', or place auth middleware in front of the spec path."
+    cause="openapi() serves the spec and Swagger UI publicly by default."
+  />
+</MistakeList>
 
-```ts
-toOpenApiPath('/users/:id'); // '/users/{id}'
-extractPathParams('/users/:id/posts/:postId'); // ['id', 'postId']
-```
+## Trade-offs
 
-## Related
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    One source of truth across validation and documentation, lazy single-shot generation, and zero request-path overhead after the first fetch.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Dynamic converter loading means missing optional peers fall back to `{}` rather than failing at import time, and Swagger UI defaults to a CDN script.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Hand-written YAML specs or code-first DTO decorators decouple docs from runtime validation but introduce schema drift.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Reading route metadata recorded by the router keeps specs accurate without extra build steps or duplicate definitions.
+  </TradeoffCard>
+</TradeoffGrid>
 
-- [`@nextrush/validation`](/docs/reference/validation) — the middleware that contributes request schemas to route metadata
-- [Routing](/docs/concepts/routing) — how the router matches and registers routes
-- [`@nextrush/stream`](/docs/reference/stream) — streaming routes are not represented in OpenAPI; there is no schema for a token stream
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/validation" href="/docs/reference/validation">
+    Standard Schema middleware that feeds request metadata to OpenAPI.
+  </Card>
+  <Card title="Routing" href="/docs/concepts/routing">
+    How route metadata and endpoint() compose with the segment trie.
+  </Card>
+  <Card title="@nextrush/stream" href="/docs/reference/stream">
+    Streaming endpoints are omitted from OpenAPI because token streams have no JSON schema.
+  </Card>
+</Cards>

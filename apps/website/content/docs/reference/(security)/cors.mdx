@@ -1,29 +1,57 @@
 ---
 title: 'CORS'
 package: '@nextrush/cors'
-description: 'Security-hardened CORS middleware with presets and origin validation.'
+description: Security-hardened CORS middleware with presets, safe regex checks, and credential validation.
 keywords: [cors, nextrush, reference, security]
 ---
 
-Browsers block cross-origin API requests by default. CORS middleware tells browsers which origins, methods, and headers your API accepts. Without it, frontend applications on different domains cannot reach your endpoints.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cors/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cors/ARCHITECTURE.md)
+Browsers block cross-origin API requests unless the server explicitly permits the origin, HTTP method, and request headers.
 
-This middleware implements the full CORS specification with additional protections against null origin attacks, regex denial-of-service, and credential misconfigurations.
+`@nextrush/cors` implements the CORS specification with safe defaults (`origin: false`), ReDoS regex guards, null-origin blocking, and credential misconfiguration checks. It is L1 portable with zero `node:*` imports.
 
-## Default Behavior
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/cors</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>ReDoS-Safe</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-With no options, `cors()` sets `origin` to `false` — **no CORS headers are added** and requests pass through unmodified. You must configure at least an `origin` value for the middleware to take effect.
+</DocHero>
 
-The middleware always adds `Vary: Origin` for correct cache behavior, even when the request has no `Origin` header.
+<InstallPill pkg="@nextrush/cors" />
 
-## Installation
+<CheckListCard tone="info" pill="Safe defaults">
+  <CheckItem tone="info">`cors()` with no options sets `origin: false`. No CORS headers are added until you configure an origin.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cors/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cors/ARCHITECTURE.md). Runtime order: Bun, Node &gt;= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={['@nextrush/cors']} />
+## Request flow
 
-## Minimal Usage
+`cors()` always appends `Vary: Origin` so caches do not mix responses across origins.
 
-```ts
+<DiagramFrame
+  title="CORS preflight and request flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Request with Origin"]:::input --> B{"Null origin blocked?"}:::gate
+    B -->|Yes| C["Reject without CORS"]:::err
+    B -->|No| D{"Origin matches rule?"}:::gate
+    D -->|No| E["Pass through (Vary: Origin)"]:::warn
+    D -->|Yes| F{"OPTIONS preflight?"}:::gate
+    F -->|Yes| G["204 + Allow-* headers"]:::ok
+    F -->|No| H["Set ACAO + call next()"]:::ok`}
+  axFallback={`Incoming requests pass null-origin blocking, origin matching (exact string, array, safe RegExp, or async validator), and preflight detection. Matching OPTIONS requests return 204 with Access-Control-Allow-* headers; standard requests set Access-Control-Allow-Origin and call next(). Vary: Origin is appended on every response.`}
+/>
+
+## Quick example on Bun
+
+Register `cors()` before authentication middleware so rejected requests and preflight `OPTIONS` calls still carry CORS headers.
+
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from '@nextrush/core';
 import { cors } from '@nextrush/cors';
 
@@ -32,327 +60,166 @@ const app = createApp();
 app.use(
   cors({
     origin: 'https://app.example.com',
+    credentials: true,
+    exposedHeaders: ['X-Request-Id', 'Accept-Query'],
+    maxAge: 86400,
   })
 );
+
+app.get('/api/users', (ctx) => {
+  ctx.json({ users: [{ id: 1, name: 'Ada' }] });
+});
+
+serve(app, { port: 3000 });
 ```
 
-## Configuration Options
-
-<TypeTable
-  title="CorsOptions"
-  types={{
-    origin: {
-      type: 'boolean | string | string[] | RegExp | OriginValidator',
-      description:
-        "Allowed origin(s). false disables CORS, true reflects the request origin, '*' allows any origin.",
-      default: 'false',
+<TerminalRun
+  command="curl -i -X OPTIONS http://localhost:3000/api/users -H 'Origin: https://app.example.com' -H 'Access-Control-Request-Method: GET'"
+  note="Run bun server.ts first, then verify an allowed preflight and a blocked origin."
+  outputs={[
+    {
+      label: 'Allowed preflight',
+      status: '204 No Content',
+      statusTone: 'ok',
+      request: 'OPTIONS /api/users HTTP/1.1',
+      log: 'Access-Control-Allow-Origin: https://app.example.com\nAccess-Control-Allow-Credentials: true\nVary: Origin',
     },
-    methods: {
-      type: 'string | string[]',
-      description: 'Allowed HTTP methods for preflight requests.',
-      default: "'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'",
+    {
+      label: 'Unlisted origin',
+      status: '204 No Content',
+      statusTone: 'warn',
+      request: 'OPTIONS /api/users HTTP/1.1 (Origin: https://evil.example)',
+      log: 'Vary: Origin (no Access-Control-Allow-Origin header emitted)',
     },
-    allowedHeaders: {
-      type: 'string | string[]',
-      description:
-        'Allowed request headers. If omitted, the preflight intersects the requested headers against a conservative allowlist (Content-Type, Accept, X-Requested-With, plus Authorization when credentials: true) rather than echoing them back.',
-      optional: true,
-    },
-    exposedHeaders: {
-      type: 'string | string[]',
-      description:
-        "Response headers the browser can access from JavaScript. Include 'Accept-Query' when browser clients read HTTP QUERY media-type discovery headers cross-origin.",
-      optional: true,
-    },
-    credentials: {
-      type: 'boolean',
-      description: 'Allow cookies and authorization headers in cross-origin requests.',
-      default: 'false',
-    },
-    maxAge: { type: 'number', description: 'Preflight cache duration in seconds.', optional: true },
-    preflightContinue: {
-      type: 'boolean',
-      description: 'Pass preflight requests to the next middleware instead of ending them.',
-      default: 'false',
-    },
-    optionsSuccessStatus: {
-      type: 'number',
-      description: 'HTTP status code for successful preflight responses.',
-      default: '204',
-    },
-    privateNetworkAccess: {
-      type: 'boolean',
-      description:
-        'Add Access-Control-Allow-Private-Network header for local/private network requests.',
-      default: 'false',
-    },
-    blockNullOrigin: {
-      type: 'boolean',
-      description:
-        'Block requests with Origin: null (from file://, data: URLs, sandboxed iframes).',
-      default: 'true',
-    },
-  }}
+  ]}
 />
 
-### Origin Types
+## Configuration options
 
-**Exact string** — case-sensitive match:
+`cors(options?)` accepts `CorsOptions`.
 
-```ts
+<ApiTable
+  title="CorsOptions"
+  track="shared"
+  rows={[
+    { name: 'origin', type: 'boolean | string | string[] | RegExp | OriginValidator', defaultValue: 'false', behavior: 'Allowed origin(s). false disables CORS, true reflects request origin, "*" allows any origin.' },
+    { name: 'methods', type: 'string | string[]', defaultValue: "'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'", behavior: 'Allowed HTTP methods for preflight responses.' },
+    { name: 'allowedHeaders', type: 'string | string[]', behavior: 'Allowed request headers. When omitted, preflight intersects requested headers against a conservative allowlist instead of echoing arbitrary headers.' },
+    { name: 'exposedHeaders', type: 'string | string[]', behavior: 'Response headers readable from browser JavaScript. Include Accept-Query when reading QUERY discovery headers cross-origin.' },
+    { name: 'credentials', type: 'boolean', defaultValue: 'false', behavior: 'Allows cookies and Authorization headers on cross-origin requests. Throws if combined with origin: "*".' },
+    { name: 'maxAge', type: 'number', behavior: 'Preflight cache duration in seconds.' },
+    { name: 'preflightContinue', type: 'boolean', defaultValue: 'false', behavior: 'Passes OPTIONS preflight requests to the next middleware instead of ending them.' },
+    { name: 'optionsSuccessStatus', type: 'number', defaultValue: '204', behavior: 'HTTP status code for successful preflight responses.' },
+    { name: 'privateNetworkAccess', type: 'boolean', defaultValue: 'false', behavior: 'Adds Access-Control-Allow-Private-Network for local and private network requests.' },
+    { name: 'blockNullOrigin', type: 'boolean', defaultValue: 'true', behavior: 'Blocks requests with Origin: null from file://, data: URLs, and sandboxed iframes.' },
+  ]}
+/>
+
+## Origin matching modes
+
+```ts title="Origin matchers"
+// Exact case-sensitive string
 cors({ origin: 'https://example.com' });
-```
 
-**Array** — whitelist of allowed origins:
-
-```ts
+// Explicit allowlist
 cors({ origin: ['https://app.example.com', 'https://admin.example.com'] });
-```
 
-**RegExp** — pattern matching:
-
-```ts
+// ReDoS-checked RegExp
 cors({ origin: /\.example\.com$/ });
-```
 
-**Function** — dynamic validation with async support:
-
-```ts
+// Async dynamic validator
 cors({
   origin: async (origin, ctx) => {
-    const allowed = await db.getAllowedOrigins(ctx.get('x-tenant-id'));
+    const allowed = await lookupOrigins(ctx.get('x-tenant-id'));
     return allowed.includes(origin);
   },
 });
 ```
 
-The validator receives the `Origin` header value and a `CorsContext` object. Return `true` to allow, `false` to deny, or a string to set a specific `Access-Control-Allow-Origin` value.
+Return `true` to allow, `false` to deny, or a string to set a specific `Access-Control-Allow-Origin` value.
 
-## Presets
+## Presets and builder
 
-Choose a preset that matches your deployment scenario:
-
-<Tabs items={['simpleCors', 'strictCors', 'devCors', 'internalCors']}>
-  <Tab value="simpleCors">
-    Allows any origin (`*`) without credentials. Use for public APIs or development.
-
-    ```ts
-    import { simpleCors } from '@nextrush/cors';
-
-    app.use(simpleCors());
-    ```
-
-  </Tab>
-  <Tab value="strictCors">
-    Requires an explicit origin. Enables credentials and blocks null origins. Caches preflight for 24 hours by default.
-
-    ```ts
-    import { strictCors } from '@nextrush/cors';
-
-    app.use(strictCors('https://app.example.com'));
-
-    app.use(
-      strictCors(['https://app.example.com', 'https://admin.example.com'], {
-        exposedHeaders: ['X-Request-Id'],
-      })
-    );
-    ```
-
-  </Tab>
-  <Tab value="devCors">
-    Allows localhost origins (`127.0.0.1`, `::1`, `*.localhost`) with credentials and Private Network Access enabled. Null origins are allowed for `file://` testing.
-
-    ```ts
-    import { devCors } from '@nextrush/cors';
-
-    app.use(devCors());
-    app.use(devCors(['https://staging.example.com']));
-    ```
-
-  </Tab>
-  <Tab value="internalCors">
-    Restricted to a list of internal service domains. Enables credentials and sets common internal headers.
-
-    ```ts
-    import { internalCors } from '@nextrush/cors';
-
-    app.use(
-      internalCors([
-        'https://service1.internal.example.com',
-        'https://service2.internal.example.com',
-      ])
-    );
-    ```
-
-  </Tab>
-</Tabs>
-
-### `staticAssetsCors`
-
-Optimized for CDN and static file serving. Limits methods to GET, HEAD, OPTIONS. Caches preflight for 7 days. Defaults to `'*'` if no origins are specified.
-
-```ts
-import { staticAssetsCors } from '@nextrush/cors';
-
-app.use(staticAssetsCors(['https://example.com', 'https://cdn.example.com']));
-```
-
-## Options Builder
-
-Build configuration with a fluent API:
-
-```ts
-import { createCorsOptions } from '@nextrush/cors';
-
-const options = createCorsOptions()
-  .allowOrigin(['https://example.com', 'https://app.example.com'])
-  .allowMethods(['GET', 'POST'])
-  .allowCredentials()
-  .setMaxAge(86400)
-  .build();
-
-app.use(cors(options));
-```
-
-## Integration Example
-
-```ts
-import { createApp } from '@nextrush/core';
-import { cors } from '@nextrush/cors';
-
-const app = createApp();
-
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL,
-    credentials: true,
-    exposedHeaders: ['X-Request-Id'],
-    maxAge: 86400,
-  })
-);
-
-app.get('/api/users', (ctx) => ctx.json([{ id: 1, name: 'Alice' }]));
-```
-
-## Cookies with CORS
-
-Setting or reading cookies across origins requires both sides to opt in. `credentials: true`
-makes the server emit `Access-Control-Allow-Credentials: true`; the client's fetch must send
-`credentials: 'include'`. Missing either one means the browser **silently discards** the
-response's `Set-Cookie` header — no error, the cookie never appears.
-
-```ts
-// Server
-import { cookies } from '@nextrush/cookies';
-
-app.use(
-  cors({
-    origin: 'http://localhost:5173', // exact origin — '*' + credentials: true throws
-    credentials: true,
-  })
-);
-app.use(cookies());
-```
-
-```ts
-// Client
-fetch('http://localhost:8080/auth/login', {
-  method: 'POST',
-  credentials: 'include',
-});
-```
-
-See [Cookies](/docs/reference/cookies) for the full cross-origin cookie flow.
-
-## Common Mistakes
-
-### Wildcard with credentials
-
-```ts
-// ❌ Throws at configuration time
-cors({ origin: '*', credentials: true });
-
-// ✅ Use an explicit origin
-cors({ origin: 'https://app.example.com', credentials: true });
-```
-
-<Callout type="warn">
-  Setting `credentials: true` with `origin: '*'` throws an error immediately. The CORS specification
-  forbids this combination.
-</Callout>
-
-### Wrong middleware order
-
-```ts
-// ❌ Auth rejects before CORS headers are set
-app.use(authMiddleware);
-app.use(cors({ origin: 'https://app.example.com' }));
-
-// ✅ CORS runs first
-app.use(cors({ origin: 'https://app.example.com' }));
-app.use(authMiddleware);
-```
-
-### Unsafe regex patterns
-
-```ts
-// ❌ ReDoS vulnerability — catastrophic backtracking
-cors({ origin: /(.*)+\.example\.com/ });
-
-// ✅ Safe pattern
-cors({ origin: /\.example\.com$/ });
-```
-
-## Advanced: building custom CORS logic
-
-The source labels these exports "for advanced use cases" and "for custom
-implementations" — application code should reach for the presets and
-`cors()` options above first. These are exported for building your own CORS
-variant or unit-testing origin logic directly.
-
-<TypeTable
-  title="Origin validation"
-  types={{
-    isOriginAllowed: { type: '(origin: string, option: OriginOption) => boolean', description: 'Core matcher: whether an origin satisfies a configured OriginOption (string/array/RegExp/validator).' },
-    isOriginInList: { type: '(origin: string, list: string[]) => boolean', description: 'Whether origin exactly matches an entry in list.' },
-    isOriginMatchingPattern: { type: '(origin: string, pattern: RegExp) => boolean', description: 'Whether origin matches pattern, guarded by isRegexSafe.' },
-    isOriginSecure: { type: '(origin: string) => boolean', description: 'Whether an origin uses HTTPS (or is localhost, exempted for local dev).' },
-    isValidOriginFormat: { type: '(origin: string) => boolean', description: 'Structural validation of an Origin header value before any matching logic runs.' },
-    isRegexSafe: { type: '(pattern: RegExp) => boolean', description: 'ReDoS guard — rejects patterns with catastrophic-backtracking risk before use.' },
-    createOriginCache: { type: '() => Map<string, boolean>', description: 'A cache the middleware uses internally to avoid re-validating the same origin on every request.' },
-    securityWarning: { type: '(message: string) => void', description: 'The internal dev-time console warning helper (e.g. for a risky origin+credentials combination).' },
-  }}
+<ApiTable
+  title="Presets and builder"
+  track="shared"
+  rows={[
+    { name: 'simpleCors()', type: 'Middleware', behavior: 'Allows any origin ("*") without credentials. Use for public read APIs.' },
+    { name: 'strictCors(origins, overrides?)', type: 'Middleware', behavior: 'Requires explicit origin(s), enables credentials, blocks null origins, and caches preflight for 24 hours.' },
+    { name: 'devCors(extraOrigins?)', type: 'Middleware', behavior: 'Allows localhost (127.0.0.1, ::1, *.localhost) with credentials, Private Network Access, and null origins.' },
+    { name: 'internalCors(origins)', type: 'Middleware', behavior: 'Restricts traffic to internal service domains with credentials enabled.' },
+    { name: 'staticAssetsCors(origins?)', type: 'Middleware', defaultValue: "'*'", behavior: 'Limits methods to GET, HEAD, and OPTIONS and caches preflight for 7 days.' },
+    { name: 'createCorsOptions()', type: 'CorsOptionsBuilder', behavior: 'Fluent builder with allowOrigin(), allowMethods(), allowCredentials(), setMaxAge(), and build().' },
+  ]}
 />
 
-<TypeTable
-  title="Header helpers"
-  types={{
-    appendVary: { type: '(ctx: Context, value: string) => void', description: 'Appends a value to the Vary header without clobbering existing values.' },
-    setVaryHeaders: { type: '(ctx: Context) => void', description: "Sets the middleware's required Vary: Origin (and related) headers." },
-    buildMethodList: { type: '(methods: string | string[]) => string', description: 'Normalizes a methods option into the comma-joined header value.' },
-    normalizeHeaders: { type: '(headers: string | string[]) => string[]', description: 'Normalizes a headers option into an array form for comparison.' },
-    parseHeaderList: { type: '(value: string) => string[]', description: 'Parses a comma-separated header value (e.g. Access-Control-Request-Headers) into an array.' },
-    headerContains: { type: '(list: string[], value: string) => boolean', description: 'Case-insensitive membership check used when reflecting allowed headers.' },
-  }}
-/>
+## Common mistakes
 
-Constants (`CORS_HEADERS`, `DEFAULT_MAX_AGE`, `DEFAULT_METHODS`,
-`DEFAULT_OPTIONS_SUCCESS_STATUS`, `ORIGIN_HEADER`, `PREFLIGHT_INDICATORS`,
-`VARY_HEADER`) are the literal header names and defaults the middleware
-itself uses — exported so a custom implementation stays consistent with
-NextRush's own naming rather than duplicating string literals.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Combining wildcard origin with credentials: true"
+    symptom="cors({ origin: '*', credentials: true }) throws at startup."
+    cause="The CORS specification forbids Access-Control-Allow-Origin: * alongside Access-Control-Allow-Credentials: true."
+    fix="Pass an explicit origin string, allowlist array, or async validator when credentials is true."
+  />
+  <Mistake
+    severity="warn"
+    title="Registering auth middleware before cors()"
+    symptom="Browser requests fail with a missing CORS header error instead of 401."
+    cause="Auth rejects the request or OPTIONS preflight before cors() attaches Access-Control-Allow-Origin."
+    fix="Register app.use(cors(...)) before authentication, rate limiting, and route handlers."
+  />
+  <Mistake
+    severity="error"
+    title="Passing a backtracking RegExp for origin"
+    symptom="Startup rejects the pattern with a safety error."
+    cause="isRegexSafe() blocks catastrophic backtracking patterns such as /(.*)+\\.example\\.com/ to prevent ReDoS."
+    fix="Use a linear anchored pattern like /\\.example\\.com$/ or an explicit allowlist."
+  />
+  <Mistake
+    severity="warn"
+    title="Omitting credentials: 'include' on the client fetch"
+    symptom="Set-Cookie headers are silently discarded in cross-origin responses."
+    cause="Both server (credentials: true) and client (credentials: 'include') must opt in to cross-origin cookies."
+    fix="Add credentials: 'include' to browser fetch() calls and use an exact server origin."
+  />
+</MistakeList>
 
-## Troubleshooting
+## Trade-offs
 
-**No CORS headers in response** — Verify the request includes an `Origin` header and that the origin matches your configuration. With `origin: false` (the default), no CORS headers are set.
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Safe-by-default origin policy (`origin: false`), built-in ReDoS checks, null-origin blocking, and automatic `Vary: Origin` headers.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Zero-config `cors()` emits no allow headers, and omitting `allowedHeaders` restricts preflight headers to a conservative allowlist.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Permissive wildcard middleware avoids configuration overhead at the cost of exposing internal APIs and breaking credentialed requests.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Explicit allowlists and fail-closed defaults prevent accidental cross-origin exposure in production.
+  </TradeoffCard>
+</TradeoffGrid>
 
-**Preflight fails** — Check that the requested method and headers are allowed. If `allowedHeaders` is not set, the middleware reflects the request headers automatically.
+## Exports and related docs
 
-**Credentials rejected** — If you see `The value of the 'Access-Control-Allow-Credentials' header ... must be 'true'` in the browser, the server is not emitting that header: add `credentials: true` to your `cors()` options. The origin must also be an exact, non-wildcard value — `cors({ origin: '*', credentials: true })` throws at startup, and the browser requires an exact origin match (no `*`) when credentials are included. Also confirm the client fetch uses `credentials: 'include'`.
+```ts title="Key imports"
+import { cors, createCorsOptions, devCors, internalCors, simpleCors, staticAssetsCors, strictCors } from '@nextrush/cors';
+import { createOriginCache, isOriginAllowed, isOriginInList, isOriginMatchingPattern, isOriginSecure, isRegexSafe, isValidOriginFormat } from '@nextrush/cors';
+import { appendVary, buildMethodList, headerContains, normalizeHeaders, parseHeaderList, setVaryHeaders } from '@nextrush/cors';
+import { CORS_HEADERS, DEFAULT_MAX_AGE, DEFAULT_METHODS, DEFAULT_OPTIONS_SUCCESS_STATUS, ORIGIN_HEADER, PREFLIGHT_INDICATORS, VARY_HEADER } from '@nextrush/cors';
+```
 
-## Related
-
-- [Middleware Overview](/docs/reference) — All middleware packages
-- [@nextrush/helmet](/docs/reference/helmet) — Security headers
-- [@nextrush/rate-limit](/docs/reference/rate-limit) — Rate limiting
-
+<Cards>
+  <Card title="@nextrush/cookies" href="/docs/reference/cookies">
+    Cross-origin cookie setup with credentials and SameSite rules.
+  </Card>
+  <Card title="@nextrush/helmet" href="/docs/reference/helmet">
+    Browser security headers including CORP and COEP.
+  </Card>
+  <Card title="@nextrush/rate-limit" href="/docs/reference/rate-limit">
+    Per-client request throttling and CIDR rules.
+  </Card>
+</Cards>

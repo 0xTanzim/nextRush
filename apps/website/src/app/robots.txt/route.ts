@@ -8,6 +8,7 @@ export function GET() {
 
   const body = `User-agent: *
 Allow: /
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 
 Sitemap: ${sitemapUrl}
 `;

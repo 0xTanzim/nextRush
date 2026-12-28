@@ -1,93 +1,109 @@
 ---
 title: 'Controllers'
-description: 'registerControllers(), defineController(), and RegisteredApplication — wiring @Controller classes onto an app with zero reflection.'
+package: '@nextrush/class'
+description: 'registerControllers(), defineController(), and RegisteredApplication: wiring @Controller classes onto an app with zero reflection.'
 keywords: [class, controllers, nextrush, reference]
 ---
 
-`registerControllers(app, controllers, options?)` compiles the DI container, validates route metadata, bridges lifecycle hooks (`OnInit` / `OnShutdown`), and mounts every controller's routes onto `app.router`. For composing controllers and providers into encapsulated feature groups, see [Modules](/docs/reference/class/modules).
+<DocHero eyebrow="Package reference">
 
-`registerControllers()` is a **synchronous registrar** that returns a `RegisteredApplication` (`{ graph, container, compiled, inspect(), init(), shutdown() }`). Call it before `serve(app)` / `listen(app)`.
+Manually wiring controller instances, route prefixes, guards, filters, and lifecycle hooks into an HTTP router creates drift and hides boot errors until runtime.
 
----
+`registerControllers(app, controllers, options?)` compiles the DI container, validates route metadata, bridges `onInit` and `onShutdown` hooks, and mounts every controller onto `app.router` synchronously.
 
-## Installation
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/class</DocHeroPill>
+  <DocHeroPill>Synchronous boot</DocHeroPill>
+  <DocHeroPill>defineController()</DocHeroPill>
+  <DocHeroPill>Singleton by default</DocHeroPill>
+</div>
 
-If you use the `nextrush` meta-package, everything is included:
+</DocHero>
 
-<PackageInstall packages={['nextrush']} />
+<InstallPill pkg="@nextrush/class" />
 
-Or install `@nextrush/class` directly:
+<CheckListCard tone="info" pill="Zero reflection">
+  <CheckItem tone="info">Declare constructor dependencies with `static readonly inject = [...] as const` or `@inject()`. No `reflect-metadata` is needed.</CheckItem>
+  <CheckItem tone="info">For decorator-free routes on Node native type stripping or bare `esbuild`, use `defineController()`.</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={['@nextrush/class']} />
+## Quick example on Bun
 
-<Callout type="info" title="Zero-reflection by default">
-  No `reflect-metadata` or `emitDecoratorMetadata` is required. Declare constructor dependencies
-  with `static readonly inject = [...] as const` (or `@inject()`), and use `@Controller` or
-  `defineController()`.
-</Callout>
-
----
-
-## Quick Start
-
-```typescript title="src/index.ts"
+```ts title="server.ts"
 import { createApp, serve } from 'nextrush';
-import { registerControllers } from 'nextrush/class';
-import { UserController } from './controllers/user.controller.js';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Service,
+  Validate,
+  Validated,
+  registerControllers,
+} from 'nextrush/class';
+import { z } from 'zod';
 
-const app = createApp();
-const reg = registerControllers(app, [UserController], {
-  prefix: '/api',
-});
-
-// Optional boot-time inspection report
-console.log(reg.inspect().summary);
-
-serve(app, { port: 8080 });
-```
-
-```typescript title="src/controllers/user.controller.ts"
-import { Controller, Get, Post, Body, Service } from 'nextrush/class';
+const CreateUser = z.object({ name: z.string().min(1) });
 
 @Service()
 class UserService {
-  private users = [{ id: '1', name: 'Alice' }];
+  private users = [{ id: '1', name: 'Ada' }];
 
   findAll() {
     return this.users;
   }
 
   create(name: string) {
-    const user = { id: Date.now().toString(), name };
+    const user = { id: String(this.users.length + 1), name };
     this.users.push(user);
     return user;
   }
 }
 
 @Controller('/users')
-export class UserController {
+class UserController {
   static readonly inject = [UserService] as const;
-  constructor(private userService: UserService) {}
+  constructor(private users: UserService) {}
 
   @Get()
   findAll() {
-    return { data: this.userService.findAll() };
+    return { data: this.users.findAll() };
   }
 
   @Post()
-  create(@Body('name') name: string) {
-    return { data: this.userService.create(name) };
+  @HttpCode(201)
+  @Validate({ body: CreateUser })
+  create(@Validated('body') body: z.infer<typeof CreateUser>) {
+    return { data: this.users.create(body.name) };
   }
 }
+
+const app = createApp();
+const reg = registerControllers(app, [UserController], { prefix: '/api' });
+
+console.log(reg.inspect().summary);
+serve(app, { port: 3000 });
 ```
 
----
+Parameter decorators such as `@Validated`, `@Body`, and `@Param` require `experimentalDecorators: true` in `tsconfig.json`.
+
+<TerminalRun
+  command="curl -i -X POST http://localhost:3000/api/users -H 'content-type: application/json' -d '{&quot;name&quot;:&quot;Grace&quot;}'"
+  note="Start with bun server.ts, then send a validated POST request."
+  outputs={[
+    {
+      label: 'POST /api/users',
+      status: '201 Created',
+      statusTone: 'ok',
+      request: 'POST /api/users HTTP/1.1',
+      json: '{"data":{"id":"2","name":"Grace"}}',
+    },
+  ]}
+/>
 
 ## `registerControllers(app, controllers, options?)`
 
-**Signature:**
-
-```typescript
+```ts title="Signature"
 function registerControllers(
   app: AppLike,
   controllers: readonly Constructor[],
@@ -95,88 +111,43 @@ function registerControllers(
 ): RegisteredApplication;
 ```
 
-Reads `app.router` (required — throws `ClassError` if absent) and `app.container` (falls back to `options.container`, then `createContainer()`).
+Reads `app.router` (throws `ClassError` if missing) and `app.container` (falls back to `options.container`, then `createContainer()`). Call it before `serve(app)`.
 
-<TypeTable
-  title="Parameters"
-  types={{
-    app: {
-      type: 'AppLike',
-      description: 'The app instance from createApp(). Must expose a router.',
-    },
-    controllers: {
-      type: 'readonly Constructor[]',
-      description: 'Array of @Controller or defineController() classes to register.',
-    },
-    options: {
-      type: 'RegisterOptions',
-      description: 'Registration, provider, global middleware/guard/filter, and scope options.',
-      optional: true,
-    },
-  }}
-/>
-
-<TypeTable
+<ApiTable
   title="RegisterOptions"
-  types={{
-    prefix: {
-      type: 'string',
-      description: 'Route prefix applied to all controllers',
-      default: "''",
-    },
-    providers: {
-      type: 'readonly ModuleProviderInput[]',
-      description: 'Additional classes or flat { provide, useValue | useClass | useFactory } providers to register.',
-      optional: true,
-    },
-    container: {
-      type: 'Container',
-      description: 'Custom DI container. Falls back to app.container, then a new createContainer().',
-      optional: true,
-    },
-    strictScopes: {
-      type: "'bubble' | 'error'",
-      description: 'Whether request-scoped leaves bubble up to callers (default) or throw on singleton callers.',
-      default: "'bubble'",
-    },
-    guards: {
-      type: 'readonly GuardInput[]',
-      description: 'Global guards applied to all routes',
-      optional: true,
-    },
-    interceptors: {
-      type: 'readonly InterceptorInput[]',
-      description: 'Global interceptors applied to all routes',
-      optional: true,
-    },
-    middlewares: {
-      type: 'readonly MiddlewareFn[]',
-      description: 'Global middleware applied to all routes',
-      optional: true,
-    },
-    filters: {
-      type: 'readonly FilterInput[]',
-      description: 'Global exception filters applied to all routes',
-      optional: true,
-    },
-  }}
+  track="cls"
+  rows={[
+    { name: 'prefix', type: 'string', defaultValue: "''", behavior: 'Route prefix applied to every registered controller.' },
+    { name: 'providers', type: 'readonly ModuleProviderInput[]', behavior: 'Extra classes or flat { provide, useValue | useClass | useFactory } providers.' },
+    { name: 'container', type: 'Container', behavior: 'Custom DI container. Falls back to app.container, then createContainer().' },
+    { name: 'strictScopes', type: "'bubble' | 'error'", defaultValue: "'bubble'", behavior: 'Bubbles request scope upward or throws when a singleton depends on a request-scoped provider.' },
+    { name: 'guards', type: 'readonly GuardInput[]', behavior: 'Global guards applied to all routes.' },
+    { name: 'interceptors', type: 'readonly InterceptorInput[]', behavior: 'Global interceptors applied to all routes.' },
+    { name: 'middlewares', type: 'readonly MiddlewareFn[]', behavior: 'Global middleware applied to all routes.' },
+    { name: 'filters', type: 'readonly FilterInput[]', behavior: 'Global exception filters applied to all routes.' },
+  ]}
 />
 
-**Returns:** `RegisteredApplication`:
+Returns a `RegisteredApplication` with:
 
-- `graph` — frozen `ApplicationGraph` (`routes`, `modules`, `requestSlotCount`, `hasLifecycleHooks`)
-- `container` — the `Container` used for registration
-- `compiled` — the boot-compiled `CompiledContainer`
-- `inspect()` — returns an `ApplicationInspection` report (see [Introspection & CLI](/docs/reference/class/inspect))
-- `init()` / `shutdown(options?)` — manual lifecycle triggers (also bridged automatically to `app.extend()` / `serve()`)
-
----
+<ApiTable
+  title="RegisteredApplication"
+  track="cls"
+  rows={[
+    { name: 'graph', type: 'ApplicationGraph', behavior: 'Frozen graph containing routes, modules, requestSlotCount, and hasLifecycleHooks.' },
+    { name: 'container', type: 'Container', behavior: 'The DI container used during registration.' },
+    { name: 'compiled', type: 'CompiledContainer', behavior: 'Boot-compiled container exposing init(), shutdown(), inspect(), and createRequestScope().' },
+    { name: 'inspect()', type: '() => ApplicationInspection', behavior: 'Returns deterministic inspection data and NR_CHECK_* system checks.' },
+    { name: 'init()', type: '() => Promise<void>', behavior: 'Manual trigger for onInit hooks (bridged automatically to app.extend()).' },
+    { name: 'shutdown(options?)', type: '() => Promise<ShutdownResult>', behavior: 'Manual trigger for onShutdown hooks in reverse topological order.' },
+  ]}
+/>
 
 ## `defineController(definition)`
 
-Define a controller and its routes **without any decorators** — ideal for Node native type stripping (`node --experimental-strip-types`), bare `esbuild`, or functional preference:
+Define a controller without decorators. This works with Node native type stripping, bare `esbuild`, and codebases that avoid experimental parameter decorators.
 
-```typescript
+```ts title="define-controller.ts"
 import { defineController, registerControllers } from 'nextrush/class';
 import { z } from 'zod';
 
@@ -211,182 +182,89 @@ defineController({
 registerControllers(app, [UserController]);
 ```
 
----
+## Response status codes and singleton state
 
-## Response & Status Codes
+Returned values serialize as JSON with HTTP `200`. Returning `{ status: 404 }` still sends HTTP `200` with `status` inside the JSON body.
 
-A value returned from a handler is serialized as JSON with **HTTP 200**. Returning an object with a
-`status` field does not change the HTTP status — the response is still `200`, with `status` sitting
-in the body.
+To send another status code:
+- Use `@HttpCode(201)` when the status is fixed for the route.
+- Inject `@Ctx() ctx` and set `ctx.status = 202` before calling `ctx.json(...)` (remember `ctx.json()` returns `void`).
+- Throw a typed `HttpError` such as `new NotFoundError('User not found')` for error statuses.
 
-```typescript
-@Get('/:id')
-findOne(@Param('id') id: string) {
-  return { id }; // 200 OK, Content-Type: application/json
-}
-```
+Controllers are singletons by default and are shared across concurrent requests. Store per-request state in `ctx.state` or `@nextrush/cls`, never on `this`. A controller with a request-scoped dependency anywhere in its graph is resolved fresh per request automatically.
 
-To send a different status code, pick one of three approaches:
+## Error classes
 
-| Approach                                       | Use when                                         |
-| ----------------------------------------------- | ------------------------------------------------ |
-| `@HttpCode(201)`                                | The status is fixed for the route                |
-| Inject `@Ctx()` and set `ctx.status`            | The status depends on runtime logic              |
-| `throw` an `HttpError` subclass                 | Signalling an error (e.g. `NotFoundError` → 404) |
-
-The thrown-error path is the idiomatic way to return a `404` from a controller — throw a typed
-`HttpError` and let the error handler map it to the right status and body.
-
-```typescript
-import { NotFoundError } from 'nextrush';
-import { Controller, Get, Param } from 'nextrush/class';
-
-@Controller('/users')
-export class UserController {
-  @Get('/:id')
-  findById(@Param('id') id: string) {
-    const user = this.userService.findById(Number(id));
-    if (!user) {
-      throw new NotFoundError('User not found'); // → 404 Not Found
-    }
-    return user; // → 200 OK
-  }
-}
-```
-
----
-
-## Controller Lifecycle: Singletons
-
-Controllers are resolved from the DI container as **singletons** by default. One instance is
-created lazily on the first request to a route, then reused for every request afterward and
-shared across all concurrent requests. Keep controllers stateless — put per-request data in
-`ctx.state` (via `@Ctx()`), never on `this`.
-
-```typescript
-// ❌ Wrong — `this.currentUser` is shared by every request
-@Controller('/users')
-export class UserController {
-  private currentUser?: User;
-
-  @Get('/me')
-  me(@Ctx() ctx: Context) {
-    this.currentUser = ctx.state.user as User; // leaks into the next request
-    return this.currentUser;
-  }
-}
-
-// ✅ Correct — per-request state lives in ctx.state
-@Controller('/users')
-export class UserController {
-  @Get('/me')
-  me(@Ctx() ctx: Context) {
-    return ctx.state.user;
-  }
-}
-```
-
-Constructor-injected services and repositories are safe to hold on `this` — they are themselves
-singletons, transient, or request-scoped. A controller with a request-scoped dependency
-anywhere in its graph is resolved fresh per request automatically; see
-[Dependency Injection & Scopes](/docs/concepts/dependency-injection) for how scope bubbling
-works through `registerControllers`.
-
----
-
-## Dependency Injection
-
-Controllers are constructor-injected from the DI container. See
-[Dependency Injection](/docs/reference/class/di) for `@Service`, `@Repository`, and scopes.
-
-### Custom Container
-
-```typescript
-import { createContainer, registerControllers } from 'nextrush/class';
-
-const container = createContainer();
-
-// Register configuration
-container.register('CONFIG', {
-  useValue: { apiKey: process.env.API_KEY },
-});
-
-registerControllers(app, [UserController], { container });
-```
-
-Or pass the container directly to `createApp()` so it flows to every registrar and extension automatically:
-
-```typescript
-const app = createApp({ container });
-registerControllers(app, [UserController]); // uses app.container
-```
-
----
-
-## Error and Failure Behavior
-
-```typescript
-import {
-  GuardForbiddenError,
-  ValidationError,
-  DuplicateRouteError,
-  ClassError,
-} from 'nextrush/class';
-```
-
-<TypeTable
-  title="Error Classes"
-  types={{
-    ClassError: { type: 'Error', description: 'Base class for @nextrush/class registration and decorator errors' },
-    DuplicateRouteError: { type: 'ClassError', description: 'Two controllers declared the same METHOD + path (code: CLASS_DUPLICATE_ROUTE)' },
-    ModuleCollisionError: { type: 'ClassError', description: 'Two distinct @Module classes share the same class name (code: CLASS_MODULE_COLLISION)' },
-    GuardForbiddenError: { type: 'Error', description: 'A guard returned false (HTTP 403)' },
-    ValidationError: { type: 'Error', description: '@Validate() failed Standard Schema validation (default HTTP 400)' },
-    MissingDependencyMetadataError: { type: 'DIError', description: 'Constructor has parameters without static inject or @inject() (code: DI_MISSING_METADATA)' },
-    ModuleVisibilityError: { type: 'DIError', description: 'Cross-module injection of an unexported or unimported provider (code: DI_MODULE_VISIBILITY)' },
-  }}
+<ApiTable
+  title="Controller registration errors"
+  track="cls"
+  rows={[
+    { name: 'ClassError', type: 'Error', behavior: 'Base class for @nextrush/class registration and decorator errors.' },
+    { name: 'DuplicateRouteError', type: 'ClassError', behavior: 'Two controllers declared the same HTTP method and path (CLASS_DUPLICATE_ROUTE).' },
+    { name: 'ModuleCollisionError', type: 'ClassError', behavior: 'Two distinct @Module classes share the same class name (CLASS_MODULE_COLLISION).' },
+    { name: 'GuardForbiddenError', type: 'Error', behavior: 'A guard returned false (HTTP 403).' },
+    { name: 'ValidationError', type: 'Error', behavior: '@Validate() failed Standard Schema validation (default HTTP 400).' },
+    { name: 'MissingDependencyMetadataError', type: 'DIError', behavior: 'Constructor has parameters without static inject or @inject() (DI_MISSING_METADATA).' },
+    { name: 'ModuleVisibilityError', type: 'DIError', behavior: 'Cross-module injection of an unexported or unimported provider (DI_MODULE_VISIBILITY).' },
+  ]}
 />
 
----
+## Common mistakes
 
-## TypeScript Exports
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Storing per-request state on controller properties"
+    symptom="One user's data leaks into another concurrent request."
+    cause="Controllers are singleton instances shared across all concurrent requests by default."
+    fix="Keep per-request data in ctx.state or @nextrush/cls, never on this."
+  />
+  <Mistake
+    severity="warn"
+    title="Returning an object with a status property expecting an HTTP status change"
+    symptom="Client receives HTTP 200 OK with { status: 404 } in the body."
+    cause="Plain return values are always serialized as JSON with HTTP 200."
+    fix="Use @HttpCode(status), set ctx.status on @Ctx(), or throw a typed HttpError like NotFoundError."
+  />
+  <Mistake
+    severity="error"
+    title="Returning ctx.json(...) from a handler"
+    symptom="TypeScript flags a void return mismatch or attempts to serialize undefined."
+    cause="ctx.json() writes the response and returns void."
+    fix="Call ctx.json(...) as a statement without return, or return a plain JSON value from the controller method."
+  />
+</MistakeList>
 
-<details>
-<summary>Complete import reference</summary>
+## Trade-offs
 
-```typescript
-import {
-  registerControllers,
-  registerModule,
-  registerModuleAsync,
-  defineController,
-  compileRoute,
-  formatInspectionText,
-  formatInspectionMermaid,
-  ClassError,
-  DuplicateRouteError,
-  ModuleCollisionError,
-  GuardForbiddenError,
-  ValidationError,
-} from 'nextrush/class';
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Synchronous boot compiles routes and DI once, bridges `onInit`/`onShutdown` hooks automatically, and works with or without decorators via `defineController()`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Controllers default to singletons, so accidental mutable fields on `this` cause cross-request bugs.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `registerModule()` when an app needs strict cross-module export visibility, or functional handlers for zero class overhead.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Explicit registration with `app.router` avoids hidden filesystem scanning and keeps boot order predictable.
+  </TradeoffCard>
+</TradeoffGrid>
 
-import type {
-  RegisterOptions,
-  RegisteredApplication,
-  ApplicationGraph,
-  ApplicationInspection,
-  CompiledRoute,
-  ControllerDefinitionInput,
-} from 'nextrush/class';
-```
+## Related docs
 
-</details>
-
----
-
-## Related
-
-- [Class-Based Controllers Guide](/docs/guides/api-development/class-based) — Full working example
-- [Decorators](/docs/reference/class/decorators) — Controller, route, param, guard, interceptor, filter decorators
-- [Modules](/docs/reference/class/modules) — Composing controllers into feature groups
-- [Dependency Injection & Scopes](/docs/concepts/dependency-injection) — How DI works internally
+<Cards>
+  <Card title="Decorators" href="/docs/reference/class/decorators">
+    Controller, route, parameter, guard, interceptor, and filter decorators.
+  </Card>
+  <Card title="Modules" href="/docs/reference/class/modules">
+    Composing controllers into encapsulated feature modules.
+  </Card>
+  <Card title="Introspection & CLI" href="/docs/reference/class/inspect">
+    reg.inspect(), allocation plans, and nextrush inspect.
+  </Card>
+  <Card title="DI Container & Scopes" href="/docs/reference/class/di-container">
+    Singleton, transient, and request scope mechanics.
+  </Card>
+</Cards>

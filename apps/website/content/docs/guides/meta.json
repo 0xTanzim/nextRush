@@ -1,6 +1,7 @@
 {
-  "title": "Guides",
-  "description": "Task-oriented walkthroughs for routing, middleware, validation, testing, and more",
+  "title": "Capabilities",
+  "icon": "Compass",
+  "description": "Domain-grouped feature guides for HTTP, validation, auth, security, data, realtime, and testing",
   "pages": [
     "index",
     "api-development",
@@ -9,7 +10,8 @@
     "communication",
     "testing",
     "security",
-    "background-jobs"
+    "background-jobs",
+    "ax-agent-workflow"
   ],
   "references": ["../recipes", "../getting-started", "../production"]
 }

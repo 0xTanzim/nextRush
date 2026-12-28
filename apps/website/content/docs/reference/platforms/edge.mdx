@@ -5,425 +5,256 @@ description: 'Universal edge runtime adapter for Cloudflare Workers, Vercel Edge
 keywords: [edge, nextrush, platforms, reference]
 ---
 
-Connect your NextRush application to edge computing platforms.
+<DocHero eyebrow="Package reference">
 
-Edge runtimes execute code at the network edge, close to users. This adapter provides a universal interface that works across Cloudflare Workers, Vercel Edge Functions, Netlify Edge Functions, and any platform supporting the Web Fetch API.
+`@nextrush/adapter-edge` runs a NextRush `Application` on Web Fetch isolates including Cloudflare Workers, Vercel Edge Functions, and Netlify Edge Functions.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/ARCHITECTURE.md) · see also [Adapter Contract](/docs/architecture/adapters)
+It wraps your app in a standard `fetch(request, execCtx)` handler with a 24-second timeout that returns `504 Gateway Timeout`, abort propagation via `ctx.signal`, and `ctx.waitUntil()` support.
 
-| | |
-| --- | --- |
-| **Package** | `@nextrush/adapter-edge` |
-| **Status** | Stable (implementation) |
-| **Support tier** | Internal — non-`-node` adapter until GA, may change without a major version |
-| **Included in `nextrush`?** | No — standalone install |
-| **Runtime** | Cloudflare Workers, Vercel Edge Functions, Netlify Edge Functions |
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/adapter-edge</DocHeroPill>
+  <DocHeroPill>Web Fetch API</DocHeroPill>
+  <DocHeroPill>24s default timeout</DocHeroPill>
+  <DocHeroPill>Internal tier (pre-GA)</DocHeroPill>
+</div>
 
-<Callout type="warn" title="Edge Runtime Constraints">
-  Edge runtimes lack access to the file system, native modules, and `child_process`. Review the{' '}
-  <a href="#edge-limitations">limitations table</a> before deploying.
-</Callout>
+</DocHero>
 
----
+<InstallPill pkg="@nextrush/adapter-edge" />
 
-## Installation
+<CheckListCard tone="warn" pill="Edge constraints">
+  <CheckItem tone="warn" icon="alert">Edge isolates have no `fs`, `child_process`, or native Node modules. Keep routes on Web-standard APIs.</CheckItem>
+  <CheckItem tone="info">Source docs: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/edge/ARCHITECTURE.md), and [Adapter Contract](/docs/architecture/adapters).</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={['@nextrush/adapter-edge']} />
+## Request flow
 
----
+`createFetchHandler()` converts a Web `Request` into an `EdgeContext`, races execution against the configured timeout, and returns a Web `Response`.
 
-## Quick Start
+<DiagramFrame
+  title="Edge fetch handler flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Web Request"]:::input --> B["createFetchHandler(app)"]:::gate
+    B --> C{"Timeout expired?"}:::gate
+    C -->|Yes| D["Abort ctx.signal + 504"]:::err
+    C -->|No| E["Application pipeline"]:::ok
+    E --> F{"Thrown error?"}:::gate
+    F -->|Yes| G["onError(error, ctx)"]:::warn
+    F -->|No| H["Web Response"]:::ok`}
+  axFallback={`Edge isolates send a Web Request to createFetchHandler(app), which races the Application pipeline against timeout (default 24000ms). Expiry aborts ctx.signal and returns 504. Uncaught errors pass to onError(error, ctx).`}
+/>
 
-The edge adapter creates a standard fetch handler:
+## Platform handlers
 
-```typescript
-import { createApp } from '@nextrush/core';
-import { createFetchHandler } from '@nextrush/adapter-edge';
+Create the `Application` once at module scope, then export the handler matching your edge host.
 
-const app = createApp();
-
-app.use(async (ctx) => {
-  ctx.json({ message: 'Hello from the Edge!' });
-});
-
-export default createFetchHandler(app);
-```
-
----
-
-## Platform-Specific Handlers
-
-Each edge platform has a dedicated handler factory. Choose the one matching your deployment target.
-
-<Tabs items={['Cloudflare', 'Vercel', 'Netlify']}>
-  <Tab value="Cloudflare">
-    ```typescript
-    import { createApp } from '@nextrush/core';
+<Tabs items={['Cloudflare Workers', 'Vercel Edge', 'Netlify Edge', 'Universal']}>
+  <Tab value="Cloudflare Workers">
+    ```ts title="src/index.ts"
     import { createCloudflareHandler } from '@nextrush/adapter-edge';
+    import { createApp } from '@nextrush/core';
 
     const app = createApp();
-
     app.use(async (ctx) => {
-      ctx.json({
-        message: 'Hello from Cloudflare Workers!',
-        colo: ctx.raw.req.cf?.colo,
-      });
+      ctx.json({ message: 'Hello from Cloudflare', colo: ctx.raw.req.cf?.colo });
     });
 
     export default createCloudflareHandler(app);
     ```
-
-    Deploy with Wrangler:
-
-    ```bash
-    wrangler deploy
-    ```
-
   </Tab>
-  <Tab value="Vercel">
-    ```typescript
-    // api/hello.ts
-    import { createApp } from '@nextrush/core';
+  <Tab value="Vercel Edge">
+    ```ts title="api/hello.ts"
     import { createVercelHandler } from '@nextrush/adapter-edge';
+    import { createApp } from '@nextrush/core';
 
     const app = createApp();
-
     app.use(async (ctx) => {
-      ctx.json({
-        message: 'Hello from Vercel Edge!',
-        region: process.env.VERCEL_REGION,
-      });
+      ctx.json({ message: 'Hello from Vercel Edge' });
     });
 
     export const config = { runtime: 'edge' };
     export default createVercelHandler(app);
     ```
-
   </Tab>
-  <Tab value="Netlify">
-    ```typescript
-    // netlify/edge-functions/api.ts
-    import { createApp } from '@nextrush/core';
+  <Tab value="Netlify Edge">
+    ```ts title="netlify/edge-functions/api.ts"
     import { createNetlifyHandler } from '@nextrush/adapter-edge';
+    import { createApp } from '@nextrush/core';
 
     const app = createApp();
-
     app.use(async (ctx) => {
-      ctx.json({ message: 'Hello from Netlify Edge!' });
+      ctx.json({ message: 'Hello from Netlify Edge' });
     });
 
     export default createNetlifyHandler(app);
     ```
+  </Tab>
+  <Tab value="Universal">
+    ```ts title="worker.ts"
+    import { createFetchHandler } from '@nextrush/adapter-edge';
+    import { createApp } from '@nextrush/core';
 
-    Configure in `netlify.toml`:
+    const app = createApp();
+    app.use(async (ctx) => {
+      ctx.json({ message: 'Hello from the Edge' });
+    });
 
-    ```toml
-    [[edge_functions]]
-    path = "/api/*"
-    function = "api"
+    export default {
+      fetch: createFetchHandler(app, { timeout: 24_000 }),
+    };
     ```
-
   </Tab>
 </Tabs>
 
----
-
-## API Reference
-
-### `createFetchHandler(app, options?)`
-
-Create a universal fetch handler for any edge platform.
-
-```typescript
-import { createFetchHandler } from '@nextrush/adapter-edge';
-
-const handler = createFetchHandler(app, {
-  onError: (error, ctx) => {
-    console.error('Edge error:', error);
-    return new Response('Error', { status: 500 });
-  },
-});
-```
-
-<TypeTable
-  title="FetchHandlerOptions"
-  types={{
-    onError: {
-      type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>',
-      description: 'Custom error handler for uncaught exceptions',
-      optional: true,
+<TerminalRun
+  command="wrangler deploy"
+  note="Deploy a Cloudflare Workers handler built with createCloudflareHandler(app)."
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET / HTTP/1.1',
+      json: '{"message":"Hello from Cloudflare","colo":"SJC"}',
     },
-    timeout: {
-      type: 'number',
-      description:
-        'Request timeout in milliseconds. Races the handler and returns 504 Gateway Timeout on expiry, aborting ctx.signal. Set to 0 to disable the framework timeout (the platform\'s own limit still applies).',
-      default: '24000 (DEFAULT_EDGE_TIMEOUT_MS)',
-      optional: true,
+    {
+      label: 'Timeout exceeded',
+      status: '504 Gateway Timeout',
+      statusTone: 'err',
+      log: '[nextrush/edge] Request timed out after 24000ms (default) - returning 504. GET /slow',
     },
-    platform: {
-      type: "PlatformId",
-      description:
-        "Overrides the detected value of ctx.platform. Set by @nextrush/adapter-serverless's Tier-1 handlers, which know their provider unambiguously; application code on Cloudflare, Vercel, or Netlify does not need it.",
-      optional: true,
-    },
-  }}
+  ]}
 />
 
----
+## FetchHandlerOptions and exports
 
-### `createCloudflareHandler(app, options?)`
+<ApiTable
+  title="FetchHandlerOptions and adapter functions"
+  track="shared"
+  rows={[
+    { name: 'onError', type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>', behavior: 'Custom error handler for uncaught exceptions.' },
+    { name: 'timeout', type: 'number', defaultValue: '24000 (DEFAULT_EDGE_TIMEOUT_MS)', behavior: 'Races the handler and returns 504 on expiry while aborting ctx.signal. Set to 0 to disable.' },
+    { name: 'platform', type: 'PlatformId', behavior: 'Overrides detected ctx.platform. Used by @nextrush/adapter-serverless Tier-1 handlers.' },
+    { name: 'createFetchHandler(app, options?)', type: 'FetchHandler', behavior: 'Returns a universal Web Fetch handler.' },
+    { name: 'createCloudflareHandler(app, options?)', type: '{ fetch: FetchHandler }', behavior: 'Returns a Cloudflare Workers module export.' },
+    { name: 'createVercelHandler(app, options?)', type: 'FetchHandler', behavior: 'Returns a Vercel Edge Function handler.' },
+    { name: 'createNetlifyHandler(app, options?)', type: 'FetchHandler', behavior: 'Returns a Netlify Edge Function handler.' },
+    { name: 'detectEdgeRuntime()', type: 'string', behavior: 'Detects the current edge runtime environment.' },
+  ]}
+/>
 
-Create a Cloudflare Workers module export.
+## Runtime vs platform detection
 
-```typescript
-import { createCloudflareHandler } from '@nextrush/adapter-edge';
+`ctx.runtime` reports the runtime kind. `ctx.platform` names the deployment host as `PlatformId | undefined`.
 
-// Returns { fetch: FetchHandler }
-export default createCloudflareHandler(app);
-```
-
----
-
-### `createVercelHandler(app, options?)`
-
-Create a Vercel Edge Function handler.
-
-```typescript
-import { createVercelHandler } from '@nextrush/adapter-edge';
-
-export const config = { runtime: 'edge' };
-export default createVercelHandler(app);
-```
-
----
-
-### `createNetlifyHandler(app, options?)`
-
-Create a Netlify Edge Function handler.
-
-```typescript
-import { createNetlifyHandler } from '@nextrush/adapter-edge';
-
-export default createNetlifyHandler(app);
-```
-
----
-
----
-
-## Error Handling
-
-Customize error responses for edge environments:
-
-```typescript
-const handler = createFetchHandler(app, {
-  onError: (error, ctx) => {
-    // Log to edge logging service
-    console.error('Request failed:', {
-      path: ctx.path,
-      error: error.message,
-    });
-
-    // Return custom error response
-    return new Response(
-      JSON.stringify({
-        error: 'Service temporarily unavailable',
-        requestId: ctx.state.requestId,
-      }),
-      {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' },
-      }
-    );
-  },
-});
-```
-
----
-
-## Edge Context
-
-`ctx.runtime` answers what kind of runtime is executing (`'edge'` on most hosts).
-`ctx.platform` answers which named deployment platform it is, typed
-`PlatformId | undefined`:
-
-| Host | `ctx.runtime` | `ctx.platform` | Resolved by |
+| Host | `ctx.runtime` | `ctx.platform` | Source |
 | --- | --- | --- | --- |
-| Cloudflare Workers | `'cloudflare-workers'` | `'cloudflare-workers'` | Detection |
-| Vercel Edge | `'vercel-edge'` | `'vercel-edge'` | Detection |
-| Netlify Edge | `'edge'` | `'netlify-edge'` | Detection |
-| Any other Fetch host | `'edge'` | `undefined` | Nothing matched |
-| Lambda / GCF / Azure | `'edge'` | `'lambda'` / `'gcf'` / `'azure'` | Passed explicitly by `@nextrush/adapter-serverless` |
+| Cloudflare Workers | `'cloudflare-workers'` | `'cloudflare-workers'` | Detected |
+| Vercel Edge | `'vercel-edge'` | `'vercel-edge'` | Detected |
+| Netlify Edge | `'edge'` | `'netlify-edge'` | Detected |
+| Other Fetch host | `'edge'` | `undefined` | Fallback |
+| Lambda / GCF / Azure | `'edge'` | `'lambda'` / `'gcf'` / `'azure'` | Explicit option |
 
-Detection covers exactly the three named edge platforms. A serverless platform is
-never guessed — it only ever arrives through `FetchHandlerOptions.platform`, and an
-explicit value always wins over detection.
+Use `ctx.waitUntil()` for background analytics or logging after the response returns:
 
-`EdgeContext` also exposes a `waitUntil()` method for fire-and-forget operations that complete after the response is sent:
-
-```typescript
+```ts title="background-task.ts"
 app.use(async (ctx) => {
-  // Fire-and-forget async operations (logging, analytics)
   ctx.waitUntil(
     fetch('https://analytics.example.com/track', {
       method: 'POST',
       body: JSON.stringify({ path: ctx.path }),
-    })
+    }),
   );
-
   ctx.json({ ok: true });
 });
 ```
 
-### Development-mode diagnostics
+## Development diagnostics and dot segments
 
-Outside production, three otherwise-silent failure modes announce themselves once:
+Outside production, the adapter logs three one-time warnings:
 
-- `ctx.waitUntil()` on a platform that supplies no execution context (Vercel Edge,
-  a serverless invocation) drops the promise without running it, and warns:
-  `[nextrush/edge] ctx.waitUntil() was called, but this platform provided no execution context — the promise was dropped without running.` On Cloudflare Workers
-  it usually means the platform `ctx` was not threaded into `createCloudflareHandler`.
-- A second, different `Application` booting in the same isolate warns that
-  `createApp()` is being called inside the exported handler instead of at module
-  scope, which defeats warm-instance reuse.
-- Reading `ctx.ip` while `trustProxy` is off (the default) returns `''`, since Edge has no
-  socket to fall back to — only a proxy header, which is only trusted when
-  `createApp({ proxy: true })` is set. Warns once per context:
-  `[nextrush/edge] ctx.ip is an empty string because trustProxy is false (the default) — Edge has no socket to fall back to, so no proxy headers means no IP.`
+- `ctx.waitUntil()` on a platform without an execution context drops the promise and logs a `[nextrush/edge]` warning.
+- Booting a second `Application` inside the same isolate warns that `createApp()` is running inside the handler instead of module scope.
+- Reading `ctx.ip` with `trustProxy: false` (the default) returns `''` because Edge has no socket fallback.
 
-Every 504 additionally logs the effective timeout and its source, in production too:
-`[nextrush/edge] Request timed out after 24000ms (default) — returning 504. GET /slow`.
+<ConceptCards cols={2}>
+  <ConceptCard title="Cloudflare env bindings" tone="info" badge="Pattern">
+    `createCloudflareHandler` accepts `(request, env, ctx)` internally but does not attach `env` to `Context`. Wrap a module-level `app` and pass `env` via middleware state if you need KV, D1, or R2 bindings without rebuilding the app per request.
+  </ConceptCard>
+  <ConceptCard title="Pre-parsed dot segments" tone="warn" badge="Security">
+    Edge isolates parse request targets into a `URL` before invoking the handler. `/files/../admin` arrives as `/admin`, so NextRush's `400` check cannot fire. Enforce path authorization against `ctx.path` and block raw targets at the WAF. See [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
+  </ConceptCard>
+</ConceptCards>
 
----
+## Common mistakes
 
-## Cloudflare Bindings
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling createApp() inside the exported fetch handler"
+    symptom="High cold-start latency and a [nextrush/edge] warning about a second Application booting in the same isolate."
+    cause="Rebuilding the app per request discards route compilation and warm-instance reuse."
+    fix="Create the Application and createFetchHandler(app) at module scope."
+  />
+  <Mistake
+    severity="warn"
+    title="Reading ctx.ip without enabling trustProxy"
+    symptom="ctx.ip evaluates to an empty string on Edge."
+    cause="Edge isolates have no TCP socket, so IP addresses only come from proxy headers when trusted."
+    fix="Pass proxy: true to createApp({ proxy: true }) when running behind a trusted edge proxy."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting ctx.waitUntil() to run without an execution context"
+    symptom="Background promises never execute on hosts that omit execCtx."
+    cause="waitUntil() needs the platform's execution context to keep the isolate alive after responding."
+    fix="Thread the platform execCtx into the handler, or await the task directly before calling ctx.json()."
+  />
+</MistakeList>
 
-Cloudflare bindings (KV, D1, R2, secrets) are passed as the second argument to the Workers module `fetch` handler. `createCloudflareHandler` receives `(request, env, ctx)` internally but does not expose `env` on the NextRush context.
+## Trade-offs
 
-To access bindings, wrap your app setup in a closure:
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Portable across Cloudflare Workers, Vercel Edge, Netlify Edge, and any Web Fetch host with built-in 504 timeout racing and `ctx.waitUntil()`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    No file system, native modules, or raw pre-parsed request targets. Platform execution limits still apply even when `timeout: 0`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/adapter-bun` or `@nextrush/adapter-node` for workloads that need local disk, long-lived sockets, or raw HTTP lines.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    One Web Fetch engine also powers `@nextrush/adapter-serverless` and `@nextrush/adapter-nextjs`, keeping behavior consistent across hosts.
+  </TradeoffCard>
+</TradeoffGrid>
 
-```typescript
-import { createApp } from '@nextrush/core';
-import { createFetchHandler } from '@nextrush/adapter-edge';
-import type { FetchHandler } from '@nextrush/adapter-edge';
+## Exports and related docs
 
-interface Env {
-  MY_KV: KVNamespace;
-  MY_DB: D1Database;
-}
-
-export default {
-  async fetch(request: Request, env: Env, execCtx: ExecutionContext): Promise<Response> {
-    const app = createApp();
-
-    app.use(async (ctx) => {
-      const value = await env.MY_KV.get('key');
-      ctx.json({ value });
-    });
-
-    const handler = createFetchHandler(app);
-    return handler(request, execCtx);
-  },
-};
-```
-
-<Callout type="info">
-  For production use, create the app and handler at module scope and pass `env` through middleware
-  state to avoid per-request overhead.
-</Callout>
-
----
-
-## Edge Limitations
-
-Edge runtimes have constraints compared to Node.js:
-
-| Feature            | Edge Support           |
-| ------------------ | ---------------------- |
-| `fs` module        | ❌ Not available       |
-| `child_process`    | ❌ Not available       |
-| Native modules     | ❌ Not available       |
-| WebSocket          | ⚠️ Platform-specific   |
-| Long-running tasks | ⚠️ Time limits apply   |
-| Request body       | ✅ Streaming supported |
-| Fetch API          | ✅ Full support        |
-
-Design your application with these constraints in mind.
-
----
-
-## Request Paths and Dot Segments
-
-<Callout type="warn" title="The isolate's URL parser resolves dot segments first">
-  The edge runtime (workerd, reached through Cloudflare, Vercel Edge, or Netlify) parses the request
-  target into a `URL` before the handler is called, and that parser resolves every spelling of a dot
-  segment: a request for `/files/../admin`, or the encoded `/files/%2e%2e/admin`, reaches the
-  application as `/admin` and is dispatched to that route. The framework's `400` rejection cannot
-  fire, because the segment is already gone by then.
-
-  Authorise path rules against the path the application actually routed on (`ctx.path`), and reject
-  unwanted raw targets at the platform edge (WAF, firewall rules, routing). See
-  [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
-</Callout>
-
----
-
-## Cold Start Optimization
-
-Minimize cold start times:
-
-```typescript
-// ✅ Good: Create app at module level
-const app = createApp();
-app.use(/* middleware */);
-
-const handler = createFetchHandler(app);
-export default { fetch: handler };
-
-// ❌ Avoid: Creating app per request
-export default {
-  fetch: (req) => {
-    const app = createApp(); // Cold start overhead
-    return createFetchHandler(app)(req);
-  },
-};
-```
-
----
-
-## TypeScript
-
-All exports are fully typed:
-
-```typescript
-import type { Application } from '@nextrush/core';
-import type {
-  FetchHandler,
-  FetchHandlerOptions,
-  EdgeExecutionContext,
-} from '@nextrush/adapter-edge';
+```ts title="Key imports"
 import {
-  createFetchHandler,
   createCloudflareHandler,
-  createVercelHandler,
+  createFetchHandler,
   createNetlifyHandler,
+  createVercelHandler,
   detectEdgeRuntime,
 } from '@nextrush/adapter-edge';
-
-const options: FetchHandlerOptions = {
-  timeout: 25_000,
-  onError: (error, ctx) => new Response('Error', { status: 500 }),
-};
-
-const handler: FetchHandler = createFetchHandler(app, options);
+import type { EdgeExecutionContext, FetchHandler, FetchHandlerOptions } from '@nextrush/adapter-edge';
 ```
 
----
-
-## Related
-
-- [Platforms Overview](/docs/reference/platforms) — Understanding runtime adapters
-- [@nextrush/adapter-node](/docs/reference/platforms/node) — Node.js adapter
-- [@nextrush/adapter-bun](/docs/reference/platforms/bun) — Bun adapter
-- [@nextrush/adapter-deno](/docs/reference/platforms/deno) — Deno adapter
-- [@nextrush/runtime](/docs/reference/runtime) — Runtime detection utilities
+<Cards>
+  <Card title="Platforms overview" href="/docs/reference/platforms">
+    Compare all NextRush runtime adapters.
+  </Card>
+  <Card title="@nextrush/adapter-serverless" href="/docs/reference/platforms/serverless">
+    AWS Lambda, GCF, Azure Functions, and Vercel Serverless.
+  </Card>
+  <Card title="@nextrush/adapter-bun" href="/docs/reference/platforms/bun">
+    Native Bun.serve() adapter.
+  </Card>
+  <Card title="@nextrush/runtime" href="/docs/reference/runtime">
+    Runtime detection utilities.
+  </Card>
+</Cards>

@@ -1,11 +1,47 @@
 ---
 title: Overview
-description: Configuration, deployment, reliability, observability, security, caching, scaling, and performance tuning.
+description: Configuration, deployment, reliability, observability, security, caching, scaling, and performance tuning for NextRush services.
 keywords: [index, nextrush, production]
 ---
 
-Everything you need to take a NextRush application from `localhost` to a running production
-service — grounded in real package APIs, not aspirational features.
+<DocHero eyebrow="Build & Ship">
+  Take a NextRush application from `localhost` to a running production service using real package exports and explicit patterns.
+
+  Every page in this section separates built-in framework APIs from application-level patterns you compose around them.
+
+  <DocHeroPill>Bun -> Node &gt;= 24 -> Edge -> Lambda -> Deno</DocHeroPill>
+  <DocHeroPill>Verified runtime contracts</DocHeroPill>
+  <DocHeroPill>Honest built-in vs pattern split</DocHeroPill>
+  <DocHeroPill>Production checklists</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="warn" pill="What NextRush does and does not ship">
+  <CheckItem tone="ok">
+    Real exports: `app.close()`, `OnShutdown`, `createApp({ logger, proxy })`, adapter `serve()` and `listen()`, and middleware packages.
+  </CheckItem>
+  <CheckItem tone="warn" icon="alert">
+    Patterns only: NextRush does not ship a built-in `gracefulShutdown()` helper, health-check route, metrics registry, or caching layer.
+  </CheckItem>
+</CheckListCard>
+
+## Production readiness path
+
+<StepFlow cols={4} label="Production readiness steps">
+  <StepFlowItem step="01" title="Configure" tone="bun">
+    Load environment values, validate secrets at startup, and separate development and production error output.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Harden" tone="warn">
+    Attach security headers, CORS rules, CSRF protection, rate limiting, and explicit body-size limits.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Observe" tone="info">
+    Attach a real logger (`@nextrush/logger` or custom), request IDs, and response timing before shipping.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Deploy" tone="ok">
+    Pick a runtime adapter or serverless handler, wire signal-based shutdown, and expose a dependency-free `/health` route.
+  </StepFlowItem>
+</StepFlow>
+
+## Production topics
 
 <Cards>
   <Card
@@ -15,12 +51,12 @@ service — grounded in real package APIs, not aspirational features.
   />
   <Card
     title="Reliability"
-    description="Graceful shutdown, health checks, and timeouts — built from real primitives."
+    description="Graceful shutdown, health checks, and timeouts built from real framework APIs."
     href="/docs/production/reliability"
   />
   <Card
     title="Deployment"
-    description="Node.js, Bun, Deno, Edge, and a real, build-tested Dockerfile."
+    description="Bun, Node.js, Edge, AWS Lambda, Deno, Google Cloud Functions, Azure Functions, and a build-tested Dockerfile."
     href="/docs/production/deployment"
   />
   <Card
@@ -30,12 +66,12 @@ service — grounded in real package APIs, not aspirational features.
   />
   <Card
     title="Security"
-    description="A production-readiness checklist — headers, CORS, CSRF, rate limiting."
+    description="Production checklist for headers, CORS, CSRF, and rate limiting."
     href="/docs/production/security"
   />
   <Card
     title="Caching"
-    description="Cache-Control headers and cache-layer patterns (not a built-in feature)."
+    description="Cache-Control headers and external cache-layer patterns."
     href="/docs/production/caching"
   />
   <Card
@@ -45,22 +81,35 @@ service — grounded in real package APIs, not aspirational features.
   />
   <Card
     title="Performance tuning"
-    description="Runtime flags, hot-path guidance, and the router's real complexity."
+    description="Runtime flags, hot-path guidance, and router complexity."
     href="/docs/production/performance-tuning"
   />
   <Card
     title="Benchmarking"
-    description="The benchmark suite's methodology — pointer to the canonical Performance section."
-        href="/docs/getting-started/benchmarking"
+    description="Benchmark suite methodology in the getting-started section."
+    href="/docs/getting-started/benchmarking"
   />
 </Cards>
 
-<Callout type="warn" title="NextRush is honest about what it doesn't ship">
-  Graceful shutdown, health checks, caching, and metrics/tracing are documented here as
-  **patterns built from real primitives** (`app.close()`, `OnShutdown`, middleware composition)
-  — NextRush does not ship a built-in `gracefulShutdown()` helper, health-check endpoint, or
-  caching layer. Each page is explicit about what's a real export versus a recommended pattern.
-</Callout>
+## Common production mistakes
 
-See also the [Benchmarks](/docs/production/performance-tuning) page for current performance characteristics and
-methodology, and the [Deployment guide](/docs/production/deployment) for a task-oriented walkthrough.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Expecting startup logs with the default logger"
+    symptom="Production containers start cleanly and respond to HTTP traffic, yet stdout stays completely empty."
+    cause="`createApp()` defaults `this.logger` to `NOOP_LOGGER`, so `listen()` and `app.logger` calls emit nothing until you attach a logger."
+    fix="Pass a real logger via `createApp({ logger })`, such as `@nextrush/logger`, before deploying."
+  />
+  <Mistake
+    severity="error"
+    title="Assuming NextRush installs SIGTERM handlers automatically"
+    symptom="Container restarts drop active requests or skip extension cleanup during rolling deploys."
+    cause="NextRush exposes `server.close()` and `app.close()`, but your entrypoint owns signal listeners."
+    fix="Register a `SIGTERM` handler that calls `await server.close()` and drains in-flight work before exiting."
+  />
+</MistakeList>
+
+## Next steps
+
+Start with the [Deployment guide](/docs/production/deployment) to pick your runtime adapter, or check [Performance tuning](/docs/production/performance-tuning) for runtime flags and measurement methodology.

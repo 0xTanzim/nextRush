@@ -4,38 +4,31 @@ description: Unit, integration, and end-to-end testing for NextRush applications
 keywords: [guides, nextrush, testing]
 ---
 
-## What You Will Build
+<DocHero eyebrow="Four-layer test strategy">
 
-A testing setup for a NextRush application covering four layers:
+Test NextRush apps across four layers: pure unit tests, middleware tests, in-process integration tests with `app.callback()`, and real HTTP E2E tests with `serve({ port: 0 })`.
 
-1. **Unit tests** — route handlers and services in isolation
-2. **Middleware tests** — middleware behavior with mock contexts
-3. **Integration tests** — full request flow through `app.callback()`
-4. **E2E tests** — real HTTP requests via `serve()`
+Reset the DI container in `beforeEach` whenever testing class-based controllers so mock registrations never leak across tests.
 
-## Prerequisites
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Vitest + v8 coverage</DocHeroPill>
+  <DocHeroPill>Mock Context helper</DocHeroPill>
+  <DocHeroPill>{`serve({ port: 0 }) E2E`}</DocHeroPill>
+  <DocHeroPill>Isolated DI tests</DocHeroPill>
+</div>
 
-- A NextRush application (functional or class-based)
-- Node.js 24+
-- pnpm
+</DocHero>
 
-## Step 1 — Configure Vitest
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">Configure Vitest with `globals: true` and v8 coverage thresholds</CheckItem>
+  <CheckItem tone="ok">Build a reusable `createMockContext()` factory for handlers and middleware</CheckItem>
+  <CheckItem tone="ok">Test full middleware composition with `app.callback()` and real TCP with `serve({ port: 0 })`</CheckItem>
+  <CheckItem tone="ok">Call `container.reset()` in `beforeEach` when testing class-based controllers</CheckItem>
+</CheckListCard>
 
-<PackageInstall packages={[]} dev={['vitest', '@vitest/coverage-v8']} />
+## Install and configure Vitest
 
-Add scripts to your `package.json`:
-
-```json
-{
-  "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
-  }
-}
-```
-
-Create `vitest.config.ts`:
+<InstallPill pkg="vitest @vitest/coverage-v8" />
 
 ```ts title="vitest.config.ts"
 import { defineConfig } from 'vitest/config';
@@ -49,25 +42,30 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      thresholds: {
-        lines: 90,
-        functions: 90,
-        branches: 85,
-        statements: 90,
-      },
+      thresholds: { lines: 90, functions: 90, branches: 85, statements: 90 },
     },
   },
 });
 ```
 
-<Callout type="info" title="Global Test APIs">
-  Setting `globals: true` makes `describe`, `it`, `expect`, and `vi` available without imports. You
-  can still import them explicitly if you prefer.
-</Callout>
+## Four testing layers
 
-## Step 2 — Create a Mock Context Helper
+<StepFlow cols={4} label="Testing layers">
+  <StepFlowItem step="01" title="Unit" tone="fn">
+    Test services directly and handlers with `createMockContext()`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Middleware" tone="bun">
+    Verify `ctx.next()` calls, `ctx.state` writes, and thrown errors.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Integration" tone="info">
+    Invoke `app.callback()` to exercise the composed middleware stack without sockets.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="E2E" tone="ok">
+    Start `serve(app, { port: 0 })`, call real `fetch()`, and `await server.close()`.
+  </StepFlowItem>
+</StepFlow>
 
-Every test that calls a handler or middleware needs a `Context` object. Build a reusable factory:
+## Reusable mock context
 
 ```ts title="src/test/helpers.ts"
 import type { Context } from 'nextrush';
@@ -85,235 +83,51 @@ export function createMockContext(overrides: Partial<Context> = {}): Context {
     status: 200,
     state: {},
     ip: '127.0.0.1',
-
-    // Response methods
     json: vi.fn(),
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-
-    // Header methods
     get: vi.fn((name: string) => overrides.headers?.[name.toLowerCase()]),
     set: vi.fn(),
-
-    // Middleware
     next: vi.fn().mockResolvedValue(undefined),
-
-    // Raw request/response
-    raw: {
-      req: {} as never,
-      res: {} as never,
-    },
-
+    raw: { req: {} as never, res: {} as never },
     ...overrides,
   } as Context;
 }
 ```
 
-The `as Context` cast is intentional — test mocks omit adapter-specific properties (`runtime`, `bodySource`) that only real adapters provide. This matches the pattern used across the NextRush test suite.
+## Handler, middleware, integration, and E2E tests
 
-## Step 3 — Unit Test Handlers
+```ts title="src/__tests__/users.test.ts"
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createApp, createRouter, errorHandler, serve, NotFoundError, type ServerInstance } from 'nextrush';
+import { createMockContext } from '../test/helpers';
 
-Test each handler in isolation using the mock context:
-
-```ts title="src/handlers/__tests__/users.test.ts"
-import { describe, it, expect } from 'vitest';
-import { createMockContext } from '../../test/helpers';
-import { getUserHandler, createUserHandler } from '../users';
-
-describe('User Handlers', () => {
-  it('should return user by ID', async () => {
-    const ctx = createMockContext({
-      params: { id: '123' },
-    });
-
-    await getUserHandler(ctx);
-
-    expect(ctx.json).toHaveBeenCalledWith({
-      data: expect.objectContaining({ id: '123' }),
-    });
-  });
-
-  it('should throw NotFoundError for missing user', async () => {
-    const ctx = createMockContext({
-      params: { id: 'non-existent' },
-    });
-
-    await expect(getUserHandler(ctx)).rejects.toThrow('User not found');
-  });
-
-  it('should create user with valid input', async () => {
-    const ctx = createMockContext({
-      method: 'POST',
-      body: { name: 'Alice', email: 'alice@example.com' },
-    });
-
+describe('Handlers and middleware', () => {
+  it('returns user JSON and 201 on create', async () => {
+    const ctx = createMockContext({ method: 'POST', body: { name: 'Alice', email: 'alice@example.com' } });
     await createUserHandler(ctx);
-
     expect(ctx.status).toBe(201);
-    expect(ctx.json).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        name: 'Alice',
-        email: 'alice@example.com',
-      }),
-    });
-  });
-});
-```
-
-### Testing Services
-
-Services with no framework dependency need no mock context:
-
-```ts title="src/services/__tests__/user.service.test.ts"
-import { describe, it, expect, beforeEach } from 'vitest';
-import { UserService } from '../user.service';
-
-describe('UserService', () => {
-  let service: UserService;
-
-  beforeEach(() => {
-    service = new UserService();
+    expect(ctx.json).toHaveBeenCalledWith({ data: expect.objectContaining({ name: 'Alice' }) });
   });
 
-  it('should create a user with valid data', () => {
-    const user = service.create({
-      name: 'Alice',
-      email: 'alice@example.com',
-    });
-
-    expect(user.id).toBeDefined();
-    expect(user.name).toBe('Alice');
+  it('rejects missing resource with NotFoundError', async () => {
+    const ctx = createMockContext({ params: { id: 'missing' } });
+    await expect(getUserHandler(ctx)).rejects.toThrow(NotFoundError);
   });
 
-  it('should return undefined for missing user', () => {
-    expect(service.findById('non-existent')).toBeUndefined();
-  });
-});
-```
+  it('runs composed middleware via app.callback()', async () => {
+    const app = createApp({ env: 'test' });
+    const router = createRouter();
+    app.use(errorHandler());
+    router.get('/users', (ctx) => { ctx.json({ data: [] }); });
+    app.route('/', router);
 
-## Step 4 — Test Middleware
-
-Middleware tests verify three behaviors: calling `next()`, modifying context state, and rejecting requests.
-
-```ts title="src/middleware/__tests__/auth.test.ts"
-import { describe, it, expect, vi } from 'vitest';
-import { createMockContext } from '../../test/helpers';
-import { authMiddleware } from '../auth';
-
-describe('Auth Middleware', () => {
-  const middleware = authMiddleware({
-    exclude: ['/api/health'],
-  });
-
-  it('should skip excluded paths', async () => {
-    const ctx = createMockContext({ path: '/api/health' });
-
-    await middleware(ctx);
-
-    expect(ctx.next).toHaveBeenCalled();
-  });
-
-  it('should reject requests without a token', async () => {
-    const ctx = createMockContext({ path: '/api/users' });
-
-    await expect(middleware(ctx)).rejects.toThrow('Authentication required');
-  });
-
-  it('should set user in state with valid token', async () => {
-    const ctx = createMockContext({
-      path: '/api/users',
-      headers: { authorization: 'Bearer valid-token' },
-      get: vi.fn((name: string) => {
-        if (name === 'authorization') return 'Bearer valid-token';
-        return undefined;
-      }),
-    });
-
-    await middleware(ctx);
-
-    expect(ctx.next).toHaveBeenCalled();
-    expect(ctx.state).toHaveProperty('user');
-  });
-});
-```
-
-<Callout type="warn">
-  `vi.mock()` is hoisted to the top of the file regardless of where you call it. Never place
-  `vi.mock()` inside an `it()` block — define module mocks at file scope.
-</Callout>
-
-## Step 5 — Integration Tests with `app.callback()`
-
-`app.callback()` returns the composed middleware handler without starting an HTTP server. Pass a mock context to test the full request flow:
-
-```ts title="src/__tests__/integration/users.test.ts"
-import { describe, it, expect, beforeEach } from 'vitest';
-import { createApp, createRouter, errorHandler } from 'nextrush';
-import { createMockContext } from '../../test/helpers';
-
-function createTestApp() {
-  const app = createApp({ env: 'test' });
-  const router = createRouter();
-
-  app.use(errorHandler());
-
-  router.get('/users', (ctx) => {
-    ctx.json({ data: [] });
-  });
-
-  router.post('/users', (ctx) => {
-    const { name, email } = ctx.body as { name: string; email: string };
-    ctx.status = 201;
-    ctx.json({ data: { id: '1', name, email } });
-  });
-
-  app.route('/', router);
-  return app;
-}
-
-describe('Users API', () => {
-  let handler: (ctx: unknown) => Promise<void>;
-
-  beforeEach(() => {
-    handler = createTestApp().callback();
-  });
-
-  it('GET /users returns empty array', async () => {
-    const ctx = createMockContext({
-      method: 'GET',
-      path: '/users',
-    });
-
-    await handler(ctx);
-
+    const ctx = createMockContext({ method: 'GET', path: '/users' });
+    await app.callback()(ctx);
     expect(ctx.json).toHaveBeenCalledWith({ data: [] });
   });
-
-  it('POST /users creates a user', async () => {
-    const ctx = createMockContext({
-      method: 'POST',
-      path: '/users',
-      body: { name: 'Alice', email: 'alice@example.com' },
-    });
-
-    await handler(ctx);
-
-    expect(ctx.status).toBe(201);
-    expect(ctx.json).toHaveBeenCalledWith({
-      data: { id: '1', name: 'Alice', email: 'alice@example.com' },
-    });
-  });
 });
-```
-
-## Step 6 — E2E Tests with Real HTTP
-
-For tests that need actual TCP connections, use `serve()` from the adapter:
-
-```ts title="src/__tests__/e2e/api.test.ts"
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createApp, serve, type ServerInstance } from 'nextrush';
 
 describe('API E2E', () => {
   let server: ServerInstance;
@@ -321,11 +135,7 @@ describe('API E2E', () => {
 
   beforeAll(async () => {
     const app = createApp();
-
-    app.use(async (ctx) => {
-      ctx.json({ status: 'ok' });
-    });
-
+    app.use((ctx) => { ctx.json({ status: 'ok' }); });
     server = await serve(app, { port: 0 });
     baseUrl = `http://localhost:${server.port}`;
   });
@@ -334,25 +144,17 @@ describe('API E2E', () => {
     await server.close();
   });
 
-  it('should return health check', async () => {
-    const response = await fetch(`${baseUrl}/`);
-    const data = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(data).toEqual({ status: 'ok' });
+  it('answers health check over HTTP', async () => {
+    const res = await fetch(`${baseUrl}/`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'ok' });
   });
 });
 ```
 
-Key details:
+## Testing class-based controllers
 
-- Use `serve()` (not `listen()`) — `serve()` accepts an options object with `{ port }`. `listen()` takes a port number directly and logs a startup banner.
-- Pass `port: 0` to let the OS assign a free port, avoiding conflicts in CI.
-- `server.close()` returns a `Promise` — always `await` it.
-
-## Step 7 — Test Controllers with DI
-
-Class-based controllers use the DI container. Reset it between tests to prevent state leaks:
+Reset the global container in `beforeEach` before registering mocks:
 
 ```ts title="src/controllers/__tests__/users.controller.test.ts"
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -366,167 +168,88 @@ describe('UsersController', () => {
 
   beforeEach(() => {
     container.reset();
-
-    mockUserService = {
-      findAll: vi.fn().mockReturnValue([]),
-      findById: vi.fn(),
-      create: vi.fn(),
-    };
-
-    container.register(UserService, {
-      useValue: mockUserService as UserService,
-    });
-
+    mockUserService = { findAll: vi.fn().mockReturnValue([{ id: '1', name: 'Alice' }]) };
+    container.register(UserService, { useValue: mockUserService as UserService });
     controller = container.resolve(UsersController);
   });
 
-  it('should return all users', async () => {
-    const users = [{ id: '1', name: 'Alice' }];
-    vi.mocked(mockUserService.findAll!).mockReturnValue(users);
-
-    const result = await controller.findAll();
-
-    expect(result).toEqual({ data: users });
-  });
-
-  it('should create user', async () => {
-    const input = { name: 'Bob', email: 'bob@test.com' };
-    const created = { id: '2', ...input };
-    vi.mocked(mockUserService.create!).mockReturnValue(created);
-
-    const result = await controller.create(input);
-
-    expect(mockUserService.create).toHaveBeenCalledWith(input);
-    expect(result).toEqual({ data: created });
+  it('returns all users', async () => {
+    expect(await controller.findAll()).toEqual({ data: [{ id: '1', name: 'Alice' }] });
   });
 });
 ```
 
-<Callout type="warn" title="DI Container Isolation">
-  Always call `container.reset()` in `beforeEach`. The global container shares state across tests —
-  without reset, mock registrations from one test leak into the next.
-</Callout>
+<PatternCompare
+  title="Behavior vs implementation assertions"
+  track="shared"
+  avoid={{
+    label: 'Asserting internal mock calls only',
+    code: `expect(service.findById).toHaveBeenCalledWith('123');`,
+    consequence: 'Tests break on safe refactors even when observable output is unchanged.',
+  }}
+  use={{
+    label: 'Asserting observable outcomes',
+    code: `const user = service.findById('123');\nexpect(user.id).toBe('123');`,
+    consequence: 'Protects the contract callers actually depend on.',
+  }}
+/>
 
-## Step 8 — Test Error Scenarios
+## Run tests and coverage
 
-Use the error classes from `nextrush` to verify error behavior:
+<TerminalRun
+  command="bun test"
+  note="Or run Vitest with pnpm test and pnpm test:coverage."
+  outputs={[
+    {
+      label: 'Coverage thresholds',
+      status: '90% min',
+      statusTone: 'ok',
+      log: 'Lines: >= 90% | Functions: >= 90% | Branches: >= 85% | Statements: >= 90%',
+    },
+  ]}
+/>
 
-```ts
-import { describe, it, expect } from 'vitest';
-import { NotFoundError, BadRequestError } from 'nextrush';
-import { createMockContext } from '../test/helpers';
+<ApiTable
+  title="Project coverage thresholds"
+  rows={[
+    { name: 'Lines', type: 'number', defaultValue: '90%', behavior: 'Enforced in vitest.config.ts via v8 provider.' },
+    { name: 'Functions', type: 'number', defaultValue: '90%', behavior: 'Enforced in vitest.config.ts via v8 provider.' },
+    { name: 'Branches', type: 'number', defaultValue: '85%', behavior: 'Enforced in vitest.config.ts via v8 provider.' },
+    { name: 'Statements', type: 'number', defaultValue: '90%', behavior: 'Enforced in vitest.config.ts via v8 provider.' },
+  ]}
+/>
 
-describe('Error Handling', () => {
-  it('should throw NotFoundError for missing resource', async () => {
-    const ctx = createMockContext({ params: { id: 'missing' } });
+## Common mistakes
 
-    await expect(getUserHandler(ctx)).rejects.toThrow(NotFoundError);
-  });
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Forgetting container.reset() in beforeEach"
+    symptom="Mock services registered in one test bleed into later tests."
+    cause="The global DI container persists registrations across test cases."
+    fix="Call container.reset() in beforeEach or create an isolated container with createContainer()."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling listen() instead of serve({ port: 0 }) in E2E tests"
+    symptom="Tests collide on port 8080 in CI or print startup banners."
+    cause="listen() binds a fixed port and logs a banner, while serve() accepts { port: 0 }."
+    fix="Use server = await serve(app, { port: 0 }) and always await server.close() in afterAll."
+  />
+  <Mistake
+    severity="info"
+    title="Placing vi.mock() inside an it() block"
+    symptom="Mocks apply to the whole file unexpectedly."
+    cause="Vitest hoists vi.mock() calls to the top of the module regardless of nesting."
+    fix="Declare vi.mock() at file scope."
+  />
+</MistakeList>
 
-  it('should throw BadRequestError for invalid input', async () => {
-    const ctx = createMockContext({
-      method: 'POST',
-      body: { name: '' },
-    });
-
-    try {
-      await createUserHandler(ctx);
-      expect.fail('Should have thrown');
-    } catch (error) {
-      expect(error).toBeInstanceOf(BadRequestError);
-      expect((error as BadRequestError).status).toBe(400);
-      expect((error as BadRequestError).code).toBe('BAD_REQUEST');
-    }
-  });
-});
-```
-
-## Verification
-
-Run your test suite:
-
-```bash
-pnpm test
-```
-
-Run with coverage to verify thresholds:
-
-```bash
-pnpm test:coverage
-```
-
-The project enforces these coverage thresholds:
-
-| Metric     | Minimum |
-| ---------- | ------- |
-| Lines      | 90%     |
-| Functions  | 90%     |
-| Branches   | 85%     |
-| Statements | 90%     |
-
-## Best Practices
-
-**Test behavior, not implementation:**
-
-```ts
-// ❌ Asserts internal call
-expect(service.findById).toHaveBeenCalledWith('123');
-
-// ✅ Asserts observable output
-const user = service.findById('123');
-expect(user.id).toBe('123');
-```
-
-**Use descriptive test names:**
-
-```ts
-// ❌ Vague
-it('should work', () => {});
-
-// ✅ States the expected outcome
-it('should return 404 when user does not exist', () => {});
-```
-
-**Isolate every test:**
-
-```ts
-beforeEach(() => {
-  vi.clearAllMocks();
-  container.reset(); // if using DI
-});
-```
-
-**Test edge cases explicitly:**
-
-```ts
-describe('UserService', () => {
-  it('rejects empty name', () => {});
-  it('rejects duplicate email', () => {});
-  it('handles special characters in email', () => {});
-});
-```
-
-## What's Next?
+## Next steps
 
 <Cards>
-  <Card
-    title="Error Handling"
-    description="Structured error handling across the request lifecycle."
-    href="/docs/guides/api-development/error-handling"
-  />
-  <Card
-    title="Performance"
-    description="Measure and optimize request throughput."
-    href="/docs/production/performance-tuning"
-  />
-  <Card
-    title="Deployment"
-    description="Deploy your app to Docker, Railway, Vercel Edge, and more."
-    href="/docs/production/deployment"
-  />
-  <Card
-    title="Core API Reference"
-    description="Application, Context, and Middleware APIs."
-    href="/docs/reference"
-  />
+  <Card title="Error Handling" description="Verify 4xx and 5xx error contracts." href="/docs/guides/api-development/error-handling" />
+  <Card title="Performance" description="Measure and tune request throughput." href="/docs/production/performance-tuning" />
+  <Card title="Deployment" description="Ship to Docker, Railway, Vercel Edge, and Cloudflare." href="/docs/production/deployment" />
+  <Card title="Core API Reference" description="Application, Context, and Middleware APIs." href="/docs/reference" />
 </Cards>

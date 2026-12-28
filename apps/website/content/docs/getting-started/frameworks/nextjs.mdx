@@ -1,175 +1,92 @@
 ---
 title: Next.js
-description: Mount a real NextRush application inside a Next.js App Router route handler — one function, seven HTTP methods, zero request rewriting.
+description: Mount a NextRush application inside a Next.js App Router route handler with handle(), exporting all seven HTTP methods without rewriting requests.
 keywords: [frameworks, getting, next.js, nextjs, nextrush, started]
 difficulty: beginner
-estimatedTime: 15 minutes
 prerequisites: []
 ---
 
 <DocHero eyebrow="Integration · Next.js">
 
-**Run a real NextRush application inside a Next.js route.** No rewrite, no proxy, no wrapper —
-one function (`handle()`) bridges your entire NextRush app into `route.ts`, returning all seven
-HTTP method exports. The request is never touched.
+Mount a full NextRush application inside a Next.js App Router catch-all route. One `handle(app)` call returns all seven HTTP method exports (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`) and leaves the incoming `Request` unmodified.
 
-<PageMeta
-  items={[
-    { icon: 'code', value: 'One function', label: 'The bridge' },
-    { icon: 'layers', value: '7 exports', label: 'HTTP methods' },
-    { icon: 'check', value: 'Zero rewrite', label: 'Request untouched' },
-    { icon: 'clock', value: '~15 min', label: 'Reading time' },
-  ]}
-/>
+Keep your routers, middleware, and services in `src/server/`. The `route.ts` bridge stays a few lines long no matter how large your API grows.
+
+<DocHeroPill>One handle() bridge</DocHeroPill>
+<DocHeroPill>7 HTTP method exports</DocHeroPill>
+<DocHeroPill>Zero request rewriting</DocHeroPill>
+<DocHeroPill>Next.js 14, 15, and 16</DocHeroPill>
 
 </DocHero>
 
-<MentalModelFlow steps={['Next.js route', 'handle()', 'NextRush engine', 'Your app', 'Response']} />
+<CheckListCard tone="info" pill="When to use this guide">
+  <CheckItem>Use this page to mount NextRush inside an existing Next.js App Router project (`14`, `15`, or `16`).</CheckItem>
+  <CheckItem>For a standalone server, see the [runtime decision guide](/docs/getting-started/runtime/decision-guide) instead.</CheckItem>
+  <CheckItem>Pages Router is not supported because it passes `(req, res)` instead of a Web `Request`.</CheckItem>
+</CheckListCard>
 
-<div className="not-prose mt-4 flex flex-wrap items-center gap-1.5">
-  <span className="mr-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-    route.ts exports
-  </span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] text-[var(--status-info-text)]">GET</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--status-success)_10%,transparent)] text-[var(--status-success-text)]">POST</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] text-[var(--brand-link)]">PUT</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] text-[var(--brand-link)]">PATCH</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--status-danger)_14%,transparent)] text-[var(--status-danger-text)]">DELETE</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[var(--text-secondary)]">HEAD</span>
-  <span className="inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-bold tracking-wide bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[var(--text-secondary)]">OPTIONS</span>
-</div>
+## How the bridge works
 
-## Why this exists
+Traditional Next.js API routes scatter validation, auth, and error handling across one `route.ts` file per endpoint. Mounting NextRush puts all HTTP routing and middleware behind one catch-all bridge file.
 
-Traditional Next.js API routes put everything in one file — logic, middleware, validation, error
-handling — per endpoint. Seven endpoints means seven files, each reimplementing the same patterns:
+<DiagramFrame
+  title="Next.js to NextRush request flow"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
+    autonumber
+    participant N as Next.js route.ts
+    participant H as handle()
+    participant E as NextRush edge engine
+    participant A as Your app
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--color-fd-muted)_35%,var(--color-fd-card))] px-4 py-3.5">
-    <p className="text-sm font-semibold text-[var(--text-primary)]">Traditional Next API</p>
-    <p className="mt-0.5 text-xs text-[var(--text-muted)]">Every endpoint repeats the same logic</p>
-    <div className="mt-3 space-y-2.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
-      <p><span className="text-[var(--text-primary)]">app/api/users/route.ts</span><br />GET → logic · POST → logic</p>
-      <p><span className="text-[var(--text-primary)]">app/api/posts/route.ts</span><br />GET → logic · POST → logic</p>
-      <p><span className="text-[var(--text-primary)]">app/api/comments/route.ts</span><br />GET → logic · POST → logic</p>
-    </div>
-    <p className="mt-3.5 inline-flex rounded-md bg-[color-mix(in_srgb,var(--status-danger)_14%,transparent)] px-2 py-0.5 text-xs font-bold text-[var(--status-danger-text)]">
-      3 files · 6 handlers · logic copied
-    </p>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
-    <p className="text-sm font-semibold text-[var(--text-primary)]">NextRush inside Next.js</p>
-    <p className="mt-0.5 text-xs text-[var(--text-muted)]">One bridge file, app logic in src/server/</p>
-    <div className="mt-3 space-y-2.5 font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
-      <p><span className="text-[var(--text-primary)]">app/api/[[...route]]/route.ts</span><br />handle(app) ← one line, seven exports</p>
-      <p><span className="text-[var(--text-primary)]">src/server/app.ts</span><br />createApp() + createRouter()<br />middleware, validation, error handling</p>
-    </div>
-    <p className="mt-3.5 inline-flex rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold text-[var(--status-success-text)]">
-      route.ts never grows
-    </p>
-  </div>
-</div>
+    N->>H: GET(request, context)
+    H->>H: Resolve memoized app
+    H->>E: Forward unmodified Request
+    E->>A: Run middleware and router
+    A-->>E: Web Response
+    E-->>H: Web Response
+    H-->>N: Web Response`}
+  axFallback={`Next.js invokes the exported method handler on app/api/[[...route]]/route.ts. handle() resolves the memoized NextRush app, forwards the unmodified Web Request to the edge engine, runs middleware and routing, and returns the exact Response.`}
+/>
 
-With NextRush, `route.ts` never grows. Your routers, middleware, and services live in
-`src/server/` and compose the same way they would under `listen()`.
+`handle()` never strips or infers mount prefixes. Keep your `app.route('/api', router)` prefix aligned with the `app/api/[[...route]]/` folder path.
 
-<SupportNote tone="info" title="Not sure this is what you need?">
-  This page mounts NextRush **inside a Next.js app**. Choosing a runtime for a standalone
-  NextRush app instead? See the [runtime decision guide](/docs/getting-started/runtime/decision-guide).
-</SupportNote>
+## Install and mount in four steps
 
-## Before you begin
+<InstallPill pkg="nextrush @nextrush/adapter-nextjs" />
 
-<ul className="doc-checklist">
-
-<li>
-
-A terminal and a package manager
-
-</li>
-
-<li>
-
-An existing Next.js App Router project (14, 15, or 16) — or a fresh one from `create-next-app`
-
-</li>
-
-<li>
-
-You already know how to run `next dev`
-
-</li>
-
-<li>
-
-About 15 minutes
-
-</li>
-
-</ul>
-
-## Set up Next.js
-
-<nav aria-label="Setup steps" className="not-prose my-4 flex flex-wrap gap-1.5">
-  <a href="#install-nextrush-and-the-nextjs-adapter" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>1</span>
-    Install
-  </a>
-  <a href="#build-the-app-in-its-own-file" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>2</span>
-    Build the app
-  </a>
-  <a href="#mount-it-with-handle" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>3</span>
-    Mount handle()
-  </a>
-  <a href="#run-it-and-confirm" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>4</span>
-    Run &amp; confirm
-  </a>
-</nav>
-
-<div className="install-steps">
-
-<Steps>
-
-### Install NextRush and the Next.js adapter
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> Like every other runtime target, the main `nextrush` package does not include the Next.js bridge by default.
-
-<PackageInstall packages={['nextrush', '@nextrush/adapter-nextjs']} />
-
-<Callout type="info" title="Behind the scenes">
-  You build a normal NextRush app with `createApp` and `createRouter` from `nextrush` — identical
-  on every runtime. The `handle` function comes from `nextrush/nextjs` once the adapter-nextjs
-  package is installed, and it also works standalone with any core Application.
-</Callout>
-
-### Build the app in its own file
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> The single most common mistake is writing the whole API inside `route.ts`. Build the application as an ordinary NextRush app first — the route file's only job is the bridge.
+<StepFlow cols={4} label="Next.js setup steps">
+  <StepFlowItem step="01" title="Install adapter" tone="bun">
+    Add `nextrush` and `@nextrush/adapter-nextjs`. The main package does not bundle the Next.js bridge.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Build src/server/app.ts" tone="info">
+    Create an ordinary NextRush app with `createApp()` and `createRouter()`. Do not put route logic inside `route.ts`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Export handle(app)" tone="fn">
+    Import `handle` from `nextrush/nextjs` inside `app/api/[[...route]]/route.ts` and export the seven HTTP methods.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Run and verify" tone="ok">
+    Start `next dev` and call `http://localhost:3000/api/hello` to confirm the JSON response.
+  </StepFlowItem>
+</StepFlow>
 
 ```ts title="src/server/app.ts"
 import { createApp, createRouter } from 'nextrush';
+import { logger } from '@nextrush/logger';
 
 const app = createApp();
+app.use(logger());
 
 const api = createRouter();
-api.get('/hello', (ctx) => ctx.json({ message: 'Hello Next.js!' }));
+api.get('/hello', (ctx) => {
+  ctx.json({ message: 'Hello Next.js!' });
+});
+
 app.route('/api', api);
 
 export { app };
 ```
-
-<Callout type="info" title="Behind the scenes">
-  This is a completely ordinary NextRush application — nothing about it knows it's about to run
-  inside Next.js. The same file boots unchanged under `listen()`, `@nextrush/adapter-edge`, or any
-  other adapter.
-</Callout>
-
-### Mount it with handle()
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> This is the entire bridge. One import, one function call, seven exports — the route file never grows past this.
 
 ```ts title="app/api/[[...route]]/route.ts"
 import { app } from '@/server/app';
@@ -178,130 +95,49 @@ import { handle } from 'nextrush/nextjs';
 export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);
 ```
 
-The `[[...route]]` catch-all segment lets one route file answer every path under `app/api/`.
-The mount prefix (`/api`) is decided by `app.route()`, not by this file or by Next's routing.
+<TerminalRun
+  command="next dev"
+  note="Test the mounted route in a second terminal."
+  defaultOpen
+  outputs={[
+    {
+      label: 'GET /api/hello',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -i http://localhost:3000/api/hello',
+      json: '{"message":"Hello Next.js!"}',
+    },
+  ]}
+/>
 
-<div className="not-prose my-4 flex flex-wrap items-center gap-1.5">
-  <span className="mr-1 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-    Every path under /api/ reaches your app
-  </span>
-  <code className="rounded-md bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] px-2 py-0.5 font-mono text-xs text-[var(--text-primary)]">/api/hello</code>
-  <code className="rounded-md bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] px-2 py-0.5 font-mono text-xs text-[var(--text-primary)]">/api/users/1</code>
-  <code className="rounded-md bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] px-2 py-0.5 font-mono text-xs text-[var(--text-primary)]">/api/anything/deep</code>
-  <span className="text-xs text-[var(--text-muted)]">— your router decides the rest</span>
-</div>
+<CheckListCard tone="warn" pill="Do not use createFetchHandler directly">
+  <CheckItem icon="alert">`export const GET = createFetchHandler(app)` fails `next build` because Next's route context type is not assignable to the edge handler signature. Always use `handle(app)` from `nextrush/nextjs`.</CheckItem>
+  <CheckItem icon="alert">Next.js 14 statically caches `GET` route handlers by default (changed in Next.js 15). Add `export const dynamic = 'force-dynamic'` in `route.ts` on Next.js 14.</CheckItem>
+</CheckListCard>
 
-<Callout type="warn" title="Don't use createFetchHandler directly">
-  `export const GET = createFetchHandler(app)` fails `next build`'s type check — Next's route
-  context type isn't assignable. Use `handle()` instead.
-</Callout>
+## Understand what stays the same and what changes
 
-### Run it and confirm
+| Aspect | Behavior inside Next.js |
+| --- | --- |
+| Context API | `ctx.json()`, `ctx.params`, `ctx.query`, `ctx.get()`, and `ctx.set()` match standalone servers. |
+| Request URL | `ctx.path`, `ctx.url`, and `ctx.raw.req` reflect the original unmodified request. |
+| Background tasks | `handle()` wires `ctx.waitUntil()` to Next's `after()` API when available. A hand-rolled bridge silently drops background work. |
+| Middleware order | Next.js `middleware.ts` runs first on the raw request. NextRush `app.use(...)` runs after `handle()` enters the engine. |
+| Process lifecycle | No `listen()` call. Next.js owns the server socket and process lifetime. |
+| HTTP `QUERY` | Not exported. Next.js route handlers only recognize the seven standard exports (`GET` through `OPTIONS`). |
 
-```bash
-next dev
-```
+## Add middleware inside `src/server/app.ts`
 
-<p className="not-prose mt-4 flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-medium text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Expected result — <code>curl http://localhost:3000/api/hello</code> returns <code>{"{"}"message": "Hello Next.js!"{"}"}</code></span>
-</p>
+NextRush middleware works identically inside Next.js and under `listen()`. Register `errorHandler` first so downstream routes can throw HTTP errors cleanly.
 
-### What's genuinely different in Next.js
-
-Your server is running. Before moving on, understand what's different — and what isn't.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API (`ctx.json`, `ctx.params`, `ctx.query`, `ctx.set`) — unchanged</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Middleware and error handling behave exactly as under `listen()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Request never rewritten: `ctx.path`, `ctx.url`, and `ctx.raw.req` are the true, original request</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different in Next.js</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span><strong className="text-[var(--text-primary)]">No `listen()`</strong> — Next.js owns the process. `handle()` wires `ctx.waitUntil()` to Next's `after()` API automatically when available. Without this adapter it silently no-ops under a hand-rolled bridge, because Next supplies no execution context of its own the way Cloudflare or Vercel Edge do.</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span><strong className="text-[var(--text-primary)]">Next.js 14 caching</strong> — `GET` handlers are cached statically by default (changed in 15+). Add `export const dynamic = 'force-dynamic'` if needed.</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-### Middleware in Next.js context
-
-NextRush middleware runs **inside** the NextRush engine, after Next.js has already routed to `route.ts`. The two layers never interfere — each operates in its own layer:
-
-<div className="not-prose my-5 grid gap-2">
-  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Before</span>
-    <span className="text-sm font-semibold text-[var(--text-primary)]">Next.js middleware</span>
-    <code className="font-mono text-sm text-[var(--text-secondary)]">middleware.ts</code>
-    <span className="text-sm text-[var(--text-secondary)]">— runs first, sees the raw request</span>
-  </div>
-  <div className="flex items-center justify-center gap-2" aria-hidden>
-    <span className="inline-flex size-7 items-center justify-center rounded-full bg-[var(--brand-solid)] text-sm font-bold text-[var(--on-brand)]">↓</span>
-    <span className="font-mono text-xs font-bold text-[var(--brand-link)]">handle()</span>
-  </div>
-  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg bg-[color-mix(in_srgb,var(--brand-wash)_16%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">After</span>
-    <span className="text-sm font-semibold text-[var(--text-primary)]">NextRush middleware</span>
-    <code className="font-mono text-sm text-[var(--text-secondary)]">app.use(...)</code>
-    <span className="text-sm text-[var(--text-secondary)]">— runs inside the engine, sees the request through the Context API</span>
-  </div>
-  <p className="mt-1 font-mono text-xs leading-relaxed text-[var(--text-muted)]">
-    Full path: Request → Next.js middleware → route.ts → handle() → NextRush middleware → Router → Response
-  </p>
-</div>
-
-This is the same layering every runtime adapter uses — `handle()` doesn't change the order, it bridges the request into the NextRush engine.
-
-**The same middleware works everywhere.** NextRush ships `@nextrush/logger` — it runs identically
-under `listen()` and under Next.js. Nothing changes:
-
-```ts title="src/server/app.ts"
-import { createApp, createRouter } from 'nextrush';
-import { logger } from '@nextrush/logger';
-
-const app = createApp();
-app.use(logger()); // ← runs on every request, same under listen() and Next.js
-
-const api = createRouter();
-api.get('/hello', (ctx) => ctx.json({ message: 'Hello Next.js!' }));
-app.route('/api', api);
-
-export { app };
-```
-
-The `logger()` middleware doesn't know it's running inside Next.js. It uses `ctx.method` and `ctx.path` — both come from the Context API, which reads the original request unmodified. The same file boots under `listen()`, `@nextrush/adapter-edge`, or `handle()`.
-
-### Common middleware patterns
-
-NextRush ships middleware packages for the most common needs. These work identically under `listen()` and Next.js — expand each to see the code:
-
-<GuideAccordion icon="shield" iconColor="blue" title="Auth — protect routes with a token check" defaultOpen>
+<DisclosureList label="Common middleware patterns">
+  <DisclosureItem title="Auth token check" tone="info" defaultOpen>
 
 ```ts title="src/server/middleware/auth.ts"
 import type { Context, NextFunction } from 'nextrush';
 
 export async function auth(ctx: Context, next: NextFunction) {
-  const token = ctx.headers.authorization?.replace('Bearer ', '');
+  const token = ctx.get('authorization')?.replace('Bearer ', '');
   if (!token) {
     ctx.throw(401, 'Missing authorization token');
     return;
@@ -313,85 +149,28 @@ export async function auth(ctx: Context, next: NextFunction) {
     return;
   }
 
-  ctx.state.user = user; // available in every downstream handler
+  ctx.state.user = user;
   await next();
 }
 ```
 
-Apply it to specific routes or globally:
+Apply globally with `app.use(auth)` or scope it to one router with `protectedRouter.use(auth)`.
 
-```ts title="src/server/app.ts"
-// Global — every route requires auth:
-app.use(auth);
-
-// Or per-router — only these routes require auth:
-const protectedRouter = createRouter();
-protectedRouter.use(auth);
-protectedRouter.get('/me', (ctx) => ctx.json(ctx.state.user));
-```
-
-The same `auth` middleware works under `listen()` — the cookie/header forwarding means Next.js session tokens reach your handler unchanged.
-
-</GuideAccordion>
-
-<GuideAccordion icon="alert-triangle" iconColor="red" title="Error handling — catch errors and return consistent JSON">
-
-NextRush's error handling works identically inside Next.js. `ctx.throw()` produces a JSON error response with the correct status code:
-
-```ts title="src/server/middleware/error-handler.ts"
-import type { Context, NextFunction } from 'nextrush';
-
-export async function errorHandler(ctx: Context, next: NextFunction) {
-  try {
-    await next();
-  } catch (err: any) {
-    const status = err.status || err.statusCode || 500;
-    ctx.status = status;
-    ctx.json({
-      error: err.message || 'Internal server error',
-      status,
-    });
-  }
-}
-```
-
-```ts title="src/server/app.ts"
-app.use(errorHandler); // register FIRST — wraps everything
-
-// Now any handler can throw:
-api.get('/users/:id', async (ctx) => {
-  const user = await findUser(ctx.params.id);
-  if (!user) ctx.throw(404, 'User not found'); // → { error: "User not found", status: 404 }
-  ctx.json(user);
-});
-```
-
-</GuideAccordion>
-
-<GuideAccordion icon="globe" iconColor="green" title="CORS — allow cross-origin requests from your frontend">
-
-NextRush ships `@nextrush/cors` with presets for common scenarios. Don't write CORS headers by hand — the package handles preflight, `Vary` headers, and origin validation:
+  </DisclosureItem>
+  <DisclosureItem title="CORS presets" tone="info">
 
 ```ts title="src/server/app.ts"
 import { cors, devCors, strictCors } from '@nextrush/cors';
 
-// Development — allows localhost origins:
 app.use(devCors());
-
-// Production — explicit origins:
 app.use(cors({ origin: ['https://my-frontend.com'] }));
-
-// Strict — credentials + specific origins + max-age:
 app.use(strictCors({ origins: ['https://my-frontend.com'], credentials: true }));
 ```
 
-Available presets: `simpleCors()`, `devCors()`, `strictCors()`, `internalCors()`, `staticAssetsCors()`.
+Other built-in presets: `simpleCors()`, `internalCors()`, and `staticAssetsCors()`.
 
-</GuideAccordion>
-
-<GuideAccordion icon="list-checks" iconColor="purple" title="Validation — reject bad input before it hits your handler">
-
-NextRush ships `@nextrush/validation` for schema-based input validation. It integrates with the Context API so validated data is typed:
+  </DisclosureItem>
+  <DisclosureItem title="Schema validation" tone="info">
 
 ```ts title="src/server/app.ts"
 import { validate } from '@nextrush/validation';
@@ -404,243 +183,65 @@ const CreateUser = {
 };
 
 usersRouter.post('/users', validate(CreateUser), async (ctx) => {
-  // ctx.body is validated and typed
   const user = await createUser(ctx.body);
-  ctx.status(201).json(user);
+  ctx.status(201);
+  ctx.json(user);
 });
 ```
 
-</GuideAccordion>
-
-<GuideAccordion icon="gauge" iconColor="amber" title="Rate limiting — protect endpoints from abuse">
-
-NextRush ships `@nextrush/rate-limit` to protect endpoints from abuse:
+  </DisclosureItem>
+  <DisclosureItem title="Rate limiting" tone="info">
 
 ```ts title="src/server/app.ts"
 import { rateLimit } from '@nextrush/rate-limit';
 
-// Global — 100 requests per minute per IP:
 app.use(rateLimit({ windowMs: 60_000, max: 100 }));
-
-// Per-route — stricter for auth endpoints:
 authRouter.post('/login', rateLimit({ windowMs: 15 * 60_000, max: 5 }), loginHandler);
 ```
 
-Works identically under `listen()` and Next.js — the adapter forwards the real client IP via `ctx.ip`.
+  </DisclosureItem>
+</DisclosureList>
 
-</GuideAccordion>
+## Scale past one route file
 
-</Steps>
+Keep route files thin and move business logic into services. Mount every feature router once in `src/server/app.ts` while `app/api/[[...route]]/route.ts` stays untouched.
 
-</div>
+```ts title="src/server/routes/users.route.ts"
+import { createRouter } from 'nextrush';
+import { findUser } from '../services/users.service';
 
-<p className="not-prose mt-4 flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-semibold text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Next.js integration complete — a real NextRush app running inside Next.js. The route file will never need to change.</span>
-</p>
+export const usersRouter = createRouter();
 
-## Checkpoint
-
-Confirm the route answers:
-
-```bash
-curl -i http://localhost:3000/api/hello
-# → HTTP/1.1 200 OK
-# → {"message":"Hello Next.js!"}
+usersRouter.get('/:id', async (ctx) => {
+  const user = await findUser(ctx.params.id);
+  if (!user) {
+    ctx.throw(404, 'User not found');
+    return;
+  }
+  ctx.json(user);
+});
 ```
 
-Your project now looks like:
+For class-based apps that need async boot via `registerModule()`, pass an async factory to `handle()`.
 
-<FileTree
-  root="my-app"
-  files={[
-    'app/api/[[...route]]/route.ts',
-    'src/server/app.ts',
-  ]}
-  highlight={['route.ts']}
-/>
-
-<p className="not-prose flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-semibold text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Baseline complete — the bridge is working. The route file will never need to change no matter how large <code>src/server/app.ts</code> grows.</span>
-</p>
-
-## Mental model
-
-The request is never touched. `handle()` forwards it, unmodified, through the same
-request-handling engine every edge/serverless target already uses:
-
-<BridgeExplorer label="Click each stage" />
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant N as Next.js route handler
-    participant H as handle()
-    participant E as NextRush engine (adapter-edge)
-    participant A as Your Application
-
-    N->>H: GET(request, { params })
-    H->>H: resolve app (memoized after first call)
-    H->>E: forward the request — unmodified
-    E->>A: dispatch to your router/middleware
-    A-->>E: Response
-    E-->>H: Response
-    H-->>N: Response — always the engine's own, never rewritten
-```
-
-**Rule:** mount prefixes belong to your application (`app.route(prefix, router)`) — this package
-never infers or strips one. That's why "Build the app"'s `app.route('/api', api)` and "Mount it"'s folder
-(`app/api/[[...route]]/`) both had to agree.
-
-## Growing past one route
-
-A real API is more than one route file. Split by feature, keep business logic out of route
-handlers, mount everything once in `src/server/app.ts`:
-
-<FileTree
-  root="my-app"
-  files={[
-    'src/server/app.ts',
-    'src/server/routes/users.route.ts',
-    'src/server/routes/posts.route.ts',
-    'src/server/services/users.service.ts',
-    'src/server/services/posts.service.ts',
-    'app/api/[[...route]]/route.ts',
-  ]}
-  highlight={['app.ts', 'route.ts']}
-/>
-
-<Tabs items={['users.service.ts', 'users.route.ts', 'app.ts']}>
-  <Tab value="users.service.ts">
-    ```ts title="src/server/services/users.service.ts"
-    // Pure business logic — no ctx, no Request/Response.
-    export async function findUser(id: string) {
-      return db.user.findUnique({ where: { id } });
-    }
-    ```
-  </Tab>
-  <Tab value="users.route.ts">
-    ```ts title="src/server/routes/users.route.ts"
-    // HTTP concerns only — delegates to the service.
-    import { createRouter } from 'nextrush';
-    import { findUser } from '../services/users.service';
-
-    export const usersRouter = createRouter();
-
-    usersRouter.get('/:id', async (ctx) => {
-      const user = await findUser(ctx.params.id);
-      if (!user) return ctx.throw(404, 'User not found');
-      ctx.json(user);
-    });
-    ```
-  </Tab>
-  <Tab value="app.ts">
-    ```ts title="src/server/app.ts"
-    // The one place every router gets mounted.
-    import { createApp } from 'nextrush';
-    import { usersRouter } from './routes/users.route';
-    import { postsRouter } from './routes/posts.route';
-
-    const app = createApp();
-    app.route('/api/users', usersRouter);
-    app.route('/api/posts', postsRouter);
-
-    export { app };
-    ```
-  </Tab>
-</Tabs>
-
-`route.ts` stays exactly as it was in "Mount it with handle()" — the identical `src/server/app.ts` also boots
-unchanged under `listen()` or any other adapter.
-
-## Advanced: class-based apps
-
-`handle()` also accepts a factory instead of a plain app — useful when your app needs an async
-boot step like `await registerModule(...)`:
-
-<details>
-<summary><strong>Show the class-based setup</strong></summary>
-
-```ts title="src/server/app.module.ts"
-import { Module, Controller, Get, Service } from 'nextrush/class';
-
-@Service()
-class UserService {
-  findAll() { return [{ id: 1, name: 'Alice' }]; }
-}
-
-@Controller('/users')
-class UserController {
-  constructor(private users: UserService) {}
-  @Get() findAll() { return this.users.findAll(); }
-}
-
-@Module({ controllers: [UserController], providers: [UserService] })
-export class AppModule {}
-```
-
-```ts title="app/api/[[...route]]/route.ts"
+```ts title="app/api/[[...route]]/route.ts (class-based factory)"
 import { createApp } from 'nextrush';
 import { registerModule } from 'nextrush/class';
 import { handle } from 'nextrush/nextjs';
 import { AppModule } from '@/server/app.module';
 
-export const { GET, POST } = handle(async () => {
+export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(async () => {
   const app = createApp();
   await registerModule(app, AppModule, { prefix: '/api' });
   return app;
 });
 ```
 
-<Callout type="info" title="Zero-reflection decorators in Next.js">
-  `@nextrush/class` works with both **Stage 3 decorators** (TypeScript 5+ default) and **legacy
-  `experimentalDecorators`**, with **zero `reflect-metadata` or `emitDecoratorMetadata` required**.
-  Declare constructor dependencies with `static readonly inject = [MyService] as const` or
-  `@inject(MyService)` so Next.js's SWC compiler doesn't need to emit decorator metadata at all.
-</Callout>
+`@nextrush/class` works with both Stage 3 and legacy decorators. Declare dependencies with `static readonly inject = [MyService] as const` or `@inject(MyService)` so Next.js SWC never needs `emitDecoratorMetadata` or `reflect-metadata`.
 
-</details>
+## Test `src/server/app.ts` directly
 
-## Troubleshooting
-
-| Problem | Cause | Fix |
-| --- | --- | --- |
-| 404 for every route | Mount prefix in `route.ts` folder doesn't match `app.route()` call | Check the server log — it names both halves. The folder must match your `app.route()` prefix. |
-| `GET` returns same response (Next.js 14) | Next 14 statically caches `GET` handlers by default | Add `export const dynamic = 'force-dynamic'` to `route.ts` |
-| `createFetchHandler(app)` fails `next build` | Next's route context type isn't assignable to the edge adapter's parameter | Use `handle(app)` instead — it solves exactly this mismatch |
-
-<details>
-<summary><strong>Debugging — see what's happening inside the bridge</strong></summary>
-
-**Enable NextRush's built-in logger** to see every request as it passes through the engine:
-
-```ts title="src/server/app.ts"
-import { createApp } from 'nextrush';
-
-const app = createApp({ debug: true }); // logs middleware chain, routing, and timing
-```
-
-**Inspect the request in your handler** to confirm it's the original, unmodified request:
-
-```ts
-api.get('/debug', (ctx) => {
-  ctx.json({
-    path: ctx.path,           // the real URL path, not a rewritten one
-    method: ctx.method,
-    headers: Object.fromEntries(Object.entries(ctx.headers)),
-    runtime: ctx.runtime,     // 'node' under Next.js
-  });
-});
-```
-
-**Check the mount prefix** — the #1 source of 404s. The server log prints an actionable hint when `app.route()` and the folder disagree. In development, look for:
-
-```text
-[NextRush] Mount prefix mismatch: app.route('/api', ...) but the route file is at app/api/[[...route]]/route.ts
-```
-
-**Test `src/server/app.ts` directly** — since it's a plain NextRush application, you can test it without Next.js:
+Because `src/server/app.ts` is an ordinary NextRush app, unit and integration tests can call `app.inject()` without booting Next.js.
 
 ```ts title="src/server/__tests__/app.test.ts"
 import { app } from '../app';
@@ -652,134 +253,68 @@ test('GET /api/hello returns greeting', async () => {
 });
 ```
 
-</details>
+## Troubleshoot Next.js integration
 
-<details>
-<summary><strong>Next.js 14 caching — why GET returns stale data</strong></summary>
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="404 for every route"
+    symptom="Every request under /api/ returns 404."
+    cause="The folder path app/api/[[...route]]/route.ts disagrees with the prefix passed to app.route()."
+    fix="Match both prefixes. If the route file lives under app/api/, call app.route('/api', router)."
+  />
+  <Mistake
+    severity="warn"
+    title="Stale GET responses on Next.js 14"
+    symptom="GET routes return the first cached response on every request."
+    cause="Next.js 14 statically caches GET route handlers by default."
+    fix="Add export const dynamic = 'force-dynamic' to app/api/[[...route]]/route.ts."
+  />
+  <Mistake
+    severity="error"
+    title="next build fails on route handler types"
+    symptom="TypeScript rejects export const GET = createFetchHandler(app)."
+    cause="Next's route context parameter is not assignable to the raw edge fetch handler type."
+    fix="Import and export handle(app) from nextrush/nextjs instead."
+  />
+</MistakeList>
 
-Next.js 14 statically caches `GET` route handlers by default (changed to dynamic-by-default in 15.0.0-RC). This means your NextRush handler runs once, and the response is cached for subsequent requests.
-
-**Fix:** add one export to `route.ts`:
-
-```ts title="app/api/[[...route]]/route.ts"
-export const dynamic = 'force-dynamic';
-```
-
-This tells Next.js to run the handler on every request instead of caching it. The adapter itself doesn't control this — it's Next's own caching behavior.
-
-</details>
-
-## FAQ
-
-Short answers first — expand any question for the detail.
-
-<details>
-<summary><strong>Does `create-nextrush` scaffold a Next.js project?</strong></summary>
-
-No — use Next's own `create-next-app`. This page shows how to wire NextRush into it.
-
-</details>
-
-<details>
-<summary><strong>Can I use this without the main `nextrush` package?</strong></summary>
-
-Yes — install `@nextrush/adapter-nextjs` directly and pass any `@nextrush/core` `Application` to `handle()`.
-
-</details>
-
-<details>
-<summary><strong>Does it work on Bun, Deno, or Cloudflare (via OpenNext)?</strong></summary>
-
-Yes — the package is fully Web-standard, with no `node:*` imports or runtime globals.
-
-</details>
-
-<details>
-<summary><strong>Does Next.js support decorators?</strong></summary>
-
-Yes — `@nextrush/class` works with Stage 3 or legacy decorators and uses `static readonly inject` / WeakMap metadata, so no `emitDecoratorMetadata` or `reflect-metadata` is needed. See the class-based section above.
-
-</details>
-
-<details>
-<summary><strong>Does it support the Pages Router?</strong></summary>
-
-No — App Router only. The Pages Router hands `(req, res)`, not a `Request`.
-
-</details>
-
-<details>
-<summary><strong>Does it support HTTP `QUERY` (RFC 10008)?</strong></summary>
-
-No. Next.js route handlers only recognize the seven fixed exports (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`), so `handle()` does not export `QUERY`. For `QUERY` routes, use a standalone adapter (Node, Bun, Deno, Edge, or Serverless).
-
-</details>
-
-<details>
-<summary><strong>How do I test the mounted app?</strong></summary>
-
-Test `src/server/app.ts` like any NextRush app: import it, call `app.inject()`, and assert on the response. The one-line bridge in `route.ts` needs no test of its own — Next's routing handles that part.
-
-</details>
-
-<details>
-<summary><strong>How do I share auth between Next.js pages and the NextRush API?</strong></summary>
-
-The NextRush app runs inside the same Next.js process, so it shares the same environment and cookies. Read the session from `ctx.headers` (cookies arrive unmodified), or pass it from Next.js middleware via `ctx.state`.
-
-</details>
-
-## What you learned
-
-<Takeaways>
-  <Takeaway title="One function bridges everything">
-    One `handle()` call gives you all seven HTTP method exports — no configuration.
-  </Takeaway>
-  <Takeaway title="Mount prefixes belong to your app">
-    Keep `app.route(prefix, router)` in sync with the `app/api/[[...route]]/` folder.
-  </Takeaway>
-  <Takeaway title="Real APIs are multiple files">
-    Routers, services, and `app.ts` grow independently — the bridge file never changes.
-  </Takeaway>
-  <Takeaway title="Background work needs the adapter">
-    `ctx.waitUntil()` works under Next.js only through this adapter — without it, background work silently does nothing.
-  </Takeaway>
-  <Takeaway title="Two middleware layers">
-    Next.js middleware runs before `handle()`; NextRush middleware runs after. They do not interfere.
-  </Takeaway>
-  <Takeaway title="Same app, any adapter">
-    The same `src/server/app.ts` boots unchanged under `listen()` or any other adapter.
-  </Takeaway>
-</Takeaways>
+<DisclosureList label="Frequently asked questions">
+  <DisclosureItem title="Does create-nextrush scaffold a Next.js app?">
+    No. Create the app with `create-next-app`, then install `nextrush` and `@nextrush/adapter-nextjs`.
+  </DisclosureItem>
+  <DisclosureItem title="Can I use @nextrush/adapter-nextjs without the main nextrush package?">
+    Yes. Install `@nextrush/adapter-nextjs` directly and pass any `@nextrush/core` `Application` instance to `handle()`.
+  </DisclosureItem>
+  <DisclosureItem title="Does it run on Bun, Deno, or Cloudflare via OpenNext?">
+    Yes. `@nextrush/adapter-nextjs` uses Web-standard APIs only, with zero `node:*` imports.
+  </DisclosureItem>
+  <DisclosureItem title="How do I share authentication between Next.js pages and API routes?">
+    Both run in the same process and share cookies and environment variables. Read cookies from `ctx.get('cookie')` or pass data forward from Next.js `middleware.ts`.
+  </DisclosureItem>
+</DisclosureList>
 
 ## Next steps
 
-<div className="next-steps">
-
 <Cards>
-  <Card title="Task API Tutorial" href="/docs/getting-started/quick-start">
-    The same routing, middleware, and error-handling ground on a standalone NextRush app. ~20 min · Beginner
-  </Card>
-  <Card title="@nextrush/adapter-nextjs reference" href="/docs/reference/platforms/nextjs">
-    The full API surface — `handle()`, `NextHandlerOptions`, `AppSource`, and the types Next's route context requires.
-  </Card>
-  <Card title="Class-based apps" href="/docs/guides/api-development/class-based">
-    Build the mounted app with `@Controller`, `@Service`, and `registerModule`.
-  </Card>
-  <Card title="Runtime decision guide" href="/docs/getting-started/runtime/decision-guide">
-    Choosing a JS runtime for a standalone NextRush app — a different question from framework integration.
-  </Card>
-</Cards>
-
-</div>
-
-## Continue learning
-
-<Cards>
-  <Card title="Runs on any runtime" href="/docs/concepts/runtime-compatibility">
-    Why the exact same `src/server/app.ts` also boots under `listen()` or any other adapter, unchanged.
-  </Card>
-  <Card title="Compatibility matrix" href="/docs/help/compatibility-matrix">
-    Current per-adapter version, stability tier, and how each adapter is verified in CI.
-  </Card>
+  <Card
+    title="@nextrush/adapter-nextjs reference"
+    description="Full handle(), NextHandlerOptions, and AppSource API definitions."
+    href="/docs/reference/platforms/nextjs"
+  />
+  <Card
+    title="Task API tutorial"
+    description="Practice routing, validation, and 404 handling in a standalone NextRush app."
+    href="/docs/getting-started/quick-start"
+  />
+  <Card
+    title="Class-based controllers"
+    description="Structure larger APIs with @Controller, @Service, and registerModule()."
+    href="/docs/guides/api-development/class-based"
+  />
+  <Card
+    title="Runtime compatibility"
+    description="See why the same src/server/app.ts boots unchanged on every runtime adapter."
+    href="/docs/concepts/runtime-compatibility"
+  />
 </Cards>

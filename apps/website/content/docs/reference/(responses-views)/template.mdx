@@ -1,356 +1,179 @@
 ---
 title: 'Templates'
 package: '@nextrush/template'
-description: 'Template engine plugin with support for EJS, Handlebars, Nunjucks, Pug, Eta, and a built-in zero-dependency Mustache-like engine.'
+description: Unified template rendering middleware supporting a zero-dependency built-in engine plus EJS, Handlebars, Nunjucks, Pug, and Eta.
 keywords: [nextrush, reference, responses, template, templates, views]
 ---
 
-## Problem
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/template/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/template/ARCHITECTURE.md)
+Server-rendered HTML routes often lock handlers to a single engine's API, escaping behavior, and caching strategy.
 
-Server-rendered HTML requires a template engine, but each engine has a different API, file loading strategy, and caching mechanism. Switching engines means rewriting route handlers and learning a new integration pattern.
+`@nextrush/template` attaches `ctx.render()` behind a unified adapter interface supporting a built-in Mustache-like engine alongside EJS, Handlebars, Nunjucks, Pug, and Eta.
 
-The template plugin provides a unified interface across six engines. You swap engines by changing a single string — route handlers stay the same.
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/template</DocHeroPill>
+  <DocHeroPill>6 engines</DocHeroPill>
+  <DocHeroPill>Escaped by default</DocHeroPill>
+  <DocHeroPill>L2 file loader</DocHeroPill>
+</div>
 
----
+</DocHero>
 
-## Default Behavior
+<InstallPill pkg="@nextrush/template" />
 
-With no configuration, the plugin uses the built-in Mustache-like engine, reads templates from `./views`, uses `.html` as the file extension, and enables caching when `NODE_ENV=production`. All output is HTML-escaped by default to prevent XSS.
+<CheckListCard tone="info" pill="Built-in defaults">
+  <CheckItem tone="info">The built-in engine requires zero extra packages, reads from `./views`, appends `.html`, and caches compiled templates when `NODE_ENV=production`.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Pure string helpers (`render()`, `renderAsync()`, `compile()`) have no Node dependency, while file-based rendering (`ctx.render()`, `TemplateEngine`) uses `node:fs/promises` and `node:path`.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/template/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/template/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
----
+## Rendering flow
 
-## Installation
+<DiagramFrame
+  title="Template middleware render pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["ctx.render(name, data)"]:::input --> B["Merge ctx.state + data"]:::gate
+    B --> C["Traversal check against root"]:::gate
+    C -->|Outside root| D["Reject unsafe path"]:::err
+    C -->|Valid| E["Cache lookup / compile"]:::gate
+    E --> F["Render (HTML-escaped by default)"]:::ok
+    F --> G["ctx.html(output)"]:::ok`}
+  axFallback={`ctx.render() merges ctx.state with route data, validates that resolved template and partials paths remain inside root, loads or retrieves the compiled template from cache, renders with HTML escaping enabled by default (plus prototype-pollution guards and recursion caps), and sends the result via ctx.html().`}
+/>
 
-<PackageInstall packages={['@nextrush/template']} />
+## Quick example on Bun
 
-Install an optional engine if you prefer one over the built-in:
-
-```bash
-pnpm add ejs          # EJS
-pnpm add handlebars   # Handlebars
-pnpm add nunjucks     # Nunjucks
-pnpm add pug          # Pug
-pnpm add eta          # Eta
-```
-
----
-
-## Minimal Usage
-
-```typescript
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from '@nextrush/core';
 import { template } from '@nextrush/template';
 
 const app = createApp();
 
-// Use built-in engine (no extra dependencies)
 app.use(template({ root: './views' }));
 
-app.get('/', async (ctx) => {
-  await ctx.render('home', { title: 'Hello World' });
+app.use(async (ctx, next) => {
+  ctx.state.siteName = 'NextRush';
+  await next();
 });
+
+app.get('/', async (ctx) => {
+  await ctx.render('home', { title: 'Hello world' });
+});
+
+serve(app, { port: 3000 });
 ```
 
-`ctx.render()` loads `./views/home.html`, merges `ctx.state` with the data you pass, renders the template, and sends the result as an HTML response.
-
----
-
-## Supported Engines
-
-| Engine     | Name           | Default Extension |
-| ---------- | -------------- | ----------------- |
-| Built-in   | `'builtin'`    | `.html`           |
-| EJS        | `'ejs'`        | `.ejs`            |
-| Handlebars | `'handlebars'` | `.hbs`            |
-| Nunjucks   | `'nunjucks'`   | `.njk`            |
-| Pug        | `'pug'`        | `.pug`            |
-| Eta        | `'eta'`        | `.eta`            |
-
-Pass the engine name as the first argument:
-
-```typescript
-app.use(template('ejs', { root: './views' }));
-
-app.use(template('handlebars', { root: './views', ext: '.hbs' }));
-```
-
----
-
-## Configuration Options
-
-<TypeTable
-  title="Options"
-  types={{
-    root: {
-      type: 'string',
-      description: 'Root directory for template files',
-      default: '"./views"',
+<TerminalRun
+  command="curl -i http://localhost:3000/"
+  note="Create ./views/home.html containing <h1>{{title}}</h1> and run bun server.ts."
+  outputs={[
+    {
+      label: 'Rendered HTML response',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET / HTTP/1.1',
+      log: 'Content-Type: text/html; charset=utf-8\n\n<h1>Hello world</h1>',
     },
-    ext: {
-      type: 'string',
-      description: 'Default file extension (varies by engine)',
-      default: '".html"',
-    },
-    cache: {
-      type: 'boolean',
-      description: 'Cache compiled templates',
-      default: 'true in production',
-    },
-    layout: { type: 'string', description: 'Default layout template name', optional: true },
-    helpers: {
-      type: 'Record<string, Function>',
-      description: 'Custom helper functions',
-      optional: true,
-    },
-    enableContextRender: {
-      type: 'boolean',
-      description: 'Attach ctx.render() method to context',
-      default: 'true',
-    },
-  }}
+  ]}
 />
 
----
+## Supported engines and options
 
-## Rendering Templates
+| Engine | First argument | Default extension | Optional package |
+| --- | --- | --- | --- |
+| Built-in | `'builtin'` (default) | `.html` | None |
+| EJS | `'ejs'` | `.ejs` | `ejs` |
+| Handlebars | `'handlebars'` | `.hbs` | `handlebars` |
+| Nunjucks | `'nunjucks'` | `.njk` | `nunjucks` |
+| Pug | `'pug'` | `.pug` | `pug` |
+| Eta | `'eta'` | `.eta` | `eta` |
 
-```typescript
-app.get('/', async (ctx) => {
-  // Render with data
-  await ctx.render('home', {
-    title: 'Welcome',
-    users: [{ name: 'Alice' }, { name: 'Bob' }],
-  });
-});
-```
-
-The `ctx.state` is automatically merged with render data:
-
-```typescript
-app.use(async (ctx) => {
-  ctx.state.currentYear = new Date().getFullYear();
-  await ctx.next();
-});
-
-app.get('/', async (ctx) => {
-  // currentYear is available in template
-  await ctx.render('home', { title: 'Hello' });
-});
-```
-
----
-
-## Layouts
-
-Define a base layout:
-
-```typescript
-app.use(
-  template('handlebars', {
-    root: './views',
-    layout: 'layouts/main',
-  })
-);
-```
-
-```html
-<!-- views/layouts/main.hbs -->
-<!DOCTYPE html>
-<html>
-  <head>
-    <title>{{title}}</title>
-  </head>
-  <body>
-    {{{body}}}
-  </body>
-</html>
-```
-
-```html
-<!-- views/home.hbs -->
-<h1>{{title}}</h1>
-<p>Content goes here</p>
-```
-
----
-
-## Helpers
-
-Add custom helpers:
-
-```typescript
-app.use(
-  template('handlebars', {
-    root: './views',
-    helpers: {
-      uppercase: (str) => str.toUpperCase(),
-      formatDate: (date) => new Date(date).toLocaleDateString(),
-      json: (obj) => JSON.stringify(obj, null, 2),
-    },
-  })
-);
-```
-
-Use in templates:
-
-```html
-<h1>{{uppercase title}}</h1>
-<p>Published: {{formatDate createdAt}}</p>
-```
-
----
-
-## Built-in Engine
-
-The default engine uses Mustache-like syntax:
-
-```typescript
-app.use(template({ root: './views' }));
-```
-
-```html
-<!-- views/home.html -->
-<h1>{{title}}</h1>
-
-{{#if user}}
-<p>Welcome, {{user.name}}!</p>
-{{/if}} {{#each items}}
-<li>{{name}} - {{price}}</li>
-{{/each}} {{#unless loggedIn}}
-<a href="/login">Login</a>
-{{/unless}}
-```
-
-<Callout type="error" title="XSS Risk with Raw Output">
-  Triple-mustache `{{{var}}}` disables HTML escaping. Never use it with user-supplied data. All user input must go through double-mustache `{{var}}` for safe escaped output.
-</Callout>
-
-### Built-in Syntax
-
-| Syntax                      | Description            |
-| --------------------------- | ---------------------- |
-| `{{var}}`                   | Output escaped value   |
-| `{{{var}}}`                 | Output raw HTML        |
-| `{{#if}}...{{/if}}`         | Conditional            |
-| `{{#unless}}...{{/unless}}` | Negative conditional   |
-| `{{#each}}...{{/each}}`     | Iteration              |
-| `{{! comment }}`            | Comment (not rendered) |
-| `{{> partialName}}`         | Partial inclusion      |
-| `{{value \| helper}}`       | Pipe a value through a registered helper |
-
-50+ built-in helpers are available across string (`upper`, `lower`, `capitalize`, `truncate`,
-`stripHtml`, ...), number (`formatNumber`, `currency`, `percent`, `round`, ...), date
-(`formatDate`, `timeAgo`, `day`, `month`, `year`, `now`), array/object (`first`, `last`, `sort`,
-`unique`, `keys`, `values`, `get`, ...), and comparison (`eq`, `ne`, `gt`, `lt`, `and`, `or`,
-`not`) categories, plus `json`/`safe` for output control.
-
----
-
-## Security
-
-<Callout type="info" title="Built-in guards, not opt-in configuration">
-  These protections apply to the built-in engine and the `TemplateEngine`/`createEngine` file-
-  loading paths. The EJS/Handlebars/Nunjucks/Pug/Eta adapters delegate escaping and recursion
-  behavior to that engine's own library instead.
-</Callout>
-
-- **HTML-escaping is on by default.** `{{variable}}` interpolation escapes its output
-  (`compile.escape: true`); only `{{{variable}}}`, `{{& variable}}`, or the `safe` helper bypass
-  it, and only for content you control.
-- **Prototype-pollution protection on property access.** A dotted path like `{{user.name}}`
-  blocks `__proto__`, `constructor`, `prototype`, and getter/setter dunder properties — a
-  template cannot read or trigger a prototype-pollution-style property chain.
-- **Recursion is depth-guarded.** The compiler caps nested render calls at 100
-  (`MAX_RECURSION_DEPTH`); the built-in file-based adapter additionally caps layout nesting at 10
-  (`MAX_LAYOUT_DEPTH`). Exceeding either throws rather than looping unbounded.
-- **Template and partials paths are traversal-checked.** `TemplateEngine`'s file loader rejects a
-  resolved template or partials-directory path that would escape its configured `root`.
-
----
-
-## Standalone Rendering
-
-Render template strings directly, without middleware or a `Context`:
-
-```typescript
-import { render, renderAsync } from '@nextrush/template';
-
-// Sync rendering
-const html = render('Hello {{name}}!', { name: 'World' });
-
-// Async rendering (supports async helpers)
-const htmlAsync = await renderAsync('{{#each items}}{{this}} {{/each}}', {
-  items: ['a', 'b', 'c'],
-});
-```
-
-### `TemplateEngine` — file-based rendering outside middleware
-
-`createEngine()` gives you the same file loading, caching, and layout support `template()` uses
-internally, without attaching `ctx.render()` to any request:
-
-```typescript
-import { createEngine } from '@nextrush/template';
-
-const engine = createEngine({ root: './views', cache: true });
-const html = await engine.render('home', { title: 'Hello' });
-```
-
-<TypeTable
-  title="EngineOptions"
-  types={{
-    root: { type: 'string', description: 'Root directory; template and partials-directory lookups reject a resolved path outside it.', default: 'process.cwd()' },
-    ext: { type: 'string', description: 'Default extension for template files without one.', default: "'.html'" },
-    cache: { type: 'boolean', description: 'Enables the compiled-template cache.', default: 'process.env.NODE_ENV === "production"' },
-    layout: { type: 'string | null', description: 'Default layout wrapping every render() call.', default: 'null', optional: true },
-    partialsDir: { type: 'string | null', description: 'Directory to auto-load partials from.', default: 'null', optional: true },
-    helpers: { type: 'Record<string, HelperFn | ValueHelper>', description: 'Custom helpers merged with the built-ins.', optional: true },
-    partials: { type: 'Record<string, string>', description: 'Inline partial sources registered at construction.', optional: true },
-  }}
+<ApiTable
+  title="TemplateOptions / EngineOptions"
+  track="shared"
+  rows={[
+    { name: 'root', type: 'string', defaultValue: "'./views'", behavior: 'Root directory for templates. Paths escaping root are rejected.' },
+    { name: 'ext', type: 'string', defaultValue: "'.html'", behavior: 'Default extension appended when template names omit one.' },
+    { name: 'cache', type: 'boolean', defaultValue: 'NODE_ENV === "production"', behavior: 'Caches compiled templates in memory.' },
+    { name: 'layout', type: 'string | null', defaultValue: 'null', behavior: 'Default layout template wrapping rendered output.' },
+    { name: 'partialsDir', type: 'string | null', defaultValue: 'null', behavior: 'Directory auto-loaded for partial templates.' },
+    { name: 'helpers', type: 'Record<string, HelperFn | ValueHelper>', behavior: 'Custom helper functions merged with the 50+ built-in helpers.' },
+    { name: 'partials', type: 'Record<string, string>', behavior: 'Inline partial strings registered at engine creation.' },
+    { name: 'enableContextRender', type: 'boolean', defaultValue: 'true', behavior: 'Attaches ctx.render() on every request.' },
+  ]}
 />
 
-`createAdapter(engine?, config?)`, `createViewEngine()` (an Express-compatible `app.engine(...)`
-function), and `registerAdapter(name, factory)` for a custom engine are also exported — see the
-package's own README for the full adapter-registration API.
+## Built-in security guards
 
----
+The built-in engine enables four guards without opt-in configuration:
 
-## Compatibility
+- HTML escaping is active for `{{variable}}`; only `{{{variable}}}`, `{{& variable}}`, or `safe` bypass escaping.
+- Property traversal blocks `__proto__`, `constructor`, `prototype`, and dunder getter/setter chains.
+- Recursion depth is capped at `100` (`MAX_RECURSION_DEPTH`) and layout nesting at `10` (`MAX_LAYOUT_DEPTH`).
+- File lookups reject resolved template and partial paths outside `root`.
 
-| Runtime | Supported | Notes |
-| ------- | :---: | ----- |
-| Node.js >=24 | Yes | ESM-only; the built-in engine's file loader and `TemplateEngine` use `node:fs/promises`/`node:path` directly |
-| Bun / Deno / Edge | Not claimed | No adapter abstraction or conformance-suite coverage. The pure string-based `render()`/`renderAsync()`/`compile()` functions have no Node dependency, but file-based rendering (`ctx.render()`, `TemplateEngine`, any adapter's `renderFile()`) does |
+## Common mistakes
 
-**Peer dependencies (all optional):** `@nextrush/core` (for the `Context`/`Middleware` type
-contracts), plus `ejs@^3.0.0`, `eta@^3.0.0`, `handlebars@^4.0.0`, `nunjucks@^3.0.0`, `pug@^3.0.0`
-per chosen engine — none are installed automatically.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Rendering untrusted input with triple-mustache {{{var}}}"
+    symptom="User-supplied HTML or script tags execute in the browser (XSS)."
+    cause="Triple-mustache disables automatic HTML escaping."
+    fix="Use double-mustache {{var}} for all user-controlled values."
+  />
+  <Mistake
+    severity="warn"
+    title="Selecting an external engine without installing its peer package"
+    symptom="Startup throws an error when loading the adapter."
+    cause="ejs, handlebars, nunjucks, pug, and eta are optional peer dependencies."
+    fix="Install the chosen engine package (for example, bun add ejs) before configuring template('ejs')."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling ctx.render() before registering template()"
+    symptom="Handler throws TypeError because ctx.render is undefined."
+    cause="ctx.render is attached by the template() middleware at request time."
+    fix="Register app.use(template({ root: './views' })) before route handlers."
+  />
+</MistakeList>
 
----
+## Trade-offs
 
-## Common Mistakes
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Unified `ctx.render()` interface across six engines, zero-dependency built-in default, HTML escaping on by default, and traversal-checked file loading.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    File-based rendering depends on Node filesystem APIs; external engine adapters delegate escaping rules to those libraries.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Direct JSX/SSR rendering gives full TypeScript checking on props but adds a build step.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Lightweight adapter middleware covers email templates, admin views, and progressive migrations without forcing a bundler.
+  </TradeoffCard>
+</TradeoffGrid>
 
-**Forgetting to install the engine package.** Passing `'ejs'` without the `ejs` npm package installed causes an error at startup. Install the engine before using it.
+## Exports and related docs
 
-**Using `{{{raw}}}` for user input.** Triple-mustache disables HTML escaping. Use it only for content you control. User-supplied data must go through `{{escaped}}`.
+```ts title="Key imports"
+import { compile, createAdapter, createEngine, createViewEngine, registerAdapter, render, renderAsync, template, TemplateEngine } from '@nextrush/template';
+import type { AdapterConfig, EngineName, EngineOptions, TemplateData, TemplateOptions } from '@nextrush/template';
+```
 
-**Expecting `ctx.render()` without the middleware.** The `render` method is attached by the template middleware. If you skip `app.use(template())`, `ctx.render` is `undefined`.
-
----
-
-## Troubleshooting
-
-**"Template not found" error** — Verify the `root` directory exists and the file name matches. The engine appends the configured `ext` automatically, so `ctx.render('home')` looks for `./views/home.html` by default.
-
-**Stale templates in development** — Caching activates automatically in production. In development, set `cache: false` if templates do not reflect changes.
-
-**Layout not applying** — Confirm the layout file exists in the root directory and the file extension matches the engine default.
-
----
-
-## Related
-
-- [Reference](/docs/reference) — All packages
-- [@nextrush/static](/docs/reference/static) — Static file serving
+<Cards>
+  <Card title="@nextrush/static" href="/docs/reference/static">
+    Serve static stylesheets, scripts, and images safely.
+  </Card>
+  <Card title="@nextrush/helmet" href="/docs/reference/helmet">
+    Protect rendered HTML pages with CSP and nonces.
+  </Card>
+  <Card title="@nextrush/compression" href="/docs/reference/compression">
+    Compress HTML responses with Gzip or Brotli.
+  </Card>
+</Cards>

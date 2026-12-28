@@ -4,46 +4,59 @@ description: Validate and transform request data using Zod and NextRush's built-
 keywords: [api, development, guides, nextrush, request, validation]
 ---
 
-TypeScript types disappear at runtime. Without validation, malformed input propagates through your system, causes silent failures, and opens security holes.
+<DocHero eyebrow="Runtime boundary safety">
 
-This guide shows how to validate request data using Zod with NextRush — in both functional and class-based styles.
+TypeScript types disappear at runtime. Validate body, query, and route parameters at the HTTP boundary so malformed input fails fast with a machine-readable `400` or `422` response.
 
-## What You Will Build
+Use `@nextrush/validation` for any Standard Schema library (Zod, Valibot, ArkType), or map `safeParse()` issues to `ValidationError` manually when you need custom control.
 
-A validated API endpoint that:
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Standard Schema</DocHeroPill>
+  <DocHeroPill>Zod coercion</DocHeroPill>
+  <DocHeroPill>Redacted received values</DocHeroPill>
+  <DocHeroPill>400 or 422 status</DocHeroPill>
+</div>
 
-- Rejects invalid input with structured error responses
-- Uses NextRush's `ValidationError` and `ValidationIssue` types
-- Integrates Zod with the `@Body({ transform })` decorator
-- Returns consistent, machine-readable validation errors
+</DocHero>
 
-## Prerequisites
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">Validate request bodies, query strings, and params with `validate()` from `@nextrush/validation`</CheckItem>
+  <CheckItem tone="ok">Read coerced query and param values safely with `validated(ctx)` and `validated.query(ctx)`</CheckItem>
+  <CheckItem tone="ok">Use `parseAsync` inside `@Body({ transform })` for class-based controllers</CheckItem>
+  <CheckItem tone="ok">Convert `ZodError` to `ValidationError` with `path` and `message` issues</CheckItem>
+</CheckListCard>
 
-- A working NextRush application ([Getting Started](/docs/getting-started))
-- Familiarity with Zod schemas
-- `@nextrush/body-parser` configured for JSON parsing
+## Install dependencies
 
-<Callout type="info" title="A dedicated validation package exists">
-  `@nextrush/validation` provides a `validate()` middleware built specifically for this task — it
-  validates the body/query/params against any [Standard Schema](https://standardschema.dev)
-  library in one call and reuses NextRush's `ValidationError`. It is not re-exported by `nextrush`
-  or `nextrush/class` — install it directly. Its own test suite integration-tests against Zod
-  only; Valibot and ArkType are structurally compatible (same `~standard` contract) but not
-  exercised by that package's tests. This guide first shows `@nextrush/validation`'s `validate()`,
-  then a hand-rolled pattern for cases needing more control than one middleware call gives you.
-</Callout>
+`@nextrush/validation` is a standalone package (not re-exported by `nextrush` or `nextrush/class`). Its test suite integration-tests Zod directly; Valibot and ArkType match the same `~standard` contract.
 
-<PackageInstall packages={['zod', '@nextrush/body-parser', '@nextrush/validation']} />
+<InstallPill pkg="zod @nextrush/body-parser @nextrush/validation" />
 
-## Step 0 — Validate with `@nextrush/validation` (recommended)
+## How the validation gate works
 
-For most routes, `validate()` is less code than hand-rolling `safeParse` + `ValidationError`
-yourself. It validates and replaces `ctx.body` with the coerced value on success:
+<ValidationGateVisualizer />
+
+<StepFlow cols={3} label="Validation execution stages">
+  <StepFlowItem step="01" title="Parse body" tone="bun">
+    `json()` parses incoming bytes into `ctx.body` within your configured size limit.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Run schema gate" tone="fn">
+    `validate()` runs your schema on body, query, or params before the handler runs.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Fail or proceed" tone="ok">
+    Invalid input throws `ValidationError` (`VALIDATION_ERROR`). Valid input replaces `ctx.body` or populates `validated(ctx)`.
+  </StepFlowItem>
+</StepFlow>
+
+## Validate requests by track
+
+<TrackCodeTabs title="Request validation" defaultTrack="fn">
+  <TrackPanel track="fn">
 
 ```typescript title="src/routes/users.ts"
 import { createApp, listen } from 'nextrush';
 import { json } from '@nextrush/body-parser';
-import { validate } from '@nextrush/validation';
+import { validate, validated, createValidate } from '@nextrush/validation';
 import { z } from 'zod';
 
 const CreateUserSchema = z.object({
@@ -52,354 +65,114 @@ const CreateUserSchema = z.object({
   age: z.number().int().min(18, 'Must be at least 18').optional(),
 });
 
+const PaginationSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+});
+
+const validate422 = createValidate({ errorStatus: 422 });
 const app = createApp();
 
 app.post('/users', json(), validate(CreateUserSchema), (ctx) => {
-  // ctx.body is now the validated, coerced value — no cast, no second variable
-  ctx.json({ data: ctx.body }, 201);
+  ctx.json({ data: ctx.body }, { status: 201 });
 });
 
-listen(app, 8080);
+app.get('/users', validate422({ query: PaginationSchema }), (ctx) => {
+  const query = validated.query<{ page: number; limit: number }>(ctx);
+  ctx.json({ page: query.page, limit: query.limit });
+});
+
+await listen(app, 8080);
 ```
 
-Validate query and route params together by passing a schema map instead of a bare schema. Access coerced values using `validated(ctx)` or target helpers like `validated.query(ctx)`:
+  </TrackPanel>
+  <TrackPanel track="cls">
 
-```typescript
-import { validate, validated, createValidate } from '@nextrush/validation';
+```typescript title="src/controllers/users.controller.ts"
+import { Controller, Post, Get, Body, Param, Query } from 'nextrush/class';
+import { z } from 'zod';
+
+const CreateUserSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().email(),
+  age: z.number().int().min(18).optional(),
+});
 
 const PaginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
-// Pass optional errorStatus (e.g. 422) if your API requires it:
-app.get('/users', validate({ query: PaginationSchema }, { errorStatus: 422 }), (ctx) => {
-  // ctx.query remains string maps for type honesty; coerced values are on validated(ctx):
-  const { query } = validated<{ query: { page: number; limit: number } }>(ctx);
-  // Or: const query = validated.query<{ page: number; limit: number }>(ctx);
-  ctx.json({ page: query.page, limit: query.limit });
-});
+const IdSchema = z.string().uuid('Invalid ID format');
 
-// Configure project-wide validation once across all routes:
-export const validate422 = createValidate({ errorStatus: 422 });
-```
-
-Invalid input never reaches the handler — `validate()` throws the same `ValidationError` this
-guide covers throughout, so it flows into `errorHandler()` exactly like a manually-thrown one. You can also configure `errorHandler({ validationErrorStatus: 422 })` in `@nextrush/errors` to map default 400 validation failures to 422 globally. See the [`@nextrush/validation` Reference](/docs/reference/validation) for the full options reference.
-
-## Step 1 — Hand-Roll Validation in Functional Routes
-
-The rest of this guide covers validating without `@nextrush/validation` — useful when you need
-per-field control `validate()`'s single middleware call doesn't give you, or when composing
-validation into a helper function rather than route-level middleware.
-
-<Steps>
-  <Step>
-    ### Define a Zod schema
-
-    ```ts title="src/schemas/user.ts"
-    import { z } from 'zod';
-
-    export const CreateUserSchema = z.object({
-      name: z.string().min(1, 'Name is required').max(100),
-      email: z.string().email('Invalid email format'),
-      age: z.number().int().min(18, 'Must be at least 18').optional(),
-    });
-
-    export type CreateUserInput = z.infer<typeof CreateUserSchema>;
-
-    const result = CreateUserSchema.safeParse({ name: 'Ada', email: 'ada@example.com' });
-    if (result.success) {
-      const data = result.data;
-      // data: CreateUserInput ({ name: string; email: string; age?: number })
-    }
-    ```
-
-  </Step>
-  <Step>
-    ### Validate inside the route handler
-
-    Use `safeParse` and throw a `ValidationError` on failure:
-
-    ```typescript title="src/routes/users.ts"
-    import { createRouter, ValidationError } from 'nextrush';
-    import type { ValidationIssue } from 'nextrush';
-    import { CreateUserSchema } from '../schemas/user.js';
-
-    const router = createRouter();
-
-    router.post('/users', (ctx) => {
-      const result = CreateUserSchema.safeParse(ctx.body);
-
-      if (!result.success) {
-        const issues: ValidationIssue[] = result.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
-          message: issue.message,
-        }));
-        throw new ValidationError(issues);
-      }
-
-      // result.data is typed as { name: string; email: string; age?: number }
-      ctx.status = 201;
-      ctx.json({ data: result.data });
-    });
-
-    export { router };
-    ```
-
-  </Step>
-</Steps>
-
-`ValidationError` takes an array of `ValidationIssue` objects as the first argument, an optional message as the second (defaults to `'Validation failed'`), and an optional HTTP status as the third (defaults to `400`, overridable to e.g. `422`). Each issue uses `path` (not `field`) to identify the failing property.
-
-## Step 2 — Validate with Decorators
-
-The `@Body`, `@Param`, and `@Query` decorators accept a `transform` option. The transform runs before your method executes. If it throws, the request fails with an error.
-
-<Steps>
-  <Step>
-    ### Use transform with Zod's parseAsync
-
-    ```typescript title="src/controllers/users.controller.ts"
-    import { Controller, Post, Get, Body, Query, Service } from 'nextrush/class';
-    import { z } from 'zod';
-
-    const CreateUserSchema = z.object({
-      name: z.string().min(1).max(100),
-      email: z.string().email(),
-      age: z.number().int().min(18).optional(),
-    });
-
-    type CreateUserInput = z.infer<typeof CreateUserSchema>;
-
-    @Controller('/users')
-    class UsersController {
-      @Post()
-      async create(
-        @Body({ transform: (data) => CreateUserSchema.parseAsync(data) }) data: CreateUserInput
-      ) {
-        return { data };
-      }
-    }
-    ```
-
-  </Step>
-  <Step>
-    ### Understand the execution flow
-
-    When a request arrives:
-
-    1. The builder extracts the raw body from the context
-    2. Your `transform` function runs (awaited for async transforms)
-    3. If the transform throws, it is wrapped in a `ParameterInjectionError`
-    4. If it succeeds, the validated result is passed to your method
-
-  </Step>
-</Steps>
-
-<Callout type="warn">
-  Use `parseAsync` instead of `parse` for the transform. The handler builder awaits all transforms,
-  and `parseAsync` handles schemas with async refinements correctly.
-</Callout>
-
-## Step 3 — Create a Reusable Validation Helper
-
-For functional routes, a helper that converts Zod errors to `ValidationError` reduces boilerplate:
-
-```typescript title="src/utils/validate.ts"
-import { z, ZodSchema, ZodError } from 'zod';
-import { ValidationError } from 'nextrush';
-import type { ValidationIssue } from 'nextrush';
-
-export function validate<T>(schema: ZodSchema<T>, data: unknown): T {
-  const result = schema.safeParse(data);
-
-  if (!result.success) {
-    throw toValidationError(result.error);
+@Controller('/users')
+export class UsersController {
+  @Post()
+  async create(@Body({ transform: (data) => CreateUserSchema.parseAsync(data) }) data: z.infer<typeof CreateUserSchema>) {
+    return { data };
   }
 
-  return result.data;
-}
-
-function toValidationError(error: ZodError): ValidationError {
-  const issues: ValidationIssue[] = error.issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message,
-  }));
-  return new ValidationError(issues);
-}
-```
-
-Use it in routes:
-
-```typescript
-import { validate } from '../utils/validate.js';
-import { CreateUserSchema } from '../schemas/user.js';
-
-router.post('/users', (ctx) => {
-  const data = validate(CreateUserSchema, ctx.body);
-  ctx.status = 201;
-  ctx.json({ data });
-});
-```
-
-## Step 4 — Validate Query and Route Parameters
-
-### Query Parameters
-
-Query values arrive as strings. Use `z.coerce` to parse them:
-
-```typescript
-const PaginationSchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(10),
-  sort: z.enum(['asc', 'desc']).default('desc'),
-});
-
-router.get('/users', (ctx) => {
-  const query = validate(PaginationSchema, ctx.query);
-  ctx.json({ page: query.page, limit: query.limit });
-});
-```
-
-### Route Parameters
-
-```typescript
-const IdParamSchema = z.object({
-  id: z.string().uuid('Invalid ID format'),
-});
-
-router.get('/users/:id', (ctx) => {
-  const { id } = validate(IdParamSchema, ctx.params);
-  ctx.json({ id });
-});
-```
-
-### With Decorators
-
-```typescript
-@Controller('/users')
-class UsersController {
   @Get('/:id')
-  findOne(@Param('id', { transform: (v) => IdParamSchema.shape.id.parse(v) }) id: string) {
+  findOne(@Param('id', { transform: (v) => IdSchema.parseAsync(v) }) id: string) {
     return { id };
   }
 
   @Get()
-  findAll(
-    @Query({ transform: (q) => PaginationSchema.parseAsync(q) })
-    query: z.infer<typeof PaginationSchema>
-  ) {
+  findAll(@Query({ transform: (q) => PaginationSchema.parseAsync(q) }) query: z.infer<typeof PaginationSchema>) {
     return { page: query.page, limit: query.limit };
   }
 }
 ```
 
-## Step 5 — Validation Middleware
+  </TrackPanel>
+</TrackCodeTabs>
 
-For routes that need reusable validation without decorators, create validation middleware:
+Decorator transforms are awaited before the method runs. If a transform throws, NextRush wraps the error in `ParameterInjectionError`.
 
-```typescript title="src/middleware/validate.ts"
-import { ZodSchema } from 'zod';
-import type { Middleware } from 'nextrush';
+## Hand-roll validation with `ValidationError`
+
+When you need custom error formatting or async database checks (for example, checking email uniqueness), convert `ZodError` to `ValidationError` manually:
+
+```typescript title="src/utils/validate.ts"
+import type { ZodSchema } from 'zod';
 import { ValidationError } from 'nextrush';
 import type { ValidationIssue } from 'nextrush';
 
-interface ValidationSchemas {
-  body?: ZodSchema;
-  query?: ZodSchema;
-  params?: ZodSchema;
-}
+export function validateData<T>(schema: ZodSchema<T>, data: unknown): T {
+  const result = schema.safeParse(data);
+  if (result.success) return result.data;
 
-export function validateRequest(schemas: ValidationSchemas): Middleware {
-  return async (ctx) => {
-    const issues: ValidationIssue[] = [];
-
-    if (schemas.body) {
-      const result = schemas.body.safeParse(ctx.body);
-      if (!result.success) {
-        for (const issue of result.error.issues) {
-          issues.push({ path: `body.${issue.path.join('.')}`, message: issue.message });
-        }
-      } else {
-        ctx.state.validatedBody = result.data;
-      }
-    }
-
-    if (schemas.query) {
-      const result = schemas.query.safeParse(ctx.query);
-      if (!result.success) {
-        for (const issue of result.error.issues) {
-          issues.push({ path: `query.${issue.path.join('.')}`, message: issue.message });
-        }
-      } else {
-        ctx.state.validatedQuery = result.data;
-      }
-    }
-
-    if (schemas.params) {
-      const result = schemas.params.safeParse(ctx.params);
-      if (!result.success) {
-        for (const issue of result.error.issues) {
-          issues.push({ path: `params.${issue.path.join('.')}`, message: issue.message });
-        }
-      }
-    }
-
-    if (issues.length > 0) {
-      throw new ValidationError(issues);
-    }
-
-    await ctx.next();
-  };
+  const issues: ValidationIssue[] = result.error.issues.map((issue) => ({
+    path: issue.path.join('.'),
+    message: issue.message,
+  }));
+  throw new ValidationError(issues);
 }
 ```
 
-Use as route-specific middleware:
+<PatternCompare
+  title="Functional error handling"
+  track="fn"
+  avoid={{
+    label: 'Throwing raw ZodError',
+    code: `router.post('/users', (ctx) => {\n  const data = CreateUserSchema.parse(ctx.body);\n  ctx.json({ data });\n});`,
+    consequence: 'ZodError is not a NextRushError, so errorHandler() treats it as an unhandled 500 error.',
+  }}
+  use={{
+    label: 'Converting to ValidationError',
+    code: `router.post('/users', validate(CreateUserSchema), (ctx) => {\n  ctx.json({ data: ctx.body }, { status: 201 });\n});`,
+    consequence: 'Returns 400 (or configured 422) with structured issues and strips received values.',
+  }}
+/>
+
+## Advanced Zod patterns
+
+Use `.refine()` for cross-field rules or async checks, and `.transform()` to normalize strings before handlers run:
 
 ```typescript
-router.post('/users', validateRequest({ body: CreateUserSchema }), (ctx) => {
-  const data = ctx.state.validatedBody;
-  ctx.status = 201;
-  ctx.json({ data });
-});
-```
-
-## Error Response Format
-
-When `ValidationError` is thrown, its `toJSON()` method produces this structure:
-
-```json
-{
-  "error": "ValidationError",
-  "message": "Validation failed",
-  "code": "VALIDATION_ERROR",
-  "status": 400,
-  "issues": [
-    { "path": "email", "message": "Invalid email format" },
-    { "path": "password", "message": "Password must be at least 8 characters" },
-    { "path": "password", "message": "Must contain uppercase letter" }
-  ]
-}
-```
-
-Each issue has a `path` string and a `message`. The `rule` and `expected` fields appear when set. The `received` field is stripped from JSON output to prevent leaking sensitive input values.
-
-<Callout type="info" title="Built-in Convenience Errors">
-  `@nextrush/errors` also exports `RequiredFieldError`, `TypeMismatchError`, `RangeValidationError`,
-  `LengthError`, `PatternError`, `InvalidEmailError`, and `InvalidUrlError`. These are
-  `ValidationError` subclasses with pre-built issue formats for common cases.
-</Callout>
-
-## Advanced Patterns
-
-### Cross-Field Validation
-
-```ts
-import { z } from 'zod';
-
-const PasswordSchema = z
+const SignupSchema = z
   .object({
+    email: z.string().email().toLowerCase().trim(),
     password: z.string().min(8),
     confirmPassword: z.string(),
   })
@@ -408,123 +181,96 @@ const PasswordSchema = z
     path: ['confirmPassword'],
   });
 
-type PasswordInput = z.infer<typeof PasswordSchema>;
-
-const valid = PasswordSchema.parse({ password: 'secret123', confirmPassword: 'secret123' });
-// valid: PasswordInput ({ password: string; confirmPassword: string })
-```
-
-### Async Validation
-
-```typescript
 const UniqueEmailSchema = z
-  .object({
-    email: z.string().email(),
-  })
-  .refine(
-    async (data) => {
-      const exists = await db.users.findByEmail(data.email);
-      return !exists;
-    },
-    { message: 'Email already in use', path: ['email'] }
-  );
-
-// Use parseAsync for async refinements
-router.post('/users', async (ctx) => {
-  const data = await UniqueEmailSchema.parseAsync(ctx.body);
-  ctx.json({ data });
-});
+  .object({ email: z.string().email() })
+  .refine(async (data) => !(await db.users.findByEmail(data.email)), {
+    message: 'Email already in use',
+    path: ['email'],
+  });
 ```
 
-### Transform and Sanitize
+## Error envelope and convenience subclasses
 
-```ts
-import { z } from 'zod';
+`ValidationError.toJSON()` strips the `received` field from each issue so sensitive user input never leaks back to clients:
 
-const UserInputSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .transform((s) => s.replace(/\s+/g, ' ')),
-  email: z.string().email().toLowerCase().trim(),
-  username: z
-    .string()
-    .toLowerCase()
-    .regex(/^[a-z0-9_]+$/, 'Only lowercase letters, numbers, and underscores'),
-});
-
-type UserInput = z.output<typeof UserInputSchema>;
-
-const data = UserInputSchema.parse({ name: '  Ada  ', email: 'ADA@Example.com', username: 'Ada_Codes' });
-// data: UserInput ({ name: string; email: string; username: string })
+```json
+{
+  "error": "ValidationError",
+  "message": "Validation failed",
+  "code": "VALIDATION_ERROR",
+  "status": 400,
+  "issues": [
+    { "path": "email", "message": "Invalid email format" }
+  ]
+}
 ```
 
-## Verification
+<ApiTable
+  title="Validation options and subclasses"
+  rows={[
+    { name: 'ValidationError(issues, message?, status?)', type: 'constructor', defaultValue: 'status: 400', behavior: 'Issues use path (not field). Pass 422 for Unprocessable Entity.' },
+    { name: 'errorHandler({ validationErrorStatus })', type: '400..499', behavior: 'Overrides default 400 status globally for ValidationError instances.' },
+    { name: 'createValidate({ errorStatus })', type: 'factory', defaultValue: '400', behavior: 'Creates a reusable validate() middleware with project-wide options.' },
+    { name: 'Convenience subclasses', type: '@nextrush/errors', behavior: 'RequiredFieldError, TypeMismatchError, RangeValidationError, LengthError, PatternError, InvalidEmailError, InvalidUrlError.' },
+  ]}
+/>
 
-Test that validation rejects bad input and accepts good input:
+## Verify with tests
 
 ```typescript title="src/routes/__tests__/users.test.ts"
 import { describe, it, expect } from 'vitest';
-import { validate } from '../../utils/validate.js';
-import { CreateUserSchema } from '../../schemas/user.js';
+import { validateData } from '../../utils/validate';
+import { CreateUserSchema } from '../../schemas/user';
 import { ValidationError } from 'nextrush';
 
 describe('CreateUserSchema', () => {
   it('accepts valid input', () => {
-    const data = validate(CreateUserSchema, {
-      name: 'Alice',
-      email: 'alice@example.com',
-    });
+    const data = validateData(CreateUserSchema, { name: 'Alice', email: 'alice@example.com' });
     expect(data.name).toBe('Alice');
   });
 
-  it('rejects missing name', () => {
-    expect(() => validate(CreateUserSchema, { email: 'a@b.com' })).toThrow(ValidationError);
-  });
-
-  it('rejects invalid email', () => {
+  it('rejects invalid email with field path', () => {
     try {
-      validate(CreateUserSchema, { name: 'Alice', email: 'not-an-email' });
+      validateData(CreateUserSchema, { name: 'Alice', email: 'not-an-email' });
+      expect.fail('Expected ValidationError');
     } catch (error) {
       expect(error).toBeInstanceOf(ValidationError);
-      const ve = error as ValidationError;
-      expect(ve.issues[0]?.path).toBe('email');
+      expect((error as ValidationError).issues[0]?.path).toBe('email');
     }
   });
 });
 ```
 
-## Best Practices
+## Common mistakes
 
-1. **Validate at the boundary** — validate input the moment it enters your system, not deep inside business logic.
-2. **Use `z.coerce` for query parameters** — query values are always strings. `z.object({ page: z.number() })` fails; `z.coerce.number()` works.
-3. **Use `parseAsync` in decorator transforms** — the handler builder awaits transforms, so async refinements work correctly.
-4. **Write descriptive error messages** — `z.string().min(1, 'Name is required')` is better than `z.string().min(1, 'Invalid')`.
-5. **Separate input and output schemas** — never return passwords or internal IDs in API responses.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using z.number() for query parameters"
+    symptom="GET /users?page=2 fails validation with Expected number, received string."
+    cause="HTTP query strings always arrive as strings inside ctx.query."
+    fix="Use z.coerce.number().int().min(1) and read the coerced value with validated.query(ctx)."
+  />
+  <Mistake
+    severity="warn"
+    title="Using parse() instead of parseAsync() in decorator transforms"
+    symptom="Schemas with async refinements fail at runtime."
+    cause="The controller handler builder awaits transforms, and Zod's sync parse() rejects async refinements."
+    fix="Use schema.parseAsync(data) inside @Body({ transform }), @Param({ transform }), and @Query({ transform })."
+  />
+  <Mistake
+    severity="warn"
+    title="Reading coerced query values from ctx.query"
+    symptom="page is still the string '2' instead of the number 2."
+    cause="ctx.query keeps its raw string-map type for honesty."
+    fix="Read coerced query and param outputs via validated(ctx) or validated.query(ctx)."
+  />
+</MistakeList>
 
-<Callout type="warn">
-  Zod's `.parse()` throws a `ZodError`, not a NextRush `ValidationError`. In functional routes, use
-  the `validate` helper to convert Zod errors into `ValidationError` with proper `issues` format. In
-  decorator transforms, thrown errors are wrapped in a `ParameterInjectionError` automatically.
-</Callout>
-
-## What's Next?
+## Next steps
 
 <Cards>
-  <Card
-    title="Error Handling"
-    description="Handle validation errors in middleware and error boundaries."
-    href="/docs/guides/api-development/error-handling"
-  />
-  <Card
-    title="Testing"
-    description="Test your validation logic with Vitest."
-    href="/docs/guides/testing/testing"
-  />
-  <Card
-    title="Decorators API Reference"
-    description="Full parameter decorator signatures and transform options."
-    href="/docs/reference/class/decorators"
-  />
+  <Card title="Error Handling" description="Format ValidationError and HTTP errors with errorHandler()." href="/docs/guides/api-development/error-handling" />
+  <Card title="Validation Reference" description="Full options and types for @nextrush/validation." href="/docs/reference/validation" />
+  <Card title="Decorators Reference" description="Full parameter decorator signatures and transform options." href="/docs/reference/class/decorators" />
 </Cards>

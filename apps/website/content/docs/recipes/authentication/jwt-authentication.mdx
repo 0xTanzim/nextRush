@@ -1,51 +1,59 @@
 ---
-title: JWT Authentication (Functional)
-description: Verify a bearer JWT in plain middleware using `jose` — no class runtime, no legacy `jsonwebtoken`.
+title: JWT authentication (Functional)
+description: Verify a bearer JWT in plain middleware using jose, with Web Crypto support across every runtime.
 keywords: [authentication, functional, jwt, jose, middleware, nextrush, recipes]
 difficulty: intermediate
-readingTime: "10 min"
 status: stable
 ---
 
-> Verify a JWT on incoming requests using functional middleware. Uses [`jose`](https://github.com/panva/jose) (modern, multi-runtime) — not `jsonwebtoken`.
+<DocHero eyebrow="Recipes · Authentication">
+  Verify incoming bearer tokens inside plain functional middleware using `jose`. There is no class runtime and no dependency on legacy Node-only `jsonwebtoken`.
 
-## Before you start
+  Because `jose` builds on the Web Crypto API, the same middleware runs on Bun, Node >= 24, Edge workers, Lambda, and Deno.
 
-- Node.js 24+, Bun 1.5+, or Deno 2.9+
-- A `JWT_SECRET` environment variable (32+ characters)
+  <DocHeroPill>Web Crypto API</DocHeroPill>
+  <DocHeroPill>Route-level middleware</DocHeroPill>
+  <DocHeroPill>Zero Buffer usage</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Edge</DocHeroPill>
+</DocHero>
 
-## Why `jose`?
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Validates `Authorization: Bearer <token>` using `jwtVerify()` and `TextEncoder`.</CheckItem>
+  <CheckItem>Throws `UnauthorizedError` (`401`) on missing, malformed, or expired tokens.</CheckItem>
+  <CheckItem>Populates `ctx.state.user` for downstream handlers and rate limiters.</CheckItem>
+</CheckListCard>
 
-`jose` is built on the Web Crypto API — it works on **Node, Bun, Deno, Cloudflare Workers, Vercel Edge, and browsers**. Unlike `jsonwebtoken` (Node-only, callback-based), `jose` is async, TypeScript-first, and RFC compliant.
+## Install `jose`
 
-For guard-based auth with role checks and refresh tokens, see the [Authentication guide](/docs/guides/authentication/authentication) instead.
+<InstallPill pkg="jose" />
 
-## Setup
+You need a `JWT_SECRET` environment variable of at least 32 characters. For guard-based auth with role checks and refresh tokens, read the [Authentication guide](/docs/guides/authentication/authentication).
 
-```bash
-npm install jose
-```
+## Three steps to protect routes
 
-## Usage
+<StepFlow cols={3} label="JWT verification flow">
+  <StepFlowItem step="01" title="Encode the secret" tone="bun">
+    Convert `process.env.JWT_SECRET` with `new TextEncoder().encode()` so it is a `Uint8Array` on every runtime.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Verify and attach user" tone="fn">
+    Extract the bearer token, call `jwtVerify()`, and assign `ctx.state.user` before calling `await ctx.next()`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Register per route" tone="warn">
+    Attach `requireAuth` only to protected routes or routers so `/health` and `/public` stay open.
+  </StepFlowItem>
+</StepFlow>
 
-### 1. Auth middleware
+## 1. Auth middleware
 
 ```ts title="src/middleware/require-auth.ts"
 import { jwtVerify } from 'jose';
 import { UnauthorizedError } from 'nextrush';
 import type { Middleware } from 'nextrush';
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ?? '',
-);
+const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
 
 if (JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET env variable must be at least 32 characters');
-}
-
-interface JwtPayload {
-  sub: string;
-  email: string;
 }
 
 export const requireAuth: Middleware = async (ctx) => {
@@ -59,7 +67,10 @@ export const requireAuth: Middleware = async (ctx) => {
 
   try {
     const { payload } = await jwtVerify(token, JWT_SECRET);
-    ctx.state.user = { id: payload.sub as string, email: payload.email as string };
+    ctx.state.user = {
+      id: typeof payload.sub === 'string' ? payload.sub : '',
+      email: typeof payload.email === 'string' ? payload.email : '',
+    };
   } catch {
     throw new UnauthorizedError('Invalid or expired token');
   }
@@ -68,18 +79,13 @@ export const requireAuth: Middleware = async (ctx) => {
 };
 ```
 
-<Callout type="tip" title="TextEncoder">
-  `jose` requires keys as `Uint8Array`. `new TextEncoder().encode()` converts a string secret — same across all runtimes. No `Buffer.from()` needed.
-</Callout>
-
-### 2. Use it
+## 2. Mount it on protected routes
 
 ```ts title="src/index.ts"
 import { createApp, listen, errorHandler } from 'nextrush';
 import { requireAuth } from './middleware/require-auth';
 
 const app = createApp();
-
 app.use(errorHandler());
 
 app.get('/public', (ctx) => {
@@ -93,45 +99,122 @@ app.get('/me', requireAuth, (ctx) => {
 listen(app, 8080);
 ```
 
-<Callout type="warn" title="Route-level, not global">
-  Register `requireAuth` per-route or per-router — not `app.use(requireAuth)`. A global registration blocks public routes like `/health` or `/public`.
-</Callout>
+## 3. Sign test tokens
 
-### 3. Signing tokens (for tests or login)
-
-```ts
+```ts title="src/scripts/sign-token.ts"
 import { SignJWT } from 'jose';
+
+const secret = new TextEncoder().encode(process.env.JWT_SECRET ?? '');
 
 const token = await new SignJWT({ sub: '1', email: 'a@example.com' })
   .setProtectedHeader({ alg: 'HS256' })
   .setIssuedAt()
   .setExpirationTime('1h')
-  .sign(new TextEncoder().encode(process.env.JWT_SECRET!));
+  .sign(secret);
+
+console.log(token);
 ```
 
-## Compatibility
+## Route-level vs global registration
 
-| Runtime | jose | jsonwebtoken |
-|---------|------|-------------|
-| Node    | ✅   | ✅          |
-| Bun     | ✅   | ❌          |
-| Deno    | ✅   | ❌          |
-| CF Workers | ✅ | ❌          |
-| Edge    | ✅   | ❌          |
-| Browser | ✅   | ❌          |
+<PatternCompare
+  title="Keep public health and login endpoints accessible"
+  track="fn"
+  avoid={{
+    label: 'Avoid',
+    filename: 'global-auth.ts',
+    code: `app.use(requireAuth);
 
-## Troubleshooting
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});`,
+    consequence: 'Every route including /health and /login fails with 401 when no bearer token is present.',
+  }}
+  use={{
+    label: 'Use',
+    filename: 'route-auth.ts',
+    code: `app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
 
-| Error | Reason | Fix |
-|-------|--------|-----|
-| `jose.JWTExpired` | Token past `exp` | Issue new token |
-| `jose.JWSSignatureVerificationFailed` | Wrong secret | Check `JWT_SECRET` matches signer |
-| `payload.sub as string` returns undefined | Claim not in payload | Add claim when signing |
-| `TextEncoder is not defined` | Old Node version | Use Node.js 24+ or polyfill |
+app.get('/me', requireAuth, (ctx) => {
+  ctx.json({ user: ctx.state.user });
+});`,
+    consequence: 'Public routes stay reachable while protected routes require a verified JWT.',
+  }}
+/>
 
----
+## Run and test
 
-- 🛠  Guide: [Authentication](/docs/guides/authentication/authentication) — full guard-based auth with refresh tokens and RBAC
-- 🧠  Concept: [Context](/docs/concepts/context) — `ctx.get()`, `ctx.state`, and `ctx.next()`
-- 🧠  Concept: [Middleware](/docs/concepts/middleware) — execution order and registration
-- 🍳  Recipe: [Per-User Rate Limiting](/docs/recipes/authentication/rate-limiting) — pair with auth to limit by user
+<TerminalRun
+  command="JWT_SECRET=replace-with-a-32-character-secret-value bun run src/index.ts"
+  note="Generate a token with JWT_SECRET=... bun run src/scripts/sign-token.ts"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Missing token',
+      status: '401 Unauthorized',
+      statusTone: 'warn',
+      request: 'curl -i http://localhost:8080/me',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "code": "UNAUTHORIZED",\n  "status": 401\n}',
+    },
+    {
+      label: 'Valid token',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl http://localhost:8080/me -H "Authorization: Bearer $TOKEN"',
+      json: '{\n  "user": { "id": "1", "email": "a@example.com" }\n}',
+    },
+  ]}
+/>
+
+## Why `jose` beats `jsonwebtoken`
+
+<DecisionCards cols={2}>
+  <DecisionCard verdict="use" title="jose" bestFor="Multi-runtime NextRush apps">
+    Built on Web Crypto with native TypeScript types. Runs on Bun, Node >= 24, Edge workers, Lambda, Deno, and browsers.
+  </DecisionCard>
+  <DecisionCard verdict="avoid" title="jsonwebtoken" bestFor="Legacy Node-only codebases">
+    Depends on Node `crypto` and `Buffer`, uses callback APIs, and fails on Cloudflare Workers and Vercel Edge.
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="JWTExpired error on valid-looking token"
+    symptom="jwtVerify() throws JWTExpired and clients get 401 Unauthorized."
+    cause="The token exp claim is in the past."
+    fix="Issue a fresh token or implement a refresh token flow as shown in the Authentication guide."
+  />
+  <Mistake
+    severity="error"
+    title="JWSSignatureVerificationFailed"
+    symptom="Tokens signed by another service fail verification with 401."
+    cause="JWT_SECRET in the verifier does not match the secret or algorithm used to sign the token."
+    fix="Confirm both services share the exact same UTF-8 secret encoded via TextEncoder and alg value."
+  />
+  <Mistake
+    severity="warn"
+    title="Using Buffer.from() for the signing key"
+    symptom="Middleware fails to bundle or run on Cloudflare Workers or Edge runtimes."
+    cause="Buffer is a Node global that is unavailable in portable Web runtimes."
+    fix="Encode the string secret with new TextEncoder().encode(process.env.JWT_SECRET ?? '')."
+  />
+</MistakeList>
+
+## Related reading
+
+<Cards>
+  <Card title="Authentication guide" href="/docs/guides/authentication/authentication">
+    Full guard-based authentication with refresh tokens and RBAC.
+  </Card>
+  <Card title="Context" href="/docs/concepts/context">
+    Using `ctx.get()`, `ctx.state`, and `ctx.next()`.
+  </Card>
+  <Card title="Per-user rate limiting" href="/docs/recipes/authentication/rate-limiting">
+    Pair `requireAuth` with user-scoped rate limits.
+  </Card>
+</Cards>

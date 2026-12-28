@@ -20,7 +20,7 @@ lifecycle: stable
 
 </DocHero>
 
-[← Error Reference index — client errors](/docs/errors#client-errors-4xx)
+[Error Reference index: client errors](/docs/errors#client-errors-4xx)
 
 ## Fix
 
@@ -38,7 +38,9 @@ console.log(getErrorCatalogEntry('UNAVAILABLE_FOR_LEGAL_REASONS')?.fix);
 
 ## Response shape
 
-<Callout type="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</Callout>
+<CheckListCard tone="info" pill="Response envelope">
+  <CheckItem tone="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</CheckItem>
+</CheckListCard>
 
 ```json
 {

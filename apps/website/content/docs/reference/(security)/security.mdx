@@ -1,0 +1,157 @@
+---
+title: 'Security Preset'
+package: '@nextrush/security'
+description: "Pre-wired security middleware cascade combining helmet, cookies, rate-limit, and csrf with aggregated audits and stage metadata."
+keywords: [security, preset, helmet, cookies, csrf, rate-limit, reference, nextrush]
+---
+
+<DocHero eyebrow="Package reference">
+
+Wiring `helmet`, `cookies`, `rate-limit`, and `csrf` by hand can accidentally place CSRF checks before cookie parsing or drop security metadata.
+
+`@nextrush/security` exports one `security()` preset that runs those four layers in a fixed order, merges their `SECURITY_AUDIT` checks, and propagates all `StageEffects` and `SecurityCapability` tags to the IR compiler.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/security</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>4-layer cascade</DocHeroPill>
+  <DocHeroPill>Aggregated audit</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/security" />
+
+## Fixed cascade order
+
+<DiagramFrame
+  title="security() middleware execution order"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Request"]:::input --> B["1. helmet()"]:::gate
+    B --> C["2. cookies()"]:::input
+    C --> D["3. rateLimit()"]:::gate
+    D --> E["4. csrf()"]:::gate
+    E --> F["Route handler"]:::ok`}
+  axFallback="security() executes helmet, cookies, rateLimit, and csrf in fixed order before calling the route handler."
+/>
+
+## Quick example on Bun
+
+```ts title="secure-app.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { security } from '@nextrush/security';
+
+const app = createApp();
+
+app.use(
+  security({
+    csrf: {
+      allowedOrigins: ['https://app.example.com'],
+      sessionBinding: 'none',
+    },
+    rateLimit: {
+      max: 100,
+      windowMs: 60_000,
+    },
+  })
+);
+
+app.post('/items', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+await serve(app, { port: 3000 });
+```
+
+<TerminalRun
+  command="curl -i -X POST http://localhost:3000/items -H 'Origin: https://evil.example'"
+  note="Cross-origin requests outside allowedOrigins are rejected before reaching the route handler."
+  outputs={[
+    {
+      label: 'Blocked origin',
+      status: '403 FORBIDDEN',
+      statusTone: 'err',
+      request: "curl -i -X POST http://localhost:3000/items -H 'Origin: https://evil.example'",
+      log: 'csrf layer rejected untrusted Origin header',
+      json: '{\n  "code": "CSRF_INVALID_ORIGIN",\n  "status": 403\n}',
+    },
+  ]}
+/>
+
+## Options (`SecurityPresetOptions`)
+
+<ApiTable
+  title="security(options)"
+  track="shared"
+  rows={[
+    {
+      name: 'csrf',
+      type: 'CsrfOptions',
+      required: true,
+      behavior: 'Required CSRF configuration passed directly to @nextrush/csrf. Specify allowedOrigins when originCheck is enabled (default true).',
+    },
+    {
+      name: 'helmet',
+      type: 'HelmetOptions',
+      behavior: 'Optional security headers config forwarded to @nextrush/helmet.',
+    },
+    {
+      name: 'cookies',
+      type: 'CookieMiddlewareOptions',
+      behavior: 'Optional cookie parsing/signing config forwarded to @nextrush/cookies.',
+    },
+    {
+      name: 'rateLimit',
+      type: 'RateLimitOptions',
+      behavior: 'Optional rate limiting config forwarded to @nextrush/rate-limit.',
+    },
+  ]}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Enforces safe ordering (`helmet -> cookies -> rateLimit -> csrf`), merges audit hooks, and preserves `StageEffects` and `SecurityCapability` tags for `verifyIR()`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    All four sub-middlewares are always included in the cascade; use the individual packages when you only need one layer (for example, CORS + helmet on a stateless API).
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    title="Omitting allowedOrigins on csrf options"
+    symptom="Cross-origin browser POST requests fail even from your own frontend."
+    cause="@nextrush/csrf defaults originCheck to true and never falls back to the Host header."
+    fix="Pass an explicit csrf.allowedOrigins list matching your production and local dev origins."
+  />
+  <Mistake
+    title="Forgetting sessionBinding when omitting getSessionIdentifier"
+    symptom="CSRF setup rejects or fails token binding validation."
+    cause="Unsigned stateless demos must explicitly opt out via sessionBinding: 'none'."
+    fix="Provide csrf.getSessionIdentifier(ctx) for authenticated apps, or set sessionBinding: 'none' explicitly."
+  />
+</MistakeList>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/csrf" href="/docs/reference/csrf">
+    CSRF protection options, origin matching, and session binding.
+  </Card>
+  <Card title="@nextrush/helmet" href="/docs/reference/helmet">
+    HTTP security response headers and CSP directives.
+  </Card>
+  <Card title="@nextrush/rate-limit" href="/docs/reference/rate-limit">
+    Sliding-window rate limiting and store adapters.
+  </Card>
+  <Card title="@nextrush/cookies" href="/docs/reference/cookies">
+    Cookie parsing, signing, and HttpOnly defaults.
+  </Card>
+</Cards>

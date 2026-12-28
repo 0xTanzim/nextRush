@@ -1,6 +1,11 @@
 /*
+  Content-Signal: ai-train=yes, search=yes, ai-input=yes
   Link: </llms.txt>; rel="describedby"; title="LLM-friendly documentation index"
+  Link: </llms-functional.txt>; rel="describedby"; title="Pure Functional track LLM bundle"
+  Link: </llms-class.txt>; rel="describedby"; title="Pure Class-Based track LLM bundle"
   Link: </llms-full.txt>; rel="describedby"; title="Full LLM-friendly documentation"
+  Link: </ax.json>; rel="service-meta"; title="AX manifest (nextrush.ax-manifest.v1)"
+  Link: </errors.json>; rel="describedby"; title="Structured error catalog (nextrush.error.v1)"
   Link: </skills.json>; rel="skills"; title="Installable agent skills"
   Link: </mcp.json>; rel="service-meta"; title="MCP server discovery"
   Link: </agent-spec.json>; rel="describedby"; title="Agent specification"
@@ -50,34 +55,109 @@
 /*.css
   Cache-Control: public, max-age=1800, must-revalidate
 
-# Markdown/LLM endpoints — short cache so content stays fresh
+# Markdown/LLM endpoints — CORS-open so web AI, Google AI Studio, and MCP clients can fetch directly
 /api/mdx/*
   Cache-Control: public, max-age=3600
-  Content-Type: text/markdown
-  X-Markdown-Tokens: full
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
   Vary: Accept
 
 /api/blog/*.md
   Cache-Control: public, max-age=3600
-  Content-Type: text/markdown
-  X-Markdown-Tokens: full
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
   Vary: Accept
 
 /api/skills/*.md
   Cache-Control: public, max-age=3600
-  Content-Type: text/markdown
-  X-Markdown-Tokens: full
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
   Vary: Accept
 
-/.well-known/api-catalog
-  Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
-
-/.well-known/agent-skills/index.json
-  Content-Type: application/json
+/ax.json
+  Content-Type: application/json; charset=utf-8
   Access-Control-Allow-Origin: *
   Access-Control-Allow-Methods: GET, HEAD
 
-/.well-known/agent-skills/*.md
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/llm.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/llms-functional.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/llms-class.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/mcp.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/skills.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/agent-spec.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/errors.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/openapi.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/api/search
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/ask-ai-index.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/.well-known/api-catalog
+  Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/.well-known/agent-skills/index.json
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/.well-known/agent-skills/*/*.md
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, HEAD
+
+/.well-known/agent-skills/*/references/*.md
   Content-Type: text/markdown; charset=utf-8
   Access-Control-Allow-Origin: *
   Access-Control-Allow-Methods: GET, HEAD

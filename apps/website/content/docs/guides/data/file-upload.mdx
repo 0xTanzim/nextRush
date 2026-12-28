@@ -1,48 +1,51 @@
 ---
-title: File Upload
-description: Handle multipart file uploads in NextRush with disk storage, size limits, and type validation.
+title: File upload
+description: Handle multipart file uploads in NextRush with disk storage, size limits, and MIME type validation.
 keywords: [data, file, guides, nextrush, upload]
 ---
 
-A file upload API using `@nextrush/form-data` — disk storage, size limits, and MIME type validation.
-Handles single and multiple file uploads in the same request.
+<DocHero eyebrow="Guide">
+Handle single and multiple multipart uploads with `@nextrush/form-data`. Stream incoming files to disk, enforce size and file-count limits before handlers run, and validate allowed MIME types in one middleware call.
 
-## What This Example Demonstrates
+Use `@nextrush/form-data/disk` (L2, Bun and Node >= 24 only) for `DiskStorage`. On Edge runtimes, keep `@nextrush/form-data` with in-memory storage instead.
 
-- Multipart form data parsing via `@nextrush/form-data`
-- Streaming files straight to disk with `DiskStorage`
-- File type and size limits enforced by the middleware
-- Reading `ctx.state.files` and `ctx.state.fields` after parsing
-- Error handling for oversized or invalid files
+<DocHeroPill>Streaming to disk</DocHeroPill>
+<DocHeroPill>Pre-handler limits</DocHeroPill>
+<DocHeroPill>MIME validation</DocHeroPill>
+<DocHeroPill>L2 disk subpath</DocHeroPill>
+</DocHero>
 
-## Prerequisites
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to configure `formData()` with `DiskStorage`, `limits`, and `allowedTypes`.</CheckItem>
+  <CheckItem>How to read single (`file`) and batch (`files`) uploads from `ctx.state.files`.</CheckItem>
+  <CheckItem>How oversized uploads short-circuit with HTTP `413` `FILE_TOO_LARGE`.</CheckItem>
+</CheckListCard>
 
-- Node.js 24+
-- `nextrush` and `@nextrush/form-data` installed
+## Install dependencies
 
-<PackageInstall packages={['nextrush', '@nextrush/form-data']} />
+<InstallPill pkg="nextrush @nextrush/form-data" />
 
-## Full Code
+<CheckListCard tone="warn" pill="Runtime boundary">
+  <CheckItem tone="warn" icon="alert">`DiskStorage` lives on the `@nextrush/form-data/disk` L2 subpath and requires Bun or Node >= 24 (`node:fs` with `O_NOFOLLOW`). Do not import it into Edge bundles.</CheckItem>
+</CheckListCard>
+
+## Complete upload server
+
+`formData()` enforces `maxFileSize`, `maxFiles`, and `allowedTypes` before route handlers run. Any request exceeding those limits throws a typed `FormDataError` and never reaches `/upload`.
 
 ```typescript title="src/upload.ts"
-import { createApp, createRouter, listen } from 'nextrush';
-import { formData } from '@nextrush/form-data';
+import { createApp, createRouter, listen, BadRequestError } from 'nextrush';
+import { formData, type UploadedFile } from '@nextrush/form-data';
 import { DiskStorage } from '@nextrush/form-data/disk';
-import { BadRequestError } from 'nextrush';
-import { readdir, stat, mkdir } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { UploadedFile } from '@nextrush/form-data';
+
+const UPLOAD_DIR = './uploads';
+await mkdir(UPLOAD_DIR, { recursive: true });
 
 const app = createApp();
 const router = createRouter();
 
-const UPLOAD_DIR = './uploads';
-
-// Ensure upload directory exists before the storage strategy writes to it
-await mkdir(UPLOAD_DIR, { recursive: true });
-
-// Parse multipart/form-data requests, stream files to disk, and populate
-// ctx.state.files / ctx.state.fields for every route registered after this.
 app.use(
   formData({
     storage: new DiskStorage({ dest: UPLOAD_DIR }),
@@ -51,10 +54,10 @@ app.use(
   })
 );
 
-// Health check
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 
-// Single file upload — field name must be "file"
 router.post('/upload', async (ctx) => {
   const files = (ctx.state as { files?: UploadedFile[] }).files ?? [];
   const file = files.find((f) => f.fieldName === 'file');
@@ -67,7 +70,6 @@ router.post('/upload', async (ctx) => {
   ctx.json(toSavedFile(file));
 });
 
-// Multiple file upload — field name must be "files"
 router.post('/upload/batch', async (ctx) => {
   const files = (ctx.state as { files?: UploadedFile[] }).files ?? [];
   const uploaded = files.filter((f) => f.fieldName === 'files');
@@ -80,7 +82,6 @@ router.post('/upload/batch', async (ctx) => {
   ctx.json(uploaded.map(toSavedFile));
 });
 
-// List uploaded files on disk
 router.get('/files', async (ctx) => {
   const names = await readdir(UPLOAD_DIR);
   const details = await Promise.all(
@@ -114,88 +115,70 @@ app.route('/api', router);
 await listen(app, 8080);
 ```
 
-<Callout type="warn" title="Field name matters">
-  `formData()` groups uploaded files by their form field name in `ctx.state.files`. The example
-  reads the `file` field for single uploads and the `files` field for batch uploads — match these
-  names in your form or `curl -F` flags.
-</Callout>
+## Run and test
 
-<Callout type="info" title="Limits and type checks happen in the middleware">
-  `maxFileSize`, `maxFiles`, and `allowedTypes` are enforced by `formData()` itself, before your
-  route handler runs. A request that violates a limit never reaches `/upload` — the middleware
-  throws first, and NextRush's default error handler turns that into a JSON error response.
-</Callout>
-
-## How to Run
-
-```bash
-nextrush dev src/upload.ts
-```
-
-## Test with curl
-
-```bash
-# Single file upload — field name is "file"
-curl -X POST http://localhost:8080/api/upload \
-  -F "file=@./photo.jpg"
-
-# Multiple file upload — field name is "files"
-curl -X POST http://localhost:8080/api/upload/batch \
-  -F "files=@./photo.jpg" \
-  -F "files=@./document.pdf"
-
-# List uploaded files
-curl http://localhost:8080/api/files
-```
-
-## Expected Output
-
-Single upload response:
-
-```json
-{
+<TerminalRun
+  command="bunx nextrush dev src/upload.ts"
+  note="Match form field names: 'file' for single uploads and 'files' for batch uploads."
+  outputs={[
+    {
+      label: 'Single upload (201)',
+      status: '201',
+      statusTone: 'ok',
+      request: 'curl -X POST http://localhost:8080/api/upload -F "file=@./photo.jpg"',
+      json: `{
   "originalName": "photo.jpg",
   "sanitizedName": "photo.jpg",
   "size": 245760,
   "mimeType": "image/jpeg",
   "path": "uploads/photo.jpg"
-}
-```
-
-List response:
-
-```json
-[
-  {
-    "name": "photo.jpg",
-    "size": 245760,
-    "uploaded": "2026-01-01T12:00:00.000Z"
-  }
-]
-```
-
-Oversized file error (thrown by the `formData()` middleware before the handler runs):
-
-```json
-{
+}`,
+    },
+    {
+      label: 'Oversized file error (413)',
+      status: '413',
+      statusTone: 'err',
+      request: 'curl -X POST http://localhost:8080/api/upload -F "file=@./huge.jpg"',
+      json: `{
   "name": "FormDataError",
-  "message": "File \"photo.jpg\" exceeds the 10.00 MB size limit",
+  "message": "File \\"huge.jpg\\" exceeds the 10.00 MB size limit",
   "status": 413,
   "code": "FILE_TOO_LARGE"
-}
-```
+}`,
+    },
+  ]}
+/>
 
-## Next Steps
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Mismatched form field name"
+    symptom="POST /api/upload returns 400 saying no file was provided under field file."
+    cause="formData() groups files by their form field name, and the client sent a different field name."
+    fix="Send -F 'file=@...' for /api/upload and -F 'files=@...' for /api/upload/batch."
+  />
+  <Mistake
+    severity="error"
+    title="Importing DiskStorage on Edge runtimes"
+    symptom="Build or boot fails with a missing node:fs module error."
+    cause="DiskStorage uses Node/Bun filesystem APIs from @nextrush/form-data/disk."
+    fix="Use MemoryStorage from @nextrush/form-data on Edge runtimes, or deploy disk uploads on Bun or Node >= 24."
+  />
+</MistakeList>
+
+## Next steps
 
 <Cards>
   <Card
-    title="@nextrush/form-data API Reference"
-    description="Full DiskStorage, MemoryStorage, and limit configuration options."
+    title="@nextrush/form-data reference"
+    description="Full DiskStorage, MemoryStorage, and limit options."
     href="/docs/reference/form-data"
   />
   <Card
-    title="REST API Guide"
-    description="Combine file upload routes with a standard REST API on the same app."
+    title="REST API guide"
+    description="Combine file upload routes with a standard REST API."
     href="/docs/guides/api-development/rest-api"
   />
 </Cards>

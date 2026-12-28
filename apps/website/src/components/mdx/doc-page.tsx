@@ -104,18 +104,18 @@ const highlightIcons: Record<string, LucideIcon> = {
 
 export function DocHero({ eyebrow, children }: { eyebrow?: string; children: ReactNode }) {
   return (
-    <div className="doc-hero not-prose relative mb-10 overflow-hidden rounded-2xl border border-[var(--color-fd-border)] bg-[var(--surface-feature)] px-4 py-6 sm:px-6 sm:py-8 md:px-8 md:py-10">
+    <div className="doc-hero not-prose relative mb-7 overflow-hidden rounded-2xl border border-[var(--color-fd-border)] bg-[var(--surface-feature)] px-5 py-5 sm:px-6 sm:py-6">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,var(--brand-wash)_0%,transparent_60%)]"
       />
       <div className="relative z-10">
         {eyebrow ? (
-          <p className="mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-[var(--brand-link)]">
+          <p className="mb-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--brand-link)]">
             {eyebrow}
           </p>
         ) : null}
-        <div className="text-base leading-relaxed text-[var(--text-secondary)] md:text-lg [&_a:not([class*='doc-hero__cta'])]:font-medium [&_a:not([class*='doc-hero__cta'])]:text-[var(--brand-doc-link)] [&_a:not([class*='doc-hero__cta'])]:underline-offset-4 hover:[&_a:not([class*='doc-hero__cta'])]:text-[var(--brand-hover)] [&_strong]:font-semibold [&_strong]:text-[var(--text-primary)]">
+        <div className="doc-hero__body text-[0.95rem] leading-[1.65] text-[var(--text-secondary)] sm:text-[1rem] [&>p+p]:mt-2.5 [&_a:not([class*='doc-hero__cta'])]:font-medium [&_a:not([class*='doc-hero__cta'])]:text-[var(--brand-doc-link)] [&_a:not([class*='doc-hero__cta'])]:underline-offset-4 hover:[&_a:not([class*='doc-hero__cta'])]:text-[var(--brand-hover)] [&_strong]:font-semibold [&_strong]:text-[var(--text-primary)]">
           {children}
         </div>
       </div>

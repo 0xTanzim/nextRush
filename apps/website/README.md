@@ -176,10 +176,7 @@ so the future RFC doesn't have to re-discover it.
 
 `src/components/mdx/mermaid.tsx` renders diagrams client-side via `mermaid@11.16.0`.
 Every type EDS-012's diagram-type table recommends was verified against a live
-render (DOM-inspected, not screenshot-assumed) using
-`content/docs/architecture/diagram-smoke-test.mdx` — an internal-only QA page,
-excluded from every `meta.json`, kept in the tree to re-run after any `mermaid`
-version bump.
+render (DOM-inspected, not screenshot-assumed).
 
 | Type | Status |
 | ---- | ------ |

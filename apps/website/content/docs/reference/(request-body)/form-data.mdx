@@ -1,476 +1,63 @@
 ---
 title: 'Form data'
 package: '@nextrush/form-data'
-description: 'Zero-dependency multipart/form-data file upload middleware with streaming parser, pluggable storage, and security-by-default.'
+description: Zero-dependency streaming multipart/form-data middleware with pluggable memory and disk storage.
 keywords: [body, multipart, nextrush, reference, request]
 ---
 
-Handle file uploads in multipart/form-data requests.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/form-data/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/form-data/ARCHITECTURE.md)
+Handling `multipart/form-data` uploads safely requires streaming boundary parsing, filename sanitization, prototype-pollution protection, and strict per-file and total-body limits.
 
-HTTP file uploads arrive as multipart-encoded streams with mixed files and form fields. This middleware parses them using a zero-dependency Web Streams parser, sanitizes filenames, enforces size limits, and delivers structured results on `ctx.state`. Built-in protections guard against path traversal, prototype pollution, oversized payloads, and platform-specific filesystem attacks.
+`@nextrush/form-data` provides an L1 portable Web Streams parser with `MemoryStorage` by default. For large server-side uploads, import the L2 `DiskStorage` strategy from `@nextrush/form-data/disk`.
 
----
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/form-data</DocHeroPill>
+  <DocHeroPill>L1 Memory / L2 Disk</DocHeroPill>
+  <DocHeroPill>Web Streams</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-## Default Behavior
+</DocHero>
 
-With default options, `formData()` uses `MemoryStorage` and applies these defaults:
+<InstallPill pkg="@nextrush/form-data" />
 
-| Limit | Default |
-|-------|---------|
-| Max file size | 5 MB |
-| Max files | 10 |
-| Max fields | 50 |
-| Max parts | 100 |
-| Max field size | 1 MB |
-| Max body size | 10 MB |
-| Max boundary length | 70 (RFC 2046) |
+<CheckListCard tone="info" pill="L1 vs L2 subpath split">
+  <CheckItem tone="info">`import { formData, MemoryStorage } from '@nextrush/form-data'` is L1 portable with zero `node:*` imports (Bun, Node &gt;= 24, Edge, Lambda, Deno).</CheckItem>
+  <CheckItem tone="warn" icon="alert">`import { DiskStorage } from '@nextrush/form-data/disk'` is L2 and uses filesystem APIs (`O_NOFOLLOW` writes). It runs on Bun, Node &gt;= 24, and Deno, not Edge or Workers.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/form-data/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/form-data/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-Bodyless HTTP methods (`GET`, `HEAD`, `DELETE`, `OPTIONS`) are skipped automatically. Non-multipart requests pass through to the next middleware.
+## Multipart upload flow
 
----
+<DiagramFrame
+  title="Streaming multipart upload pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["multipart/form-data stream"]:::input --> B{"Boundary <= 70 chars?"}:::gate
+    B -->|No| C["400 PARSE_ERROR"]:::err
+    B -->|Yes| D["BoundaryScanner + limits check"]:::gate
+    D -->|Limit exceeded| E["413 *_EXCEEDED"]:::err
+    D -->|MIME disallowed| F["415 INVALID_FILE_TYPE"]:::err
+    D -->|Valid| G["Sanitize filename -> StorageStrategy"]:::ok
+    G --> H["Populate ctx.state.files & fields"]:::ok`}
+  axFallback={`formData() validates the RFC 2046 boundary length (<= 70 chars), scans parts via Web Streams while enforcing maxFileSize, maxFiles, maxFields, maxParts, and maxBodySize, filters allowedTypes, sanitizes filenames against path traversal and Windows reserved names, streams files into MemoryStorage or DiskStorage, and attaches results to ctx.state.files and ctx.state.fields.`}
+/>
 
-## Installation
+## Quick example on Bun
 
-<PackageInstall packages={['@nextrush/form-data']} />
-
----
-
-## Minimal Usage
-
-```ts
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { listen } from '@nextrush/adapter-node';
-import { formData } from '@nextrush/form-data';
-
-const app = createApp();
-const router = createRouter();
-
-app.use(formData());
-
-router.post('/upload', (ctx) => {
-  const { files, fields } = ctx.state;
-  ctx.json({
-    uploaded: files.map((f) => ({
-      name: f.sanitizedName,
-      size: f.size,
-      type: f.mimeType,
-    })),
-    fields,
-  });
-});
-
-app.route('/', router);
-await listen(app, 8080);
-```
-
----
-
-## Storage Strategies
-
-<Tabs items={['Memory (Default)', 'Disk', 'Custom']}>
-  <Tab value="Memory (Default)">
-    Buffers file contents in memory as `Uint8Array`. Use for small uploads or when you need the full buffer in memory.
-
-    ```ts
-    import { formData, MemoryStorage } from '@nextrush/form-data';
-
-    app.use(formData({
-      storage: new MemoryStorage(),
-    }));
-
-    router.post('/upload', (ctx) => {
-      const file = ctx.state.files[0];
-      console.log(file.buffer); // Uint8Array
-      console.log(file.size);   // bytes
-    });
-    ```
-
-    <Callout type="warn" title="Production Warning">
-      `MemoryStorage` holds entire files in memory. For production workloads with large uploads, use `DiskStorage` or a custom strategy. Always configure `limits.maxFileSize` and `limits.maxBodySize` to cap memory usage.
-    </Callout>
-
-    **Runtime**: Node.js, Bun, Deno, Edge
-  </Tab>
-
-  <Tab value="Disk">
-    Streams files directly to the filesystem. Use for large uploads or when you want disk-backed storage.
-
-    ```ts
-    import { formData } from '@nextrush/form-data';
-    import { DiskStorage } from '@nextrush/form-data/disk';
-
-    app.use(formData({
-      storage: new DiskStorage({
-        dest: './uploads',
-        filename: (info) => `${Date.now()}-${info.sanitizedName}`,
-      }),
-      limits: { maxFileSize: '50mb' },
-    }));
-
-    router.post('/upload', (ctx) => {
-      const file = ctx.state.files[0];
-      console.log(file.path); // './uploads/1709721600000-photo.jpg'
-    });
-    ```
-
-    The destination directory is created automatically. Default filename uses `crypto.randomUUID()` prefix for collision resistance.
-
-    **Runtime**: Node.js, Bun, Deno only (requires filesystem access)
-  </Tab>
-
-  <Tab value="Custom">
-    Implement the `StorageStrategy` interface for S3, GCS, or any backend:
-
-    ```ts
-    import type { StorageStrategy, StorageResult, FileInfo } from '@nextrush/form-data';
-
-    class S3Storage implements StorageStrategy {
-      async handle(
-        stream: ReadableStream<Uint8Array>,
-        info: FileInfo
-      ): Promise<StorageResult> {
-        // Stream to S3...
-        return { size: uploadedBytes, path: s3Key };
-      }
-
-      async remove(result: StorageResult): Promise<void> {
-        // Delete from S3...
-      }
-    }
-
-    app.use(formData({ storage: new S3Storage() }));
-    ```
-
-    | Method | Required | Description |
-    |--------|----------|-------------|
-    | `handle(stream, info)` | Yes | Process the upload stream and return `StorageResult` |
-    | `remove(result)` | No | Cleanup on error (called automatically if `abortOnError` is true) |
-  </Tab>
-</Tabs>
-
----
-
-## Configuration Options
-
-### `formData(options?)`
-
-```ts
-function formData(options?: FormDataOptions): Middleware;
-```
-
-<TypeTable
-  title="FormDataOptions"
-  types={{
-    storage: {
-      type: 'StorageStrategy',
-      description: 'Where to store uploaded files',
-      default: 'MemoryStorage',
-    },
-    limits: {
-      type: 'FormDataLimits',
-      description: 'Upload size and count limits',
-      default: 'See limits table above',
-    },
-    allowedTypes: {
-      type: 'string[]',
-      description: 'Allowed MIME types — supports wildcards (e.g., "image/*")',
-      default: 'undefined (all types accepted)',
-    },
-    filename: {
-      type: '(info: FileInfo) => string',
-      description: 'Custom filename generator for DiskStorage',
-      optional: true,
-    },
-    abortOnError: {
-      type: 'boolean',
-      description: 'Stop processing on first error. If false, truncated files are included with truncated=true',
-      default: 'true',
-    },
-  }}
-/>
-
-### Limits
-
-<TypeTable
-  title="FormDataLimits"
-  types={{
-    maxFileSize: {
-      type: 'number | string',
-      description: 'Maximum size per file in bytes or human-readable (e.g., "10mb")',
-      default: "'5mb' (5,242,880 bytes)",
-    },
-    maxFiles: {
-      type: 'number',
-      description: 'Maximum number of files per request',
-      default: '10',
-    },
-    maxFields: {
-      type: 'number',
-      description: 'Maximum number of non-file form fields',
-      default: '50',
-    },
-    maxParts: {
-      type: 'number',
-      description: 'Maximum total parts (files + fields)',
-      default: '100',
-    },
-    maxFieldNameSize: {
-      type: 'number',
-      description: 'Maximum field name length in bytes',
-      default: '200',
-    },
-    maxFieldSize: {
-      type: 'number | string',
-      description: 'Maximum value size per non-file field',
-      default: "'1mb' (1,048,576 bytes)",
-    },
-    maxHeaderPairs: {
-      type: 'number',
-      description: 'Maximum header pairs per MIME part',
-      default: '2000',
-    },
-    maxBodySize: {
-      type: 'number | string',
-      description: 'Maximum total request body size',
-      default: "'10mb' (10,485,760 bytes)",
-    },
-  }}
-/>
-
----
-
-## Accessing Uploaded Data
-
-After the middleware runs, `ctx.state` contains the parsed results:
-
-```ts
-router.post('/upload', (ctx) => {
-  // Files
-  for (const file of ctx.state.files) {
-    file.fieldName;     // Form field name (e.g., "avatar")
-    file.originalName;  // Client-provided filename (unsanitized)
-    file.sanitizedName; // Safe filename for storage
-    file.mimeType;      // MIME type (e.g., "image/png")
-    file.encoding;      // Transfer encoding
-    file.size;          // File size in bytes
-    file.truncated;     // Whether file was truncated (exceeded size limit)
-    file.buffer;        // Uint8Array (MemoryStorage only)
-    file.path;          // Filesystem path (DiskStorage only)
-  }
-
-  // Fields
-  const { name, description } = ctx.state.fields;
-});
-```
-
-### Type Definitions
-
-```ts
-interface UploadedFile {
-  readonly fieldName: string;
-  readonly originalName: string;
-  readonly sanitizedName: string;
-  readonly encoding: string;
-  readonly mimeType: string;
-  readonly size: number;
-  readonly truncated: boolean;
-  readonly buffer?: Uint8Array;
-  readonly path?: string;
-}
-
-interface FormDataState {
-  files: UploadedFile[];
-  fields: Record<string, string>;
-}
-```
-
----
-
-## MIME Type Filtering
-
-Restrict allowed file types using exact matches or wildcards:
-
-```ts
-app.use(formData({
-  allowedTypes: [
-    'image/png',
-    'image/jpeg',
-    'image/*',           // All image types
-    'application/pdf',
-  ],
-}));
-```
-
-Files with disallowed types throw `INVALID_FILE_TYPE` (415).
-
----
-
-## Error Handling
-
-The middleware throws `FormDataError` with specific codes and HTTP status:
-
-```ts
-import { FormDataError } from '@nextrush/form-data';
-
-app.use(async (ctx) => {
-  try {
-    await ctx.next();
-  } catch (error) {
-    if (error instanceof FormDataError) {
-      ctx.status = error.status;
-      ctx.json({
-        error: error.code,
-        message: error.message,
-      });
-    }
-  }
-});
-```
-
-### Error Codes
-
-| Code | Status | When |
-|------|--------|------|
-| `FILE_TOO_LARGE` | 413 | File exceeds `maxFileSize` |
-| `BODY_SIZE_EXCEEDED` | 413 | Total body exceeds `maxBodySize` |
-| `FILES_LIMIT_EXCEEDED` | 413 | Too many files |
-| `FIELDS_LIMIT_EXCEEDED` | 413 | Too many form fields |
-| `PARTS_LIMIT_EXCEEDED` | 413 | Total parts exceeded |
-| `INVALID_CONTENT_TYPE` | 415 | Not a `multipart/form-data` request |
-| `INVALID_FILE_TYPE` | 415 | MIME type not in `allowedTypes` |
-| `INVALID_FIELD_NAME` | 400 | Prototype pollution attempt (`__proto__`, `constructor`) |
-| `PARSE_ERROR` | 400 | Malformed multipart data or missing boundary |
-| `REQUEST_ABORTED` | 400 | Client disconnected during upload |
-| `STORAGE_ERROR` | 500 | Storage strategy failure |
-
-The `expose` property controls whether the error message is safe for clients: `true` for 4xx errors, `false` for 5xx errors.
-
----
-
-## Security
-
-All protections are enabled by default with no opt-in required.
-
-### Filename Sanitization Pipeline
-
-Every uploaded filename passes through a multi-step sanitization:
-
-1. **Path traversal prevention** — strips directory components (`../../etc/passwd` → `passwd`)
-2. **Null byte and control character removal** — replaces `\x00`–`\x1F` with `_`
-3. **Hidden file prevention** — strips leading dots (`.htaccess` → `htaccess`)
-4. **Windows reserved name detection** — prefixes `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9` with `_`
-5. **Length truncation** — caps at safe filesystem length (preserves extension)
-6. **Fallback generation** — uses `crypto.randomUUID()` if nothing remains
-
-### Prototype Pollution Protection
-
-Field names `__proto__`, `constructor`, and `prototype` are rejected with `INVALID_FIELD_NAME` (400).
-
-### Body Size Enforcement
-
-The total request body is tracked cumulatively against `maxBodySize` (default: 10 MB). Exceeding it aborts parsing immediately — prevents memory exhaustion from large payloads.
-
-### Boundary Validation
-
-Boundaries exceeding 70 characters are rejected per [RFC 2046 §5.1.1](https://datatracker.ietf.org/doc/html/rfc2046#section-5.1.1).
-
-### Error Message Sanitization
-
-User-supplied values in error messages are truncated and stripped of control characters to prevent log injection.
-
----
-
-## DiskStorage Options
-
-```ts
-new DiskStorage(options: DiskStorageOptions)
-```
-
-<TypeTable
-  title="DiskStorageOptions"
-  types={{
-    dest: {
-      type: 'string',
-      description: 'Destination directory for uploaded files. Created automatically if it does not exist.',
-    },
-    filename: {
-      type: '(info: FileInfo) => string',
-      description: 'Custom filename generator',
-      default: '`${crypto.randomUUID()}-${info.sanitizedName}`',
-    },
-  }}
-/>
-
-DiskStorage includes path traversal protection — generated filenames are resolved and verified to stay within the destination directory.
-
----
-
-## Advanced Usage
-
-### Direct Parser Access
-
-Use `parseMultipart` directly for custom processing pipelines:
-
-```ts
-import { parseMultipart } from '@nextrush/form-data';
-
-const result = await parseMultipart(body, boundary, {
-  storage: new MemoryStorage(),
-  limits: { maxFileSize: '1mb' },
-});
-
-// result.files: UploadedFile[]
-// result.fields: Record<string, string>
-```
-
-### BoundaryScanner
-
-Low-level boundary scanner for custom streaming parsers:
-
-```ts
-import { BoundaryScanner } from '@nextrush/form-data';
-
-const scanner = new BoundaryScanner(boundaryBytes);
-const result = scanner.scan(chunk);
-// result.parts: extracted parts
-// result.remainder: leftover bytes for next chunk
-```
-
----
-
-## Runtime Compatibility
-
-| Runtime | MemoryStorage | DiskStorage | Notes |
-|---------|---------------|-------------|-------|
-| Node.js 24+ | ✅ | ✅ | Full support |
-| Bun | ✅ | ✅ | Full support |
-| Deno | ✅ | ✅ | Via Node compat layer |
-| Cloudflare Workers | ✅ | ❌ | No filesystem access |
-| Vercel Edge | ✅ | ❌ | No filesystem access |
-
-The parser uses Web Streams API (`ReadableStream`) and Web Crypto API (`crypto.randomUUID()`) — both available across all modern runtimes. DiskStorage requires `node:fs` and `node:stream`, limiting it to server runtimes.
-
----
-
-## Complete Example
-
-```ts
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { listen } from '@nextrush/adapter-node';
 import { formData, FormDataError } from '@nextrush/form-data';
 import { DiskStorage } from '@nextrush/form-data/disk';
 
 const app = createApp();
-const router = createRouter();
 
-// Error handler
-app.use(async (ctx) => {
+app.use(async (ctx, next) => {
   try {
-    await ctx.next();
+    await next();
   } catch (error) {
     if (error instanceof FormDataError) {
       ctx.status = error.status;
@@ -481,29 +68,154 @@ app.use(async (ctx) => {
   }
 });
 
-// Form-data middleware with disk storage
-app.use(formData({
-  storage: new DiskStorage({ dest: './uploads' }),
-  allowedTypes: ['image/*', 'application/pdf'],
-  limits: {
-    maxFileSize: '10mb',
-    maxFiles: 5,
-    maxBodySize: '50mb',
-  },
-}));
+app.use(
+  formData({
+    storage: new DiskStorage({ dest: './uploads' }),
+    allowedTypes: ['image/*', 'application/pdf'],
+    limits: { maxFileSize: '10mb', maxFiles: 5, maxBodySize: '50mb' },
+  })
+);
 
-router.post('/upload', (ctx) => {
+app.post('/upload', (ctx) => {
+  const files = (ctx.state.files as Array<{ sanitizedName: string; size: number; mimeType: string; path?: string }>) ?? [];
   ctx.json({
-    files: ctx.state.files.map((f) => ({
-      name: f.sanitizedName,
-      size: f.size,
-      type: f.mimeType,
-      path: f.path,
-    })),
+    uploaded: files.map((f) => ({ name: f.sanitizedName, size: f.size, type: f.mimeType, path: f.path })),
     fields: ctx.state.fields,
   });
 });
 
-app.route('/', router);
-await listen(app, 8080);
+serve(app, { port: 3000 });
 ```
+
+<TerminalRun
+  command="curl -i -F 'avatar=@photo.png' http://localhost:3000/upload"
+  note="Run bun server.ts first and upload an image file or test a disallowed MIME type."
+  outputs={[
+    {
+      label: 'Valid image upload',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'POST /upload HTTP/1.1 (multipart/form-data)',
+      json: '{"uploaded":[{"name":"photo.png","size":48210,"type":"image/png","path":"./uploads/...-photo.png"}],"fields":{}}',
+    },
+    {
+      label: 'Disallowed MIME type',
+      status: '415 Unsupported Media Type',
+      statusTone: 'err',
+      request: 'POST /upload HTTP/1.1 (text/plain)',
+      json: '{"error":"INVALID_FILE_TYPE","message":"File type not allowed"}',
+    },
+  ]}
+/>
+
+## Configuration options
+
+<ApiTable
+  title="FormDataOptions"
+  track="shared"
+  rows={[
+    { name: 'storage', type: 'StorageStrategy', defaultValue: 'MemoryStorage', behavior: 'Storage backend. Use DiskStorage from @nextrush/form-data/disk or implement handle(stream, info).' },
+    { name: 'limits', type: 'FormDataLimits', behavior: 'Size and count bounds for files, fields, parts, and total body.' },
+    { name: 'allowedTypes', type: 'string[]', behavior: 'Allowed MIME types with wildcard support (for example, "image/*"). Rejects others with 415.' },
+    { name: 'filename', type: '(info: FileInfo) => string', behavior: 'Custom filename generator for DiskStorage.' },
+    { name: 'abortOnError', type: 'boolean', defaultValue: 'true', behavior: 'Stops parsing on first error. When false, oversized files are marked truncated: true.' },
+  ]}
+/>
+
+<ApiTable
+  title="Default limits"
+  track="shared"
+  rows={[
+    { name: 'maxFileSize', type: 'number | string', defaultValue: "'5mb'", behavior: 'Maximum bytes per uploaded file.' },
+    { name: 'maxFiles', type: 'number', defaultValue: '10', behavior: 'Maximum number of file parts per request.' },
+    { name: 'maxFields', type: 'number', defaultValue: '50', behavior: 'Maximum non-file form fields.' },
+    { name: 'maxParts', type: 'number', defaultValue: '100', behavior: 'Maximum total parts (files plus fields).' },
+    { name: 'maxFieldNameSize', type: 'number', defaultValue: '200', behavior: 'Maximum field name length in bytes.' },
+    { name: 'maxFieldSize', type: 'number | string', defaultValue: "'1mb'", behavior: 'Maximum value size per text field.' },
+    { name: 'maxHeaderPairs', type: 'number', defaultValue: '2000', behavior: 'Maximum header pairs per MIME part.' },
+    { name: 'maxBodySize', type: 'number | string', defaultValue: "'10mb'", behavior: 'Cumulative maximum request body size.' },
+  ]}
+/>
+
+## Error codes
+
+<ApiTable
+  title="FormDataError codes"
+  track="shared"
+  rows={[
+    { name: 'FILE_TOO_LARGE', type: 'HTTP 413', behavior: 'File exceeded limits.maxFileSize.' },
+    { name: 'BODY_SIZE_EXCEEDED', type: 'HTTP 413', behavior: 'Cumulative body exceeded limits.maxBodySize.' },
+    { name: 'FILES_LIMIT_EXCEEDED', type: 'HTTP 413', behavior: 'Too many file parts.' },
+    { name: 'FIELDS_LIMIT_EXCEEDED', type: 'HTTP 413', behavior: 'Too many non-file fields.' },
+    { name: 'PARTS_LIMIT_EXCEEDED', type: 'HTTP 413', behavior: 'Total parts exceeded limits.maxParts.' },
+    { name: 'INVALID_CONTENT_TYPE', type: 'HTTP 415', behavior: 'Request is not multipart/form-data.' },
+    { name: 'INVALID_FILE_TYPE', type: 'HTTP 415', behavior: 'MIME type not listed in allowedTypes.' },
+    { name: 'INVALID_FIELD_NAME', type: 'HTTP 400', behavior: 'Blocked prototype-pollution key (__proto__, constructor, prototype).' },
+    { name: 'PARSE_ERROR', type: 'HTTP 400', behavior: 'Malformed multipart framing or boundary longer than 70 chars.' },
+    { name: 'REQUEST_ABORTED', type: 'HTTP 400', behavior: 'Client disconnected during upload.' },
+    { name: 'STORAGE_ERROR', type: 'HTTP 500', behavior: 'StorageStrategy.handle() threw an error.' },
+  ]}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Importing DiskStorage on Edge or Cloudflare Workers"
+    symptom="Bundler fails to resolve node:fs or runtime throws."
+    cause="@nextrush/form-data/disk is an L2 subpath that writes files with filesystem APIs."
+    fix="Use MemoryStorage or a custom Web Streams S3/R2 StorageStrategy on Edge runtimes."
+  />
+  <Mistake
+    severity="warn"
+    title="Keeping MemoryStorage for large production uploads"
+    symptom="Process memory spikes when concurrent users upload large files."
+    cause="MemoryStorage buffers each uploaded file into a Uint8Array in heap memory."
+    fix="Use DiskStorage from @nextrush/form-data/disk or stream directly to object storage."
+  />
+  <Mistake
+    severity="warn"
+    title="Trusting file.originalName for storage paths"
+    symptom="Unsanitized filenames can contain traversal sequences or Windows reserved names."
+    cause="originalName reflects raw client input from Content-Disposition."
+    fix="Always use file.sanitizedName (or a generated UUID) when naming stored objects."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero dependencies, L1/L2 subpath isolation keeping `node:fs` out of Edge bundles, strict cumulative body limits, and full filename sanitization.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    `DiskStorage` requires a writable filesystem and cannot run on Edge or Workers.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Direct-to-object-storage presigned URLs remove upload bandwidth from your API server entirely for very large files.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    A Web Streams core with pluggable `StorageStrategy` supports small edge uploads, local disk streaming, and custom S3 backends through one API.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { BoundaryScanner, formData, FormDataError, MemoryStorage, parseMultipart } from '@nextrush/form-data';
+import { DiskStorage } from '@nextrush/form-data/disk';
+import type { FileInfo, FormDataLimits, FormDataOptions, FormDataState, StorageResult, StorageStrategy, UploadedFile } from '@nextrush/form-data';
+```
+
+<Cards>
+  <Card title="@nextrush/body-parser" href="/docs/reference/body-parser">
+    JSON, URL-encoded, text, and raw body parsing.
+  </Card>
+  <Card title="@nextrush/static" href="/docs/reference/static">
+    Serving static files with path traversal protection.
+  </Card>
+  <Card title="@nextrush/validation" href="/docs/reference/validation">
+    Validating parsed fields with Standard Schema.
+  </Card>
+</Cards>

@@ -1,566 +1,278 @@
 ---
 title: 'Router'
 package: '@nextrush/router'
-description: Segment trie router with O(k) route matching
-keywords: [core, nextrush, reference, router, routing]
+description: L1 portable segment trie router with O(k) path matching, static Maps, and zero-ReDoS parameter constraints.
+keywords: [core, nextrush, reference, router, routing, segment-trie]
 ---
 
-A segment trie router with O(k) route matching, where k is the number of path segments—not route count.
-
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/router/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/router/ARCHITECTURE.md) · see also [Router Internals](/docs/architecture/router-internals)
-
-<PackageInstall packages={['@nextrush/router']} />
-
-<Callout type="info" title="Usually Included">
-  Most users install `nextrush` which includes this package. Install `@nextrush/router` directly
-  only when using non-Node.js runtimes or building custom tooling.
-</Callout>
-
-## Why a Segment Trie?
-
-Traditional routers iterate through all registered routes until one matches. With 500 routes, every request scans 500 patterns.
-
-NextRush's segment trie router:
-
-- Matches routes in **O(k)** time where k = number of path segments
-- Performance is **constant** regardless of route count
-- No route ordering bugs—most specific route always wins
-
-<Mermaid chart={`
-graph TD
-    subgraph trie["Segment Trie"]
-        root["/"] --> users[users]
-        root --> products[products]
-        users --> userId[":id"]
-        userId --> posts[posts]
-        products --> productId[":id"]
-    end
-
-    style root fill:#F16913,stroke:#C5530E,color:#fff
-    style users fill:#22c55e,stroke:#16a34a,color:#fff
-    style products fill:#22c55e,stroke:#16a34a,color:#fff
-    style userId fill:#f59e0b,stroke:#d97706,color:#fff
-    style productId fill:#f59e0b,stroke:#d97706,color:#fff
-`}/>
-
-## What It Provides
-
-```typescript
-// Router
-import { Router, createRouter } from '@nextrush/router';
-
-// Advanced (segment trie internals)
-import { createNode, NodeType, parseSegments } from '@nextrush/router';
-import type { HandlerEntry, ParsedSegment, TrieNode } from '@nextrush/router';
-
-// Types
-import type {
-  HttpMethod,
-  Middleware,
-  Route,
-  RouteHandler,
-  RouteMatch,
-  RouterOptions,
-} from '@nextrush/router';
-```
-
-## Basic Usage
-
-```typescript
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-
-const app = createApp();
-const router = createRouter();
-
-router.get('/users', (ctx) => {
-  ctx.json({ users: [] });
-});
-
-router.get('/users/:id', (ctx) => {
-  ctx.json({ userId: ctx.params.id });
-});
-
-// Mount router — Hono-style composition (recommended)
-app.route('/api', router);
-```
-
-## Router Composition
-
-NextRush supports Hono-style direct router mounting with `app.route()`:
-
-```typescript
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-
-// Create feature routers
-const users = createRouter();
-users.get('/', (ctx) => ctx.json([]));
-users.get('/:id', (ctx) => ctx.json({ id: ctx.params.id }));
-users.post('/', (ctx) => ctx.json({ created: true }));
-
-const posts = createRouter();
-posts.get('/', (ctx) => ctx.json([]));
-posts.get('/:id', (ctx) => ctx.json({ id: ctx.params.id }));
-
-// Mount directly on app — clean like Hono!
-const app = createApp();
-app.route('/api/users', users);
-app.route('/api/posts', posts);
-```
-
-This is the **recommended pattern** for composing routers. Benefits:
-
-- No need to create a main router only for mounting
-- No `router.routes()` call required
-- Clean, Hono-like DX
-
-### Classic Pattern (Still Works)
-
-The traditional approach with `router.routes()` still works:
-
-```typescript title="Classic Mounting"
-const router = createRouter();
-router.use('/users', usersRouter);
-router.use('/posts', postsRouter);
-app.route('/', router);
-```
-
-## HTTP Methods
-
-```typescript
-router.get('/resource', handler);
-router.post('/resource', handler);
-router.query('/search', handler);
-router.put('/resource/:id', handler);
-router.patch('/resource/:id', handler);
-router.delete('/resource/:id', handler);
-router.head('/resource', handler);
-router.options('/resource', handler);
-
-// Restrict acceptable request body media types for HTTP QUERY (RFC 10008)
-router.query('/search', acceptQuery(['application/json', 'application/sql']), handler);
-
-// All methods at once
-router.all('/any-method', handler);
-
-// Dynamic method registration
-router.route('GET', '/dynamic', handler);
-```
-
-<Callout type="info">
-  `router.all()` registers handlers for GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, and QUERY.
-  TRACE and CONNECT are excluded for security reasons (XST attacks and tunneling).
-</Callout>
-
-## Route Parameters
-
-Parameters capture path segments into `ctx.params`:
-
-```typescript
-// Single parameter
-router.get('/users/:id', (ctx) => {
-  console.log(ctx.params.id); // '123' for /users/123
-});
-
-// Multiple parameters
-router.get('/users/:userId/posts/:postId', (ctx) => {
-  const { userId, postId } = ctx.params;
-  // /users/42/posts/7 → { userId: '42', postId: '7' }
-});
-```
-
-<Callout type="info" title="Parameter Names Preserve Case">
-Parameter names in `ctx.params` always preserve the original case from the route definition.
-
-If you define `:userId`, access it as `ctx.params.userId`.
-
-</Callout>
-
-## Wildcard Routes
-
-Wildcards capture all remaining path segments:
-
-```typescript
-router.get('/files/*', (ctx) => {
-  const path = ctx.params['*'];
-  // /files/docs/readme.md → ctx.params['*'] = 'docs/readme.md'
-});
-```
-
-Wildcards must be the **last segment**:
-
-```typescript
-// ✅ Valid
-router.get('/static/*', handler);
-
-// ❌ Invalid - won't work
-router.get('/*/files', handler);
-```
-
-## Route Groups
-
-Groups share a prefix and optionally middleware.
-
-### Simple Group
-
-```typescript
-router.group('/api', (api) => {
-  api.get('/users', listUsers); // GET /api/users
-  api.post('/users', createUser); // POST /api/users
-  api.get('/posts', listPosts); // GET /api/posts
-});
-```
-
-### Group with Middleware
-
-```typescript
-// Modern syntax: ctx.next()
-const auth = async (ctx) => {
-  if (!ctx.get('Authorization')) {
-    ctx.status = 401;
-    ctx.json({ error: 'Unauthorized' });
-    return;
-  }
-  await ctx.next();
-};
-
-// Or Koa-style: (ctx, next) - both work identically
-// const auth = async (ctx, next) => {
-//   if (!ctx.get('Authorization')) { ... }
-//   await next();
-// };
-
-router.group('/admin', [auth], (admin) => {
-  admin.get('/dashboard', getDashboard); // Protected
-  admin.get('/settings', getSettings); // Protected
-});
-
-router.get('/public', publicHandler); // Not protected
-```
-
-### Nested Groups
-
-```typescript
-router.group('/api', (api) => {
-  api.group('/v1', (v1) => {
-    v1.get('/users', v1Handler); // GET /api/v1/users
-  });
-
-  api.group('/v2', (v2) => {
-    v2.get('/users', v2Handler); // GET /api/v2/users
-  });
-});
-```
-
-## Route Middleware
-
-Apply middleware to individual routes:
-
-```typescript
-// Single middleware
-router.get('/protected', authMiddleware, handler);
-
-// Multiple middleware (execute in order)
-router.get('/admin', authMiddleware, roleCheck, rateLimiter, handler);
-```
-
-The **last function** is the handler. All preceding functions are middleware.
-
-## Redirects
-
-Built-in redirect support with parameter interpolation:
-
-```typescript
-// Permanent redirect (301)
-router.redirect('/old-page', '/new-page');
-
-// Temporary redirect (302)
-router.redirect('/temp', '/destination', 302);
-
-// External URL
-router.redirect('/docs', 'https://docs.example.com');
-
-// Parameter interpolation
-router.redirect('/users/:id', '/profiles/:id');
-// /users/123 → Location: /profiles/123
-```
-
-### Redirect Status Codes
-
-| Status | Name               | Use Case                     |
-| ------ | ------------------ | ---------------------------- |
-| `301`  | Moved Permanently  | Permanent redirect (default) |
-| `302`  | Found              | Temporary redirect           |
-| `303`  | See Other          | Redirect after POST          |
-| `307`  | Temporary Redirect | Preserves HTTP method (including `QUERY`) |
-| `308`  | Permanent Redirect | Preserves HTTP method (including `QUERY`) |
-
-## Sub-Router Mounting
-
-Compose routers for modular code organization:
-
-```typescript title="routes/users.ts"
-import { createRouter } from '@nextrush/router';
-
-const router = createRouter();
-router.get('/', listUsers);
-router.get('/:id', getUser);
-router.post('/', createUser);
-
-export default router;
-```
-
-```typescript title="routes/posts.ts"
-import { createRouter } from '@nextrush/router';
-
-const router = createRouter();
-router.get('/', listPosts);
-router.get('/:id', getPost);
-
-export default router;
-```
-
-```typescript title="app.ts"
-import { createApp } from '@nextrush/core';
-import users from './routes/users';
-import posts from './routes/posts';
-
-const app = createApp();
-
-// Mount routers directly — Hono-style composition
-app.route('/users', users);
-app.route('/posts', posts);
-
-// Result:
-// GET /users, GET /users/:id, POST /users
-// GET /posts, GET /posts/:id
-```
-
-### mount() Method
-
-Use `router.mount()` for nesting routers within routers:
-
-```typescript
-const api = createRouter();
-api.mount('/users', usersRouter);
-api.mount('/posts', postsRouter);
-
-app.route('/api', api);
-// GET /api/users, GET /api/posts, etc.
-```
-
-### Legacy Pattern
-
-The classic `router.use('/path', subRouter)` still works:
-
-```typescript
-const api = createRouter();
-api.use('/users', userRouter);
-api.use('/posts', postRouter);
-
-app.route('/', api);
-```
-
-## Allowed Methods
-
-Handle 405 Method Not Allowed automatically:
-
-```typescript
-app.route('/', router);
-app.use(router.allowedMethods());
-```
-
-Behavior when path exists but method doesn't:
-
-```
-GET  /users     → 200 OK (handler exists)
-POST /users     → 405 Method Not Allowed
-                  Allow: GET, HEAD
-OPTIONS /users  → 200 OK
-                  Allow: GET, HEAD
-```
-
-## Error and Failure Behavior
-
-**Duplicate routes** — Registering the same method + path combination twice throws an error:
-
-```typescript
-router.get('/users', handler1);
-router.get('/users', handler2); // Throws: "Route conflict: GET /users is already registered"
-```
-
-**Unmatched routes** — When `routes()` middleware finds no match, it sets `ctx.status = 404` and calls `next()`. This allows downstream middleware (like `allowedMethods()`) to inspect and respond.
-
-**Parameter name conflicts** — If two routes define different parameter names at the same position, a warning is logged in development:
-
-```typescript
-router.get('/users/:id', handler1);
-router.get('/users/:userId/posts', handler2);
-// Warning: ":userId" conflicts with existing ":id"
-```
-
-The first registered parameter name takes precedence.
-
-## Router Options
-
-```typescript
-const router = createRouter({
-  prefix: '/api/v1', // Prepend to all routes
-  caseSensitive: false, // Case-insensitive matching (default)
-  strict: false, // Ignore trailing slashes (default)
-});
-```
-
-### Case Sensitivity
-
-```typescript
-// Default: case-insensitive
-router.get('/Users', handler);
-// Matches: /users, /Users, /USERS
-
-// Case-sensitive mode
-const router = createRouter({ caseSensitive: true });
-router.get('/Users', handler);
-// Matches: /Users only
-```
-
-### Trailing Slash Handling
-
-```typescript
-// Default: trailing slashes normalized
-router.get('/users', handler);
-// Matches: /users and /users/
-
-// Strict mode
-const router = createRouter({ strict: true });
-router.get('/users', handler); // Only /users
-router.get('/users/', other); // Only /users/
-```
-
-## Performance
-
-Consistent performance regardless of route count:
-
-| Routes | Lookup Time |
-| ------ | ----------- |
-| 100    | ~0.02ms     |
-| 1,000  | ~0.02ms     |
-| 10,000 | ~0.02ms     |
-
-**O(k) complexity** where k = number of path segments (typically 1–5 segments).
-
-## Common Patterns
-
-### RESTful Resources
-
-```typescript
-router.get('/users', listUsers);
-router.post('/users', createUser);
-router.get('/users/:id', getUser);
-router.put('/users/:id', updateUser);
-router.delete('/users/:id', deleteUser);
-```
-
-### API Versioning
-
-```typescript
-const v1 = createRouter();
-v1.get('/users', v1UsersHandler);
-
-const v2 = createRouter();
-v2.get('/users', v2UsersHandler);
-
-// Recommended: Direct mounting
-app.route('/api/v1', v1);
-app.route('/api/v2', v2);
-```
-
-### SPA Fallback
-
-```typescript
-// API routes first
-router.get('/api/*', apiHandler);
-
-// SPA catch-all
-router.get('/*', (ctx) => {
-  ctx.html(indexHtml);
-});
-```
-
-## TypeScript Types
-
-```typescript
-import { Router, createRouter } from '@nextrush/router';
-import type { RouterOptions, RouteHandler, HttpMethod } from '@nextrush/router';
-
-const router: Router = createRouter();
-
-const handler: RouteHandler = (ctx) => {
-  ctx.json({ ok: true });
-};
-
-const options: RouterOptions = {
-  prefix: '/api',
-  caseSensitive: true,
-  strict: false,
-};
-```
-
-## API Reference
-
-### createRouter()
-
-```typescript
-function createRouter(options?: RouterOptions): Router;
-```
-
-Creates a new router instance.
-
-### Router Options
-
-<TypeTable
-  title="RouterOptions"
-  types={{
-    prefix: { type: 'string', description: 'Path prefix for all routes', default: "''" },
-    caseSensitive: { type: 'boolean', description: 'Case-sensitive matching', default: 'false' },
-    strict: { type: 'boolean', description: 'Strict trailing slash handling', default: 'false' },
-  }}
+<DocHero eyebrow="Package reference">
+
+Linear routers scan every registered pattern on each request, which degrades as route count grows and lets registration order hide conflicts.
+
+`@nextrush/router` routes exact static paths through per-method `Map` lookups in `O(1)` and dynamic paths through a segment trie in `O(k)` where `k` is URL segment depth. It is L1 portable with zero `node:*` imports across Bun, Node >= 24, Edge, Lambda, and Deno.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/router</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>O(k) Segment Trie</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/router" />
+
+<CheckListCard tone="info" pill="Included in nextrush">
+  <CheckItem tone="info">Apps using `nextrush` already include `@nextrush/router`. Install it directly only for custom runtimes or standalone tooling.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/router/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/router/ARCHITECTURE.md). Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
+
+## Segment trie lookup
+
+Static segments take priority over constrained parameters, which take priority over bare parameters and terminal `*` wildcards.
+
+<SegmentTrieVisualizer />
+
+<DiagramFrame
+  title="Route matching and failure order"
+  mode="mermaid"
+  track="fn"
+  chart={`flowchart LR
+    A["Incoming request"]:::input --> B{"Dot segment?"}:::gate
+    B -->|Yes| C["400 Bad Request"]:::err
+    B -->|No| D{"Static Map hit?"}:::gate
+    D -->|Yes| E["Run handler"]:::ok
+    D -->|No| F{"Segment trie match?"}:::gate
+    F -->|Yes| E
+    F -->|No| G["ctx.status = 404, call next()"]:::warn
+    G --> H{"allowedMethods()?"}:::gate
+    H -->|Other verb exists| I["405 + Allow header"]:::err
+    H -->|No match| J["404 Not Found"]:::err`}
+  axFallback={`Matching runs in order: reject dot segments with 400, check per-method static Map for O(1) hit, walk the segment trie (static, constrained :param<kind>, bare :param, terminal *), otherwise set ctx.status = 404 and call next(). Downstream allowedMethods() upgrades path hits on other verbs to 405 with an Allow header.`}
 />
 
-### Router Methods
+## Quick example on Bun
 
-| Method           | Signature                          | Description                                                 |
-| ---------------- | ---------------------------------- | ----------------------------------------------------------- |
-| `get`            | `(path, ...handlers)`              | Register GET route                                          |
-| `post`           | `(path, ...handlers)`              | Register POST route                                         |
-| `put`            | `(path, ...handlers)`              | Register PUT route                                          |
-| `delete`         | `(path, ...handlers)`              | Register DELETE route                                       |
-| `patch`          | `(path, ...handlers)`              | Register PATCH route                                        |
-| `head`           | `(path, ...handlers)`              | Register HEAD route                                         |
-| `options`        | `(path, ...handlers)`              | Register OPTIONS route                                      |
-| `query`          | `(path, ...entries)`               | Register safe, idempotent body-bearing QUERY route (RFC 10008) |
-| `acceptQuery`    | `(mediaTypes, options?)`           | Enforce `Content-Type` (`415`), support `{ allowEmptyBody }`, and advertise `Accept-Query` |
-| `all`            | `(path, ...handlers)`              | Register for all standard methods (excludes TRACE, CONNECT) |
-| `route`          | `(method, path, ...handlers)`      | Register dynamic method                                     |
-| `redirect`       | `(from, to, status?)`              | Register redirect                                           |
-| `group`          | `(prefix, [middleware], callback)` | Create route group                                          |
-| `use`            | `(path?, router)`                  | Mount sub-router                                            |
-| `mount`          | `(path, router)`                   | Mount sub-router (Hono-style alias)                         |
-| `routes`         | `()`                               | Get routes middleware                                       |
-| `allowedMethods` | `()`                               | Get 405 handler middleware                                  |
-| `reset`          | `()`                               | Clear all routes, middleware, and cached state              |
+This example registers static routes, a constrained `:id<int>` parameter, a `QUERY` route guarded by `acceptQuery()`, and `allowedMethods()` on Bun.
 
-## See Also
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from '@nextrush/core';
+import { acceptQuery, createRouter } from '@nextrush/router';
+
+const users = createRouter();
+
+users.get('/', (ctx) => {
+  ctx.json({ users: ['ada', 'grace'] });
+});
+
+users.get('/:id<int>', (ctx) => {
+  ctx.json({ id: Number(ctx.params.id) });
+});
+
+users.query('/search', acceptQuery(['application/json']), async (ctx) => {
+  const filter = await ctx.body();
+  ctx.json({ matched: true, filter });
+});
+
+const app = createApp();
+app.route('/api/users', users);
+app.use(users.allowedMethods());
+
+serve(app, { port: 3000 });
+```
+
+<TerminalRun
+  command="curl -i http://localhost:3000/api/users/42"
+  note="Run bun server.ts first, then test a match, a constraint miss, and a method mismatch."
+  outputs={[
+    {
+      label: 'Matched GET /api/users/42',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /api/users/42 HTTP/1.1',
+      json: '{"id":42}',
+    },
+    {
+      label: 'Constraint miss GET /api/users/not-a-number',
+      status: '404 Not Found',
+      statusTone: 'warn',
+      request: 'GET /api/users/not-a-number HTTP/1.1',
+      log: 'Trie skipped :id<int> because "not-a-number" contains non-digit characters. Set ctx.status = 404 and called next().',
+    },
+    {
+      label: 'Method mismatch DELETE /api/users/42',
+      status: '405 Method Not Allowed',
+      statusTone: 'err',
+      request: 'DELETE /api/users/42 HTTP/1.1',
+      log: 'Allow: GET, HEAD',
+    },
+  ]}
+/>
+
+## Router options
+
+`createRouter(options?)` accepts `RouterOptions` from `@nextrush/types`.
+
+<ApiTable
+  title="RouterOptions"
+  track="fn"
+  rows={[
+    { name: 'prefix', type: 'string', defaultValue: "''", behavior: 'Path prefix prepended to every registered route on this router.' },
+    { name: 'caseSensitive', type: 'boolean', defaultValue: 'false', behavior: 'Matches static segment casing strictly when true. Parameter names always preserve definition casing.' },
+    { name: 'strict', type: 'boolean', defaultValue: 'false', behavior: 'Treats /users and /users/ as distinct routes when true.' },
+    { name: 'decode', type: 'boolean', defaultValue: 'true', behavior: 'Percent-decodes matched path segments before running parameter constraints and populating ctx.params.' },
+    { name: 'captureOrigins', type: 'boolean', defaultValue: 'false', behavior: 'Records file, line, and column source origins for router ledger inspection.' },
+  ]}
+/>
+
+## Router methods
+
+`Router` extends `RoutableBase` and exposes chainable registration, composition, inspection, and sealing methods.
+
+<ApiTable
+  title="Router"
+  track="fn"
+  rows={[
+    { name: 'get(path, ...entries)', type: 'this', behavior: 'Registers a GET handler and auto-registers HEAD when no explicit HEAD route exists.' },
+    { name: 'post(path, ...entries)', type: 'this', behavior: 'Registers a POST route with optional middleware preceding the final handler.' },
+    { name: 'put(path, ...entries)', type: 'this', behavior: 'Registers a PUT route.' },
+    { name: 'patch(path, ...entries)', type: 'this', behavior: 'Registers a PATCH route.' },
+    { name: 'delete(path, ...entries)', type: 'this', behavior: 'Registers a DELETE route.' },
+    { name: 'head(path, ...entries)', type: 'this', behavior: 'Registers an explicit HEAD route, replacing any auto-registered HEAD handler.' },
+    { name: 'options(path, ...entries)', type: 'this', behavior: 'Registers an OPTIONS route.' },
+    { name: 'query(path, ...entries)', type: 'this', behavior: 'Registers a safe, idempotent body-bearing QUERY route (RFC 10008).' },
+    { name: 'all(path, ...entries)', type: 'this', behavior: 'Registers all standard HTTP methods. Excludes TRACE and CONNECT to prevent XST and tunneling.' },
+    { name: 'route(method, path, ...entries)', type: 'this', behavior: 'Registers a route for a dynamic HttpMethod value.' },
+    { name: 'redirect(from, to, status?)', type: 'this', defaultValue: '301', behavior: 'Registers a redirect supporting 301, 302, 303, 307, or 308 and :param interpolation.' },
+    { name: 'group(prefix, [mw], cb)', type: 'this', behavior: 'Groups routes under a shared prefix with optional group-scoped middleware.' },
+    { name: 'use(pathOrMwOrRouter, router?)', type: 'this', behavior: 'Attaches router-level middleware or mounts a child router.' },
+    { name: 'mount(path, router)', type: 'this', behavior: 'Eagerly copies child routes under one prefix or a string[] of prefixes. Seals the child router.' },
+    { name: 'match(method, path)', type: 'RouteMatch | null', behavior: 'Runs standalone route matching and returns handler, params, middleware, routeId, and routePattern.' },
+    { name: 'matchesMountPrefix(path, prefix)', type: 'string | undefined', behavior: 'Checks whether path matches a mount prefix under this router matching options.' },
+    { name: 'routes()', type: 'Middleware', behavior: 'Returns compiled dispatch middleware. Sets ctx.status = 404 and calls next() on misses.' },
+    { name: 'allowedMethods()', type: 'Middleware', behavior: 'Responds with 405 Method Not Allowed and an Allow header when path matches another method.' },
+    { name: 'seal()', type: 'this', behavior: 'Prevents further route, middleware, group, or mount mutations.' },
+    { name: 'isSealed', type: 'boolean', behavior: 'Read-only getter returning true after seal() or after mounting copies routes eagerly.' },
+    { name: 'compileRoutes()', type: 'readonly CompiledRouteIR[]', behavior: 'Returns the compiled intermediate representation of all registered routes.' },
+    { name: 'compileMatcher(routes?)', type: 'CompiledMatcher', behavior: 'Builds a standalone matcher from registered or supplied CompiledRouteIR entries.' },
+    { name: 'reset()', type: 'void', behavior: 'Clears trie nodes, static Maps, middleware, mounts, groups, and caches before sealing.' },
+  ]}
+/>
+
+## Parameter constraints and helpers
+
+All inline constraints use linear, character-code checks with zero backtracking regexes.
+
+<ApiTable
+  title="Built-in constraints and helpers"
+  track="fn"
+  rows={[
+    { name: ':id<int>', type: 'constraint', behavior: 'ASCII digits only, length 1 to 20.' },
+    { name: ':id<uuid>', type: 'constraint', behavior: '36-character hyphenated hexadecimal UUID.' },
+    { name: ':slug<slug>', type: 'constraint', behavior: 'Lowercase ASCII letters, digits, and hyphens.' },
+    { name: ':code<alpha>', type: 'constraint', behavior: 'ASCII letters a-z and A-Z.' },
+    { name: ':key<alnum>', type: 'constraint', behavior: 'ASCII letters and digits.' },
+    { name: ':env<prod|dev>', type: 'constraint', behavior: 'Pipe-separated literal enum. Empty segments and "/" are rejected.' },
+    { name: 'acceptQuery(mediaTypes, options?)', type: 'Middleware', defaultValue: '{ allowEmptyBody: false }', behavior: 'Checks Content-Type for QUERY routes, sets Accept-Query, and throws HTTP 415 on mismatch.' },
+    { name: 'inspectRouter(router)', type: 'RouterInspection', behavior: 'Exported from @nextrush/router/ax. Returns routes, mounts, and middleware metadata.' },
+    { name: 'explainRoute(router, method, path)', type: 'RouteExplanation', behavior: 'Exported from @nextrush/router/ax. Explains why a request matched or missed.' },
+    { name: 'doctorRouter(router)', type: 'DoctorReport', behavior: 'Exported from @nextrush/router/ax. Flags empty routers, shadowed routes, and opaque middleware.' },
+  ]}
+/>
+
+## Error codes
+
+All router errors implement `NextRushDiagnosticError` with machine-readable `.code`, `.fix`, and `toJSON()` output.
+
+<ApiTable
+  title="Router error codes"
+  track="fn"
+  rows={[
+    { name: 'NR_RTR_ROUTE_CONFLICT', type: 'registration', behavior: 'Duplicate method and path registered on the same router.' },
+    { name: 'NR_RTR_PARAM_CONFLICT', type: 'registration', behavior: 'Different parameter name registered at the same trie position and constraint.' },
+    { name: 'NR_RTR_DUPLICATE_PARAM', type: 'registration', behavior: 'Same parameter name repeated inside one route pattern.' },
+    { name: 'NR_RTR_INVALID_CONSTRAINT', type: 'registration', behavior: 'Arbitrary regex (:id(...)), unknown constraint, malformed <...>, or invalid parameter name.' },
+    { name: 'NR_RTR_INVALID_WILDCARD', type: 'registration', behavior: 'Double-star "**" or non-terminal "*" wildcard segment.' },
+    { name: 'NR_RTR_INVALID_PATH', type: 'registration', behavior: 'Non-string route path or control characters in pattern.' },
+    { name: 'NR_RTR_UNSAFE_REDIRECT', type: 'HTTP 400', behavior: 'Redirect target is not a single-slash relative path or static http(s) URL.' },
+    { name: 'NR_RTR_MOUNT_OPTIONS_MISMATCH', type: 'composition', behavior: 'Child router passed to mount() differs on caseSensitive, strict, or decode.' },
+    { name: 'NR_RTR_INVALID_ACCEPT_QUERY', type: 'registration', behavior: 'Invalid RFC 9110 media type string passed to acceptQuery().' },
+    { name: 'NR_APP_SEALED', type: 'lifecycle', behavior: 'Mutation called after seal() or after mounting sealed the router.' },
+    { name: 'UNSUPPORTED_QUERY_MEDIA_TYPE', type: 'HTTP 415', behavior: 'Runtime QUERY request Content-Type did not match acceptQuery() allow-list.' },
+  ]}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using regex constraints like :id(\\d+)"
+    symptom="Registration throws RouterError with code NR_RTR_INVALID_CONSTRAINT."
+    cause="The router blocks arbitrary regexes inside path parameters to prevent ReDoS backtracking."
+    fix="Use a built-in constraint such as :id<int>, :id<uuid>, or :env<prod|dev>, or validate complex formats in @nextrush/validation."
+  />
+  <Mistake
+    severity="warn"
+    title="Mismatching strict or caseSensitive across mount()"
+    symptom="router.mount('/api', child) throws NR_RTR_MOUNT_OPTIONS_MISMATCH."
+    cause="mount() bakes child routes into the parent trie, so caseSensitive, strict, and decode must match."
+    fix="Construct the child router with identical matching options, or mount it with app.route() to preserve child options."
+  />
+  <Mistake
+    severity="error"
+    title="Mutating a router after app.route() or router.mount()"
+    symptom="Calling router.get() after mounting throws NR_APP_SEALED."
+    cause="Mounting copies routes eagerly and seals the child router so later registrations are never silently dropped."
+    fix="Register all routes, middleware, groups, and nested mounts before calling app.route() or router.mount()."
+  />
+  <Mistake
+    severity="warn"
+    title="Returning ctx.json() or putting * mid-path"
+    symptom="TypeScript flags returning void from handlers, or registration throws NR_RTR_INVALID_WILDCARD."
+    cause="ctx.json() returns void, and wildcards must be the final segment (never /*/files or /**)."
+    fix="Call ctx.json(...) without returning it, and replace mid-path * with a named :segment parameter."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Constant `O(1)` static Map lookup and `O(k)` segment trie matching regardless of route count, plus fail-fast registration checks with zero ReDoS exposure.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    No arbitrary regex segments in URL patterns, and child routers seal on mount so route trees cannot be mutated dynamically at runtime.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Linear regex-list routers allow arbitrary patterns and late mutation, at the cost of `O(n)` matching and order-dependent bugs.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Predictable latency and explicit conflict errors at startup beat dynamic regex flexibility for production APIs.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { acceptQuery, createRouter, endpoint, Router } from '@nextrush/router';
+import { createNode, NodeType, parseSegments } from '@nextrush/router';
+import type { HttpMethod, Middleware, Route, RouteHandler, RouteMatch, RouterOptions } from '@nextrush/router';
+import { doctorRouter, explainRoute, inspectRouter } from '@nextrush/router/ax';
+```
 
 <Cards>
-  <Card title="@nextrush/core" href="/docs/reference">
-    Application and middleware composition.
+  <Card title="Routing concept" href="/docs/concepts/routing">
+    Visual walkthrough of static Maps, segment trie matching, and composition.
   </Card>
-  <Card title="Routing Concept" href="/docs/concepts/routing">
-    Deep dive into routing patterns.
+  <Card title="Router internals" href="/docs/architecture/router-internals">
+    Trie layout, compiled matcher IR, and dispatch hot path.
   </Card>
   <Card title="Context API" href="/docs/concepts/context">
-    The ctx.params and ctx.query objects.
+    Reading ctx.params, ctx.query, and bounded request bodies.
+  </Card>
+  <Card title="@nextrush/core" href="/docs/reference/core">
+    Application lifecycle and app.route() composition.
   </Card>
 </Cards>

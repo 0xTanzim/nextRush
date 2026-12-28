@@ -1,402 +1,183 @@
 ---
 title: Edge
-description: Install NextRush on Cloudflare Workers or Vercel Edge, run a hello-world fetch handler, and see what changes when there's no long-running server.
+description: Run NextRush on Cloudflare Workers or Vercel Edge with @nextrush/adapter-edge or zero-adapter app.fetch, and understand stateless edge constraints.
 keywords: [edge, getting, nextrush, runtime, started]
 difficulty: beginner
-estimatedTime: 10 minutes
 prerequisites: []
 ---
 
-<DocHero eyebrow="Runtime · Stateless & distributed">
+<DocHero eyebrow="Runtime · Edge">
 
-**No server, no port, global reach.** Edge runtimes have no long-running process — your app is a
-`fetch` function invoked per request, deployed to whichever network location is closest to the
-caller. Same `createApp`/`createRouter` API as Node, but no `serve()`, no `node:*` modules, no
-filesystem, and no guaranteed shutdown hook. The tradeoff for that global reach is a real set of
-platform constraints.
+Edge runtimes execute your app as a `fetch` handler invoked per request at the network location closest to the caller. There is no long-running process, no port to bind, and no `listen()` call.
 
-<PageMeta
-  items={[
-    { icon: 'globe', value: 'Global reach', label: 'Deployed worldwide' },
-    { icon: 'zap', value: 'No server', label: 'How it runs' },
-    { icon: 'clock', value: '~10 min', label: 'Reading time' },
-    { icon: 'level', value: 'Beginner', label: 'Level' },
-  ]}
-/>
+Your `createApp()`, `createRouter()`, middleware, and route handlers stay identical to Bun and Node. You trade `node:*` modules, local filesystem access, and guaranteed shutdown hooks for global low latency.
+
+<DocHeroPill>Fetch handler per request</DocHeroPill>
+<DocHeroPill>Cloudflare and Vercel</DocHeroPill>
+<DocHeroPill>Lazy boot on first request</DocHeroPill>
+<DocHeroPill>Web standards only</DocHeroPill>
 
 </DocHero>
 
-## Where Edge fits
+<CheckListCard tone="warn" pill="Package stability note">
+  <CheckItem icon="alert">`@nextrush/adapter-edge` is an Internal-tier package until general availability, so its API may change. See [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).</CheckItem>
+  <CheckItem icon="alert">Do not rely on `Extension.destroy()` for correctness on edge runtimes because there is no guaranteed shutdown hook.</CheckItem>
+</CheckListCard>
 
-| Runtime | Best for | Tradeoff |
-| --- | --- | --- |
-| [Node](/docs/getting-started/runtime/node) | Production APIs, long-running servers, full ecosystem | Heavier footprint than Bun or edge |
-| [Bun](/docs/getting-started/runtime/bun) | Local dev speed, native TypeScript, fast cold start | Younger ecosystem, some `node:*` gaps |
-| [Deno](/docs/getting-started/runtime/deno) | Secure by default, permission model | Smaller package ecosystem |
-| **Edge · this page** | Global low latency, Cloudflare/Vercel | No long-running server, `node:*` limited |
-| [Serverless](/docs/getting-started/runtime/serverless) | Pay-per-request, auto-scaling | Cold starts, no persistent state |
+## Install and deploy in three steps
 
-## What changes from Node
+<InstallPill pkg="nextrush @nextrush/adapter-edge" />
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createApp()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createRouter()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Route registration</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Middleware</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No `listen()` — edge has no port; you export a `fetch` handler</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No `node:*` modules — Fetch API only</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Lazy boot — app boots on first request, not at startup</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No shutdown hook — `Extension.destroy()` not guaranteed</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Platform CLI needed — `wrangler` or `vercel`</span>
-      </li>
-    </ul>
-  </div>
-</div>
+<StepFlow cols={3} label="Edge setup steps">
+  <StepFlowItem step="01" title="Install platform CLI" tone="info">
+    Install `wrangler` for Cloudflare Workers or `vercel` for Vercel Edge.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Install edge adapter" tone="bun">
+    Add `nextrush` and `@nextrush/adapter-edge` for `createCloudflareHandler` and `createVercelHandler`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Export fetch handler" tone="ok">
+    Export the handler for your platform, test locally with `wrangler dev` or `vercel dev`, and deploy.
+  </StepFlowItem>
+</StepFlow>
 
-<RuntimeSupport
-  support={{ node: 'full', bun: 'full', deno: 'full', edge: 'partial', serverless: 'partial' }}
-  links={{ node: '/docs/getting-started/runtime/node', bun: '/docs/getting-started/runtime/bun', deno: '/docs/getting-started/runtime/deno', serverless: '/docs/getting-started/runtime/serverless' }}
+<Tabs items={['Cloudflare Workers', 'Vercel Edge']}>
+  <Tab value="Cloudflare Workers">
+
+```ts title="src/index.ts"
+import { createApp, createRouter } from 'nextrush';
+import { createCloudflareHandler } from '@nextrush/adapter-edge';
+
+const app = createApp();
+const router = createRouter();
+
+router.get('/', (ctx) => {
+  ctx.json({ runtime: ctx.runtime, status: 'ok' });
+});
+
+app.route('/', router);
+export default createCloudflareHandler(app);
+```
+
+For zero-adapter export when you do not need Cloudflare `env` bindings or `ctx.waitUntil()`, you can export `export default app;` or `export default { fetch: app.fetch };`.
+
+```toml title="wrangler.toml"
+name = "my-nextrush-worker"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+```
+
+  </Tab>
+  <Tab value="Vercel Edge">
+
+```ts title="api/hello.ts"
+import { createApp, createRouter } from 'nextrush';
+import { createVercelHandler } from '@nextrush/adapter-edge';
+
+const app = createApp();
+const router = createRouter();
+
+router.get('/', (ctx) => {
+  ctx.json({ runtime: ctx.runtime, status: 'ok' });
+});
+
+app.route('/', router);
+export const config = { runtime: 'edge' };
+export default createVercelHandler(app);
+```
+
+  </Tab>
+</Tabs>
+
+<TerminalRun
+  command="wrangler dev"
+  note="Deploy to Cloudflare with wrangler deploy, or use vercel dev / vercel for Vercel Edge."
+  defaultOpen
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -i https://your-worker.workers.dev/',
+      json: '{"runtime":"cloudflare-workers","status":"ok"}',
+    },
+  ]}
 />
 
-<SupportNote />
-The edge adapter is currently an Internal-tier adapter, until it reaches general availability, so its API may still change — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+## Compare boot imports across runtimes
 
-Targeting a different runtime? [Node](/docs/getting-started/runtime/node) ·
-[Bun](/docs/getting-started/runtime/bun) · [Deno](/docs/getting-started/runtime/deno) ·
-[Serverless](/docs/getting-started/runtime/serverless) each implement the same Context and
-Application contract. Not sure which one fits? See the [runtime decision
-guide](/docs/getting-started/runtime/decision-guide).
+<RuntimeDiffStrip />
 
-## Before you begin
+<ApiTable
+  title="Edge runtime differences from Bun and Node"
+  rows={[
+    {
+      name: 'App and routing API',
+      type: 'Same',
+      behavior: 'createApp(), createRouter(), Context API, middleware, and route registration are unchanged.',
+    },
+    {
+      name: 'Entrypoint export',
+      type: 'Different',
+      behavior: 'No listen() or serve(). Export createCloudflareHandler(app) ({ fetch }) or createVercelHandler(app) (function).',
+    },
+    {
+      name: 'Boot lifecycle',
+      type: 'Different',
+      behavior: 'The app boots lazily on the first incoming request and reuses the handler while the isolate stays warm.',
+    },
+    {
+      name: 'Teardown hooks',
+      type: 'Limited',
+      behavior: 'Extension.destroy() is not guaranteed to run because edge isolates have no shutdown hook.',
+    },
+    {
+      name: 'node:* APIs and disk',
+      type: 'Unavailable',
+      behavior: 'Use Web-standard Fetch, Streams, and Crypto APIs. Disk uploads require Bun or Node.',
+    },
+  ]}
+/>
 
-<ul className="doc-checklist">
+## Avoid common Edge mistakes
 
-<li>
-
-A terminal and a package manager
-
-</li>
-
-<li>
-
-An account with your target platform (Cloudflare or Vercel) if you plan to deploy
-
-</li>
-
-<li>
-
-~10 minutes
-
-</li>
-
-</ul>
-
-## Set up Edge
-
-<nav aria-label="Setup steps" className="not-prose my-4 flex flex-wrap gap-1.5">
-  <a href="#choose-a-target-platform-and-its-cli" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>1</span>
-    Choose platform
-  </a>
-  <a href="#install-nextrush-and-the-edge-adapter" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>2</span>
-    Install
-  </a>
-  <a href="#run-a-hello-world-fetch-handler" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>3</span>
-    Fetch handler
-  </a>
-  <a href="#whats-structurally-different-about-edge" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>4</span>
-    What's different
-  </a>
-</nav>
-
-<div className="install-steps">
-
-<Steps>
-
-### Choose a target platform and its CLI
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> `@nextrush/adapter-edge` targets the Fetch API standard, not one platform's SDK — but you still need that platform's CLI to run and deploy.
-
-<Tabs items={['Cloudflare Workers', 'Vercel Edge']}>
-  <Tab value="Cloudflare Workers">
-    ```bash
-    npm install -g wrangler
-    wrangler --version
-    ```
-  </Tab>
-  <Tab value="Vercel Edge">
-    ```bash
-    npm install -g vercel
-    vercel --version
-    ```
-  </Tab>
-</Tabs>
-
-<Callout type="info" title="Behind the scenes">
-  the same `@nextrush/adapter-edge` package produces both platforms' handler
-shape — `createCloudflareHandler` returns Cloudflare's `{ fetch }` module export, and
-`createVercelHandler` returns the plain function Vercel's Edge runtime expects.
-</Callout>
-
-### Install NextRush and the edge adapter
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> Like Bun and Deno, the main `nextrush` package does not include a runtime adapter — you add `@nextrush/adapter-edge` alongside it.
-
-<PackageInstall packages={['nextrush', '@nextrush/adapter-edge']} />
-
-<Callout type="info" title="Behind the scenes">
-  `createApp` and `createRouter` still come from `nextrush`, so they work
-the same on every runtime. The handler factories (`createCloudflareHandler`,
-`createVercelHandler`, `createFetchHandler`) come from `@nextrush/adapter-edge`. Edge has no
-`listen()` at all — there is no port to listen on.
-</Callout>
-
-### Run a hello-world fetch handler
-
-Create the handler for your platform:
-
-<Tabs items={['Cloudflare Workers', 'Vercel Edge']}>
-  <Tab value="Cloudflare Workers">
-    ```ts title="src/index.ts"
-    import { createApp, createRouter } from 'nextrush';
-    import { createCloudflareHandler } from '@nextrush/adapter-edge';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => {
-      ctx.json({ runtime: ctx.runtime, status: 'ok' });
-    });
-
-    app.route('/', router);
-    export default createCloudflareHandler(app);
-    ```
-
-    <Callout type="info">
-      **Universal Fetch (`app.fetch`)**: Starting in NextRush v4, you can also export the application directly with zero adapter imports:
-      ```ts
-      export default app; // or: export default { fetch: app.fetch };
-      ```
-      When using Cloudflare environment bindings (`env`) or background execution tasks (`ctx.waitUntil`), use `createCloudflareHandler(app)` to ensure bindings and execution context are fully mapped to `ctx.env` and `ctx.waitUntil`.
-    </Callout>
-
-    ```toml title="wrangler.toml"
-    name = "my-nextrush-worker"
-    main = "src/index.ts"
-    compatibility_date = "2025-01-01"
-    ```
-
-    Run locally, then deploy:
-
-    ```bash
-    wrangler dev
-    wrangler deploy
-    ```
-  </Tab>
-  <Tab value="Vercel Edge">
-    ```ts title="api/hello.ts"
-    import { createApp, createRouter } from 'nextrush';
-    import { createVercelHandler } from '@nextrush/adapter-edge';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => {
-      ctx.json({ runtime: ctx.runtime, status: 'ok' });
-    });
-
-    app.route('/', router);
-    export const config = { runtime: 'edge' };
-    export default createVercelHandler(app);
-    ```
-
-    Run locally, then deploy:
-
-    ```bash
-    vercel dev
-    vercel
-    ```
-  </Tab>
-</Tabs>
-
-<p className="not-prose mt-4 flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-medium text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Expected result — <code>curl https://your-worker.workers.dev/</code> returns <code>{"{"}"runtime": "cloudflare-workers", "status": "ok"{"}"}</code></span>
-</p>
-
-<Callout type="info" title="Behind the scenes">
-  `createCloudflareHandler(app)` returns `{ fetch }` and
-`createVercelHandler(app)` returns the fetch function directly. Both wrap the same internal
-request runner: it boots lazily on the first request, then reuses the handler. `ctx.runtime`
-reports `'cloudflare-workers'` or `'vercel-edge'` depending on where the code runs.
-</Callout>
-
-### What's structurally different about edge
-
-Your handler is deployed. Before moving on, understand what's genuinely different — and what isn't.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API, `createApp`, `createRouter`, route registration, and middleware — identical to Node</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Nothing in your route handler is edge-specific</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Edge runtimes give you a `fetch` function invoked per request, not a process you start — so `@nextrush/adapter-edge` has no `serve()`/`listen()` at all</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>The application boots lazily on the **first request** instead of upfront</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-<Callout type="warn" title="No teardown on edge">
-`Extension.destroy()` is not guaranteed to run — there is no shutdown hook on Cloudflare Workers
-or Vercel Edge. Don't rely on extension teardown for correctness on edge; design for it to be skipped.
-</Callout>
-
-</Steps>
-
-</div>
-
-## Edge baseline complete
-
-Confirm the handler answers:
-
-```bash
-curl -i https://your-worker.workers.dev/
-# → HTTP/1.1 200 OK
-# → {"runtime":"cloudflare-workers","status":"ok"}
-```
-
-Your project now looks like (Cloudflare Workers shown):
-
-```text
-my-worker/
-  wrangler.toml
-  src/
-    index.ts
-```
-
-<p className="not-prose flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-semibold text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Baseline complete — deployed at the edge, answering from the network location closest to the caller.</span>
-</p>
-
-## What you learned
-
-<Takeaways>
-  <Takeaway title="Same app code everywhere">
-    The core app code is the same on every runtime — `createApp`, `createRouter`, and route registration are identical on edge and Node.
-  </Takeaway>
-  <Takeaway title="No listen() on edge">
-    The handler factories come from `@nextrush/adapter-edge`, not the main `nextrush` package — and there is no `listen()` because there is no port.
-  </Takeaway>
-  <Takeaway title="Lazy boot, no teardown">
-    The app boots lazily on the first request, and teardown never runs — a direct consequence of edge having no startup or shutdown hook.
-  </Takeaway>
-</Takeaways>
-
-## The same app, every runtime
-
-The code you wrote runs on every runtime NextRush supports. Only the adapter import changes:
-
-<MentalModelFlow steps={['createApp()', 'Router', 'Handler', 'Edge adapter', 'Running']} />
-
-```ts
-// Node:      import { listen } from 'nextrush';  // adapter included
-// Bun:       import { listen } from '@nextrush/adapter-bun';
-// Deno:      import { listen } from '@nextrush/adapter-deno';
-// Edge:      import { serve } from '@nextrush/adapter-edge';    // ← you are here
-// Serverless import { handler } from '@nextrush/adapter-serverless';
-```
-
-The route handler, middleware, and Context API never change. You learned one runtime today — the
-same code runs on all of them.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling listen() in an edge worker"
+    symptom="Build or runtime error because node:http and listening sockets do not exist."
+    cause="Edge platforms invoke an exported fetch handler instead of letting your code open a port."
+    fix="Export createCloudflareHandler(app), createVercelHandler(app), or default app."
+  />
+  <Mistake
+    severity="warn"
+    title="Using zero-adapter export when you need env bindings"
+    symptom="ctx.env is empty or ctx.waitUntil() is missing on Cloudflare Workers."
+    cause="Raw app.fetch receives only the Web Request and not Cloudflare's env or ExecutionContext arguments."
+    fix="Wrap the app with createCloudflareHandler(app) from @nextrush/adapter-edge."
+  />
+</MistakeList>
 
 ## Next steps
 
-<div className="next-steps">
-
 <Cards>
-  <Card title="Task API Tutorial" href="/docs/getting-started/quick-start">
-    Go past hello-world on the runtime you set up: routing, a JSON body, and a real 404. ~20 min · Beginner
-  </Card>
-  <Card title="Deploy to production" href="/docs/production/deployment/edge">
-    Cloudflare Workers, Vercel Edge, and Netlify Edge deployment paths for a NextRush app.
-  </Card>
-  <Card title="Edge adapter reference" href="/docs/reference/platforms/edge">
-    The full `@nextrush/adapter-edge` surface — `createFetchHandler()`, `createCloudflareHandler()`, `createVercelHandler()`, and edge-specific utilities.
-  </Card>
-  <Card title="Runtime decision guide" href="/docs/getting-started/runtime/decision-guide">
-    Not sure which runtime? This guide matches your constraints to the right one.
-  </Card>
-</Cards>
-
-</div>
-
-## Continue learning
-
-<Cards>
-  <Card title="Runs on any runtime" href="/docs/concepts/runtime-compatibility">
-    Why Node, Bun, Deno, and the edge all run identical application code.
-  </Card>
-  <Card title="Try serverless next" href="/docs/getting-started/runtime/serverless">
-    Same statelessness, a different invocation shape — AWS Lambda, GCF, and Azure Functions.
-  </Card>
+  <Card
+    title="Edge adapter reference"
+    description="Full API for createFetchHandler(), createCloudflareHandler(), and createVercelHandler()."
+    href="/docs/reference/platforms/edge"
+  />
+  <Card
+    title="Deploy to the edge"
+    description="Production guides for Cloudflare Workers, Vercel Edge, and Netlify Edge."
+    href="/docs/production/deployment/edge"
+  />
+  <Card
+    title="Serverless onboarding"
+    description="Same stateless model on AWS Lambda, Google Cloud Functions, and Azure Functions."
+    href="/docs/getting-started/runtime/serverless"
+  />
+  <Card
+    title="Runtime compatibility"
+    description="See why one application runs across Bun, Node 24+, Edge, Lambda, and Deno."
+    href="/docs/concepts/runtime-compatibility"
+  />
 </Cards>

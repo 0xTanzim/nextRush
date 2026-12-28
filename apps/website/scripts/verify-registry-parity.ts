@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs';
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,6 +94,31 @@ function formatList(names: readonly string[]): string {
   return names.length > 0 ? names.map((name) => `  - ${name}`).join('\n') : '  (none)';
 }
 
+function collectDocumentedPackages(refDir: string): Set<string> {
+  const documented = new Set<string>();
+  const stack = [refDir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    let entries: string[];
+    try {
+      entries = readdirSync(current);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = join(current, entry);
+      if (statSync(fullPath).isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.endsWith('.mdx')) {
+        const raw = readFileSync(fullPath, 'utf8');
+        const match = /^---[\s\S]*?^package:\s*['"]?([^\n'"]+)['"]?\s*$[\s\S]*?^---/m.exec(raw);
+        if (match?.[1]) documented.add(match[1].trim());
+      }
+    }
+  }
+  return documented;
+}
+
 function main(): void {
   const realPackages = discoverRealPackages();
   const realNames = new Set(realPackages.map((pkg) => pkg.name));
@@ -102,13 +126,43 @@ function main(): void {
 
   const missingFromRegistry = [...realNames].filter((name) => !registryNames.has(name));
   const extraInRegistry = [...registryNames].filter((name) => !realNames.has(name));
+  const missingReadme = realPackages
+    .filter((pkg) => !existsSync(join(REPO_ROOT, pkg.relativePath, 'README.md')))
+    .map((pkg) => pkg.relativePath);
+  const missingArch = realPackages
+    .filter((pkg) => !existsSync(join(REPO_ROOT, pkg.relativePath, 'ARCHITECTURE.md')))
+    .map((pkg) => pkg.relativePath);
+
+  const documentedPackages = collectDocumentedPackages(
+    join(REPO_ROOT, 'apps/website/content/docs/reference'),
+  );
+  const missingRefPage = [...realNames]
+    .filter((name) => !documentedPackages.has(name))
+    .toSorted();
 
   console.log(`Discovered ${realNames.size} real publishable package(s) under packages/**.`);
   console.log(`Registry declares ${registryNames.size} package(s).`);
+  console.log(
+    `Package docs: ${realPackages.length - missingReadme.length}/${realPackages.length} README.md, ${realPackages.length - missingArch.length}/${realPackages.length} ARCHITECTURE.md.`,
+  );
+  console.log(
+    `Reference MDX frontmatter covers ${realNames.size - missingRefPage.length}/${realNames.size} package(s).`,
+  );
 
-  if (missingFromRegistry.length === 0 && extraInRegistry.length === 0) {
-    console.log('\n✅ Registry parity OK — every real package is registered, and every');
-    console.log('   registry entry corresponds to a real package.');
+  if (missingRefPage.length > 0) {
+    console.log(
+      `\nPackages without a dedicated reference MDX \`package:\` header (${missingRefPage.length}):`,
+    );
+    console.log(formatList(missingRefPage));
+  }
+
+  if (
+    missingFromRegistry.length === 0 &&
+    extraInRegistry.length === 0 &&
+    missingReadme.length === 0 &&
+    missingArch.length === 0
+  ) {
+    console.log('\n✅ Registry & package-doc parity OK.');
     return;
   }
 
@@ -127,6 +181,18 @@ function main(): void {
       `Registry entries with no matching real, publishable package (${extraInRegistry.length}):`,
     );
     console.error(formatList(extraInRegistry));
+    console.error('');
+  }
+
+  if (missingReadme.length > 0) {
+    console.error(`Packages missing README.md (${missingReadme.length}):`);
+    console.error(formatList(missingReadme));
+    console.error('');
+  }
+
+  if (missingArch.length > 0) {
+    console.error(`Packages missing ARCHITECTURE.md (${missingArch.length}):`);
+    console.error(formatList(missingArch));
     console.error('');
   }
 
