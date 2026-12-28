@@ -48,7 +48,8 @@ export class BunContext extends WebContextBase {
     ipState?: BunIpState,
     maxBodySize?: number,
     knownMethod?: HttpMethod,
-    knownPath?: string
+    knownPath?: string,
+    trustedContentLength?: boolean
   ) {
     const direct = clientIp ?? '';
     const ip: unknown =
@@ -68,7 +69,8 @@ export class BunContext extends WebContextBase {
       undefined,
       maxBodySize,
       knownMethod,
-      knownPath
+      knownPath,
+      trustedContentLength
     );
   }
 
@@ -346,7 +348,18 @@ export function createBunContext(
   ipState?: BunIpState,
   maxBodySize?: number,
   knownMethod?: HttpMethod,
-  knownPath?: string
+  knownPath?: string,
+  trustedContentLength?: boolean
 ): BunContext {
-  return new BunContext(request, clientIp, proxy, server, ipState, maxBodySize, knownMethod, knownPath);
+  return new BunContext(
+    request,
+    clientIp,
+    proxy,
+    server,
+    ipState,
+    maxBodySize,
+    knownMethod,
+    knownPath,
+    trustedContentLength
+  );
 }

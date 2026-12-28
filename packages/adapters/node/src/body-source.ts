@@ -176,6 +176,7 @@ export class NodeBodySource extends AbstractBodySource {
                 ? firstChunk
                 : Buffer.concat([firstChunk]);
         if (asText) {
+          this._cachedBuffer = buf;
           const text = (this._cachedText = buf.toString('utf8'));
           if (transform === undefined) {
             resolve(text as unknown as T);

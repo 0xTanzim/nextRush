@@ -94,6 +94,7 @@ const RES_HAS_TELEMETRY = 1 << 14;
 const RES_SKIP_RESPONSE_CACHE = 1 << 15;
 const RES_TIMED_OUT = 1 << 16;
 const RES_ROUTE_MISS_404 = 1 << 17;
+const RES_TRUSTED_CL = 1 << 18;
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
 const FAST_RESPONSE_CACHE_CAP = 64;
 let lastMissBody: string | undefined;
@@ -268,7 +269,8 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     platform?: PlatformId,
     maxBodySize?: number,
     knownMethod?: HttpMethod,
-    knownPath?: string
+    knownPath?: string,
+    trustedContentLength?: boolean
   ) {
     const url = request.url;
     const hasKnownTarget =
@@ -281,6 +283,16 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
+    let contentLength = isBodyless ? 0 : -2;
+    if (!isBodyless && trustedContentLength === true) {
+      const cl = parseContentLength(request.headers.get('content-length') ?? undefined);
+      if (cl !== undefined) {
+        flags |= RES_TRUSTED_CL;
+        contentLength = cl;
+      } else {
+        contentLength = -1;
+      }
+    }
     if (qStart >= 0) flags |= RES_HAS_QUERY;
     const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
     flags |= metaSlot << RES_META_SHIFT;
@@ -293,7 +305,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._resBody = null;
     this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
     this.status = 200;
-    this._contentLength = isBodyless ? 0 : -2;
+    this._contentLength = contentLength;
     this.params = EMPTY_PARAMS;
     this._next = null;
     this.body = undefined;
@@ -464,10 +476,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       return (cold[0] = createEmptyBodySource());
     }
     const maxBodySize = this._maxBodySize;
+    const trustedCl = (this._resFlags & RES_TRUSTED_CL) !== 0 ? this._contentLength : undefined;
     const webSrc =
       maxBodySize === undefined
-        ? new WebBodySource(this._req)
-        : new WebBodySource(this._req, { limit: maxBodySize, hardLimit: maxBodySize });
+        ? new WebBodySource(this._req, undefined, trustedCl)
+        : new WebBodySource(this._req, { limit: maxBodySize, hardLimit: maxBodySize }, trustedCl);
     if ((this._resFlags & RES_BODY_CONSUMED) !== 0) webSrc._markConsumed();
     cold[0] = webSrc;
     this._contentLength = webSrc.contentLength ?? -1;
@@ -498,8 +511,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cl === undefined) return undefined;
     if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
+    if ((this._resFlags & RES_TRUSTED_CL) !== 0) {
+      return this._req.text().then(transform, onReadError);
+    }
     const body = this._req.body;
-    // Content-Length is untrusted; always bound streaming reads so spoofed small lengths cannot OOM.
     if (body !== null && typeof body.getReader === 'function') {
       return readStreamBounded(body, effectiveLimit).then(
         (bytes) => transform(decodeTextBytes(bytes, 'utf-8')),

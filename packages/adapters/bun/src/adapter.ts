@@ -82,10 +82,11 @@ function resolveEffectiveBodyLimit(
   return validated === undefined ? ceiling : resolveBodyLimit(ceiling, validated);
 }
 
-export function createHandler(
+function createBunHandler(
   app: Application,
-  options: HandlerOptions = {},
-  limitView?: BodyLimitView
+  options: HandlerOptions,
+  limitView: BodyLimitView | undefined,
+  trustedContentLength: boolean
 ): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
   const resolved = resolveEffectiveBodyLimit(
@@ -107,15 +108,43 @@ export function createHandler(
     makeContext: (request, server) => {
       const maxBodySize = readLimit();
       if (server === undefined) {
-        return createBunContext(request, undefined, proxy, undefined, undefined, maxBodySize);
+        return createBunContext(
+          request,
+          undefined,
+          proxy,
+          undefined,
+          undefined,
+          maxBodySize,
+          undefined,
+          undefined,
+          trustedContentLength
+        );
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(request, undefined, proxy, server, cachedIpState, maxBodySize);
+      return createBunContext(
+        request,
+        undefined,
+        proxy,
+        server,
+        cachedIpState,
+        maxBodySize,
+        undefined,
+        undefined,
+        trustedContentLength
+      );
     },
   });
+}
+
+export function createHandler(
+  app: Application,
+  options: HandlerOptions = {},
+  limitView?: BodyLimitView
+): BunFetchHandler {
+  return createBunHandler(app, options, limitView, false);
 }
 
 export function buildBunNativeRoutes(
@@ -125,7 +154,8 @@ export function buildBunNativeRoutes(
   logger: Logger,
   fallbackFetch?: BunFetchHandler,
   limitView?: BodyLimitView,
-  scheduler?: DeadlineScheduler
+  scheduler?: DeadlineScheduler,
+  trustedContentLength = false
 ): ReturnType<typeof buildNativeRouteTable> {
   if (
     options.loadShedding ||
@@ -158,13 +188,33 @@ export function buildBunNativeRoutes(
       const maxBodySize = readLimit();
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
-        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize, knownMethod, knownPath);
+        return createBunContext(
+          req,
+          undefined,
+          proxy,
+          undefined,
+          undefined,
+          maxBodySize,
+          knownMethod,
+          knownPath,
+          trustedContentLength
+        );
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize, knownMethod, knownPath);
+      return createBunContext(
+        req,
+        undefined,
+        proxy,
+        server,
+        cachedIpState,
+        maxBodySize,
+        knownMethod,
+        knownPath,
+        trustedContentLength
+      );
     },
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
@@ -230,14 +280,15 @@ export async function serve(
 
   let currentTimeout = timeout;
   let currentLoadShedding = options.loadShedding;
-  let currentBaseHandler = createHandler(
+  let currentBaseHandler = createBunHandler(
     app,
     {
       timeout: currentTimeout,
       logger,
       maxBodySize,
     },
-    limitView
+    limitView,
+    true
   );
   let shedder: ReturnType<typeof createLoadShedder> | undefined;
   const totalMemBytes = (await import('node:os')).totalmem();
@@ -265,7 +316,8 @@ export async function serve(
       logger,
       fetchHandler,
       limitView,
-      nativeDeadlines
+      nativeDeadlines,
+      true
     );
     if (nativeRoutes !== undefined) {
       (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
@@ -346,14 +398,15 @@ export async function serve(
           : currentLoadShedding;
       const rebuiltBase =
         newOptions?.timeout !== undefined
-          ? createHandler(
+          ? createBunHandler(
               app,
               {
                 timeout: nextTimeout,
                 logger,
                 maxBodySize: reloadBodySize ?? limitView.value,
               },
-              limitView
+              limitView,
+              true
             )
           : currentBaseHandler;
       let nextShedder = shedder;
@@ -395,7 +448,8 @@ export async function serve(
             logger,
             nextFetch,
             limitView,
-            nextNativeDeadlines
+            nextNativeDeadlines,
+            true
           );
           if (rebuiltNative !== undefined) {
             reloadOptions.routes = rebuiltNative;

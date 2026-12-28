@@ -56,9 +56,10 @@ export interface ServerInstance {
 
 
 
-export function createHandler(
+function createDenoHandler(
   app: Application,
-  options: HandlerOptions = {}
+  options: HandlerOptions,
+  trustedContentLength: boolean
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
   const maxBodySize =
@@ -68,8 +69,16 @@ export function createHandler(
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => createDenoContext(request, info, proxy, maxBodySize),
+    makeContext: (request, info) =>
+      createDenoContext(request, info, proxy, maxBodySize, trustedContentLength),
   });
+}
+
+export function createHandler(
+  app: Application,
+  options: HandlerOptions = {}
+): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
+  return createDenoHandler(app, options, false);
 }
 
 export async function serve(
@@ -108,11 +117,15 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(app, {
-    timeout,
-    logger: options.logger,
-    maxBodySize: app.options.maxBodySize,
-  });
+  const baseHandler = createDenoHandler(
+    app,
+    {
+      timeout,
+      logger: options.logger,
+      maxBodySize: app.options.maxBodySize,
+    },
+    true
+  );
   const disposeBaseHandler = (): void => {
     (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();
   };
