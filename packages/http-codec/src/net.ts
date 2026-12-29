@@ -1,5 +1,4 @@
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-const HEX4_RE = /^[\da-fA-F]{1,4}$/;
 
 export function parseIpv4Int(value: string): number | undefined {
   const m = IPV4_RE.exec(value);
@@ -20,41 +19,63 @@ export function isValidIpv4(ip: string): boolean {
 }
 
 export function parseIpv6Groups(ip: string): number[] | undefined {
-  let clean = ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip;
-  const zoneIdx = clean.indexOf('%');
-  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
-  const halves = clean.split('::');
-  if (halves.length > 2) return undefined;
-  const head = halves[0] ? halves[0].split(':') : [];
-  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : undefined;
-  const parts = tail ? head.concat(tail) : clean.split(':');
-  const last = parts[parts.length - 1];
-  const hasDot = last?.includes('.') ?? false;
-  const v4 = hasDot ? parseIpv4Int(last!) : undefined;
-  if (hasDot && v4 === undefined) return undefined;
-  if (tail && v4 !== undefined && head.length > 0 && tail.length === 0) return undefined;
-  const slots = parts.length + (v4 !== undefined ? 1 : 0);
-  if (tail ? slots > 7 : slots !== 8) return undefined;
-  const out: number[] = [];
-  const pushPart = (p: string, isLast: boolean): boolean => {
-    if (isLast && v4 !== undefined) {
-      out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
-      return true;
+  let start = 0;
+  let end = ip.length;
+  if (end >= 2 && ip.charCodeAt(0) === 91 && ip.charCodeAt(end - 1) === 93) { start = 1; end -= 1; }
+  const zoneIdx = ip.indexOf('%', start);
+  if (zoneIdx !== -1 && zoneIdx < end) end = zoneIdx;
+  if (start >= end) return undefined;
+  const out: number[] = [0, 0, 0, 0, 0, 0, 0, 0];
+  let count = 0;
+  let compressAt = -1;
+  let i = start;
+  while (i < end) {
+    if (ip.charCodeAt(i) === 58) {
+      if (i + 1 >= end || ip.charCodeAt(i + 1) !== 58 || compressAt !== -1) return undefined;
+      compressAt = count;
+      i += 2;
+      if (i === end) break;
+      continue;
     }
-    if (!HEX4_RE.test(p)) return false;
-    out.push(Number.parseInt(p, 16));
-    return true;
-  };
-  for (let i = 0; i < head.length; i++) {
-    if (!pushPart(head[i]!, !tail && i === head.length - 1)) return undefined;
-  }
-  if (tail) {
-    for (let k = 8 - slots; k > 0; k--) out.push(0);
-    for (let i = 0; i < tail.length; i++) {
-      if (!pushPart(tail[i]!, i === tail.length - 1)) return undefined;
+    const gStart = i;
+    let val = 0, digits = 0, v4Handled = false;
+    while (i < end) {
+      const c = ip.charCodeAt(i);
+      if (c === 58) break;
+      if (c === 46) {
+        const v4 = parseIpv4Int(ip.slice(gStart, end));
+        if (v4 === undefined || (compressAt !== -1 ? count > 5 : count !== 6)) return undefined;
+        out[count++] = (v4 >>> 16) & 0xffff;
+        out[count++] = v4 & 0xffff;
+        i = end;
+        v4Handled = true;
+        break;
+      }
+      const d = c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1;
+      if (d === -1) return undefined;
+      val = (val << 4) | d;
+      digits++;
+      i++;
+    }
+    if (v4Handled) break;
+    if (digits === 0 || digits > 4 || count >= 8) return undefined;
+    out[count++] = val;
+    if (i < end) {
+      if (i + 1 === end) return undefined;
+      if (ip.charCodeAt(i + 1) === 58) {
+        if (compressAt !== -1) return undefined;
+        compressAt = count;
+        i += 2;
+        if (i === end) break;
+      } else i++;
     }
   }
-  return out.length === 8 ? out : undefined;
+  if (compressAt === -1) return count === 8 ? out : undefined;
+  if (count > 7) return undefined;
+  const shift = 8 - count;
+  for (let k = count - compressAt - 1; k >= 0; k--) out[compressAt + shift + k] = out[compressAt + k]!;
+  for (let k = compressAt; k < compressAt + shift; k++) out[k] = 0;
+  return out;
 }
 
 export function isValidIpv6(ip: string): boolean {

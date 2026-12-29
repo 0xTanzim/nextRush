@@ -194,4 +194,50 @@ describe('middleware runners spend next() synchronously on entry throw', () => {
       expect(lastRan).toBe(0);
     }
   );
+
+  it.each([3, 4, 5, 6])(
+    'spends downstream next() when f1 short-circuits or throws while f0 is still active (length %i)',
+    async (len) => {
+      const modes = [
+        'sync-short-circuit',
+        'sync-throw',
+        'async-short-circuit',
+        'async-throw',
+      ] as const;
+      for (const mode of modes) {
+        for (const via of ['captured', 'ctx.next'] as const) {
+          let terminalRan = false;
+          let secondErr: unknown;
+          const f0: Middleware = async (ctx, next) => {
+            try {
+              await next();
+            } catch {
+              secondErr = undefined;
+            }
+            try {
+              await (via === 'captured' ? next() : ctx.next());
+            } catch (err) {
+              secondErr = err;
+            }
+          };
+          const f1: Middleware = () => {
+            if (mode === 'sync-short-circuit') return undefined;
+            if (mode === 'sync-throw') throw new Error('f1-sync-boom');
+            if (mode === 'async-short-circuit') return Promise.resolve();
+            return Promise.reject(new Error('f1-async-boom'));
+          };
+          const fillers: Middleware[] = Array.from({ length: len - 3 }, () => (_c, n) => n());
+          const terminal: Middleware = () => {
+            terminalRan = true;
+          };
+          await composePipeline([f0, f1, ...fillers, terminal], false, true)(makeCtx());
+          expect(terminalRan, `${len}/${mode}/${via} ran terminal`).toBe(false);
+          expect(secondErr, `${len}/${mode}/${via} error`).toBeInstanceOf(Error);
+          expect((secondErr as Error).message, `${len}/${mode}/${via} msg`).toBe(
+            MULTIPLE_NEXT_MESSAGE
+          );
+        }
+      }
+    }
+  );
 });

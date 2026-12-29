@@ -106,23 +106,31 @@ export class NextRushError extends Error {
     const status = _status ?? options.status ?? 500;
     const expose = options.expose ?? status < 500;
     const skipStack = expose && status < 500;
-    if (skipStack) {
-      const prevLimit = Error.stackTraceLimit;
-      Error.stackTraceLimit = 0;
+    const cause = options.cause;
+    const causeInit = cause !== undefined ? { cause } : undefined;
+    const hasCapture = typeof V8Error.captureStackTrace === 'function';
+    let muted = false;
+    let prevLimit = 0;
+    if (skipStack || hasCapture) {
       try {
-        super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
-      } finally {
-        Error.stackTraceLimit = prevLimit;
+        prevLimit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 0;
+        muted = true;
+      } catch {
+        muted = false;
       }
-    } else {
-      super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    }
+    try {
+      super(message, causeInit);
+    } finally {
+      if (muted) Error.stackTraceLimit = prevLimit;
     }
     this.name = this.constructor.name;
     this.status = status;
     this.code = _code ?? options.code ?? 'INTERNAL_ERROR';
     this.expose = expose;
     this.details = options.details ? Object.freeze({ ...options.details }) : undefined;
-    this.cause = options.cause;
+    this.cause = cause;
     this.requestId = options.requestId;
     this.traceId = options.traceId;
     this.timestamp = options.timestamp;
@@ -133,9 +141,9 @@ export class NextRushError extends Error {
     this.docs = options.docs;
 
     if (skipStack) {
-      this.stack ??= `${this.name}: ${message}`;
-    } else if (typeof V8Error.captureStackTrace === 'function') {
-      V8Error.captureStackTrace(this, this.constructor);
+      this.stack = `${this.name}: ${message}`;
+    } else if (hasCapture) {
+      V8Error.captureStackTrace!(this, this.constructor);
     }
   }
 

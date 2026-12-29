@@ -184,6 +184,66 @@ function createPairTerminalRunner(
   };
 }
 
+function createTripleTerminalRunner(
+  f0: Middleware,
+  f1: Middleware,
+  f2: Middleware,
+  warnDoubleResponse: boolean,
+  fallback: ComposedMiddleware
+): ComposedMiddleware {
+  return function composedTripleTerminal(ctx: Context, outer?: Next): Promise<void> {
+    if (outer !== undefined) return fallback(ctx, outer);
+    let mask = 0;
+    const hasSetNext = ctx.setNext !== undefined;
+    const nLast = (): Promise<void> => {
+      if ((mask & (SETTLED_BIT | 2)) !== 0) return rejectMultipleNext();
+      mask |= 2;
+      return runTerminalLayer(f2, ctx, warnDoubleResponse, 1);
+    };
+    const n0 = (): Promise<void> => {
+      if ((mask & (SETTLED_BIT | 1)) !== 0) return rejectMultipleNext();
+      mask |= 1;
+      if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(0);
+      if (hasSetNext) ctx.setNext!(nLast);
+      try {
+        const r = f1(ctx, nLast);
+        if (r === RESOLVED_PROMISE || r === undefined) return (mask |= 2), RESOLVED_PROMISE;
+        const p = Promise.resolve(r);
+        return (mask & 2) !== 0
+          ? p
+          : p.then(
+              (v) => ((mask |= 2), v),
+              (err: unknown) => {
+                mask |= 2;
+                throw err;
+              }
+            );
+      } catch (err: unknown) {
+        return (mask |= 2), rejectSyncError(err);
+      }
+    };
+    if (hasSetNext) ctx.setNext!(n0);
+    try {
+      const r = f0(ctx, n0);
+      if (r === RESOLVED_PROMISE || r === undefined) return (mask |= SETTLED_BIT), RESOLVED_PROMISE;
+      const p = Promise.resolve(r);
+      return (mask & 3) === 3
+        ? p
+        : p.then(
+            (v) => ((mask |= SETTLED_BIT), v),
+            (err: unknown) => {
+              mask |= SETTLED_BIT;
+              throw err;
+            }
+          );
+    } catch (err: unknown) {
+      mask |= SETTLED_BIT;
+      if (hasSetNext) ctx.setNext!(rejectMultipleNext);
+      return rejectSyncError(err);
+    }
+  };
+}
+
 function createUnrolledTerminalRunner(
   stack: readonly Middleware[],
   warnDoubleResponse: boolean
@@ -193,11 +253,12 @@ function createUnrolledTerminalRunner(
   const f0 = stack[0]!;
   const f1 = stack[1]!;
   const f2 = stack[2]!;
-  const f3 = stack[3];
+  if (len === 3) return createTripleTerminalRunner(f0, f1, f2, warnDoubleResponse, fallback);
+  const f3 = stack[3]!;
   const f4 = stack[4];
   const f5 = stack[5];
   const allBits = (1 << (len - 1)) - 1;
-  const lastFn = len === 3 ? f2 : len === 4 ? f3! : len === 5 ? f4! : f5!;
+  const lastFn = len === 4 ? f3 : len === 5 ? f4! : f5!;
   const lastIdx = len - 2;
   const lastBit = 1 << lastIdx;
 
@@ -209,10 +270,7 @@ function createUnrolledTerminalRunner(
       (mask & bit) !== 0
         ? p
         : p.then(
-            (v) => {
-              mask |= bit;
-              return v;
-            },
+            (v) => ((mask |= bit), v),
             (err: unknown) => {
               mask |= bit;
               throw err;
@@ -222,14 +280,10 @@ function createUnrolledTerminalRunner(
       if (hasSetNext) ctx.setNext!(nextFn);
       try {
         const r = fn(ctx, nextFn);
-        if (r === RESOLVED_PROMISE || r === undefined) {
-          mask |= bit;
-          return RESOLVED_PROMISE;
-        }
+        if (r === RESOLVED_PROMISE || r === undefined) return (mask |= bit), RESOLVED_PROMISE;
         return settleBit(Promise.resolve(r), bit);
       } catch (err: unknown) {
-        mask |= bit;
-        return rejectSyncError(err);
+        return (mask |= bit), rejectSyncError(err);
       }
     };
     const nLast = (): Promise<void> => {
@@ -237,40 +291,40 @@ function createUnrolledTerminalRunner(
       mask |= lastBit;
       return runTerminalLayer(lastFn, ctx, warnDoubleResponse, lastIdx);
     };
-    const n3 = (): Promise<void> => {
-      if ((mask & (SETTLED_BIT | 8)) !== 0) return rejectMultipleNext();
-      mask |= 8;
-      if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(3);
-      return runMid(f4!, nLast, 16);
-    };
-    const nextAfter2 = len === 6 ? n3 : nLast;
-    const n2 = (): Promise<void> => {
-      if ((mask & (SETTLED_BIT | 4)) !== 0) return rejectMultipleNext();
-      mask |= 4;
-      if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(2);
-      return runMid(f3!, nextAfter2, 8);
-    };
-    const nextAfter1 = len >= 5 ? n2 : nLast;
+    const nextAfter2 =
+      len === 6
+        ? (): Promise<void> => {
+            if ((mask & (SETTLED_BIT | 8)) !== 0) return rejectMultipleNext();
+            mask |= 8;
+            if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(3);
+            return runMid(f4!, nLast, 16);
+          }
+        : nLast;
+    const nextAfter1 =
+      len >= 5
+        ? (): Promise<void> => {
+            if ((mask & (SETTLED_BIT | 4)) !== 0) return rejectMultipleNext();
+            mask |= 4;
+            if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(2);
+            return runMid(f3, nextAfter2, 8);
+          }
+        : nLast;
     const n1 = (): Promise<void> => {
       if ((mask & (SETTLED_BIT | 2)) !== 0) return rejectMultipleNext();
       mask |= 2;
       if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(1);
       return runMid(f2, nextAfter1, 4);
     };
-    const nextAfter0 = len === 3 ? nLast : n1;
     const n0 = (): Promise<void> => {
       if ((mask & (SETTLED_BIT | 1)) !== 0) return rejectMultipleNext();
       mask |= 1;
       if (warnDoubleResponse && ctx.responded) emitDoubleResponseWarning(0);
-      return runMid(f1, nextAfter0, 2);
+      return runMid(f1, n1, 2);
     };
     if (hasSetNext) ctx.setNext!(n0);
     try {
       const r = f0(ctx, n0);
-      if (r === RESOLVED_PROMISE || r === undefined) {
-        mask |= SETTLED_BIT;
-        return RESOLVED_PROMISE;
-      }
+      if (r === RESOLVED_PROMISE || r === undefined) return (mask |= SETTLED_BIT), RESOLVED_PROMISE;
       const p = Promise.resolve(r);
       return (mask & allBits) === allBits ? p : settleBit(p, SETTLED_BIT);
     } catch (err: unknown) {

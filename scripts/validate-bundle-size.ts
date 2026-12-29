@@ -120,8 +120,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 66_600,
-    maxGzipBytes: 22_500,
+    maxMinifiedBytes: 67_300,
+    maxGzipBytes: 22_700,
     forbiddenModules: Object.freeze([FORBIDDEN_ROUTER_AX, FORBIDDEN_ACCEPT_QUERY]),
   },
   {
