@@ -265,8 +265,8 @@ export function analyzeSecurityPolicy(
     let firstGateIdx = -1;
     let lastGateIdx = -1;
     let lastRateLimitIdx = -1;
-    const untaggedGuards: StageIR[] = [];
-    const untaggedCustom: StageIR[] = [];
+    const untaggedGuards: { readonly index: number; readonly stage: StageIR }[] = [];
+    const untaggedCustom: { readonly index: number; readonly stage: StageIR }[] = [];
     const schemaInfo = readRequestSchemas(route);
     let hasBodyValidationStage = schemaInfo.hasBodySchema;
 
@@ -293,13 +293,13 @@ export function analyzeSecurityPolicy(
       for (const cap of caps) combinedCaps.add(cap);
       if (eff === 0 && caps.length === 0) {
         if (stage.kind === StageKind.GUARD) {
-          untaggedGuards.push(stage);
+          untaggedGuards.push({ index: i, stage });
         } else if (
           stage.kind === StageKind.ONION ||
           stage.kind === StageKind.BEFORE ||
           stage.kind === StageKind.BODY
         ) {
-          untaggedCustom.push(stage);
+          untaggedCustom.push({ index: i, stage });
         }
       }
       if (
@@ -425,31 +425,39 @@ export function analyzeSecurityPolicy(
       explicitRequiresAuth || (isMutation && !isPublic && !isWebhookHmac);
     const includeCustom = routeRequiresAuth && !hasAuthN && untaggedCustom.length > 0;
     if (untaggedGuards.length > 0 || includeCustom) {
-      const seenNames = new Set<string>();
+      const seenKeys = new Set<string>();
+      const details: string[] = [];
       const names: string[] = [];
-      for (const stage of untaggedGuards) {
-        if (!seenNames.has(stage.name)) {
-          seenNames.add(stage.name);
-          names.push(stage.name);
-        }
+      const formatStage = (entry: { readonly index: number; readonly stage: StageIR }): void => {
+        const s = entry.stage;
+        const scope =
+          typeof route.mountPrefix === 'string' && route.mountPrefix.length > 0
+            ? route.mountPrefix
+            : 'global';
+        const dedupKey = `${String(entry.index)}\u0000${scope}\u0000${s.name}`;
+        if (seenKeys.has(dedupKey)) return;
+        seenKeys.add(dedupKey);
+        details.push(`#${String(entry.index)} ${scope}:${s.name}`);
+        if (!names.includes(s.name)) names.push(s.name);
+      };
+      for (const entry of untaggedGuards) {
+        formatStage(entry);
       }
       if (includeCustom) {
-        for (const stage of untaggedCustom) {
-          if (!seenNames.has(stage.name)) {
-            seenNames.add(stage.name);
-            names.push(stage.name);
-          }
+        for (const entry of untaggedCustom) {
+          formatStage(entry);
         }
       }
-      const joined = names.join(', ');
+      const joinedDetails = details.join(', ');
+      const joinedNames = names.join(', ');
       push({
         id: `sec-opaque-guard-${route.method}-${route.pattern}`,
         code: 'NR_SEC_OPAQUE_GUARD',
         severity: policySeverity,
         confidence: 'low',
         target,
-        message: `Route "${target}" has opaque untagged stage(s) with unknown security effects: ${joined}; the route cannot be verified safe.`,
-        fix: `Tag opaque stage(s) ${joined} with tagStageEffects(fn, StageEffects.ENFORCES_AUTHN) or the exact effects they enforce so security policy can verify them.`,
+        message: `Route "${target}" has opaque untagged stage(s) with unknown security effects: ${joinedDetails}; the route cannot be verified safe.`,
+        fix: `Tag opaque stage(s) ${joinedNames} (${joinedDetails}) with tagStageEffects(fn, StageEffects.ENFORCES_AUTHN) or use createGuard(check, { effects }) so security policy can verify them.`,
         retryable: false,
         state: 'unknown',
       });

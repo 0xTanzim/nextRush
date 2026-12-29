@@ -18,6 +18,20 @@ export {
   type SkippedOptimizationCode,
 } from './compiled-ir';
 export { CookieJar } from './cookie-jar';
+export {
+  diffModels,
+  type ModelDiffReport,
+  type ModelHashKey,
+  type RouteDiffSummary,
+  type RouteModificationDiff,
+} from './diff';
+export {
+  matrix,
+  type MatrixOptions,
+  type SecurityMatrixReport,
+  type SecurityMatrixRow,
+  type SecurityMatrixSummary,
+} from './matrix';
 export { buildApplicationModel, type BuildModelOptions } from './model';
 export {
   computeModelHash,
@@ -28,6 +42,7 @@ export {
 export {
   context,
   doctor,
+  doctorFingerprint,
   explain,
   inspect,
   middleware,
@@ -35,8 +50,11 @@ export {
   type AgentContextReport,
   type ContextOptions,
   type DoctorCheckGroup,
+  type DoctorFailOn,
   type DoctorFormat,
   type DoctorOptions,
+  type DoctorRatchetResult,
+  type DoctorReportWithRatchet,
   type FilterOptions,
   type FilteredInspection,
   type GroupedDoctorReport,

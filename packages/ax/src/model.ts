@@ -750,6 +750,7 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
       executionTier: compiledRoute.executionTier,
       ...(compiledAuthPolicy !== undefined ? { authPolicy: compiledAuthPolicy } : {}),
       effects: combinedEffects,
+      effectNames: effectBitNames(combinedEffects),
       ...(routeCapabilities.length > 0 ? { securityCapabilities: routeCapabilities } : {}),
       params: compiledRoute.params,
       routeSemanticHash: computeRouteSemanticHash(projected),

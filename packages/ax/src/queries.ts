@@ -236,6 +236,22 @@ export interface DoctorCheckGroup {
   readonly fix: string;
 }
 
+export type DoctorFailOn = 'error' | 'new-warning' | 'warning';
+
+export interface DoctorRatchetResult {
+  readonly ok: boolean;
+  readonly failOn: DoctorFailOn;
+  readonly newErrors: number;
+  readonly newWarnings: number;
+  readonly existingWarnings: number;
+  readonly resolved: number;
+  readonly fingerprints: readonly string[];
+}
+
+export interface DoctorReportWithRatchet extends DoctorReport {
+  readonly ratchet?: DoctorRatchetResult;
+}
+
 export interface GroupedDoctorReport {
   readonly schema: 'nextrush.doctor.v2';
   readonly status: DoctorReport['status'];
@@ -248,6 +264,7 @@ export interface GroupedDoctorReport {
   };
   readonly truncated: boolean;
   readonly groups: readonly DoctorCheckGroup[];
+  readonly ratchet?: DoctorRatchetResult;
 }
 
 export interface DoctorOptions {
@@ -259,6 +276,8 @@ export interface DoctorOptions {
   readonly severity?: readonly DoctorCheck['severity'][];
   readonly limit?: number;
   readonly maxBytes?: number;
+  readonly baseline?: readonly string[] | DoctorReport | GroupedDoctorReport;
+  readonly failOn?: DoctorFailOn;
 }
 
 const SEVERITY_ORDER: Readonly<Record<DoctorCheck['severity'], number>> = {
@@ -270,6 +289,89 @@ const SEVERITY_ORDER: Readonly<Record<DoctorCheck['severity'], number>> = {
 function normalizeRootCause(check: DoctorCheck): string {
   if (check.target.length === 0) return check.message;
   return check.message.replaceAll(check.target, '<route>');
+}
+
+export function doctorFingerprint(check: DoctorCheck): string {
+  return `${check.code}|${check.target}|${normalizeRootCause(check)}`;
+}
+
+function extractBaselineFingerprints(
+  baseline: NonNullable<DoctorOptions['baseline']>,
+): { readonly exact: Set<string>; readonly grouped: Set<string> } {
+  const exact = new Set<string>();
+  const grouped = new Set<string>();
+  if (Array.isArray(baseline)) {
+    for (const fp of baseline as readonly string[]) exact.add(fp);
+    return { exact, grouped };
+  }
+  const report = baseline as DoctorReport | GroupedDoctorReport;
+  if (report.schema === 'nextrush.doctor.v2') {
+    for (const g of report.groups) {
+      grouped.add(`${g.code}|${g.rootCause}`);
+    }
+    return { exact, grouped };
+  }
+  for (const c of report.checks) {
+    exact.add(doctorFingerprint(c));
+  }
+  return { exact, grouped };
+}
+
+function computeRatchet(
+  checks: readonly DoctorCheck[],
+  options: DoctorOptions,
+  errors: number,
+  warnings: number,
+): DoctorRatchetResult {
+  const failOn: DoctorFailOn = options.failOn ?? 'error';
+  const fingerprints = checks.map((c) => doctorFingerprint(c));
+  let newErrors = 0;
+  let newWarnings = 0;
+  let existingWarnings = 0;
+  let resolved = 0;
+
+  if (options.baseline !== undefined) {
+    const { exact, grouped } = extractBaselineFingerprints(options.baseline);
+    const currentSet = new Set(fingerprints);
+    for (let i = 0; i < checks.length; i++) {
+      const check = checks[i];
+      const fp = fingerprints[i];
+      if (check === undefined || fp === undefined) continue;
+      const inBaseline =
+        exact.has(fp) || grouped.has(`${check.code}|${normalizeRootCause(check)}`);
+      if (check.severity === 'error') {
+        if (!inBaseline) newErrors++;
+      } else if (check.severity === 'warning') {
+        if (inBaseline) existingWarnings++;
+        else newWarnings++;
+      }
+    }
+    for (const prev of exact) {
+      if (!currentSet.has(prev)) resolved++;
+    }
+  } else {
+    newErrors = errors;
+    newWarnings = warnings;
+  }
+
+  let ok = true;
+  if (failOn === 'error') {
+    ok = errors === 0;
+  } else if (failOn === 'new-warning') {
+    ok = errors === 0 && newWarnings === 0;
+  } else {
+    ok = errors === 0 && warnings === 0;
+  }
+
+  return {
+    ok,
+    failOn,
+    newErrors,
+    newWarnings,
+    existingWarnings,
+    resolved,
+    fingerprints,
+  };
 }
 
 function groupDoctorChecks(checks: readonly DoctorCheck[]): DoctorCheckGroup[] {
@@ -336,11 +438,11 @@ export function doctorFromBuildResult(
 export function doctorFromBuildResult(
   built: ApplicationModelBuildResult,
   options?: DoctorOptions,
-): DoctorReport;
+): DoctorReportWithRatchet;
 export function doctorFromBuildResult(
   built: ApplicationModelBuildResult,
   options?: DoctorOptions,
-): DoctorReport | GroupedDoctorReport {
+): DoctorReportWithRatchet | GroupedDoctorReport {
   const allChecks = [...built.model.checks];
   if (built.compiled !== undefined) {
     const securityChecks = analyzeSecurityPolicy(built.compiled, {
@@ -356,6 +458,10 @@ export function doctorFromBuildResult(
   const warnings = checks.filter((c) => c.severity === 'warning').length;
   const info = checks.filter((c) => c.severity === 'info').length;
   const status: DoctorReport['status'] = errors > 0 ? 'unhealthy' : warnings > 0 ? 'degraded' : 'healthy';
+  const ratchet =
+    options?.baseline !== undefined || options?.failOn !== undefined
+      ? computeRatchet(checks, options, errors, warnings)
+      : undefined;
 
   if (options?.format === 'grouped' || options?.format === 'summary') {
     const allGroups = groupDoctorChecks(checks);
@@ -372,6 +478,7 @@ export function doctorFromBuildResult(
       summary: { errors, warnings, info, groups: allGroups.length },
       truncated,
       groups,
+      ...(ratchet !== undefined ? { ratchet } : {}),
     };
     if (options.maxBytes !== undefined && options.maxBytes > 0 && groups.length > 0) {
       while (groups.length > 0 && JSON.stringify({ ...report, groups, truncated: true }).length > options.maxBytes) {
@@ -389,6 +496,7 @@ export function doctorFromBuildResult(
     environment: built.model.environment,
     summary: { errors, warnings, info },
     checks,
+    ...(ratchet !== undefined ? { ratchet } : {}),
   };
 }
 
@@ -396,7 +504,7 @@ export function doctor(
   app: Application,
   options: DoctorOptions & { readonly format: 'grouped' | 'summary' },
 ): GroupedDoctorReport;
-export function doctor(app: Application, options?: DoctorOptions): DoctorReport;
+export function doctor(app: Application, options?: DoctorOptions): DoctorReportWithRatchet;
 export function doctor(
   app: Application,
   options?: DoctorOptions,
