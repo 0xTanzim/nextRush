@@ -86,6 +86,8 @@ export {
   getControllerMetadata,
   getModuleMetadata,
   normalizePath,
+  type ControllerOptions,
+  type ControllerOptionsInput,
   type RouteOptions,
 } from './decorators.js';
 

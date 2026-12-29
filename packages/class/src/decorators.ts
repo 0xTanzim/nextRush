@@ -262,7 +262,31 @@ export function normalizePath(prefix: string, routePath: string): string {
   return joinNormalizedPath(prefix.trim(), routePath.trim());
 }
 
-export function Controller(prefix = ''): DualClassDecorator {
+export interface ControllerOptions {
+  readonly path?: string;
+}
+
+export type ControllerOptionsInput = string | ControllerOptions;
+
+function resolveControllerPrefix(input: unknown): string {
+  if (typeof input === 'string') return input;
+  if (input !== null && typeof input === 'object') {
+    const path = (input as { readonly path?: unknown }).path;
+    if (path === undefined) return '';
+    if (typeof path === 'string') return path;
+    throw new ClassError(
+      '@Controller({ path }) requires "path" to be a string.',
+      'CLASS_INVALID_DECORATOR_TARGET',
+    );
+  }
+  throw new ClassError(
+    '@Controller() expects a string path or an options object { path?: string }.',
+    'CLASS_INVALID_DECORATOR_TARGET',
+  );
+}
+
+export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualClassDecorator {
+  const prefix = resolveControllerPrefix(prefixOrOptions);
   return (target: object, context?: unknown): undefined => {
     if (isStage3Context(context)) {
       if (context.kind !== 'class') {
