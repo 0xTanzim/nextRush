@@ -27,7 +27,7 @@ describe('inline contract schema snapshot caching', () => {
           version: 1,
           vendor: 'lazy-test',
           validate(value: unknown) {
-            const v = value as { page?: string };
+            const v = value as { page?: string } | null | undefined;
             if (typeof v?.page === 'string' && v.page.length > 0) {
               return { value: { page: Number(v.page) } };
             }

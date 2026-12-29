@@ -24,7 +24,7 @@ function throwValidationFailure(
   issues: readonly StandardSchemaIssue[],
 ): never {
   const formatted = formatStandardIssues(issues, target);
-  const err = new ValidationError(formatted, 'Validation failed', 400);
+  const err = new ValidationError(formatted, undefined, 400);
   (err as { details?: Record<string, unknown> }).details = {
     target,
     issues: formatted,
@@ -78,7 +78,7 @@ function unwrapSchemaResult(target: string, result: unknown): unknown {
 }
 
 function callCompiledValidator(
-  snap: StandardSchemaSnapshot<unknown> | undefined,
+  snap: StandardSchemaSnapshot | undefined,
   target: string,
   value: unknown,
 ): unknown {

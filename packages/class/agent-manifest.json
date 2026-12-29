@@ -8,7 +8,6 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/http-codec": "workspace:*",

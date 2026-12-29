@@ -17,7 +17,7 @@ function buildErrorCodes(): Readonly<Record<number, string>> {
 
 export const ERROR_CODES: Readonly<Record<number, string>> = /* @__PURE__ */ buildErrorCodes();
 
-const codeCache: Record<number, string> = Object.create(null);
+const codeCache: Record<number, string> = Object.create(null) as Record<number, string>;
 
 export function codeForStatus(status: number): string {
   const cached = codeCache[status];

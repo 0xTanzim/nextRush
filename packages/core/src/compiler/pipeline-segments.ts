@@ -123,7 +123,7 @@ function getCumulativePreStages(model: GlobalStackModel): readonly (readonly Sta
   const cached = CUMULATIVE_PRE_STAGES.get(model);
   if (cached !== undefined) return cached;
   const gLen = model.guardSegments.length;
-  const byOwner: (readonly StageIR[])[] = new Array(gLen + 1);
+  const byOwner = new Array<readonly StageIR[]>(gLen + 1);
   let acc: StageIR[] = [];
   for (let i = 0; i < gLen; i++) {
     acc = [...acc, ...model.guardSegments[i]!.preStages];
