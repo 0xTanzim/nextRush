@@ -6,6 +6,8 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     testing: 'src/testing.ts',
+    class: 'src/class.ts',
+    cls: 'src/cls.ts',
   },
   format: ['esm'],
   dts: true,

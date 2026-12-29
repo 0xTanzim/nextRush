@@ -16,6 +16,16 @@
       "nextrush-source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
+    },
+    "./class": {
+      "nextrush-source": "./src/class.ts",
+      "types": "./dist/class.d.ts",
+      "import": "./dist/class.js"
+    },
+    "./cls": {
+      "nextrush-source": "./src/cls.ts",
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
     }
   },
   "files": [
@@ -37,7 +47,24 @@
     "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@nextrush/class": {
+      "optional": true
+    },
+    "@nextrush/cls": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
