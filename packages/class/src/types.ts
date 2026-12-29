@@ -106,7 +106,7 @@ export interface ExtensionLike {
 
 export interface AppLike {
   readonly container?: Container;
-  readonly telemetryObserver?: TelemetryObserver;
+  readonly telemetryObserver?: TelemetryObserver | undefined;
   /** Per-app capability registry used by `registerModule` to resolve observe handles (`OBSERVE_HANDLE_KEY`). */
   readonly capabilities?: {
     // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
