@@ -60,3 +60,7 @@ export const STAGE_DESCRIPTOR_VERSION_KEY: unique symbol = /* @__PURE__ */ Symbo
   'nextrush.stage.descriptor.v1'
 );
 export const JSON_FAST_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.jsonFast');
+export const AUTH_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nextrush.auth.context');
+export const GUARD_DENY_STATUS_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.guard.denyStatus'
+);

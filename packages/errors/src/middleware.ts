@@ -10,6 +10,7 @@ import { ValidationError } from './validation';
 export interface ErrorHandlerOptions {
   includeStack?: boolean;
   validationErrorStatus?: number;
+  logMinStatus?: number;
   isProduction?: boolean;
   logger?: (error: Error, ctx: Context) => void;
   transform?: (error: Error, ctx: Context) => Record<string, unknown>;
@@ -57,6 +58,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     handlers,
     mapError,
     validationErrorStatus,
+    logMinStatus,
   } = options;
 
   if (validationErrorStatus !== undefined) {
@@ -68,6 +70,15 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       // ax-allow: web-spec
       throw new RangeError(
         `errorHandler(): validationErrorStatus must be an integer between 400 and 499. Received: ${String(validationErrorStatus)}.`
+      );
+    }
+  }
+
+  if (logMinStatus !== undefined) {
+    if (!Number.isInteger(logMinStatus) || logMinStatus < 100 || logMinStatus > 599) {
+      // ax-allow: web-spec
+      throw new RangeError(
+        `errorHandler(): logMinStatus must be an integer between 100 and 599. Received: ${String(logMinStatus)}.`
       );
     }
   }
@@ -91,10 +102,26 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       }
     }
 
-    if (logger === defaultLogger) {
-      defaultLogger(err, ctx, isProduction);
+    let status: number;
+    if (err instanceof HttpError || err instanceof NextRushError) {
+      status = err.status;
+      if (
+        err instanceof ValidationError &&
+        validationErrorStatus !== undefined &&
+        err.status === 400
+      ) {
+        status = validationErrorStatus;
+      }
     } else {
-      logger(err, ctx);
+      status = getErrorStatus(err);
+    }
+
+    if (logMinStatus === undefined || status >= logMinStatus) {
+      if (logger === defaultLogger) {
+        defaultLogger(err, ctx, isProduction);
+      } else {
+        logger(err, ctx);
+      }
     }
 
     if (ctx.responded) {
@@ -108,20 +135,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
           return;
         }
       }
-    }
-
-    let status: number;
-    if (err instanceof HttpError || err instanceof NextRushError) {
-      status = err.status;
-      if (
-        err instanceof ValidationError &&
-        validationErrorStatus !== undefined &&
-        err.status === 400
-      ) {
-        status = validationErrorStatus;
-      }
-    } else {
-      status = getErrorStatus(err);
     }
 
     ctx.status = status;

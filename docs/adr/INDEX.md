@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0049**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0050**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 48 ADRs · 14 registered groups (12 with records) · IDs remain global.
+**Current catalogue:** 49 ADRs · 14 registered groups (12 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -32,7 +32,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 4 |
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
 | `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 20 |
-| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 5 |
+| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 6 |
 | `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 2 |
 | `scaffolding` | Project generation, scaffolder contracts, generated environment and package-version resolution | 3 |
 | `dev-tooling` | Developer CLI and framework development tooling | 2 |
@@ -72,7 +72,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0048`; the next expected ID is `ADR-0049`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0049`; the next expected ID is `ADR-0050`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -143,6 +143,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0042](framework-composition/ADR-0042-package-native-ax-architecture.md) | Package-native AX architecture, brand-matched leaf diagnostics, and split-core `./ax` subpaths | Accepted | `docs/RFC/framework-composition/057-ax-first-platform.md` |
 | [ADR-0043](framework-composition/ADR-0043-execution-boundary-and-resource-ownership.md) | Execution boundary and resource ownership for off-thread work | Accepted | — (foundation boundary lock; no worker package ships) |
 | [ADR-0047](framework-composition/ADR-0047-monotone-plan-builder-and-frozen-manifest.md) | Monotone `PlanBuilder`, closed `RouteMeta`, and frozen `@nextrush/core/manifest` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
+| [ADR-0049](framework-composition/ADR-0049-hexagonal-auth-context-and-policy-engine.md) | Hexagonal `@nextrush/auth` boundary, `ctx.state[AUTH_CONTEXT_KEY]` slot, and `@nextrush/class` guard/AX parity | Accepted | `docs/RFC/framework-composition/063-decoupled-auth-and-class-guard-parity.md` |
 
 ## `package-governance`
 
