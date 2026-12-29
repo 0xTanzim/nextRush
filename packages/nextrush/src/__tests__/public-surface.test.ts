@@ -32,6 +32,7 @@ describe('Public API surface (runtime exports)', () => {
     const expectedRuntime = [
       'acceptQuery',
       'createApp',
+      'createGuard',
       'Application',
       'compose',
       'Router',

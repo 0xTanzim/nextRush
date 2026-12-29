@@ -18,6 +18,7 @@ import {
 import {
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  ROUTE_METADATA,
   SKIP_ON_BODYLESS,
   STAGE_EFFECTS,
   STAGE_KIND,
@@ -187,6 +188,43 @@ export function recordWrappedStageOrigins<T extends Middleware>(
     tagSecurityCapabilities(wrapped, Array.from(inheritedCaps));
   }
   return wrapped;
+}
+
+export function forwardStageMeta<T extends Middleware>(source: Middleware, target: T): T {
+  const src = source as unknown as Record<symbol, unknown>;
+  const dst = target as unknown as Record<symbol, unknown>;
+  if (isValidStageKind(src[STAGE_KIND]) && !isValidStageKind(dst[STAGE_KIND])) {
+    dst[STAGE_KIND] = src[STAGE_KIND];
+  }
+  const srcEffects = src[STAGE_EFFECTS];
+  if (isValidStageEffectsMask(srcEffects) && srcEffects !== StageEffects.NONE) {
+    tagStageEffects(target, srcEffects);
+  }
+  if (src[SKIP_ON_BODYLESS] === true && dst[SKIP_ON_BODYLESS] === undefined) {
+    dst[SKIP_ON_BODYLESS] = true;
+  }
+  if (src[ROUTE_METADATA] !== undefined && dst[ROUTE_METADATA] === undefined) {
+    Object.defineProperty(target, ROUTE_METADATA, {
+      value: src[ROUTE_METADATA],
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  if (src[MIDDLEWARE_META] !== undefined && dst[MIDDLEWARE_META] === undefined) {
+    Object.defineProperty(target, MIDDLEWARE_META, {
+      value: src[MIDDLEWARE_META],
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  if (typeof src[MIDDLEWARE_NAME_KEY] === 'string' && dst[MIDDLEWARE_NAME_KEY] === undefined) {
+    Object.defineProperty(target, MIDDLEWARE_NAME_KEY, {
+      value: src[MIDDLEWARE_NAME_KEY],
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  return recordWrappedStageOrigins(target, [source]);
 }
 
 export function stageWrapsOrigin(

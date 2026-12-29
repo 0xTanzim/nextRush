@@ -36,6 +36,7 @@ describe('Public API surface (runtime exports)', () => {
       'createApp',
 
       'compose',
+      'createGuard',
       'flattenMiddleware',
       'isMiddleware',
       'classifyStageKind',

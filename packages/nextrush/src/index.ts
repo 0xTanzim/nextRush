@@ -2,6 +2,7 @@ import {
   Application,
   compose,
   createApp as createBareApp,
+  createGuard,
   type ApplicationOptions,
 } from '@nextrush/core';
 import { createRouter as createDefaultRouter } from '@nextrush/router';
@@ -26,10 +27,11 @@ export function createApp(options?: ApplicationOptions): Application {
   return createBareApp({ ...options, router });
 }
 
-export { Application, compose };
+export { Application, compose, createGuard };
 export type {
   ApplicationOptions,
   ComposedMiddleware,
+  GuardOptions,
 } from '@nextrush/core';
 
 export { Router, acceptQuery, createRouter, endpoint } from '@nextrush/router';

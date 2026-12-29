@@ -12,6 +12,8 @@ export type { ApplicationPipelineState } from './application-pipeline';
 
 export { compose, flattenMiddleware, isMiddleware } from '@nextrush/stage/exec';
 export type { ComposeOptions, ComposedMiddleware } from '@nextrush/stage/exec';
+export { createGuard } from './guard';
+export type { GuardOptions } from './guard';
 
 export { compileApp } from './compiler/compile-app';
 export type { CompilableApplication } from './compiler/compile-app';

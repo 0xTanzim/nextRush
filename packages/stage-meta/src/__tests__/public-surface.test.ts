@@ -70,6 +70,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'classifyStageEffects',
       'classifyStageKind',
       'defineMiddleware',
+      'forwardStageMeta',
       'isAuthPolicyPreserved',
       'isRouteAuthPolicy',
       'isSecurityCapability',
