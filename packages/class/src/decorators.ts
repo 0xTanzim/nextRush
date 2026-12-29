@@ -268,25 +268,14 @@ export interface ControllerOptions {
 
 export type ControllerOptionsInput = string | ControllerOptions;
 
-function resolveControllerPrefix(input: unknown): string {
-  if (typeof input === 'string') return input;
-  if (input !== null && typeof input === 'object') {
-    const path = (input as { readonly path?: unknown }).path;
-    if (path === undefined) return '';
-    if (typeof path === 'string') return path;
-    throw new ClassError(
-      '@Controller({ path }) requires "path" to be a string.',
-      'CLASS_INVALID_DECORATOR_TARGET',
-    );
-  }
-  throw new ClassError(
-    '@Controller() expects a string path or an options object { path?: string }.',
-    'CLASS_INVALID_DECORATOR_TARGET',
-  );
-}
-
 export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualClassDecorator {
-  const prefix = resolveControllerPrefix(prefixOrOptions);
+  const raw =
+    typeof prefixOrOptions === 'object' && prefixOrOptions
+      ? ((prefixOrOptions as { readonly path?: unknown }).path ?? '')
+      : prefixOrOptions;
+  if (typeof raw !== 'string') {
+    throw new ClassError('@Controller(): bad path', 'CLASS_INVALID_DECORATOR_TARGET');
+  }
   return (target: object, context?: unknown): undefined => {
     if (isStage3Context(context)) {
       if (context.kind !== 'class') {
@@ -304,7 +293,7 @@ export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualCl
     }
     const meta = getOrCreateControllerMeta(target);
     meta.isController = true;
-    meta.prefix = prefix;
+    meta.prefix = raw;
   };
 }
 
