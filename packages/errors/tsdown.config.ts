@@ -29,9 +29,4 @@ export default defineConfig({
   deps: {
     neverBundle: true,
   },
-  // Preserve class names in the emitted bundle. rolldown otherwise writes
-  // `var X = class X`, and any downstream esbuild transform renames the INNER
-  // class-expression binding (`class X2`) — which silently changes the PUBLIC
-  // `name` property our errors derive from `this.constructor.name`.
-  outputOptions: { keepNames: true },
 });

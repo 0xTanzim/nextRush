@@ -26,8 +26,8 @@ describe('nextrush.error.v1 OpenAPI schema conformance', () => {
     const emitters = [
       '../../../errors/src/middleware.ts',
       '../../../core/src/error-handler.ts',
-      '../../../runtime/src/response-builder.ts',
-      '../../../runtime/src/unanswered-response.ts',
+      '../../../runtime/src/response-state.ts',
+      '../../../runtime/src/web-response.ts',
       '../../../runtime/src/load-shedder.ts',
       '../../../runtime/src/web-runner.ts',
       '../../../runtime/src/native-routes.ts',

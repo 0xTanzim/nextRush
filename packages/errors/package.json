@@ -91,7 +91,5 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "sideEffects": [
-    "./dist/rolldown-runtime-*.js"
-  ]
+  "sideEffects": false
 }
