@@ -18,7 +18,7 @@ export {
   type SkippedOptimizationCode,
 } from './compiled-ir';
 export { CookieJar } from './cookie-jar';
-export { buildApplicationModel } from './model';
+export { buildApplicationModel, type BuildModelOptions } from './model';
 export {
   computeModelHash,
   computePlanHash,
@@ -34,11 +34,15 @@ export {
   tree,
   type AgentContextReport,
   type ContextOptions,
+  type DoctorCheckGroup,
+  type DoctorFormat,
   type DoctorOptions,
   type FilterOptions,
   type FilteredInspection,
+  type GroupedDoctorReport,
   type InspectOptions,
   type InspectSection,
+  type InspectSummary,
   type MiddlewareReport,
   type TreeReport,
 } from './queries';

@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { normalizeRouteParityKey } from '@nextrush/core';
 import { isMutatingMethod } from '@nextrush/http-codec/http';
 import { readDataProperty } from '@nextrush/http-codec/metadata';
@@ -123,6 +124,24 @@ export function analyzeSecurityPolicy(
   compiled: CompiledApp,
   options?: SecurityAnalysisOptions,
 ): readonly DoctorCheck[] {
+  const candidate = compiled as unknown as {
+    readonly schema?: unknown;
+    readonly ir?: { readonly routes?: unknown };
+  } | null;
+  if (candidate === null || typeof candidate !== 'object' || !Array.isArray(candidate.ir?.routes)) {
+    const received =
+      candidate !== null && typeof candidate === 'object' && typeof candidate.schema === 'string'
+        ? candidate.schema
+        : typeof candidate;
+    throw new NextRushError(
+      `analyzeSecurityPolicy() expects a CompiledApp with \`ir.routes\`; received \`${received}\`.`,
+      {
+        code: 'AX_INVALID_INPUT',
+        status: 400,
+        fix: 'Pass the CompiledApp returned by app.compile(), or call doctor(app).',
+      },
+    );
+  }
   const profile: SecurityProfile = options?.profile ?? 'strict-api';
   const strict = options?.strict ?? false;
   const policySeverity = strict ? 'error' : 'warning';

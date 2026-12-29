@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
   collectCollapsedDuplicatePaths,
@@ -32,6 +33,18 @@ export type InspectSection = 'routes' | 'mounts' | 'middleware' | 'extensions' |
 
 export interface InspectOptions extends FilterOptions {
   readonly include?: readonly InspectSection[];
+  readonly summaryOnly?: boolean;
+  readonly opaqueOnly?: boolean;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface InspectSummary {
+  readonly routeCount: number;
+  readonly mountCount: number;
+  readonly middlewareCount: number;
+  readonly opaqueMiddlewareCount: number;
+  readonly methodCounts: Readonly<Record<string, number>>;
 }
 
 export interface FilteredInspection {
@@ -45,6 +58,8 @@ export interface FilteredInspection {
   readonly extensions?: ApplicationModel['extensions'];
   readonly di?: ApplicationModel['di'];
   readonly checks?: ApplicationModel['checks'];
+  readonly summary?: InspectSummary;
+  readonly nextCursor?: string;
   readonly missingProviders: ApplicationModel['missingProviders'];
   readonly omitted: readonly string[];
 }
@@ -121,6 +136,30 @@ const ALL_SECTIONS: readonly InspectSection[] = ['routes', 'mounts', 'middleware
 
 export function inspect(app: Application, opts?: InspectOptions): FilteredInspection {
   const model = buildApplicationModel(app);
+  if (opts?.summaryOnly === true) {
+    const methodCounts: Record<string, number> = {};
+    for (const r of model.routes) {
+      methodCounts[r.method] = (methodCounts[r.method] ?? 0) + 1;
+    }
+    // capability-exempt: MiddlewareIdentity KnowledgeState, not runtime identity
+    const opaqueMiddlewareCount = model.middleware.filter((m) => m.state === 'unknown').length;
+    return {
+      schema: 'nextrush.model.v1',
+      environment: model.environment,
+      ready: model.ready,
+      hashes: model.hashes,
+      summary: {
+        routeCount: model.routes.length,
+        mountCount: model.mounts.length,
+        middlewareCount: model.middleware.length,
+        opaqueMiddlewareCount,
+        methodCounts,
+      },
+      missingProviders: model.missingProviders,
+      omitted: [...ALL_SECTIONS],
+    };
+  }
+
   const includeSet = new Set<InspectSection>(opts?.include ?? ALL_SECTIONS);
   const omitted: string[] = [];
   for (const sec of ALL_SECTIONS) {
@@ -131,17 +170,36 @@ export function inspect(app: Application, opts?: InspectOptions): FilteredInspec
     : { routes: [], omitted: [] };
   omitted.push(...filtered.omitted);
 
+  let routes = filtered.routes;
+  let nextCursor: string | undefined;
+  if (includeSet.has('routes') && opts?.limit !== undefined && opts.limit > 0) {
+    const start = opts.cursor !== undefined ? Number.parseInt(opts.cursor, 10) : 0;
+    const offset = Number.isFinite(start) && start >= 0 ? start : 0;
+    const slice = routes.slice(offset, offset + opts.limit);
+    if (offset + opts.limit < routes.length) {
+      nextCursor = String(offset + opts.limit);
+    }
+    routes = slice;
+  }
+
+  const middlewareList =
+    opts?.opaqueOnly === true
+      ? // capability-exempt: MiddlewareIdentity KnowledgeState, not runtime identity
+        model.middleware.filter((m) => m.state === 'unknown')
+      : model.middleware;
+
   return {
     schema: 'nextrush.model.v1',
     environment: model.environment,
     ready: model.ready,
     hashes: model.hashes,
-    ...(includeSet.has('routes') ? { routes: filtered.routes } : {}),
+    ...(includeSet.has('routes') ? { routes } : {}),
     ...(includeSet.has('mounts') ? { mounts: model.mounts } : {}),
-    ...(includeSet.has('middleware') ? { middleware: model.middleware } : {}),
+    ...(includeSet.has('middleware') ? { middleware: middlewareList } : {}),
     ...(includeSet.has('extensions') ? { extensions: model.extensions } : {}),
     ...(includeSet.has('di') && model.di !== undefined ? { di: model.di } : {}),
     ...(includeSet.has('checks') ? { checks: model.checks } : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
     missingProviders: model.missingProviders,
     omitted,
   };
@@ -167,29 +225,163 @@ export function middleware(
   return { middleware: list, omitted };
 }
 
+export type DoctorFormat = 'flat' | 'grouped' | 'summary';
+
+export interface DoctorCheckGroup {
+  readonly code: string;
+  readonly severity: DoctorCheck['severity'];
+  readonly count: number;
+  readonly rootCause: string;
+  readonly sampleTargets: readonly string[];
+  readonly fix: string;
+}
+
+export interface GroupedDoctorReport {
+  readonly schema: 'nextrush.doctor.v2';
+  readonly status: DoctorReport['status'];
+  readonly environment: string;
+  readonly summary: {
+    readonly errors: number;
+    readonly warnings: number;
+    readonly info: number;
+    readonly groups: number;
+  };
+  readonly truncated: boolean;
+  readonly groups: readonly DoctorCheckGroup[];
+}
+
 export interface DoctorOptions {
   readonly profile?: SecurityProfile;
   readonly strict?: boolean;
+  readonly format?: DoctorFormat;
+  readonly scope?: string;
+  readonly code?: readonly string[];
+  readonly severity?: readonly DoctorCheck['severity'][];
+  readonly limit?: number;
+  readonly maxBytes?: number;
+}
+
+const SEVERITY_ORDER: Readonly<Record<DoctorCheck['severity'], number>> = {
+  error: 0,
+  warning: 1,
+  info: 2,
+};
+
+function normalizeRootCause(check: DoctorCheck): string {
+  if (check.target.length === 0) return check.message;
+  return check.message.replaceAll(check.target, '<route>');
+}
+
+function groupDoctorChecks(checks: readonly DoctorCheck[]): DoctorCheckGroup[] {
+  const buckets = new Map<
+    string,
+    {
+      code: string;
+      severity: DoctorCheck['severity'];
+      rootCause: string;
+      fix: string;
+      count: number;
+      sampleTargets: string[];
+    }
+  >();
+  for (const check of checks) {
+    const rootCause = normalizeRootCause(check);
+    const key = `${check.severity}\u0000${check.code}\u0000${rootCause}`;
+    let bucket = buckets.get(key);
+    if (bucket === undefined) {
+      bucket = {
+        code: check.code,
+        severity: check.severity,
+        rootCause,
+        fix: check.fix,
+        count: 0,
+        sampleTargets: [],
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.count++;
+    if (bucket.sampleTargets.length < 5) {
+      bucket.sampleTargets.push(check.target);
+    }
+  }
+  return Array.from(buckets.values()).sort((a, b) => {
+    const sev = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
+    if (sev !== 0) return sev;
+    if (b.count !== a.count) return b.count - a.count;
+    return a.code.localeCompare(b.code);
+  });
+}
+
+function filterDoctorChecks(checks: readonly DoctorCheck[], options?: DoctorOptions): DoctorCheck[] {
+  let out = [...checks];
+  if (options?.scope !== undefined && options.scope.length > 0) {
+    const scope = options.scope;
+    out = out.filter((c) => c.target.startsWith(scope));
+  }
+  if (options?.code !== undefined && options.code.length > 0) {
+    const codeSet = new Set(options.code);
+    out = out.filter((c) => codeSet.has(c.code));
+  }
+  if (options?.severity !== undefined && options.severity.length > 0) {
+    const sevSet = new Set(options.severity);
+    out = out.filter((c) => sevSet.has(c.severity));
+  }
+  return out;
 }
 
 export function doctorFromBuildResult(
   built: ApplicationModelBuildResult,
+  options: DoctorOptions & { readonly format: 'grouped' | 'summary' },
+): GroupedDoctorReport;
+export function doctorFromBuildResult(
+  built: ApplicationModelBuildResult,
   options?: DoctorOptions,
-): DoctorReport {
-  const checks = [...built.model.checks];
+): DoctorReport;
+export function doctorFromBuildResult(
+  built: ApplicationModelBuildResult,
+  options?: DoctorOptions,
+): DoctorReport | GroupedDoctorReport {
+  const allChecks = [...built.model.checks];
   if (built.compiled !== undefined) {
     const securityChecks = analyzeSecurityPolicy(built.compiled, {
       ...(options?.profile !== undefined ? { profile: options.profile } : {}),
       ...(options?.strict !== undefined ? { strict: options.strict } : {}),
       hasErrorHandler: built.hasErrorHandler,
-      existingChecks: checks,
+      existingChecks: allChecks,
     });
-    checks.push(...securityChecks);
+    allChecks.push(...securityChecks);
   }
+  const checks = filterDoctorChecks(allChecks, options);
   const errors = checks.filter((c) => c.severity === 'error').length;
   const warnings = checks.filter((c) => c.severity === 'warning').length;
   const info = checks.filter((c) => c.severity === 'info').length;
   const status: DoctorReport['status'] = errors > 0 ? 'unhealthy' : warnings > 0 ? 'degraded' : 'healthy';
+
+  if (options?.format === 'grouped' || options?.format === 'summary') {
+    const allGroups = groupDoctorChecks(checks);
+    let groups = options.format === 'summary' ? [] : allGroups;
+    let truncated = false;
+    if (options.format !== 'summary' && options.limit !== undefined && options.limit >= 0 && groups.length > options.limit) {
+      groups = groups.slice(0, options.limit);
+      truncated = true;
+    }
+    const report: GroupedDoctorReport = {
+      schema: 'nextrush.doctor.v2',
+      status,
+      environment: built.model.environment,
+      summary: { errors, warnings, info, groups: allGroups.length },
+      truncated,
+      groups,
+    };
+    if (options.maxBytes !== undefined && options.maxBytes > 0 && groups.length > 0) {
+      while (groups.length > 0 && JSON.stringify({ ...report, groups, truncated: true }).length > options.maxBytes) {
+        groups = groups.slice(0, groups.length - 1);
+        truncated = true;
+      }
+      return { ...report, groups, truncated };
+    }
+    return report;
+  }
 
   return {
     schema: 'nextrush.doctor.v1',
@@ -200,7 +392,15 @@ export function doctorFromBuildResult(
   };
 }
 
-export function doctor(app: Application, options?: DoctorOptions): DoctorReport {
+export function doctor(
+  app: Application,
+  options: DoctorOptions & { readonly format: 'grouped' | 'summary' },
+): GroupedDoctorReport;
+export function doctor(app: Application, options?: DoctorOptions): DoctorReport;
+export function doctor(
+  app: Application,
+  options?: DoctorOptions,
+): DoctorReport | GroupedDoctorReport {
   return doctorFromBuildResult(buildApplicationModelInternal(app), options);
 }
 
@@ -345,11 +545,48 @@ function liveMatchApplication(
   return { anyLiveRouter };
 }
 
+function topKCandidates(
+  routes: ApplicationModel['routes'],
+  upperMethod: string,
+  path: string,
+  k = 5,
+): string[] {
+  if (routes.length === 0 || k <= 0) return [];
+  const targetSegs = path.split('/').filter(Boolean);
+  const scored: { label: string; score: number }[] = [];
+  for (const r of routes) {
+    const routeSegs = r.path.split('/').filter(Boolean);
+    let prefix = 0;
+    const minLen = Math.min(targetSegs.length, routeSegs.length);
+    while (prefix < minLen && targetSegs[prefix] === routeSegs[prefix]) prefix++;
+    let shared = 0;
+    for (const seg of targetSegs) {
+      if (routeSegs.includes(seg)) shared++;
+    }
+    const methodBonus = r.method === upperMethod || r.method === '*' ? 3 : 0;
+    const lenPenalty = Math.abs(targetSegs.length - routeSegs.length) * 0.25;
+    const score = prefix * 4 + shared * 1.5 + methodBonus - lenPenalty;
+    scored.push({ label: `${r.method} ${r.path}`, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+  return scored.slice(0, k).map((item) => item.label);
+}
+
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
+  if (typeof method !== 'string' || method.length === 0 || typeof rawPath !== 'string') {
+    throw new NextRushError(
+      'explain() requires separate non-empty `method` and `path` string arguments.',
+      {
+        code: 'AX_INVALID_INPUT',
+        status: 400,
+        fix: 'Call explain(app, "POST", "/api/subjects") with separate method and path strings.',
+      },
+    );
+  }
   const upperMethod = method.toUpperCase();
   const path = normalizeAxExplainPath(rawPath);
   const model = buildApplicationModel(app);
-  const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
+  const candidates = topKCandidates(model.routes, upperMethod, path, 5);
 
   const live = liveMatchApplication(app, model, upperMethod, path);
   if (live.hit !== undefined) {
@@ -386,7 +623,7 @@ export function explain(app: Application, method: string, rawPath: string): Rout
         ...(reg?.origin !== undefined ? { origin: reg.origin } : {}),
       },
       reason: 'MATCHED',
-      candidates,
+      candidates: [],
     };
   }
 
