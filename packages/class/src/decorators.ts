@@ -269,10 +269,11 @@ export interface ControllerOptions {
 export type ControllerOptionsInput = string | ControllerOptions;
 
 export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualClassDecorator {
+  const input: unknown = prefixOrOptions;
   const raw =
-    typeof prefixOrOptions === 'object' && prefixOrOptions
-      ? ((prefixOrOptions as { readonly path?: unknown }).path ?? '')
-      : prefixOrOptions;
+    typeof input === 'object' && input
+      ? ((input as { readonly path?: unknown }).path ?? '')
+      : input;
   if (typeof raw !== 'string') {
     throw new ClassError('@Controller(): bad path', 'CLASS_INVALID_DECORATOR_TARGET');
   }
