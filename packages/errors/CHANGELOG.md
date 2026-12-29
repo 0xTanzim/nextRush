@@ -1,5 +1,23 @@
 # @nextrush/errors
 
+## 5.0.0-beta.1
+
+### Minor Changes
+
+- [#163](https://github.com/0xTanzim/nextRush/pull/163) [`c45766d`](https://github.com/0xTanzim/nextRush/commit/c45766d38b7481a3cd49b4a17d9c5e3219bf07c2) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add decoupled multi-tenant identity/auth core (`@nextrush/auth`) and `@nextrush/class` guard/AX parity (`RFC-063` / `ADR-0049`):
+  
+  - `@nextrush/stage-meta`: register canonical `AUTH_CONTEXT_KEY` and `GUARD_DENY_STATUS_KEY` symbols.
+  - `@nextrush/errors`: add opt-in `errorHandler({ logMinStatus })` to suppress expected `4xx` error logs while preserving `5xx` diagnostics.
+  - `@nextrush/class`: add `@AuthPolicy()`, `@Public()` (with inheritance precedence and `CLASS_CONFLICTING_AUTH_POLICY` conflict throws), `GuardUnauthorizedError`, `StageEffects`/`SecurityCapabilities` forwarding on constructor/prototype/instance guards and telemetry-observed routes, per-guard named stages, and `401`/`403` guard denial parity across all four mirrored sites.
+  - `@nextrush/auth`: introduce pure L1 runtime-independent package (`sideEffects: false`) with progressive `createAuth()` (`auth.optional()`, `auth.protect()`), four separated contracts (`authenticate`/`composeProviders`, `resolveAuthority`/`validateImpersonation`, `authorize`/`validateScopeConstraints`/`buildScopedFilter`, and fail-closed `mandatoryAudit`), plus `./class`, `./cls`, `./better-auth`, `./jwks`, `./webhook`, and `./testing` subpaths.
+  - `nextrush`: add optional `nextrush/auth` peer subpath (`AUTH_PEER_MISSING` guard when `@nextrush/auth` is not installed).
+
+### Patch Changes
+
+- Updated dependencies [[`0406ead`](https://github.com/0xTanzim/nextRush/commit/0406ead40548d4cc59f2b48851c1ee06f001a960), [`c45766d`](https://github.com/0xTanzim/nextRush/commit/c45766d38b7481a3cd49b4a17d9c5e3219bf07c2)]:
+  - @nextrush/stage-meta@1.0.0-beta.1
+  - @nextrush/types@5.0.0-beta.1
+
 ## 5.0.0-beta.0
 
 ### Major Changes
