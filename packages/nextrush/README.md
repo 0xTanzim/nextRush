@@ -400,7 +400,7 @@ specific to the meta package itself: it adds one behavior (a default router inje
 
 | Usage path | Entry point | Install | Runtime dependencies |
 | ---------- | ----------- | ------- | --------------------- |
-| Functional core | `createApp`, `createRouter`, `listen` from `nextrush` | `pnpm add nextrush` | `@nextrush/core`, `@nextrush/router`, `@nextrush/adapter-node`, `@nextrush/errors`, `@nextrush/types` (all hard `dependencies`) |
+| Functional core | `createApp`, `createRouter` from `nextrush`; `listen` from `nextrush/serve` | `pnpm add nextrush` | `@nextrush/core`, `@nextrush/router`, `@nextrush/adapter-node`, `@nextrush/errors`, `@nextrush/types` (all hard `dependencies`) |
 | Class-based / DI | `nextrush/class` | `pnpm add nextrush @nextrush/class @nextrush/di` | Adds zero-dependency `@nextrush/class` and `@nextrush/di` (no `tsyringe` or `reflect-metadata`) |
 
 `@nextrush/class` and `@nextrush/di` are declared as **optional

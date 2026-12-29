@@ -52,7 +52,8 @@ NextRush uses WeakMap metadata and `static readonly inject` with zero runtime de
 `registerControllers()` is a plain async registrar function you call and await before `listen()`. It reads `app.router` and `app.container` directly.
 
 ```typescript title="src/controllers/user.controller.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, Param, Service, Repository, registerControllers } from 'nextrush/class';
 
 @Repository()
@@ -141,7 +142,8 @@ export class AdminController {
 For larger applications, declare controllers, providers, and imported sub-modules with `@Module` and boot the graph via `registerModule()`. Diamond imports are registered once, and mutual import cycles are guarded.
 
 ```typescript title="src/app.module.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Module, registerModule } from 'nextrush/class';
 
 @Module({

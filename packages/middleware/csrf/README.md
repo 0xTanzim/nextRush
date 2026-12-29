@@ -77,7 +77,8 @@ pnpm add @nextrush/csrf
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { csrf } from '@nextrush/csrf';
 
 const app = createApp();

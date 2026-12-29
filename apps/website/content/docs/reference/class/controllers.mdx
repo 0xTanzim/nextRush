@@ -30,7 +30,8 @@ Manually wiring controller instances, route prefixes, guards, filters, and lifec
 ## Quick example on Bun
 
 ```ts title="server.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import {
   Controller,
   Get,

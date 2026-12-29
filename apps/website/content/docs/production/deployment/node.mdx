@@ -7,7 +7,7 @@ keywords: [deployment, nextrush, node, node.js, production]
 <DocHero eyebrow="Build & Ship / Deployment">
   `@nextrush/adapter-node` connects a NextRush `Application` to Node's built-in `http.createServer`.
 
-  The `nextrush` meta package re-exports this adapter directly, so `import { listen } from 'nextrush'` runs on Node.js with zero extra packages.
+  The `nextrush/serve` (and `nextrush/node`) subpath re-exports this adapter directly, so `import { listen } from 'nextrush/serve'` runs on Node.js with zero extra packages.
 
   <DocHeroPill>Node.js &gt;= 24.0.0</DocHeroPill>
   <DocHeroPill>Default meta target</DocHeroPill>
@@ -24,7 +24,8 @@ keywords: [deployment, nextrush, node, node.js, production]
 ## Minimal deployment
 
 ```ts title="src/index.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();

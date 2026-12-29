@@ -64,7 +64,8 @@ await registerControllers(app, { root: './src', prefix: '/api' });
 `createApp()` from `nextrush` now owns a router, so `app.get/post/...` work directly:
 
 ```ts
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 
 const app = createApp();
 app.get('/hello', (ctx) => ctx.json({ ok: true }));  // delegates to app.router

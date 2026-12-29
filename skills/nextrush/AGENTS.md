@@ -30,7 +30,7 @@ Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known
 ## Defaults
 
 - Scaffold new apps with `bun create nextrush my-api`.
-- Deploy order: Bun (`@nextrush/adapter-bun`) -> Node >= 24 (`nextrush`) -> Edge (`@nextrush/adapter-edge`) -> Serverless (`@nextrush/adapter-serverless`) -> Deno (`@nextrush/adapter-deno` or `Deno.serve`) -> Next.js App Router (`nextrush/nextjs`).
+- Deploy order: Bun (`@nextrush/adapter-bun`) -> Node >= 24 (`nextrush/serve` / `nextrush/node`) -> Universal Fetch (`nextrush/fetch` / `app.fetch`) -> Edge (`@nextrush/adapter-edge`) -> Serverless (`@nextrush/adapter-serverless`) -> Deno (`@nextrush/adapter-deno` or `Deno.serve`) -> Next.js App Router (`nextrush/nextjs`).
 
 ## Optional (when you have a terminal)
 

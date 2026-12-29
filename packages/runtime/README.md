@@ -372,7 +372,7 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 ## FAQ
 
 **Where is `listen()` / how do I start a server?**
-Not here. `@nextrush/runtime` provides the cross-runtime *primitives*; the server lifecycle (`listen` / `serve`) lives in each platform adapter — [`@nextrush/adapter-node`](../adapters/node), `-bun`, `-deno`, `-edge`. Application code gets `listen` through `nextrush`.
+Not here. `@nextrush/runtime` provides the cross-runtime *primitives*; the server lifecycle (`listen` / `serve`) lives in each platform adapter — [`@nextrush/adapter-node`](../adapters/node), `-bun`, `-deno`, `-edge`. Application code gets `listen` through `nextrush/serve` (or `nextrush/node`).
 
 **Why ESM-only?**
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).

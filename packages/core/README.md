@@ -59,7 +59,7 @@ async function handle(ctx) {
 
 ## When to use
 
-`@nextrush/core` is the engine the `nextrush` meta-package is built on. Most applications import `createApp` and `listen` from [`nextrush`](../nextrush) and never depend on `@nextrush/core` directly.
+`@nextrush/core` is the engine the `nextrush` meta-package is built on. Most applications import `createApp` from [`nextrush`](../nextrush) and `listen` from `nextrush/serve`, and never depend on `@nextrush/core` directly.
 
 **Use `@nextrush/core` if:**
 
@@ -69,7 +69,7 @@ async function handle(ctx) {
 
 **Reach for something else if:**
 
-- ✗ You're building an application — import `createApp`, `createRouter`, and `listen` from [`nextrush`](../nextrush); its `createApp` wires a router for you so `app.get(...)` works out of the box
+- ✗ You're building an application — import `createApp` and `createRouter` from [`nextrush`](../nextrush) and `listen` from `nextrush/serve`; its `createApp` wires a router for you so `app.get(...)` works out of the box
 - ✗ You need route matching — that's [`@nextrush/router`](../router); core only *mounts* a router, it doesn't match paths
 - ✗ You need the concrete request/response object — the `Context` implementation is built by [`@nextrush/adapter-*`](../adapters); core defines the pipeline that operates on it
 
@@ -91,7 +91,8 @@ pnpm add @nextrush/core
 ## Quick start
 
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 

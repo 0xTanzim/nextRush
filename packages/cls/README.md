@@ -22,7 +22,8 @@ If you already installed `nextrush`, import from the peer-guarded `nextrush/cls`
 ## Quick Start (Functional App)
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { clsMiddleware, createClsStore } from 'nextrush/cls';
 
 interface RequestCtx extends Record<string, unknown> {

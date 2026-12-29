@@ -86,7 +86,8 @@ pnpm add @nextrush/openapi
 ## Quick start
 
 ```ts
-import { createApp, createRouter, endpoint, listen } from 'nextrush';
+import { createApp, createRouter, endpoint } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { validate } from '@nextrush/validation';
 import { openapi } from '@nextrush/openapi';
 import { z } from 'zod';

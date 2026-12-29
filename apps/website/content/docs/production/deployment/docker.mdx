@@ -78,7 +78,8 @@ CMD ["node", "src/index.js"]
 ## Containerized app and `.dockerignore`
 
 ```js title="src/index.js"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();

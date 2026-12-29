@@ -102,7 +102,8 @@ pnpm add @nextrush/websocket ws
 never leak the heartbeat timer or leave sockets open after shutdown.
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createWebSocketExtension } from '@nextrush/websocket';
 
 const app = createApp().extend(createWebSocketExtension());
@@ -130,7 +131,8 @@ described below -- the Extension form only changes *disposal*, not the upgrade-w
 want full manual lifecycle control (including calling `wss.close()` yourself):
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createWebSocket } from '@nextrush/websocket';
 
 const app = createApp();

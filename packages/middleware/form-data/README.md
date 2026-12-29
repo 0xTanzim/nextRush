@@ -91,7 +91,8 @@ pnpm add @nextrush/form-data
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { formData } from '@nextrush/form-data';
 
 const app = createApp();

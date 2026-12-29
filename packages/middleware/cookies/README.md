@@ -82,7 +82,8 @@ pnpm add @nextrush/cookies
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cookies } from '@nextrush/cookies';
 
 const app = createApp();

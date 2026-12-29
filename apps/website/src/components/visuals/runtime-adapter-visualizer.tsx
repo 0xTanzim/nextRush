@@ -38,8 +38,8 @@ const RUNTIME_SOCKETS: readonly RuntimeSocket[] = [
     label: 'Node.js',
     adapter: '@nextrush/adapter-node',
     ingress: 'IncomingMessage -> Request -> app.fetch',
-    entryCode: `import { serve } from 'nextrush';\nimport { app } from './app';\n\nawait serve(app, { port: 8080 });`,
-    note: 'Requires Node >= 24.0.0. Bundled inside the main nextrush package with graceful SIGTERM shutdown.',
+    entryCode: `import { serve } from 'nextrush/serve';\nimport { app } from './app';\n\nawait serve(app, { port: 8080 });`,
+    note: 'Requires Node >= 24.0.0. Re-exported from nextrush/serve (and nextrush/node) with graceful SIGTERM shutdown.',
     capabilities: [
       { label: 'Web Streams and SSE', ok: true },
       { label: 'Disk uploads', ok: true },

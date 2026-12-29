@@ -51,7 +51,8 @@ Route metadata enters once during registration. Document generation runs lazily 
   <TrackPanel track="fn">
 
 ```ts title="server.ts"
-import { createApp, createRouter, endpoint, serve } from 'nextrush';
+import { createApp, createRouter, endpoint } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import { validate } from '@nextrush/validation';
 import { openapi } from '@nextrush/openapi';
 import { z } from 'zod';
@@ -80,7 +81,8 @@ serve(app, { port: 3000 });
   <TrackPanel track="cls">
 
 ```ts title="server.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import {
   Body,
   Controller,

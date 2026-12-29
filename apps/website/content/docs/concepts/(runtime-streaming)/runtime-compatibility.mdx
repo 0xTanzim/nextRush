@@ -129,7 +129,7 @@ Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All five runtim
     Plug `app.fetch` directly into `export default { port, fetch: app.fetch }` or `@nextrush/adapter-bun`. Full filesystem, `nodeStreams`, and JSC profiler support.
   </DecisionCard>
   <DecisionCard verdict="use" title="Node >= 24 (priority #2)" bestFor="Enterprise compatibility, HTTP/2, V8 tooling">
-    `nextrush` re-exports `createHandler`, `listen`, and `serve` from `@nextrush/adapter-node`. Full `eventLoopDelay`, `v8Profiler`, and `rawRequestTarget` support.
+    `nextrush/serve` (and `nextrush/node`) re-exports `createHandler`, `listen`, and `serve` from `@nextrush/adapter-node`. Full `eventLoopDelay`, `v8Profiler`, and `rawRequestTarget` support.
   </DecisionCard>
   <DecisionCard verdict="alt" title="Edge Workers, Lambda, and Deno" bestFor="Global low-latency or serverless scaling">
     Keep routes inside L1 portable packages and pass `executionCtx` where background `waitUntil()` is needed. Check `capabilitiesFor()` before enabling disk or profiler features.

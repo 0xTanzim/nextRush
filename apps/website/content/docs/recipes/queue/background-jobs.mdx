@@ -72,7 +72,8 @@ export const jobs = new InProcessQueue();
 ```
 
 ```ts title="src/index.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { jobs } from './jobs/in-process-queue';
 import { sendWelcomeEmail } from './email';
 

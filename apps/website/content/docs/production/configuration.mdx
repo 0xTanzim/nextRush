@@ -47,7 +47,8 @@ if (!config.databaseUrl) {
 Pass `env` to `createApp()`. `Application.isProduction` derives from it and hides stack traces in production error responses (see [Reliability](/docs/production/reliability) and [Error Handling](/docs/reference/errors)).
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { config } from './config';
 
 const app = createApp({
@@ -201,7 +202,8 @@ export const config: AppConfig = { env, ...byEnv[env] };
 
 ```ts
 // index.ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { config } from './config';
 

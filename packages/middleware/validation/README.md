@@ -98,7 +98,8 @@ pnpm add zod
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { json } from '@nextrush/body-parser';
 import { validate } from '@nextrush/validation';
 import { z } from 'zod';

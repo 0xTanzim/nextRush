@@ -48,7 +48,8 @@ Without explicit module boundaries, any service can reach into any other feature
 ## Quick example on Bun
 
 ```ts title="server.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import {
   Controller,
   Get,

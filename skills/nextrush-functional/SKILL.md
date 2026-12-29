@@ -98,8 +98,8 @@ await serve(app, { port: 8080 });
 | Target | Entrypoint (`src/index.ts` or `route.ts`) |
 |---|---|
 | **Bun** (default) | `import { serve } from '@nextrush/adapter-bun'; await serve(app, { port: 8080 });` |
-| **Node >= 24** | `import { serve } from 'nextrush'; await serve(app, { port: 8080 });` |
-| **Universal Fetch** | `export default app;` |
+| **Node >= 24** | `import { serve } from 'nextrush/serve'; await serve(app, { port: 8080 });` |
+| **Universal Fetch** | `export default app;` (or `import { toFetchHandler } from 'nextrush/fetch'; export default toFetchHandler(app);`) |
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
 | **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |

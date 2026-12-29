@@ -82,7 +82,8 @@ pnpm add @nextrush/security
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { security } from '@nextrush/security';
 
 const app = createApp();

@@ -94,7 +94,8 @@ pnpm add @nextrush/static
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { serveStatic } from '@nextrush/static';
 
 const app = createApp();

@@ -99,7 +99,8 @@ pnpm add @nextrush/template
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { template } from '@nextrush/template';
 
 const app = createApp();

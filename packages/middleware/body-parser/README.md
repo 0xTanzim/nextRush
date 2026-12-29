@@ -86,7 +86,8 @@ pnpm add @nextrush/body-parser
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { json } from '@nextrush/body-parser';
 
 const app = createApp();

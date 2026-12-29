@@ -102,7 +102,8 @@ The class API is exposed through the `nextrush/class` subpath, so installing `ne
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, Post, Param, Body, Service, registerControllers } from 'nextrush/class';
 
 @Service() // singleton by default — @Controller injects it automatically
@@ -320,7 +321,8 @@ const notFoundFilter: ExceptionFilter<EntityNotFoundError> = {
 ### Group features with a module
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Module, registerModule } from 'nextrush/class';
 
 @Module({ controllers: [UserController], providers: [UserService] })

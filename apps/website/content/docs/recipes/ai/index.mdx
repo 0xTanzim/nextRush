@@ -59,7 +59,8 @@ runtimes: [bun, node, deno, workers]
 <InstallPill pkg="@nextrush/rate-limit" />
 
 ```ts title="src/index.ts"
-import { createApp, listen, errorHandler } from 'nextrush';
+import { createApp, errorHandler } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { rateLimit } from '@nextrush/rate-limit';
 
 const app = createApp();

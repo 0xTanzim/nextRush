@@ -39,7 +39,8 @@ Teams migrating from Express often depend on a third-party middleware package li
 The wrapped middleware keeps its own configuration API.
 
 ```ts title="server.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { compat } from '@nextrush/express-bridge';
 import morgan from 'morgan';
 

@@ -76,7 +76,8 @@ await serve(app, { port: 3000 });
 On **Node >= 24**, swap line 1 and line 2 to:
 
 ```ts
-import { createApp, createRouter, serve } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { serve } from 'nextrush/serve';
 ```
 
 </TrackPanel>
@@ -106,7 +107,7 @@ registerControllers(app, [ApiController]);
 await serve(app, { port: 3000 });
 ```
 
-`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. On **Node >= 24**, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. On **Node >= 24**, import `serve` from `'nextrush/serve'` instead of `'@nextrush/adapter-bun'`.
 
 </TrackPanel>
 </TrackCodeTabs>
@@ -187,7 +188,7 @@ Moving from Bun to Node >= 24, Edge Workers, AWS Lambda, or Deno leaves your rou
     title="Importing serve from @nextrush/adapter-bun on Node"
     symptom="Module fails to locate Bun runtime globals when deployed to Node.js."
     cause="Each runtime adapter binds that host's native HTTP server."
-    fix="On Node >= 24, import serve from 'nextrush' (which re-exports @nextrush/adapter-node)."
+    fix="On Node >= 24, import serve from 'nextrush/serve' (which re-exports @nextrush/adapter-node)."
   />
 </MistakeList>
 
@@ -195,7 +196,7 @@ Moving from Bun to Node >= 24, Edge Workers, AWS Lambda, or Deno leaves your rou
 
 <CheckListCard tone="ok" cols={2} pill="Summary">
   <CheckItem tone="ok">`createApp()` works identically on Bun and Node >= 24.</CheckItem>
-  <CheckItem tone="ok">Swap only the `serve` import when moving between `@nextrush/adapter-bun` and `nextrush`.</CheckItem>
+  <CheckItem tone="ok">Swap only the `serve` import when moving between `@nextrush/adapter-bun` and `nextrush/serve`.</CheckItem>
   <CheckItem tone="ok">Inline constraints like `:id<int>` validate path segment shape before handlers run.</CheckItem>
   <CheckItem tone="ok">Unhandled errors serialize to `nextrush.error.v1` with production redaction enabled.</CheckItem>
 </CheckListCard>

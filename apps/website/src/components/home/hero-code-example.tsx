@@ -27,7 +27,8 @@ const examples: PlaygroundExample[] = [
     title: 'Hello World',
     description: 'Create your first HTTP endpoint.',
     filename: 'main.ts',
-    source: `import { createApp, createRouter, listen } from "nextrush";
+    source: `import { createApp, createRouter } from "nextrush";
+import { listen } from "nextrush/serve";
 
 const app = createApp();
 const users = createRouter();
@@ -51,7 +52,8 @@ await listen(app, 8080);`,
     title: 'Routing',
     description: 'Create routes and compose routers.',
     filename: 'main.ts',
-    source: `import { createApp, createRouter, listen } from "nextrush";
+    source: `import { createApp, createRouter } from "nextrush";
+import { listen } from "nextrush/serve";
 
 const app = createApp();
 const users = createRouter();
@@ -74,7 +76,8 @@ await listen(app, 8080);`,
     title: 'Middleware',
     description: 'Understand middleware composition.',
     filename: 'main.ts',
-    source: `import { createApp, createRouter, listen } from "nextrush";
+    source: `import { createApp, createRouter } from "nextrush";
+import { listen } from "nextrush/serve";
 
 const app = createApp();
 
@@ -101,7 +104,8 @@ await listen(app, 8080);`,
     title: 'Request Lifecycle',
     description: 'Explore the request processing flow.',
     filename: 'main.ts',
-    source: `import { createApp, listen } from "nextrush";
+    source: `import { createApp } from "nextrush";
+import { listen } from "nextrush/serve";
 
 const app = createApp();
 const trace: string[] = [];
@@ -139,7 +143,8 @@ await listen(app, 8080);`,
     title: 'Error Handling',
     description: 'Demonstrate predictable error responses.',
     filename: 'main.ts',
-    source: `import { createApp, NotFoundError, listen } from "nextrush";
+    source: `import { createApp, NotFoundError } from "nextrush";
+import { listen } from "nextrush/serve";
 
 const app = createApp();
 

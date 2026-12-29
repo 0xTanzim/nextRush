@@ -81,7 +81,8 @@ Scaffold a new project: `bun create nextrush my-api`
 | Target | Package / Entry | Export Shape |
 |---|---|---|
 | **Bun** (default) | `@nextrush/adapter-bun` or `Bun.serve` | `await serve(app, { port })` / `export default app` |
-| **Node >= 24** | `nextrush` | `await serve(app, { port })` |
+| **Node >= 24** | `nextrush/serve` (or `nextrush/node`) | `await serve(app, { port })` |
+| **Universal Fetch** | `nextrush/fetch` (or `app.fetch`) | `export default toFetchHandler(app)` |
 | **Edge** (Cloudflare, Vercel, Netlify) | `@nextrush/adapter-edge` | `export default createCloudflareHandler(app)` |
 | **Serverless** (Lambda, GCF, Azure) | `@nextrush/adapter-serverless` | `export const handler = createLambdaHandler(app)` |
 | **Deno** | `@nextrush/adapter-deno` or `Deno.serve` | `await serve(app, { port })` / `Deno.serve(app.fetch)` |

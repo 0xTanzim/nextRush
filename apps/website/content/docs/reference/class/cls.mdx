@@ -49,7 +49,8 @@ Passing `requestId` or `tenantId` through every service call pollutes function s
 This example uses `createClsStore({ keys })` with `clsMiddleware.slotted()` so setup writes directly to dense slots without allocating an intermediate object.
 
 ```ts title="server.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import { clsMiddleware, createClsStore } from 'nextrush/cls';
 
 interface RequestCtx extends Record<string, unknown> {

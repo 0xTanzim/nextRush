@@ -53,7 +53,8 @@ Install `nextrush`, `@nextrush/websocket`, and the `ws` peer dependency.
 `createWebSocketExtension()` decorates `app.wss` and disposes sockets and heartbeat timers automatically during `app.close()`.
 
 ```typescript title="src/chat.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createWebSocketExtension, type WSConnection } from '@nextrush/websocket';
 
 const app = createApp().extend(createWebSocketExtension());

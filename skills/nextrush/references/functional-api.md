@@ -129,10 +129,10 @@ const combined = compose([middleware1, middleware2, middleware3]);
 app.use(combined);
 ```
 
-## serve() / listen()
+## serve() / listen() (`nextrush/serve` / `nextrush/node`)
 
 ```typescript
-import { serve, listen, type ServeOptions, type ServerInstance } from 'nextrush';
+import { serve, listen, type ServeOptions, type ServerInstance } from 'nextrush/serve';
 
 // serve() — recommended, full control
 const server = await serve(app, {
@@ -147,6 +147,21 @@ listen(app, 8080);
 
 // Shutdown
 server.close();
+```
+
+## toFetchHandler() (`nextrush/fetch`)
+
+```typescript
+import {
+  DEFAULT_UNIVERSAL_TIMEOUT_MS,
+  toFetchHandler,
+  type UniversalFetchHandler,
+  type UniversalFetchOptions,
+  type UniversalWebContext,
+} from 'nextrush/fetch';
+
+// Web/Edge Fetch adapter (Cloudflare Workers, Deno, Bun, Vercel Edge)
+export default toFetchHandler(app);
 ```
 
 ## HTTP Constants

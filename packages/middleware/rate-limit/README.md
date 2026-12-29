@@ -84,7 +84,8 @@ pnpm add @nextrush/rate-limit
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { rateLimit } from '@nextrush/rate-limit';
 
 const app = createApp();

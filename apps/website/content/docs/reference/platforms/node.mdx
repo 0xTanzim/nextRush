@@ -48,7 +48,8 @@ Node hands raw `(IncomingMessage, ServerResponse)` objects to the adapter, prese
 ## Quick start
 
 ```ts title="server.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();

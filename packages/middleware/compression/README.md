@@ -93,7 +93,8 @@ pnpm add @nextrush/compression
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { compression } from '@nextrush/compression';
 
 const app = createApp();

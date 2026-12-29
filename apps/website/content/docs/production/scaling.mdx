@@ -84,7 +84,7 @@ For single-host Node deployments using `node:cluster`:
 ```typescript
 import cluster from 'node:cluster';
 import { availableParallelism } from 'node:os';
-import { listen } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { buildApp } from './app.js';
 
 if (cluster.isPrimary) {

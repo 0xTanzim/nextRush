@@ -89,7 +89,8 @@ pnpm add @nextrush/stream
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 

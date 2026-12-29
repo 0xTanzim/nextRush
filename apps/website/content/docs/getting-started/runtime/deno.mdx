@@ -108,9 +108,9 @@ To use Deno's native HTTP server directly without `@nextrush/adapter-deno`, call
   />
   <Mistake
     severity="warn"
-    title="Importing listen() from nextrush instead of @nextrush/adapter-deno"
+    title="Importing listen() from nextrush/serve instead of @nextrush/adapter-deno"
     symptom="The server uses Node compatibility instead of Deno.serve()."
-    cause="The main nextrush package re-exports the Node adapter's listen()."
+    cause="The nextrush/serve subpath re-exports the Node adapter's listen()."
     fix="Import { listen } from '@nextrush/adapter-deno' (or 'npm:@nextrush/adapter-deno' without an import map)."
   />
 </MistakeList>

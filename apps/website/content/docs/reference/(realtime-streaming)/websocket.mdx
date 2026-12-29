@@ -32,7 +32,8 @@ HTTP covers request-response workflows, while chat, live dashboards, and collabo
 `createWebSocketExtension()` attaches `app.wss` and wires `wss.close()` into `app.close()`. You still call `app.wss.attach(server)` explicitly because only `listen()` returns the raw `node:http` `Server`.
 
 ```ts title="server.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createWebSocketExtension } from '@nextrush/websocket';
 
 const app = createApp().extend(createWebSocketExtension());

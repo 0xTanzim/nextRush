@@ -50,7 +50,8 @@ Every controller route runs through the compiled pipeline in fixed order.
 ## Quick example on Bun
 
 ```ts title="users.controller.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import {
   Controller,
   Get,

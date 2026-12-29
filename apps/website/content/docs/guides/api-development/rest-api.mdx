@@ -151,7 +151,8 @@ usersRouter.delete('/:id', (ctx) => {
 ```
 
 ```typescript title="src/index.ts"
-import { createApp, listen, errorHandler, notFoundHandler } from 'nextrush';
+import { createApp, errorHandler, notFoundHandler } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { json } from '@nextrush/body-parser';
 import { usersRouter } from './routes/users';
 
@@ -237,7 +238,8 @@ export class UsersController {
 ```
 
 ```typescript title="src/index.ts"
-import { createApp, listen, errorHandler, notFoundHandler } from 'nextrush';
+import { createApp, errorHandler, notFoundHandler } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { registerControllers } from 'nextrush/class';
 import { json } from '@nextrush/body-parser';
 

@@ -70,7 +70,7 @@ third-party runtime dependencies**, while optional capabilities stay off disk un
 
 | Path | How you import it | Third-party runtime deps | What you install |
 | ---- | ----------------- | ------------------------ | ---------------- |
-| **Functional core** | `createApp`, `createRouter`, `listen` from `nextrush` | **None** | `pnpm add nextrush` |
+| **Functional core** | `createApp`, `createRouter` from `nextrush`; `listen` from `nextrush/serve` | **None** | `pnpm add nextrush` |
 | **Class / DI** | `@Controller`, `@Service`, guards… from `nextrush/class` | **None** | `pnpm add nextrush @nextrush/class` (or a class/full scaffold) |
 
 ```bash
@@ -242,7 +242,8 @@ pnpm add nextrush
 ```
 
 ```typescript
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 
@@ -333,7 +334,8 @@ graph in one call — it reuses the same pipeline as `registerControllers` (rout
 building, DI validation, lifecycle hooks, request scope).
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
 
 @Service()
@@ -504,7 +506,8 @@ pnpm add @nextrush/cors @nextrush/body-parser @nextrush/helmet
 ```
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';
 import { helmet } from '@nextrush/helmet';
