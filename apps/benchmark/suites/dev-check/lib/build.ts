@@ -73,7 +73,7 @@ scan(join(repoRoot, 'packages'), 0, built ? 'dist' : 'src');
 const alias: Bun.BunPlugin = {
   name: 'nextrush-src-alias',
   setup(build) {
-    build.onResolve({ filter: /^(nextrush|@nextrush\/.+)$/ }, (args) => {
+    build.onResolve({ filter: /^(nextrush(\/.+)?|@nextrush\/.+)$/ }, (args) => {
       const hit = map.get(args.path);
       return hit ? { path: hit } : undefined;
     });
