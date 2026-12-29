@@ -64,6 +64,24 @@ describe('createLoadShedder onShed callback', () => {
       shedder?.stop();
     }
   });
+
+  it('samples process.memoryUsage().rss off the request hot path', () => {
+    const spy = vi.spyOn(process, 'memoryUsage');
+    const shedder = createLoadShedder(
+      { maxEventLoopDelayMs: 60_000, maxRssRatio: 0.99 },
+      16e9
+    );
+    try {
+      const callsAfterInit = spy.mock.calls.length;
+      for (let i = 0; i < 50; i++) {
+        shedder?.sheds('/api/items');
+      }
+      expect(spy.mock.calls.length).toBe(callsAfterInit);
+    } finally {
+      shedder?.stop();
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('extractLoadShedPath', () => {

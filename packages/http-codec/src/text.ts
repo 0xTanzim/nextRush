@@ -96,14 +96,19 @@ export function hasTraversalSegment(value: string): boolean {
   return false;
 }
 
+const HTML_ESCAPE_RE = /[&<>"'`]/;
+
 export function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-    .replaceAll('`', '&#96;');
+  if (!HTML_ESCAPE_RE.test(value)) return value;
+  let out = '', last = 0, i = 0;
+  for (; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    const esc =
+      c === 38 ? '&amp;' : c === 60 ? '&lt;' : c === 62 ? '&gt;' :
+      c === 34 ? '&quot;' : c === 39 ? '&#39;' : c === 96 ? '&#96;' : '';
+    if (esc) { out += value.slice(last, i) + esc; last = i + 1; }
+  }
+  return out + value.slice(last);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

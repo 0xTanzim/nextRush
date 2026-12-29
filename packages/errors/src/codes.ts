@@ -17,14 +17,15 @@ function buildErrorCodes(): Readonly<Record<number, string>> {
 
 export const ERROR_CODES: Readonly<Record<number, string>> = /* @__PURE__ */ buildErrorCodes();
 
+const codeCache: Record<number, string> = Object.create(null);
+
 export function codeForStatus(status: number): string {
-  if (status >= 400) {
-    const phrase = HTTP_STATUS_MESSAGES[status];
-    if (phrase !== undefined) {
-      return statusPhraseToCode(phrase);
-    }
-  }
-  return `HTTP_${String(status)}`;
+  const cached = codeCache[status];
+  if (cached !== undefined) return cached;
+  const phrase = status >= 400 ? HTTP_STATUS_MESSAGES[status] : undefined;
+  const code = phrase !== undefined ? statusPhraseToCode(phrase) : `HTTP_${String(status)}`;
+  if (status >= 100 && status <= 599 && status === (status | 0)) codeCache[status] = code;
+  return code;
 }
 
 export const GENERIC_ERROR_CODE = 'INTERNAL_ERROR';

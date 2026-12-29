@@ -117,18 +117,28 @@ export function buildSegmentStackModel(
   };
 }
 
+const CUMULATIVE_PRE_STAGES = new WeakMap<GlobalStackModel, readonly (readonly StageIR[])[]>();
+
+function getCumulativePreStages(model: GlobalStackModel): readonly (readonly StageIR[])[] {
+  const cached = CUMULATIVE_PRE_STAGES.get(model);
+  if (cached !== undefined) return cached;
+  const gLen = model.guardSegments.length;
+  const byOwner: (readonly StageIR[])[] = new Array(gLen + 1);
+  let acc: StageIR[] = [];
+  for (let i = 0; i < gLen; i++) {
+    acc = [...acc, ...model.guardSegments[i]!.preStages];
+    byOwner[i] = acc;
+  }
+  byOwner[gLen] = model.rootPreStages.length > 0 ? [...acc, ...model.rootPreStages] : acc;
+  CUMULATIVE_PRE_STAGES.set(model, byOwner);
+  return byOwner;
+}
+
 export function resolveRoutePreStages(
   route: CompiledRouteIR,
   model: GlobalStackModel
 ): readonly StageIR[] {
   const owner = routeOwner(route, model.guardSegments, model.routeMountSeq);
-  const limit = owner >= 0 ? owner + 1 : model.guardSegments.length;
-  const cumulative: StageIR[] = [];
-  for (let i = 0; i < limit; i++) {
-    for (const s of model.guardSegments[i]!.preStages) cumulative.push(s);
-  }
-  if (owner < 0) {
-    for (const s of model.rootPreStages) cumulative.push(s);
-  }
-  return cumulative;
+  const byOwner = getCumulativePreStages(model);
+  return byOwner[owner >= 0 ? owner : model.guardSegments.length]!;
 }

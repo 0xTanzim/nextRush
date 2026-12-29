@@ -25,8 +25,9 @@ export function extractLoadShedPath(rawUrl: string): string {
   return slash === -1 ? '/' : rawUrl.slice(slash);
 }
 
-function hasBypassPath(bypass: Set<string>, rawUrl: string, end: number): boolean {
-  for (const path of bypass) {
+function hasBypassPath(bypass: readonly string[], rawUrl: string, end: number): boolean {
+  for (let j = 0; j < bypass.length; j++) {
+    const path = bypass[j]!;
     if (path.length !== end) continue;
     let i = 0;
     while (i < end && path.charCodeAt(i) === rawUrl.charCodeAt(i)) i += 1;
@@ -55,20 +56,23 @@ export function createLoadShedder(
   if (!cfg) return undefined;
   const opts = cfg === true ? {} : cfg;
   const maxDelay = opts.maxEventLoopDelayMs ?? 50;
-  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz', '/startupz']);
+  const bypass = Array.from(new Set(opts.bypassPaths ?? ['/livez', '/readyz', '/startupz']));
   const memCap = opts.maxRssRatio && totalMemBytes ? totalMemBytes * opts.maxRssRatio : 0;
   const onShed = opts.onShed;
+  const proc = (globalThis as { process?: { memoryUsage?: () => { rss: number } } }).process;
 
   let expectedAt = performance.now() + 25;
   let overloaded = false;
+  let rssOverloaded = memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap;
   const timer = setInterval(() => {
     const now = performance.now();
     overloaded = now - expectedAt > maxDelay;
     expectedAt = now + 25;
+    if (memCap > 0) {
+      rssOverloaded = (proc?.memoryUsage?.().rss ?? 0) > memCap;
+    }
   }, 25);
   (timer as { unref?: () => void }).unref?.();
-
-  const proc = (globalThis as { process?: { memoryUsage?: () => { rss: number } } }).process;
 
   return {
     stop(): void {
@@ -81,7 +85,7 @@ export function createLoadShedder(
         onShed?.(rawUrl, 'eld');
         return true;
       }
-      if (memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap) {
+      if (rssOverloaded) {
         onShed?.(rawUrl, 'rss');
         return true;
       }

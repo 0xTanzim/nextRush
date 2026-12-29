@@ -223,10 +223,10 @@ export class DeadlineScheduler {
           const scanTick = this._ct;
           const fullScan = Number.isNaN(this._minDueMs);
           if (fullScan || !(this._minDueMs > nextWake)) {
-            let minDue = fd;
+            let minDue = nextWake;
             const spanLimit = Math.min(WHEEL_SIZE, Math.max(0, endTick - scanTick) + 11);
-            for (let off = 0, limit = fullScan ? WHEEL_SIZE : spanLimit; off < limit; off++) {
-              let s = bh[fullScan ? off : (scanTick + off) & WHEEL_MASK]!;
+            for (let off = 0; off < spanLimit; off++) {
+              let s = bh[(scanTick + off) & WHEEL_MASK]!;
               while (s !== -1) {
                 const d = dueMs[s]!;
                 if (d < minDue) minDue = d;
