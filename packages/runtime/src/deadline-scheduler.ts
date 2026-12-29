@@ -359,11 +359,26 @@ export class DeadlineScheduler {
     this._resetFifo();
     this._minDueMs = Infinity;
     if (this._bh !== undefined) this._bh.fill(-1);
-    if (this._w32 !== undefined) this._w32.fill(0);
+    if (this._w32 !== undefined) {
+      const w32 = this._w32;
+      const ns = this._ns;
+      let freeHead = -1;
+      for (let slot = ns - 1; slot >= 0; slot--) {
+        const bOff = slot << 2;
+        const raw = w32[bOff + W_HANDLE]!;
+        const gen = raw > 0 ? (raw >>> SLOT_BITS) & GEN_MASK : -raw & GEN_MASK;
+        w32[bOff + W_HANDLE] = -gen;
+        w32[bOff + W_BUCKET] = -1;
+        w32[bOff + W_PREV] = -1;
+        w32[bOff + W_NEXT] = freeHead;
+        freeHead = slot;
+      }
+      this._freeHead = freeHead;
+    } else {
+      this._freeHead = -1;
+    }
     this._c.length = 0;
     this._a.length = 0;
-    this._ns = 0;
-    this._freeHead = -1;
     onDrained?.();
   }
 

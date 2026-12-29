@@ -32,6 +32,7 @@ import {
   SET_TRUSTED_HEADERS,
 } from '@nextrush/http-codec/symbols';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { utf8ByteLength } from '@nextrush/http-codec/text';
 import {
   DISPATCH_SETTLED_SYNC,
   INGRESS_TIME_KEY,
@@ -219,8 +220,8 @@ export interface NodeContextOptions {
   maxBodySize?: number;
 }
 
-const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
-export const DRAIN_STATE_KEY = Symbol.for('nextrush.drainState');
+const NEXTRUSH_DRAIN_WH = Symbol('nextrush.drainWriteHead');
+export const DRAIN_STATE_KEY = Symbol('nextrush.drainState');
 
 export interface DrainStateRef {
   draining: boolean;
@@ -283,15 +284,6 @@ const CONTENT_LENGTH_STR: string[] = Array.from({ length: 257 }, (_, i) => Strin
 
 function contentLengthHeader(len: number): string {
   return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
-}
-
-function utf8ByteLength(str: string): number {
-  const len = str.length;
-  if (len > 18) return Buffer.byteLength(str);
-  for (let i = 0; i < len; i++) {
-    if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str);
-  }
-  return len;
 }
 
 function isNativeWriteHead(res: ServerResponse): boolean {

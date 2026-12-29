@@ -41,7 +41,6 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
 import { closeHttp2AfterResponseFinish, createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
@@ -385,22 +384,30 @@ function cancelFastJsonDeadline(state: FastJsonDeadline): void {
   }
 }
 
+function expireFastJson(
+  ctx: NodeContext,
+  res: ServerResponse,
+  isSlowBody: boolean
+): void {
+  if (ctx._claimNodeSettle() < 0) return;
+  ctx._abortFastBodyRead();
+  ctx.triggerTimeout();
+  if (res.writableEnded || res.destroyed) return;
+  if (isSlowBody) ctx._markSlowBodyClose();
+  answerNodeFallback(
+    ctx,
+    res,
+    isSlowBody ? 408 : 504,
+    isSlowBody ? 'Request Timeout' : 'Gateway Timeout'
+  );
+}
+
 function onFastJsonTimeout(state: FastJsonDeadline): void {
   if (state.done) return;
   state.done = true;
   state.id = 0;
   const isSlowBody = !state.ctx.responded && state.ctx._isAwaitingClientBody();
-  state.ctx._abortFastBodyRead();
-  state.ctx.triggerTimeout();
-  const res = state.res;
-  if (res.writableEnded || res.destroyed) return;
-  if (isSlowBody) state.ctx._markSlowBodyClose();
-  answerNodeFallback(
-    state.ctx,
-    res,
-    isSlowBody ? 408 : 504,
-    isSlowBody ? 'Request Timeout' : 'Gateway Timeout'
-  );
+  expireFastJson(state.ctx, state.res, isSlowBody);
 }
 
 type DisposableNodeHandler = ((req: IncomingMessage, res: ServerResponse) => void) & {
@@ -413,8 +420,10 @@ function createNodeHandler(
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean },
   drainState?: DrainState,
-  deadlines: DeadlineScheduler = new DeadlineScheduler()
+  externalDeadlines?: DeadlineScheduler
 ): DisposableNodeHandler {
+  const ownsDeadlines = externalDeadlines === undefined;
+  const deadlines = externalDeadlines ?? new DeadlineScheduler();
   const boot = createBootGate(app, { label: 'node', runnerManagedErrors: true });
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
@@ -423,6 +432,21 @@ function createNodeHandler(
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const settleAsync = createNodeSettler(app, deadlines, logger, timeout);
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
+  const trackDeadline = timeout > 0 && !disableHandlerTimeoutRace;
+
+  let boundCloseEpoch: number | undefined = undefined;
+  const bindCloseDisposal = (): void => {
+    if (!ownsDeadlines) return;
+    const epoch = app.lifecycleEpoch;
+    if (boundCloseEpoch === epoch) return;
+    boundCloseEpoch = epoch;
+    app.onClose(() => {
+      deadlines.dispose();
+    });
+  };
+  if (app.isReady) {
+    bindCloseDisposal();
+  }
 
   const contextOptions: NodeContextOptions = Object.freeze(
     maxBodySize === undefined
@@ -448,6 +472,7 @@ function createNodeHandler(
     res: ServerResponse,
     entry: DirectJsonPostEntry
   ): boolean => {
+    const startMs = trackDeadline ? monotonicNowMs() : 0;
     const state: FastJsonDeadline = {
       done: false,
       id: 0,
@@ -461,12 +486,17 @@ function createNodeHandler(
         if (state.done) return;
         state.done = true;
         cancelFastJsonDeadline(state);
+        const remaining = trackDeadline ? timeout - (monotonicNowMs() - startMs) : timeout;
+        if (trackDeadline && remaining <= 0) {
+          expireFastJson(ctx, res, false);
+          return;
+        }
         let out: unknown;
         try {
           ctx.body = entry.spec.parse(text);
           out = entry.handler(ctx, NOOP_NEXT);
         } catch (err: unknown) {
-          settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+          settleAsync(ctx, res, Promise.reject(toError(err)), remaining, disableHandlerTimeoutRace);
           return;
         }
         if (out === undefined || out === RESOLVED_PROMISE) {
@@ -482,7 +512,7 @@ function createNodeHandler(
             ctx,
             res,
             Promise.resolve(out).then((val) => settleHandlerReturn(ctx, val)),
-            timeout,
+            remaining,
             disableHandlerTimeoutRace
           );
           return;
@@ -490,7 +520,7 @@ function createNodeHandler(
         if (!ctx.responded) {
           const settled = settleHandlerReturn(ctx, out);
           if (settled !== undefined) {
-            settleAsync(ctx, res, settled, timeout, disableHandlerTimeoutRace);
+            settleAsync(ctx, res, settled, remaining, disableHandlerTimeoutRace);
             return;
           }
         }
@@ -500,17 +530,20 @@ function createNodeHandler(
         if (state.done) return;
         state.done = true;
         cancelFastJsonDeadline(state);
+        const remaining = trackDeadline
+          ? Math.max(1, timeout - (monotonicNowMs() - startMs))
+          : timeout;
         settleAsync(
           ctx,
           res,
           Promise.reject(entry.spec.mapError(err)),
-          timeout,
+          remaining,
           disableHandlerTimeoutRace
         );
       }
     );
     if (!started) return false;
-    if (!state.done && timeout > 0 && !disableHandlerTimeoutRace) {
+    if (!state.done && trackDeadline) {
       const id = deadlines.tryRegisterArg(timeout, onFastJsonTimeout, state);
       if (id === -1) {
         state.done = true;
@@ -525,6 +558,40 @@ function createNodeHandler(
       state.id = id;
     }
     return true;
+  };
+
+  const invokeDirectStatic = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    method: 'GET' | 'POST',
+    path: string,
+    qStart: number,
+    directHandler: RouteHandler
+  ): void => {
+    const ctx = createNodeContext(req, res, contextOptions, method, path, qStart);
+    let pending: Promise<void>;
+    try {
+      const ret = directHandler(ctx, NOOP_NEXT) as unknown;
+      if (ret === undefined || ret === RESOLVED_PROMISE) {
+        ctx.flushResponse();
+        return;
+      }
+      const isAsync =
+        (typeof ret === 'object' || typeof ret === 'function') &&
+        ret !== null &&
+        typeof (ret as PromiseLike<unknown>).then === 'function';
+      pending = isAsync
+        ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
+        : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
+    } catch (err: unknown) {
+      settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+      return;
+    }
+    if (pending === RESOLVED_PROMISE) {
+      ctx.flushResponse();
+      return;
+    }
+    settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
   };
 
   const execPostSlot = (ctx: NodeContext, res: ServerResponse, slot: CompiledSlot): void => {
@@ -547,79 +614,61 @@ function createNodeHandler(
     req: IncomingMessage,
     res: ServerResponse
   ): void => {
-    if (!hasTelemetry && directJsonPost !== undefined && req.method === 'POST') {
-      const rawUrl = req.url ?? '/';
-      const entry = directJsonPost.get(rawUrl);
-      if (entry !== undefined) {
-        const ct = req.headers['content-type'];
-        const isJson =
-          ct === 'application/json' ||
-          ct === 'application/json; charset=utf-8' ||
-          (typeof ct === 'string' && entry.spec.isMatch(ct));
-        if (isJson) {
-          const ctx = createNodeContext(req, res, contextOptions, 'POST', rawUrl, -1);
-          const ce = req.headers['content-encoding'];
-          if (ce !== undefined && ce !== '' && ce !== 'identity') {
-            const rawCe = Array.isArray(ce) ? ce.join(', ') : ce;
-            const trimmed = rawCe.trim().toLowerCase();
-            if (trimmed !== '' && trimmed !== 'identity') {
-              settleAsync(
-                ctx,
-                res,
-                Promise.reject(entry.spec.unsupportedEncoding(rawCe)),
-                timeout,
-                disableHandlerTimeoutRace
-              );
-              return;
-            }
-          }
-          if (dispatchDirectJson(ctx, res, entry)) return;
-          execPostSlot(ctx, res, entry.slot);
-          return;
-        }
-      }
-    }
-    if (!hasTelemetry && directStaticPost !== undefined && req.method === 'POST') {
+    if (
+      !hasTelemetry &&
+      req.method === 'POST' &&
+      (directJsonPost !== undefined || directStaticPost !== undefined)
+    ) {
       const qStart = parseTargetInto(req.url ?? '/');
       const path = TARGET_SLOT.path;
-      const len = path.length;
-      if (len <= directStaticPost.maxLen && ((directStaticPost.lenMask >>> (len & 31)) & 1) !== 0) {
-        const directHandler = directStaticPost.handlers?.get(path);
-        if (directHandler !== undefined) {
-          const ctx = createNodeContext(req, res, contextOptions, 'POST', path, qStart);
-          let pending: Promise<void>;
-          try {
-            const ret = directHandler(ctx, NOOP_NEXT) as unknown;
-            if (ret === undefined || ret === RESOLVED_PROMISE) {
-              ctx.flushResponse();
-              return;
+      if (directJsonPost !== undefined) {
+        const entry = directJsonPost.get(path);
+        if (entry !== undefined) {
+          const ct = req.headers['content-type'];
+          const isJson =
+            ct === 'application/json' ||
+            ct === 'application/json; charset=utf-8' ||
+            (typeof ct === 'string' && entry.spec.isMatch(ct));
+          if (isJson) {
+            const ctx = createNodeContext(req, res, contextOptions, 'POST', path, qStart);
+            const ce = req.headers['content-encoding'];
+            if (ce !== undefined && ce !== '' && ce !== 'identity') {
+              const rawCe = Array.isArray(ce) ? ce.join(', ') : ce;
+              const trimmed = rawCe.trim().toLowerCase();
+              if (trimmed !== '' && trimmed !== 'identity') {
+                settleAsync(
+                  ctx,
+                  res,
+                  Promise.reject(entry.spec.unsupportedEncoding(rawCe)),
+                  timeout,
+                  disableHandlerTimeoutRace
+                );
+                return;
+              }
             }
-            const isAsync =
-              (typeof ret === 'object' || typeof ret === 'function') &&
-              ret !== null &&
-              typeof (ret as PromiseLike<unknown>).then === 'function';
-            pending = isAsync
-              ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
-              : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
-          } catch (err: unknown) {
-            settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+            if (dispatchDirectJson(ctx, res, entry)) return;
+            execPostSlot(ctx, res, entry.slot);
             return;
           }
-          if (pending === RESOLVED_PROMISE) {
-            ctx.flushResponse();
-            return;
-          }
-          settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
-          return;
         }
-        const directSlot = directStaticPost.slots.get(path);
-        if (directSlot !== undefined) {
-          execPostSlot(
-            createNodeContext(req, res, contextOptions, 'POST', path, qStart),
-            res,
-            directSlot
-          );
-          return;
+      }
+      if (directStaticPost !== undefined) {
+        const len = path.length;
+        if (len <= directStaticPost.maxLen && ((directStaticPost.lenMask >>> (len & 31)) & 1) !== 0) {
+          const directHandler = directStaticPost.handlers?.get(path);
+          if (directHandler !== undefined) {
+            invokeDirectStatic(req, res, 'POST', path, qStart, directHandler);
+            return;
+          }
+          const directSlot = directStaticPost.slots.get(path);
+          if (directSlot !== undefined) {
+            execPostSlot(
+              createNodeContext(req, res, contextOptions, 'POST', path, qStart),
+              res,
+              directSlot
+            );
+            return;
+          }
         }
       }
     }
@@ -630,30 +679,7 @@ function createNodeHandler(
       if (len <= directStaticGet.maxLen && ((directStaticGet.lenMask >>> (len & 31)) & 1) !== 0) {
         const directHandler = directStaticGet.handlers.get(path);
         if (directHandler !== undefined) {
-          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
-          let pending: Promise<void>;
-          try {
-            const ret = directHandler(ctx, NOOP_NEXT) as unknown;
-            if (ret === undefined || ret === RESOLVED_PROMISE) {
-              ctx.flushResponse();
-              return;
-            }
-            const isAsync =
-              (typeof ret === 'object' || typeof ret === 'function') &&
-              ret !== null &&
-              typeof (ret as PromiseLike<unknown>).then === 'function';
-            pending = isAsync
-              ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
-              : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
-          } catch (err: unknown) {
-            settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
-            return;
-          }
-          if (pending === RESOLVED_PROMISE) {
-            ctx.flushResponse();
-            return;
-          }
-          settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
+          invokeDirectStatic(req, res, 'GET', path, qStart, directHandler);
           return;
         }
       }
@@ -722,6 +748,7 @@ function createNodeHandler(
         directStaticGet = nextHasTelemetry ? undefined : nextCompiled.directStaticGet;
         directStaticPost = nextHasTelemetry ? undefined : nextCompiled.directStaticPost;
         directJsonPost = buildDirectJsonPost(directStaticPost);
+        bindCloseDisposal();
         dispatchReady(booted, req, res);
       })
       .catch((error: unknown) => {
@@ -744,10 +771,10 @@ function createNodeHandler(
     dispatchReady(handler, req, res);
   }) as DisposableNodeHandler;
   listener.dispose = (): void => {
-    deadlines.dispose();
+    if (ownsDeadlines) deadlines.dispose();
   };
   listener.retire = (): boolean => {
-    return deadlines.retire();
+    return ownsDeadlines ? deadlines.retire() : true;
   };
 
   return listener;
@@ -831,6 +858,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
   await app.ready();
 
+  const totalMemBytes = options.loadShedding ? (await import('node:os')).totalmem() : undefined;
   const drainState: DrainState = { draining: false };
   const deadlines = new DeadlineScheduler();
   const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState, deadlines);
@@ -929,7 +957,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
                 },
               }
             : shedOpts;
-        shedder = createLoadShedder(effectiveShedOpts, totalmem());
+        shedder = createLoadShedder(effectiveShedOpts, totalMemBytes);
       }
 
       const addr = server.address();

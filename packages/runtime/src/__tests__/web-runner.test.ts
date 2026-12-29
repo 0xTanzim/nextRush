@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nextrush/types';
+import { DeadlineScheduler } from '../deadline-scheduler';
 import {
   createWebRunner,
   SETTLE_TURNS,
@@ -364,5 +365,88 @@ describe('createWebRunner', () => {
     }
 
     expect(armed).toBe(0);
+  });
+
+  it('defaults disposeOnClose to true when owning its DeadlineScheduler and disposes on app.close()', async () => {
+    const closeHooks: (() => void)[] = [];
+    const app = new FakeApp(() => new Promise<void>(() => undefined));
+    const closableApp = Object.assign(app, {
+      _lifecycleEpoch: 1,
+      onClose: (hook: () => void) => {
+        closeHooks.push(hook);
+      },
+    });
+    const disposeSpy = vi.spyOn(DeadlineScheduler.prototype, 'dispose');
+
+    try {
+      const run = createWebRunner<TestCtx>(closableApp as never, {
+        label: 'test',
+        timeout: 10_000,
+        makeContext: () => makeContext(),
+      });
+      const pending = run(new Request('http://localhost/hang'), undefined);
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+      expect(closeHooks).toHaveLength(1);
+      closeHooks[0]!();
+      expect(disposeSpy).toHaveBeenCalledTimes(1);
+
+      closeHooks[0]!();
+      expect(disposeSpy).toHaveBeenCalledTimes(2);
+      void pending;
+    } finally {
+      disposeSpy.mockRestore();
+    }
+  });
+
+  it('respects explicit disposeOnClose: false when owning its DeadlineScheduler', async () => {
+    const closeHooks: (() => void)[] = [];
+    const app = new FakeApp(async (ctx) => ctx.json({ ok: true }));
+    const closableApp = Object.assign(app, {
+      _lifecycleEpoch: 1,
+      onClose: (hook: () => void) => {
+        closeHooks.push(hook);
+      },
+    });
+
+    const run = createWebRunner<TestCtx>(closableApp as never, {
+      label: 'test',
+      timeout: 5_000,
+      disposeOnClose: false,
+      makeContext: () => makeContext(),
+    });
+    await run(new Request('http://localhost/'), undefined);
+    expect(closeHooks).toHaveLength(0);
+    run.dispose();
+  });
+
+  it('never disposes an external shared scheduler on app.close(), even when disposeOnClose is true', async () => {
+    const closeHooks: (() => void)[] = [];
+    const external = new DeadlineScheduler();
+    const disposeSpy = vi.spyOn(external, 'dispose');
+    const app = new FakeApp(async (ctx) => ctx.json({ ok: true }));
+    const closableApp = Object.assign(app, {
+      _lifecycleEpoch: 1,
+      onClose: (hook: () => void) => {
+        closeHooks.push(hook);
+      },
+    });
+
+    try {
+      const run = createWebRunner<TestCtx>(closableApp as never, {
+        label: 'test',
+        timeout: 5_000,
+        scheduler: external,
+        disposeOnClose: true,
+        makeContext: () => makeContext(),
+      });
+      await run(new Request('http://localhost/'), undefined);
+      for (const hook of closeHooks) hook();
+      expect(disposeSpy).not.toHaveBeenCalled();
+      expect(closeHooks).toHaveLength(0);
+    } finally {
+      external.dispose();
+      disposeSpy.mockRestore();
+    }
   });
 });

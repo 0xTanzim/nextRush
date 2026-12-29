@@ -33,8 +33,6 @@ export interface FetchHandler {
   ): Response | Promise<Response>;
 }
 
-const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
-
 function isExecutionContext(value: unknown): value is EdgeExecutionContext {
   return (
     typeof value === 'object' &&
@@ -43,49 +41,36 @@ function isExecutionContext(value: unknown): value is EdgeExecutionContext {
   );
 }
 
-function resolveEdgeExtras(arg2: unknown, arg3: unknown): EdgeExtras {
-  if (isExecutionContext(arg3)) {
-    return { env: arg2, executionContext: arg3 };
-  }
-  if (typeof arg3 === 'string') {
-    return {
-      executionContext: isExecutionContext(arg2) ? arg2 : undefined,
-      platformPeerIp: arg3,
-    };
-  }
-  if (arg2 === undefined) {
-    return EMPTY_EDGE_EXTRAS;
-  }
-  if (isExecutionContext(arg2)) {
-    return { executionContext: arg2 };
-  }
-  return { env: arg2 };
-}
-
-type EdgeRun = ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) & {
+type EdgeRun = ((request: Request, arg2?: unknown, arg3?: unknown) => Response | Promise<Response>) & {
   dispose: () => void;
   retire: () => boolean;
 };
 
-function createEdgeRunnerResolver(appSource: AppSource<Application>, options: FetchHandlerOptions) {
+type EdgeArgMode = 'polymorphic' | 'cloudflare';
+
+function createEdgeRunnerResolver(
+  appSource: AppSource<Application>,
+  options: FetchHandlerOptions,
+  argMode: EdgeArgMode = 'polymorphic'
+) {
   const syncApp = resolveAppSourceSync(appSource);
   let cachedRun: EdgeRun | undefined =
-    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
+    syncApp !== undefined ? createEdgeRunner(syncApp, options, argMode) : undefined;
   const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
   let runnerPromise: Promise<EdgeRun> | undefined;
   return {
     syncRun: (): EdgeRun | undefined => cachedRun,
-    runAsync: (request: Request, extras: EdgeExtras): Promise<Response> => {
+    runAsync: (request: Request, arg2?: unknown, arg3?: unknown): Promise<Response> => {
       runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
         .then((app) => {
-          cachedRun = createEdgeRunner(app, options);
+          cachedRun = createEdgeRunner(app, options, argMode);
           return cachedRun;
         })
         .catch((err: unknown) => {
           runnerPromise = undefined;
           throw err;
         });
-      return runnerPromise.then((run) => run(request, extras));
+      return runnerPromise.then((run) => run(request, arg2, arg3));
     },
   };
 }
@@ -101,19 +86,12 @@ export function createFetchHandler(
     arg2?: unknown,
     arg3?: unknown
   ): Response | Promise<Response> => {
-    const extras = resolveEdgeExtras(arg2, arg3);
     const cachedRun = resolver.syncRun();
     if (cachedRun !== undefined) {
-      return cachedRun(request, extras);
+      return cachedRun(request, arg2, arg3);
     }
-    return resolver.runAsync(request, extras);
+    return resolver.runAsync(request, arg2, arg3);
   };
-}
-
-interface EdgeExtras {
-  readonly executionContext?: EdgeExecutionContext;
-  readonly env?: unknown;
-  readonly platformPeerIp?: string;
 }
 
 
@@ -147,44 +125,74 @@ function scheduleFlush(
 
 function createEdgeRunner(
   app: Application,
-  options: FetchHandlerOptions
+  options: FetchHandlerOptions,
+  argMode: EdgeArgMode
 ): EdgeRun {
   const proxy = app.options.proxy ?? false;
   assertEdgeProxySupported(proxy);
   const timeout = options.timeout ?? DEFAULT_EDGE_TIMEOUT_MS;
   const timeoutSource = options.timeout === undefined ? 'default' : 'explicit options.timeout';
+  const isCloudflarePositional = argMode === 'cloudflare';
 
-  const runner = createWebRunner<EdgeContext, EdgeExtras>(app, {
+  const runner = createWebRunner<EdgeContext, unknown>(app, {
     label: 'edge',
     timeout,
     timeoutWarningSource: timeoutSource,
     markRunning: true,
-    makeContext: (request, extras) =>
-      createEdgeContext(
+    makeContext: (request, arg2, arg3) => {
+      let execCtx: EdgeExecutionContext | undefined;
+      let env: unknown;
+      let platformPeerIp: string | undefined;
+      if (isCloudflarePositional || isExecutionContext(arg3)) {
+        env = arg2;
+        execCtx = arg3 as EdgeExecutionContext | undefined;
+      } else if (typeof arg3 === 'string') {
+        execCtx = isExecutionContext(arg2) ? arg2 : undefined;
+        platformPeerIp = arg3;
+      } else if (arg2 !== undefined) {
+        if (isExecutionContext(arg2)) {
+          execCtx = arg2;
+        } else {
+          env = arg2;
+        }
+      }
+      return createEdgeContext(
         request,
-        extras.executionContext,
+        execCtx,
         proxy,
-        extras.env,
+        env,
         app.isProduction,
         options.platform,
-        extras.platformPeerIp,
+        platformPeerIp,
         app.options.maxBodySize,
         options.cloudflare,
         options.requirePlatformPeerIp,
         true
-      ),
+      );
+    },
     onError: options.onError,
   });
 
-  const run = (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
-    const execCtx = extras.executionContext;
+  const run = (request: Request, arg2?: unknown, arg3?: unknown): Response | Promise<Response> => {
     const obs = app.telemetryObserver;
-    if (!execCtx || typeof execCtx.waitUntil !== 'function' || typeof obs?.flush !== 'function') {
-      return runner(request, extras);
+    if (typeof obs?.flush !== 'function') {
+      return runner(request, arg2, arg3);
+    }
+    const execCtx = isCloudflarePositional
+      ? isExecutionContext(arg3)
+        ? arg3
+        : undefined
+      : isExecutionContext(arg3)
+        ? arg3
+        : isExecutionContext(arg2)
+          ? arg2
+          : undefined;
+    if (execCtx === undefined) {
+      return runner(request, arg2, arg3);
     }
     const flushFn = (): void | Promise<void> => obs.flush!();
     try {
-      const res = runner(request, extras);
+      const res = runner(request, arg2, arg3);
       if (res instanceof Promise) {
         return res.finally(() => {
           scheduleFlush(execCtx, flushFn, options.onFlushError);
@@ -216,19 +224,23 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): { fetch: CloudflareFetchHandler<Env> } {
-  const resolver = createEdgeRunnerResolver(appSource, {
-    platform: 'cloudflare-workers',
-    cloudflare: true,
-    ...options,
-  });
+  const resolver = createEdgeRunnerResolver(
+    appSource,
+    {
+      platform: 'cloudflare-workers',
+      cloudflare: true,
+      ...options,
+    },
+    'cloudflare'
+  );
 
   return {
     fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
       const cachedRun = resolver.syncRun();
       if (cachedRun !== undefined) {
-        return cachedRun(request, { executionContext: ctx, env });
+        return cachedRun(request, env, ctx);
       }
-      return resolver.runAsync(request, { executionContext: ctx, env });
+      return resolver.runAsync(request, env, ctx);
     },
   };
 }

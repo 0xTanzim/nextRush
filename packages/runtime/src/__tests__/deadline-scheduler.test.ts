@@ -472,4 +472,58 @@ describe('DeadlineScheduler', () => {
     expect(fired).toEqual(['A', 'B']);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('never aliases deadline handles across dispose() so stale cancelId cannot cancel post-dispose deadlines', () => {
+    const scheduler = makeScheduler();
+    const staleCb = vi.fn();
+    const liveCb = vi.fn();
+
+    const oldHandle = scheduler.registerArg(100, staleCb, 'stale');
+    expect(oldHandle).toBeGreaterThan(0);
+
+    scheduler.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(scheduler.activeCount).toBe(0);
+
+    const newHandle = scheduler.registerArg(100, liveCb, 'live');
+    expect(newHandle).toBeGreaterThan(0);
+    expect(newHandle).not.toBe(oldHandle);
+
+    scheduler.cancelId(oldHandle);
+    expect(scheduler.activeCount).toBe(1);
+
+    vi.advanceTimersByTime(100);
+    expect(staleCb).not.toHaveBeenCalled();
+    expect(liveCb).toHaveBeenCalledTimes(1);
+    expect(liveCb).toHaveBeenCalledWith('live');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('preserves monotonic non-zero slot generations across repeated dispose() calls and GEN_MASK wrap-around', () => {
+    const scheduler = makeScheduler();
+    let prev = scheduler.registerArg(50, vi.fn(), 'init');
+    const seen = new Set<number>([prev]);
+
+    for (let i = 0; i < 4094; i++) {
+      scheduler.dispose();
+      const next = scheduler.registerArg(50, vi.fn(), i);
+      expect(next).toBeGreaterThan(0);
+      expect(seen.has(next)).toBe(false);
+      seen.add(next);
+      scheduler.cancelId(prev);
+      expect(scheduler.activeCount).toBe(1);
+      prev = next;
+    }
+
+    scheduler.dispose();
+    scheduler.dispose();
+    const wrappedCb = vi.fn();
+    const wrapped = scheduler.registerArg(50, wrappedCb, 'wrapped');
+    expect(wrapped).toBeGreaterThan(0);
+    expect(wrapped).not.toBe(prev);
+    scheduler.cancelId(prev);
+    vi.advanceTimersByTime(50);
+    expect(wrappedCb).toHaveBeenCalledTimes(1);
+    expect(wrappedCb).toHaveBeenCalledWith('wrapped');
+  });
 });

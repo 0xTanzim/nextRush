@@ -76,7 +76,8 @@ function createDenoHandler(
   app: Application,
   options: HandlerOptions,
   trustedContentLength: boolean,
-  caller = 'createHandler'
+  caller = 'createHandler',
+  disposeOnClose?: boolean
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
   const maxBodySize = resolveEffectiveDenoBodyLimit(
@@ -89,6 +90,7 @@ function createDenoHandler(
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
+    disposeOnClose,
     makeContext: (request, info) =>
       createDenoContext(request, info, proxy, maxBodySize, trustedContentLength),
   });
@@ -146,7 +148,8 @@ export async function serve(
       maxBodySize: explicitMaxBodySize,
     },
     true,
-    'serve'
+    'serve',
+    false
   );
   const disposeBaseHandler = (): void => {
     (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();

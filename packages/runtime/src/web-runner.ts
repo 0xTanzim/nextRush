@@ -258,7 +258,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
   let boundCloseEpoch: number | null | undefined = undefined;
   const bindCloseDisposal = (): void => {
-    if (options.disposeOnClose !== true) return;
+    if (!ownsDeadlines || deadlines === undefined || options.disposeOnClose === false) return;
     const onClose = (app as { onClose?: (hook: () => void) => void }).onClose;
     if (typeof onClose !== 'function') return;
     const epoch = app._lifecycleEpoch ?? null;
