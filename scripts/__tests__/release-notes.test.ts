@@ -293,6 +293,28 @@ describe('assembleReleaseBody', () => {
     expect(coreRow).toBeGreaterThan(-1);
     expect(nextrushRow).toBeLessThan(coreRow);
   });
+
+  it('caps oversized release bodies under GitHub API 125,000-character limit while preserving Installation', () => {
+    const huge = '### Minor Changes\n\n' + '- Very long change note.\n'.repeat(6000);
+    const body = assembleReleaseBody({
+      productVersion: '5.0.0-beta.0',
+      packages: [
+        { name: 'nextrush', version: '5.0.0-beta.0' },
+        { name: '@nextrush/core', version: '5.0.0-beta.0' },
+      ],
+      changes: new Map([
+        ['nextrush', huge],
+        ['@nextrush/core', huge],
+      ]),
+      highlights: ['- Highlights stay visible.'],
+    });
+    expect(body.length).toBeLessThanOrEqual(125_000);
+    expect(body).toContain('# NextRush v5.0.0-beta.0');
+    expect(body).toContain('## Highlights');
+    expect(body).toContain('## Packages');
+    expect(body).toContain('pnpm add nextrush@5.0.0-beta.0');
+    expect(body).toContain('CHANGELOG.md');
+  });
 });
 
 describe('compareSemver', () => {

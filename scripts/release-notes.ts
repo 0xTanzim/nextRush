@@ -108,6 +108,8 @@ export interface AssembleBodyOptions {
   readonly highlights?: readonly string[];
 }
 
+export const MAX_GITHUB_RELEASE_BODY_CHARS = 120_000;
+
 export function assembleReleaseBody(options: AssembleBodyOptions): string {
   const { productVersion, changes, highlights } = options;
   const packages = [...options.packages].sort((a, b) => {
@@ -116,30 +118,56 @@ export function assembleReleaseBody(options: AssembleBodyOptions): string {
     return a.name.localeCompare(b.name);
   });
 
-  const out: string[] = [];
-  out.push(`# NextRush v${productVersion}`);
+  const header: string[] = [];
+  header.push(`# NextRush v${productVersion}`);
 
   if (highlights && highlights.length > 0) {
-    out.push('', '## Highlights', '');
-    out.push(...highlights);
+    header.push('', '## Highlights', '');
+    header.push(...highlights);
   }
 
-  out.push('', '## Packages', '', '| Package | Version |', '| --- | --- |');
+  header.push('', '## Packages', '', '| Package | Version |', '| --- | --- |');
   for (const pkg of packages) {
-    out.push(`| ${pkg.name} | ${pkg.version} |`);
+    header.push(`| ${pkg.name} | ${pkg.version} |`);
   }
 
-  if (packages.length > 0) {
-    out.push('', '## Changes', '');
-    for (const pkg of packages) {
-      out.push(`### ${pkg.name}`, '');
-      const section = (changes.get(pkg.name) ?? '').trim();
-      out.push(section.length > 0 ? section : '*Dependency-only update.*', '');
+  const footer = `\n\n## Installation\n\npnpm add nextrush@${productVersion}\n`;
+  const prefix = `${header.join('\n').trimEnd()}`;
+
+  if (packages.length === 0) {
+    return `${prefix}${footer}`;
+  }
+
+  const changesHeader = '\n\n## Changes\n\n';
+  const truncationNote =
+    '\n\n> *Release notes truncated to stay within GitHub’s 125,000-character limit. See each package’s `CHANGELOG.md` in the repository for full details.*';
+  const budget =
+    MAX_GITHUB_RELEASE_BODY_CHARS - prefix.length - changesHeader.length - footer.length;
+
+  const sections: string[] = [];
+  let used = 0;
+  let truncated = false;
+
+  for (const pkg of packages) {
+    const raw = (changes.get(pkg.name) ?? '').trim();
+    const block = `### ${pkg.name}\n\n${raw.length > 0 ? raw : '*Dependency-only update.*'}`;
+    const sep = sections.length > 0 ? 2 : 0;
+    const reserve = truncationNote.length;
+    if (used + sep + block.length <= budget) {
+      sections.push(block);
+      used += sep + block.length;
+    } else {
+      truncated = true;
+      const remaining = budget - used - sep - reserve;
+      if (sections.length === 0 && remaining > 0) {
+        sections.push(block.slice(0, remaining).trimEnd());
+      }
+      break;
     }
   }
 
-  out.push('## Installation', '', `pnpm add nextrush@${productVersion}`);
-  return `${out.join('\n').trimEnd()}\n`;
+  const changesBody = truncated ? `${sections.join('\n\n')}${truncationNote}` : sections.join('\n\n');
+  return `${prefix}${changesHeader}${changesBody}${footer}`.trimEnd() + '\n';
 }
 
 export function compareSemver(a: string, b: string): number {
