@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "create-nextrush",
-  "version": "1.3.3",
+  "version": "1.4.0-beta.0",
   "description": "Create a new NextRush project with one command",
   "source": "packages/create-nextrush",
   "entrypoints": [

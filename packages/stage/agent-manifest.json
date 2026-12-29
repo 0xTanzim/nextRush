@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/stage",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.0",
   "description": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
   "source": "packages/stage",
   "entrypoints": [

@@ -1,5 +1,28 @@
 # @nextrush/testing
 
+## 2.0.0-beta.0
+
+### Major Changes
+
+- [#148](https://github.com/0xTanzim/nextRush/pull/148) [`3d70237`](https://github.com/0xTanzim/nextRush/commit/3d702370da5db3ed7f5fcb94c94037950b8bdfc7) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Remove the undocumented hand-rolled auto-body-parser from `TestModule.compile()` and add an explicit `bodyParser?: boolean | BodyParserOptions` option on `TestModuleConfig` delegating to `@nextrush/body-parser` (RFC-062, ADR-0044 Call 5).
+  
+  ### Migration
+  
+  If a test relies on parsed JSON or form bodies inside `createTestModule(...)`, pass `bodyParser: true` (or `bodyParser: { ...options }`), or mount `bodyParser()` explicitly in `middlewares`.
+
+### Patch Changes
+
+- [#87](https://github.com/0xTanzim/nextRush/pull/87) [`8d246d7`](https://github.com/0xTanzim/nextRush/commit/8d246d799427b0e1665d2faba6f41b5bea1ac10c) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add package-native AX-first platform intelligence (`@nextrush/router/ax`, `@nextrush/di/ax`, `@nextrush/core/ax`, `nextrush/ax`), offline `agent-manifest.json` + `llms.txt`/`AGENTS.md`/`errors.json` artifacts, `nextrush.error.v1` branded error contracts across all packages, always-JSON `@nextrush/dev` CLI (`nextrush.project.v1` + `stdout`-isolated loader), `agent-report.v2` `reproStub` enrichment, split `src/app.ts`/`src/index.ts` production-safe scaffolding in `create-nextrush`, and Wave 8.9 reliability/security hardening.
+
+- [#91](https://github.com/0xTanzim/nextRush/pull/91) [`76e493a`](https://github.com/0xTanzim/nextRush/commit/76e493a9fd622ccaa0cf24b33799087fe97cc542) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add per-package `lint` scripts wired into turbo `verify` (task depends on dependency builds for type-aware lint). Tooling-only change: no runtime code changes in any package.
+- Updated dependencies [[`365d2f9`](https://github.com/0xTanzim/nextRush/commit/365d2f9ecfcda86a708aea48680074de6cfc0eb6), [`8d246d7`](https://github.com/0xTanzim/nextRush/commit/8d246d799427b0e1665d2faba6f41b5bea1ac10c), [`59ccaea`](https://github.com/0xTanzim/nextRush/commit/59ccaea1a9af2e72be19a4123a44780abe6263de), `3b932d4`, [`085c194`](https://github.com/0xTanzim/nextRush/commit/085c194d270f3b78a173dd8a2881122b6a5c92bb), [`efeb74e`](https://github.com/0xTanzim/nextRush/commit/efeb74e669abca5b9d5daad9e31c3ae5d323043a), [`421b8ff`](https://github.com/0xTanzim/nextRush/commit/421b8ff572db1ab6996c56006e243d86f1eae188), [`f8d6eca`](https://github.com/0xTanzim/nextRush/commit/f8d6ecab2933c62e8ff4d777aec519d0e827d3f0), [`a884b06`](https://github.com/0xTanzim/nextRush/commit/a884b06b29308d293615cef9ebd5d2b4370185f3), [`12b39b1`](https://github.com/0xTanzim/nextRush/commit/12b39b15e6ce1f2f0f2f2198450f6d4a93ae1f49), [`f2873e8`](https://github.com/0xTanzim/nextRush/commit/f2873e89c917f421a1039a773c53e7bc1d856912), [`7ffd4c6`](https://github.com/0xTanzim/nextRush/commit/7ffd4c6ff1773804919242a35f2343057369e8b6), [`0c9d872`](https://github.com/0xTanzim/nextRush/commit/0c9d8729b36e0bfc4bbd63f92a3591aeaef4eafa), `aabfdf9`, [`453fada`](https://github.com/0xTanzim/nextRush/commit/453fada7cab975780978d598a5ae7e8e5a81f278), [`76e493a`](https://github.com/0xTanzim/nextRush/commit/76e493a9fd622ccaa0cf24b33799087fe97cc542), [`88403f3`](https://github.com/0xTanzim/nextRush/commit/88403f3a20d86c0527efb534530a5615848e516d), [`0f9b7c0`](https://github.com/0xTanzim/nextRush/commit/0f9b7c056aaff361d292ceb33a02d4268645866e), [`ce3d5c1`](https://github.com/0xTanzim/nextRush/commit/ce3d5c1c8b83a505672ea46ea49552e64757e8dc), [`1813fef`](https://github.com/0xTanzim/nextRush/commit/1813fefb9a6f7f8dac6e6c05aa6a9beeee770660), [`c6c0639`](https://github.com/0xTanzim/nextRush/commit/c6c063936c8426e5e887257eb4e94503ea043b49), [`dbc49cf`](https://github.com/0xTanzim/nextRush/commit/dbc49cfc43aa7dd4af276e987e94b7179a7272d2), [`26dd69a`](https://github.com/0xTanzim/nextRush/commit/26dd69ae3cee4fdf8b8f67408383fa11bb1ba78b), [`6c96503`](https://github.com/0xTanzim/nextRush/commit/6c965038e0e93b06fc22b5a51efa1afcee2aeaf5)]:
+  - @nextrush/core@5.0.0-beta.0
+  - @nextrush/router@5.0.0-beta.0
+  - @nextrush/runtime@5.0.0-beta.0
+  - @nextrush/di@5.0.0-beta.0
+  - @nextrush/class@2.0.0-beta.0
+  - @nextrush/body-parser@4.3.1-beta.0
+
 ## 1.0.6
 
 ### Patch Changes

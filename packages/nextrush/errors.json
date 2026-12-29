@@ -332,12 +332,6 @@
       "symbol": "ServerAddress.hostname",
       "replacement": "ServerAddress.host",
       "note": "Use ServerAddress.host instead."
-    },
-    {
-      "package": "@nextrush/timer",
-      "symbol": "*",
-      "replacement": "responseTime() / serverTiming() (@nextrush/telemetry or @nextrush/observe)",
-      "note": "Removed in NextRush v5 (RFC-055 / ADR-0041). Replace with @nextrush/telemetry or @nextrush/observe."
     }
   ]
 }
