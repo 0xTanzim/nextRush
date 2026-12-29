@@ -91,11 +91,11 @@ L1 portable core packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/erro
   axFallback={`NextRush architecture: L2 runtime adapters to L1 portable core.
 
 L2 Runtime Adapters (strict priority order):
-1. Bun: Bun.serve via app.fetch or @nextrush/adapter-bun
+1. Bun: Bun.serve via toFetchHandler(app) or @nextrush/adapter-bun
 2. Node >= 24: @nextrush/adapter-node (bundled by nextrush for serve and listen)
 3. Edge: @nextrush/adapter-edge (Cloudflare Workers, Vercel Edge, Netlify Edge)
 4. Lambda / Serverless: @nextrush/adapter-serverless (AWS Lambda, GCF, Azure Functions)
-5. Deno: Deno.serve via app.fetch or @nextrush/adapter-deno
+5. Deno: Deno.serve via toFetchHandler(app) or @nextrush/adapter-deno
 
 L1 Portable Core (zero node:*, process, Buffer, Deno, or Bun imports):
 createApp() -> Middleware onion -> Segment Trie router -> Route handler -> errorHandler() (nextrush.error.v1)`}
@@ -107,7 +107,7 @@ createApp() -> Middleware onion -> Segment Trie router -> Route handler -> error
   caption="Swap the L2 entrypoint to move runtimes; L1 handlers and middleware stay unchanged."
 />
 
-Edge bundles never pull in Node filesystem code. Unit tests call `app.fetch(new Request(...))` directly without opening a port.
+Edge bundles never pull in Node filesystem code. Unit tests call `app.request()` (or `toFetchHandler(app)(new Request(...))` from `nextrush/fetch`) directly without opening a port.
 
 ## What `ctx` gives every handler
 
@@ -253,7 +253,7 @@ Match the tool to your constraints before adopting any framework.
 
 <DecisionCards cols={3}>
   <DecisionCard verdict="use" title="One typed API across runtimes" bestFor="Bun, Node, Edge">
-    Pick NextRush when you want explicit control over every layer, strict TypeScript boundaries, and portable `app.fetch` handlers from Bun to Deno.
+    Pick NextRush when you want explicit control over every layer, strict TypeScript boundaries, and portable `toFetchHandler(app)` handlers from Bun to Deno.
   </DecisionCard>
   <DecisionCard verdict="alt" title="Bring your own data and schemas" bestFor="Drizzle, Prisma, Zod">
     NextRush skips bundled ORMs, auth servers, and session stores. Pair it with your database client and Standard Schema validators.

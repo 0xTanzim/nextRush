@@ -1,12 +1,12 @@
 ---
 title: Event Mapping
-description: How NextRush adapters translate native Bun, Node >= 24, Edge, AWS Lambda, and Deno ingress into one Web-Standard Request for app.fetch.
-keywords: [event mapping, adapters, lambda, bun, node, edge, app.fetch, nextrush]
+description: How NextRush adapters translate native Bun, Node >= 24, Edge, AWS Lambda, and Deno ingress into one Web-Standard Request for toFetchHandler(app).
+keywords: [event mapping, adapters, lambda, bun, node, edge, toFetchHandler, nextrush/fetch, nextrush]
 ---
 
-<DocHero eyebrow="One app.fetch boundary">
+<DocHero eyebrow="One toFetchHandler(app) boundary">
 
-Every NextRush adapter owns one job: translate host-specific ingress into a standard Web `Request`, call `app.fetch(request)`, and write the returned Web `Response` back to the host. Your routes never inspect `IncomingMessage`, API Gateway JSON envelopes, or platform context objects.
+Every NextRush adapter owns one job: translate host-specific ingress into a standard Web `Request`, invoke `toFetchHandler(app)(request)` from `nextrush/fetch`, and write the returned Web `Response` back to the host. Your routes never inspect `IncomingMessage`, API Gateway JSON envelopes, or platform context objects.
 
 Without that boundary, handler code couples to one host's header casing, query parsing, and body stream API. Moving a service from Node to Bun or AWS Lambda then requires rewriting every route.
 
@@ -22,7 +22,7 @@ Without that boundary, handler code couples to one host's header casing, query p
 ## What you will learn
 
 <CheckListCard tone="ok">
-  <CheckItem tone="ok"><strong>How</strong> Bun, Node &gt;= 24, Edge Workers, AWS Lambda, and Deno map ingress into `app.fetch`</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> Bun, Node &gt;= 24, Edge Workers, AWS Lambda, and Deno map ingress into `toFetchHandler(app)`</CheckItem>
   <CheckItem tone="ok"><strong>Which</strong> options `UniversalFetchOptions` exposes (`timeout`, `onError`, `platform`, `proxy`, `isProduction`)</CheckItem>
   <CheckItem tone="ok"><strong>How</strong> to read client IPs safely with explicit `ProxyTrust` instead of raw `X-Forwarded-For`</CheckItem>
   <CheckItem tone="ok"><strong>Why</strong> Cloudflare Workers require forwarding `executionCtx` for `waitUntil()`</CheckItem>
@@ -40,14 +40,14 @@ Click each runtime below to compare how raw host events become a standard Web `R
 
 <RuntimeDiffStrip />
 
-## How adapters funnel host events into `app.fetch`
+## How adapters funnel host events into `toFetchHandler(app)`
 
 <DiagramFrame
-  title="Adapter translation from native ingress into app.fetch"
+  title="Adapter translation from native ingress into toFetchHandler(app)"
   mode="mermaid"
   track="shared"
   chart={`flowchart LR
-    Bun["Bun.serve(req)"] --> Fetch["app.fetch(request, env?, ctx?)"]
+    Bun["Bun.serve(req)"] --> Fetch["toFetchHandler(app)(request, env?, ctx?)"]
     Edge["Edge fetch(req, env, ctx)"] --> Fetch
     Deno["Deno.serve(req)"] --> Fetch
     Node["Node IncomingMessage"] --> NodeAdp["@nextrush/adapter-node"] --> Fetch
@@ -55,24 +55,25 @@ Click each runtime below to compare how raw host events become a standard Web `R
     Fetch --> Resp["Web Response"]
     Resp --> Out["Host HTTP / Lambda JSON response"]
   `}
-  axFallback={`Native Web runtimes (Bun.serve, Edge fetch, Deno.serve) forward standard Request objects directly to app.fetch. Node IncomingMessage passes through @nextrush/adapter-node, and AWS API Gateway v2 events pass through @nextrush/adapter-serverless. All paths return a Web Response converted back to the host format.`}
+  axFallback={`Native Web runtimes (Bun.serve, Edge fetch, Deno.serve) forward standard Request objects directly to toFetchHandler(app). Node IncomingMessage passes through @nextrush/adapter-node, and AWS API Gateway v2 events pass through @nextrush/adapter-serverless. All paths return a Web Response converted back to the host format.`}
 />
 
 <ConceptCards cols={2}>
   <ConceptCard title="Native Web runtimes" tone="bun" badge="Zero bridge">
-    Bun (`Bun.serve`), Edge Workers, and Deno (`Deno.serve`) already speak standard `Request` and `Response`. Passing `app.fetch` directly avoids extra header copying or event serialization.
+    Bun (`Bun.serve`), Edge Workers, and Deno (`Deno.serve`) already speak standard `Request` and `Response`. Passing `toFetchHandler(app)` from `nextrush/fetch` avoids extra header copying or event serialization.
   </ConceptCard>
   <ConceptCard title="Bridging adapters" tone="info" badge="Thin translation">
     `@nextrush/adapter-node` bridges `IncomingMessage`/`ServerResponse`, and `@nextrush/adapter-serverless` converts API Gateway v2 / Lambda events into Web `Request` objects while preserving multi-value headers.
   </ConceptCard>
 </ConceptCards>
 
-## Same `app.fetch` entrypoint on both tracks
+## Same `toFetchHandler(app)` entrypoint on both tracks
 
 <TrackCodeTabs title="src/server.ts">
   <TrackPanel track="fn">
 ```ts
 import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
 
 export const app = createApp();
 app.get('/health', (ctx) => {
@@ -81,13 +82,14 @@ app.get('/health', (ctx) => {
 
 export default {
   port: Number(process.env.PORT ?? 8080),
-  fetch: app.fetch,
+  fetch: toFetchHandler(app),
 };
 ```
   </TrackPanel>
   <TrackPanel track="cls">
 ```ts
 import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+import { toFetchHandler } from 'nextrush/fetch';
 
 @Controller('/health')
 class HealthController {
@@ -102,7 +104,7 @@ registerControllers(app, [HealthController]);
 
 export default {
   port: Number(process.env.PORT ?? 8080),
-  fetch: app.fetch,
+  fetch: toFetchHandler(app),
 };
 ```
   </TrackPanel>
@@ -174,8 +176,8 @@ app.get('/whoami', (ctx) => {
 ## Test event mapping locally without a socket
 
 <TerminalRun
-  command='bun -e "import { app } from \"./src/server.ts\"; const res = await app.fetch(new Request(\"http://local/health\")); console.log(res.status, await res.json())"'
-  note="Exercises the exact same app.fetch entrypoint used by Bun, Node >= 24, Edge, Lambda, and Deno adapters."
+  command='bun -e "import { toFetchHandler } from \"nextrush/fetch\"; import { app } from \"./src/server.ts\"; const res = await toFetchHandler(app)(new Request(\"http://local/health\")); console.log(res.status, await res.json())"'
+  note="Exercises the exact same toFetchHandler(app) entrypoint used by Bun, Node >= 24, Edge, Lambda, and Deno adapters."
   defaultOpen={true}
   outputs={[
     {
@@ -197,7 +199,7 @@ app.get('/whoami', (ctx) => {
     <p><strong>Timeout safety:</strong> `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) catches stuck requests with a clean `504` before isolate kills.</p>
   </TradeoffCard>
   <TradeoffCard kind="costs">
-    <p><strong>Explicit background work:</strong> Serverless platforms need `executionCtx.waitUntil()` forwarded through the third argument of `app.fetch`.</p>
+    <p><strong>Explicit background work:</strong> Serverless platforms need `executionCtx.waitUntil()` forwarded through the third argument of `toFetchHandler(app)`.</p>
     <p><strong>Adapter overhead on non-Web hosts:</strong> Node and Lambda allocate a thin Web `Request` wrapper per invocation.</p>
   </TradeoffCard>
 </TradeoffGrid>
@@ -217,7 +219,7 @@ app.get('/whoami', (ctx) => {
     title="Dropping the third executionCtx argument on Cloudflare Workers"
     symptom="Background promises passed to waitUntil() are cancelled when the response returns."
     cause="Workers terminate isolate work after response flush unless registered on executionCtx."
-    fix="Export app.fetch directly as the Worker fetch handler so Cloudflare passes (request, env, executionCtx)."
+    fix="Export toFetchHandler(app) directly as the Worker fetch handler so Cloudflare passes (request, env, executionCtx)."
   />
   <Mistake
     severity="warn"
@@ -235,7 +237,7 @@ app.get('/whoami', (ctx) => {
     Check the capability matrix for all five supported runtimes.
   </Card>
   <Card title="Application & Request Flight" href="/docs/concepts/application">
-    Trace what happens inside `app.fetch` after adapter ingress.
+    Trace what happens inside `toFetchHandler(app)` after adapter ingress.
   </Card>
   <Card title="Context Anatomy" href="/docs/concepts/context">
     Learn how `ctx.get()`, `ctx.ip`, and bounded body readers work.

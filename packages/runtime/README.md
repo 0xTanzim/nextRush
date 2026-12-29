@@ -154,7 +154,7 @@ Detection is memoized after the first call, and the feature decision keys off `c
   3. Vercel Edge `fetch(req, ctx)` (exposes `ctx.waitUntil`)
   4. Bun `fetch(req, server)` (resolves client IP via `server.requestIP`)
   5. Deno `fetch(req, info)` (resolves client IP via `info.remoteAddr`)
-- **`createUniversalFetchHandler(app, options)`** — Request runner backing `app.fetch` across all Web Platform runtimes with zero per-request wrapper allocations, deferred boot barrier (`app.ready()`), microtask settlement, and timeout protection.
+- **`toFetchHandler(app, options)` / `createUniversalFetchHandler(app, options)`** -- Request runner exported from `@nextrush/runtime/web` (and re-exported by `nextrush/fetch`) across all Web Platform runtimes with zero per-request wrapper allocations, deferred boot barrier (`app.ready()`), microtask settlement, and timeout protection (`app.fetch` was removed in v5).
 
 **Server startup errors**
 - **`ServerStartError` / `normalizeStartupError()`** — one typed error (`EADDRINUSE` / `EACCES` / `EADDRNOTAVAIL` / `UNKNOWN`) so every adapter surfaces bind failures identically

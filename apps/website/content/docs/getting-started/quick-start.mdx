@@ -51,7 +51,7 @@ Switch between **`ƒ Functional`** and **`@ Class-Based`** below. Click any **`T
 
 ## Step 3: Write and boot your server
 
-Write `src/index.ts` in whichever track your project uses. Both tracks run the same `createApp()` pipeline and expose `app.fetch`:
+Write `src/index.ts` in whichever track your project uses. Both tracks run the same `createApp()` pipeline and expose a Web Fetch handler via `toFetchHandler(app)` from `nextrush/fetch`:
 
 <TrackCodeTabs title="src/index.ts (Bun-first)">
 <TrackPanel track="fn">

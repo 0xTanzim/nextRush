@@ -1,6 +1,6 @@
 ---
 title: Bun
-description: Install NextRush on Bun, run a server on Bun.serve() or native app.fetch, and see the exact import line that differs from Node.
+description: Install NextRush on Bun, run a server on Bun.serve() or toFetchHandler(app), and see the exact import line that differs from Node.
 keywords: [bun, getting, nextrush, runtime, started]
 difficulty: beginner
 prerequisites: []
@@ -10,7 +10,7 @@ prerequisites: []
 
 Bun runs TypeScript files directly with fast cold start and no separate transpile step. Your `createApp()`, `createRouter()`, middleware, and route handlers stay identical to Node; only the adapter import changes.
 
-Use `@nextrush/adapter-bun` when you want explicit `listen()` or `serve()` options and a 30-second request timeout. You can also export `default app` directly for zero-adapter `app.fetch` boot.
+Use `@nextrush/adapter-bun` when you want explicit `listen()` or `serve()` options and a 30-second request timeout. You can also export `{ fetch: toFetchHandler(app) }` from `nextrush/fetch` for zero-adapter boot.
 
 <DocHeroPill>Native TypeScript</DocHeroPill>
 <DocHeroPill>Bun.serve() engine</DocHeroPill>
@@ -56,7 +56,7 @@ app.route('/', router);
 await listen(app, 8080);
 ```
 
-For zero-adapter startup, replace `listen(app, 8080)` with `export default app;`. Bun calls `app.fetch` automatically. Use `@nextrush/adapter-bun` when you need explicit `serve()` options, port configuration, or `server.requestIP`.
+For zero-adapter startup, replace `listen(app, 8080)` with `import { toFetchHandler } from 'nextrush/fetch';` and `export default { fetch: toFetchHandler(app) };`. Use `@nextrush/adapter-bun` when you need explicit `serve()` options, port configuration, or `server.requestIP`.
 
 <TerminalRun
   command="bun --hot run src/index.ts"
@@ -123,7 +123,7 @@ For zero-adapter startup, replace `listen(app, 8080)` with `export default app;`
     title="Importing listen() from nextrush/serve on Bun"
     symptom="Server starts without error, but ctx.runtime is 'node' instead of 'bun'."
     cause="Bun resolves nextrush/serve's Node adapter through its Node compatibility layer instead of calling Bun.serve()."
-    fix="Import { listen } from '@nextrush/adapter-bun', or export default app to use app.fetch directly."
+    fix="Import { listen } from '@nextrush/adapter-bun', or export { fetch: toFetchHandler(app) } using nextrush/fetch."
   />
   <Mistake
     severity="info"

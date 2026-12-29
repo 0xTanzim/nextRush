@@ -30,7 +30,7 @@ const RUNTIMES: readonly RuntimeMeta[] = [
     label: 'Bun',
     rank: '#1 Primary',
     adapter: 'Native Bun.serve',
-    entry: 'export default { port: 8080, fetch: app.fetch }',
+    entry: 'export default { port: 8080, fetch: toFetchHandler(app) }',
     baseLatencyMs: 0.4,
   },
   {
@@ -46,7 +46,7 @@ const RUNTIMES: readonly RuntimeMeta[] = [
     label: 'Edge',
     rank: '#3',
     adapter: '@nextrush/adapter-edge',
-    entry: 'export default { fetch: app.fetch }',
+    entry: 'export default { fetch: toFetchHandler(app) }',
     baseLatencyMs: 0.5,
   },
   {
@@ -62,7 +62,7 @@ const RUNTIMES: readonly RuntimeMeta[] = [
     label: 'Deno',
     rank: '#5 Last',
     adapter: 'Deno.serve',
-    entry: 'Deno.serve({ port: 8080 }, app.fetch)',
+    entry: 'Deno.serve({ port: 8080 }, toFetchHandler(app))',
     baseLatencyMs: 0.8,
   },
 ] as const;

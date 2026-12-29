@@ -1,19 +1,19 @@
 ---
 title: Application
-description: How createApp() owns middleware, routers, extensions, error handling, and the portable app.fetch entrypoint across five runtimes.
-keywords: [application, createApp, ready, APP_FROZEN, maxBodySize, serve, app.fetch, nextrush]
+description: How createApp() owns middleware, routers, extensions, error handling, and the portable toFetchHandler(app) entrypoint across five runtimes.
+keywords: [application, createApp, ready, APP_FROZEN, maxBodySize, serve, toFetchHandler, nextrush/fetch, nextrush]
 ---
 
 <DocHero eyebrow="One portable core">
 
 Mixing HTTP server setup with route registration traps your app inside one host API like `Bun.serve` or Node `http.createServer`.
 
-`createApp()` keeps routes, middleware, extensions, and error handling inside one Web-standard object. It seals configuration on `app.ready()` and exposes `app.fetch(request)` across Bun, Node >= 24, Edge, Lambda, and Deno.
+`createApp()` keeps routes, middleware, extensions, and error handling inside one Web-standard object. It seals configuration on `app.ready()` and binds to Web runtimes via `toFetchHandler(app)` from `nextrush/fetch` across Bun, Node >= 24, Edge, Lambda, and Deno.
 
 <div className="mt-3.5 flex flex-wrap gap-2">
   <DocHeroPill>createApp()</DocHeroPill>
   <DocHeroPill>Frozen on ready()</DocHeroPill>
-  <DocHeroPill>Universal app.fetch</DocHeroPill>
+  <DocHeroPill>toFetchHandler(app)</DocHeroPill>
   <DocHeroPill>5 runtimes</DocHeroPill>
 </div>
 
@@ -51,7 +51,7 @@ Once `app.ready()` finishes, `FLAGS_FROZEN` locks configuration. Calling `use()`
     Call `await app.ready()`. Extension `setup()` hooks run once in registration order, the owned router mounts last, and `compile()` snapshots the pipeline.
   </StepFlowItem>
   <StepFlowItem step="04" title="Dispatch" tone="ok">
-    Serve traffic through `app.fetch(request)`. Bun, Node >= 24, Edge, Lambda, and Deno share the same compiled handler.
+    Serve traffic through `toFetchHandler(app)` from `nextrush/fetch`. Bun, Node >= 24, Edge, Lambda, and Deno share the same compiled handler.
   </StepFlowItem>
 </StepFlow>
 
@@ -69,8 +69,8 @@ Once `app.ready()` finishes, `FLAGS_FROZEN` locks configuration. Calling `use()`
     A["createApp(options)"]:::input --> B["use() / route() / extend()"]:::input
     B --> C["await app.ready()"]:::gate
     C --> D["compile() snapshot"]:::gate
-    D --> E["app.fetch(request)"]:::ok`}
-  axFallback="Application lifecycle: createApp(options) -> register middleware via use(), routers via route(), extensions via extend(), and optional setErrorHandler() -> await app.ready() runs extension setup() hooks in registration order and freezes config -> compile() builds the dispatch snapshot -> app.fetch(request) serves traffic across Bun, Node >= 24, Edge, Lambda, and Deno."
+    D --> E["toFetchHandler(app)"]:::ok`}
+  axFallback="Application lifecycle: createApp(options) -> register middleware via use(), routers via route(), extensions via extend(), and optional setErrorHandler() -> await app.ready() runs extension setup() hooks in registration order and freezes config -> compile() builds the dispatch snapshot -> toFetchHandler(app) serves traffic across Bun, Node >= 24, Edge, Lambda, and Deno."
 />
 
 ## Portable app definition
@@ -148,7 +148,7 @@ registerControllers(app, [HealthController]);
 
 ## One core across five runtimes
 
-Compare how `app.fetch` connects to Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno without changing `src/app.ts`:
+Compare how `toFetchHandler(app)` connects to Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno without changing `src/app.ts`:
 
 <RuntimeDiffStrip />
 
@@ -165,7 +165,7 @@ Source: `packages/core/src/application-types.ts` and `packages/core/src/lifecycl
     { name: 'logger', type: 'Logger', defaultValue: 'no-op', behavior: 'Logger instance. Defaults to silent no-op. Pass console locally or @nextrush/logger in production.' },
     { name: 'router', type: 'Router', behavior: 'Owned router mounted last at ready(). Injected by nextrush; pass explicitly with @nextrush/core.' },
     { name: 'container', type: 'Container', behavior: 'Per-app DI container for extensions and class registrars. Injected by nextrush/class; omitted for functional apps.' },
-    { name: 'fetch', type: 'UniversalFetchOptions', behavior: 'Sets timeout (default 24000 ms), onError, platform override, proxy, and isProduction for app.fetch.' },
+    { name: 'fetch', type: 'UniversalFetchOptions', behavior: 'Sets timeout (default 24000 ms), onError, platform override, proxy, and isProduction for toFetchHandler(app) dispatches.' },
     { name: 'maxBodySize', type: 'number', defaultValue: '1048576 (1 MiB)', behavior: 'Ceiling in bytes for bounded body reads. Non-integers or values <= 0 throw INVALID_MAX_BODY_SIZE.' },
     { name: 'telemetry', type: 'TelemetryAttachment', behavior: 'Attaches a TelemetryObserver or { observer, shutdown } handle. Shutdown registers on app close automatically.' },
   ]}
@@ -182,7 +182,7 @@ Source: `packages/core/src/application.ts`.
     { name: 'extend(extension)', type: 'Extension<T> => this & T', behavior: 'Queues an extension synchronously. Runs setup() in order at ready(). Duplicate names throw EXTENSION_ALREADY_REGISTERED.' },
     { name: 'ready()', type: '() => Promise<this>', behavior: 'Idempotent boot. Awaits any pending close(), runs extension setup() once, and freezes configuration flags.' },
     { name: 'fetch(request, env?, ctx?)', type: 'UniversalFetchHandler', behavior: 'Web-standard entrypoint returning Response or Promise<Response>. Used directly on Bun, Edge Workers, and Deno.' },
-    { name: 'request(input, init?)', type: '(string | URL | Request, RequestInit?) => Promise<Response>', behavior: 'Test helper resolving relative paths against http://localhost and forwarding to app.fetch().' },
+    { name: 'request(input, init?)', type: '(string | URL | Request, RequestInit?) => Promise<Response>', behavior: 'Test helper resolving relative paths against http://localhost and forwarding through the fetch dispatch contract.' },
     { name: 'setErrorHandler(handler)', type: '(ErrorHandler) => this', behavior: 'Replaces the app error handler and records an error marker in the dispatch ledger.' },
     { name: 'compile()', type: '() => CompiledApp', behavior: 'Returns the cached compiled snapshot. Throws APP_NOT_READY if called before ready() with an attached router.' },
     { name: 'introspect()', type: '() => AppIntrospection', behavior: 'Returns read-only readiness, error handler, telemetry, router, container, and extension metadata.' },
@@ -217,7 +217,7 @@ export const app = createApp();
 app.get('/health', (ctx) => {
   ctx.json({ ok: true });
 });`,
-    consequence: 'Tests call app.request("/health") in memory. Entrypoints pass app to serve() or export app.fetch.',
+    consequence: 'Tests call app.request("/health") in memory. Entrypoints pass app to serve() or export toFetchHandler(app) from nextrush/fetch.',
   }}
 />
 
@@ -225,7 +225,7 @@ app.get('/health', (ctx) => {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem tone="ok">One `app.fetch` contract runs unchanged across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+    <CheckItem tone="ok">One `toFetchHandler(app)` contract runs unchanged across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
     <CheckItem tone="ok">Freezing on `ready()` prevents mid-traffic route and middleware races.</CheckItem>
     <CheckItem tone="ok">In-memory `app.request()` removes socket overhead from tests.</CheckItem>
   </TradeoffCard>
@@ -285,7 +285,7 @@ app.get('/health', (ctx) => {
 
 <Cards>
   <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
-    Trace all five stages executed inside `app.fetch()`.
+    Trace all five stages executed inside `toFetchHandler(app)`.
   </Card>
   <Card title="Routing" href="/docs/concepts/routing">
     See how `app.route()` compiles paths into static Maps and a segment trie.

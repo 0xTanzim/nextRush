@@ -6,13 +6,13 @@ keywords: [runtime, bun, node, edge, lambda, deno, adapters, nextrush]
 
 <DocHero eyebrow="Getting started · Runtime guide">
 
-NextRush separates your application (`app.fetch`) from host HTTP sockets. Core packages carry **zero `node:*` imports**, so moving between runtimes changes only the short entrypoint file that binds the server.
+NextRush separates your application (`toFetchHandler(app)` from `nextrush/fetch`) from host HTTP sockets. Core packages carry **zero `node:*` imports**, so moving between runtimes changes only the short entrypoint file that binds the server.
 
 Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno below to match your deployment constraints.
 
 <div className="not-prose mt-4 flex flex-wrap gap-2">
   <DocHeroPill>Bun-first order</DocHeroPill>
-  <DocHeroPill>1 app.fetch contract</DocHeroPill>
+  <DocHeroPill>1 toFetchHandler(app) contract</DocHeroPill>
   <DocHeroPill>L1/L2 boundaries</DocHeroPill>
   <DocHeroPill>Explicit caveats</DocHeroPill>
 </div>
@@ -22,12 +22,12 @@ Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno below to match your 
 ## What you will learn
 
 <CheckListCard tone="ok">
-  <CheckItem tone="ok"><strong>How</strong> one `app.fetch` plugs into Bun, Node >= 24, Edge, Lambda, and Deno</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> one `toFetchHandler(app)` plugs into Bun, Node >= 24, Edge, Lambda, and Deno</CheckItem>
   <CheckItem tone="ok"><strong>Which</strong> packages require Node or Bun versus running anywhere on Web Standards</CheckItem>
   <CheckItem tone="ok"><strong>When</strong> to choose each runtime based on deployment constraints and caveats</CheckItem>
 </CheckListCard>
 
-## Plug one `app.fetch` into all five runtimes
+## Plug one `toFetchHandler(app)` into all five runtimes
 
 Click each runtime socket below (in priority order **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**) to inspect the exact entrypoint, ingress mapping, and platform caveats:
 
@@ -47,9 +47,9 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
 | --- | --- | --- | --- | --- |
 | **#1 Primary** | **Bun** | `@nextrush/adapter-bun` (`serve`) or `Bun.serve` | Fast local dev, low memory startup, single-binary deploys | Verify native addon compatibility before migrating C++ deps |
 | **#2** | **Node.js >= 24** | `nextrush` (`serve`, re-exports `@nextrush/adapter-node`) | Enterprise Linux/Docker fleets, native Node addons | Requires `engines.node >= 24.0.0` |
-| **#3** | **Edge Workers** | `@nextrush/adapter-edge` (`app.fetch`) | Global low-latency routing, minimal cold starts | Zero `node:*`; no disk uploads (`@nextrush/form-data/disk`) |
+| **#3** | **Edge Workers** | `@nextrush/adapter-edge` (`toFetchHandler(app)`) | Global low-latency routing, minimal cold starts | Zero `node:*`; no disk uploads (`@nextrush/form-data/disk`) |
 | **#4** | **AWS Lambda** | `@nextrush/adapter-serverless` | Burst traffic, event-driven APIs, scale-to-zero billing | Ephemeral `/tmp` only; account for cold-start initialization |
-| **#5 Last** | **Deno** | Native `Deno.serve` with `app.fetch` | Permission-sandboxed TypeScript deployments | Explicitly pass `--allow-net` and required permission flags |
+| **#5 Last** | **Deno** | Native `Deno.serve` with `toFetchHandler(app)` | Permission-sandboxed TypeScript deployments | Explicitly pass `--allow-net` and required permission flags |
 
 ## Portability boundaries to know
 
@@ -84,7 +84,7 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
     <CheckItem tone="info">Binding directly to `node:http` or `Bun.serve` without `serve()` skips NextRush shutdown helpers when you want full manual lifecycle control.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="chosen">
-    Using `app.fetch` behind thin runtime adapters keeps portability verifiable while letting each host use its native HTTP server.
+    Using `toFetchHandler(app)` behind thin runtime adapters keeps portability verifiable while letting each host use its native HTTP server.
   </TradeoffCard>
 </TradeoffGrid>
 
@@ -134,7 +134,7 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
 
 <CheckListCard tone="ok" cols={2} pill="Summary">
   <CheckItem tone="ok">Follow priority order: Bun -> Node >= 24 -> Edge -> Lambda -> Deno.</CheckItem>
-  <CheckItem tone="ok">Your handlers depend on `app.fetch`; swap only the entrypoint file to change runtimes.</CheckItem>
+  <CheckItem tone="ok">Your handlers depend on `toFetchHandler(app)`; swap only the entrypoint file to change runtimes.</CheckItem>
   <CheckItem tone="ok">Keep disk and `node:*` APIs behind dedicated subpaths such as `@nextrush/cls/edge` and `@nextrush/form-data/disk`.</CheckItem>
   <CheckItem tone="ok">Run checks on the exact runtime you deploy to before claiming parity.</CheckItem>
 </CheckListCard>
@@ -155,6 +155,6 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
     API Gateway v2 event mapping via `@nextrush/adapter-serverless`.
   </Card>
   <Card title="Deno (#5 Last)" href="/docs/getting-started/runtime/deno">
-    Running `app.fetch` natively on `Deno.serve`.
+    Running `toFetchHandler(app)` natively on `Deno.serve`.
   </Card>
 </Cards>

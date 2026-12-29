@@ -204,24 +204,27 @@ app.route('/users', users); // Modular router composition - mount a feature rout
 listen(app, 8080);
 ```
 
-### Universal Web standards export (`app.fetch`)
+### Universal Web standards export (`toFetchHandler`)
 
-NextRush applications can be exported directly for Bun, Cloudflare Workers, Vercel Edge, Deno, and Web standard fetch testing without importing runtime adapters:
+In NextRush v5, `app.fetch` was removed. Use `toFetchHandler(app)` from `'nextrush/fetch'` (or `'@nextrush/runtime/web'`) to export your application for Bun, Cloudflare Workers, Vercel Edge, Deno, and Web standard fetch testing:
 
 ```ts
 import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
 
 const app = createApp();
 app.get('/api/ping', (ctx) => ctx.json({ status: 'ok' }));
 
+const fetchHandler = toFetchHandler(app);
+
 // Bun or Cloudflare Workers:
-export default app;
+export default { fetch: fetchHandler };
 
 // Vercel Edge:
-export default { fetch: app.fetch };
+export default { fetch: fetchHandler };
 
 // Deno:
-Deno.serve(app.fetch);
+Deno.serve(fetchHandler);
 ```
 
 ### Add middleware

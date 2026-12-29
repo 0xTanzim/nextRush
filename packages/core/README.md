@@ -118,9 +118,9 @@ listen(app, 8080);
 **Application**
 - **Middleware registration** — `app.use(...mw)`, chainable, validated (a non-function throws)
 - **Multi-prefix router mounting** — `app.route(prefix | prefixes[], router)` mounts a feature router under one or multiple prefixes with deduplication and slash normalization
-- **Universal Web fetch** — `app.fetch(request, ...args)` is instance-bound for direct zero-boilerplate export across Bun (`export default app;`), Cloudflare Workers, Vercel Edge, Deno, and fetch tests, with zero overhead on traditional `listen()` servers
+- **Universal Web fetch** -- `app.fetch` was removed in v5; use `toFetchHandler(app)` from `'nextrush/fetch'` (or `'@nextrush/runtime/web'`) for Bun, Cloudflare Workers, Vercel Edge, Deno, and fetch tests, keeping `@nextrush/core` decoupled from runtime and streaming code
 - **Route shortcuts** — `app.get/post/put/patch/delete/query/head/all(...)` delegate to the app-owned router (`query` is HTTP `QUERY`, RFC 10008)
-- **Frozen-after-boot lifecycle** — `ready()` -> `start()` -> `close()`, with config frozen once booted. After `close()`, a later `app.fetch()` or `ready()` can boot the same instance again; `UNIT-FETCH-14` covers post-close `fetch()` re-boot.
+- **Frozen-after-boot lifecycle** -- `ready()` -> `start()` -> `close()`, with config frozen once booted. After `close()`, a later `toFetchHandler(app)` request or `ready()` can boot the same instance again; `UNIT-FETCH-14` covers post-close re-boot.
 
 **Middleware pipeline**
 - **`compose()`** — Koa-style composition; each middleware may `await ctx.next()` to wrap downstream
@@ -224,25 +224,31 @@ app.route('/', api);             // root mount — no prefix processing
 
 `app.route()` strips the prefix from `ctx.path` while the sub-router runs and restores it afterwards, so middleware registered after the mount still sees the original path. When an array of prefixes is provided, prefixes are automatically normalized and deduplicated.
 
-### Zero-boilerplate exports with `app.fetch`
+### Web standards exports with `toFetchHandler(app)`
 
-Every `Application` instance provides an instance-bound `app.fetch` method adhering to the Web Platform `fetch` standard:
+In NextRush v5, `app.fetch` was removed from `Application`. Use `toFetchHandler(app)` from `'nextrush/fetch'` (or `'@nextrush/runtime/web'`) to adapt any app to the Web Platform `fetch` standard:
 
 ```ts
+import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
+
+const app = createApp();
+const fetchHandler = toFetchHandler(app);
+
 // Bun & Cloudflare Workers:
-export default app;
+export default { fetch: fetchHandler };
 
 // Vercel Edge:
-export default { fetch: app.fetch };
+export default { fetch: fetchHandler };
 
 // Deno:
-Deno.serve(app.fetch);
+Deno.serve(fetchHandler);
 
 // Web standard testing:
-const res = await app.fetch(new Request('http://localhost/health'));
+const res = await fetchHandler(new Request('http://localhost/health'));
 ```
 
-Traditional Node.js servers using `listen(app, 8080)` never trigger the fetch runner, incurring zero allocations and zero CPU overhead.
+Traditional Node.js servers using `listen(app, 8080)` never load the fetch runner, incurring zero allocations and zero CPU overhead.
 
 ### Set a custom error handler
 
@@ -470,14 +476,13 @@ Yes. Core uses only Web-standard JavaScript — no `node:*` APIs, no `process` �
 ```text
                 depends on          @nextrush/errors  (default error response shape)
 @nextrush/core ─────────────▶       @nextrush/types   (Context / Middleware / Extension contracts)
-                                    @nextrush/runtime (universal fetch runner)
-                                    @nextrush/stream  (streaming runners, lazy import)
+                                    @nextrush/http-codec / @nextrush/schema / @nextrush/stage / @nextrush/stage-meta
 
                 often used with     @nextrush/router  (mounted via app.route())
-                usually used next   @nextrush/runtime (listen) · @nextrush/adapter-* (build Context)
+                usually used next   @nextrush/runtime (listen, toFetchHandler via @nextrush/runtime/web) · @nextrush/adapter-* (build Context)
 ```
 
-- **Depends on:** [`@nextrush/errors`](../errors) — the default error path reuses its serializer · [`@nextrush/types`](../types) — the shared `Context` / `Middleware` / `Extension` contracts (types erased at build) · [`@nextrush/runtime`](../runtime) — `app.fetch` runner · [`@nextrush/stream`](../stream) — streaming runners, imported lazily.
+- **Depends on:** [`@nextrush/errors`](../errors) — the default error path reuses its serializer · [`@nextrush/types`](../types) — the shared `Context` / `Middleware` / `Extension` contracts (types erased at build) · `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage`, `@nextrush/stage-meta`. (`@nextrush/runtime` and `@nextrush/stream` are devDependencies only; Web fetch handling lives in `toFetchHandler(app)` from `nextrush/fetch` / `@nextrush/runtime/web`.)
 - **Often used with:** [`@nextrush/router`](../router) — the router `app.route()` mounts and `app.get(...)` delegates to.
 - **Usually used next:** [`@nextrush/runtime`](../runtime) — `listen(app, port)` boots and starts the app · `@nextrush/adapter-*` — build the concrete `Context` from a platform request.
 - **Alternative:** none — `Application` and `compose` are the framework's composition core.

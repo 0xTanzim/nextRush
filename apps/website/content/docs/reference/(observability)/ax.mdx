@@ -127,7 +127,7 @@ console.log({ hash: hash.slice(0, 12), compilerVersion: irDiag.compilerVersion, 
     {
       name: 'trace / batch / snapshot / withOverrides',
       type: 'runtime probes',
-      behavior: 'Executes in-memory requests against app.fetch with hop traces, batch assertions, and temporary overrides.',
+      behavior: 'Executes in-memory requests against toFetchHandler(app) with hop traces, batch assertions, and temporary overrides.',
     },
     {
       name: 'createReceipt(options)',

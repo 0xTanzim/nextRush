@@ -132,20 +132,21 @@ export class UsersController {
 
 const ANATOMY_LINES = [
   "import { createApp } from 'nextrush';",
+  "import { toFetchHandler } from 'nextrush/fetch';",
   '',
   'const app = createApp({ maxBodySize: 512_000 });',
   "app.get('/api/users/:id<int>', (ctx) => {",
   "  const reqId = ctx.get('x-request-id') ?? 'anon';",
   '  ctx.json({ id: Number(ctx.params.id), reqId }, 200);',
   '});',
-  'export default { port: 3000, fetch: app.fetch };',
+  'export default { port: 3000, fetch: toFetchHandler(app) };',
 ] as const;
 
 const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
   {
     id: 'an-1',
     pin: 1,
-    line: 3,
+    line: 4,
     title: 'Bounded body limit at app creation',
     badge: 'Security',
     detail: 'Caps payload reads inside readStreamBounded() before route handlers execute.',
@@ -153,7 +154,7 @@ const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
   {
     id: 'an-2',
     pin: 2,
-    line: 4,
+    line: 5,
     title: 'Typed integer route gate',
     badge: 'Router',
     detail: 'Non-digit segments reject with HTTP 404 inside the Segment Trie.',
@@ -161,7 +162,7 @@ const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
   {
     id: 'an-3',
     pin: 3,
-    line: 5,
+    line: 6,
     title: 'Case-insensitive header accessor',
     badge: 'Context',
     detail: 'Reads request headers via ctx.get(name) instead of raw plain-object lookups.',
@@ -169,7 +170,7 @@ const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
   {
     id: 'an-4',
     pin: 4,
-    line: 6,
+    line: 7,
     title: 'Explicit status and JSON write',
     badge: 'Handler',
     detail: 'Sets status and Content-Type deterministically without hidden mutation.',
@@ -177,7 +178,7 @@ const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
   {
     id: 'an-5',
     pin: 5,
-    line: 8,
+    line: 9,
     title: 'Native Bun fetch export',
     badge: 'Bun #1',
     detail: 'Exports standard Web fetch handler with zero adapter wrapper on Bun.',

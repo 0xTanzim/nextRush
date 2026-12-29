@@ -38,7 +38,7 @@ Switch runtimes from Bun to Deno or toggle a `401` rejection to watch how early 
 
 <StepFlow cols={5} label="Five-stage request lifecycle">
   <StepFlowItem step="01" title="Ingress" tone="bun">
-    Native Bun, Node, Edge, Lambda, or Deno adapter hands a Web `Request` to `app.fetch`.
+    Native Bun, Node, Edge, Lambda, or Deno adapter hands a Web `Request` to `toFetchHandler(app)`.
   </StepFlowItem>
   <StepFlowItem step="02" title="Middleware in" tone="fn">
     Outer middleware runs code above `await next()` for request IDs, auth, or rate limits.
@@ -68,7 +68,7 @@ Click any token below to inspect how raw HTTP parts map onto context fields and 
   track="shared"
   chart={`sequenceDiagram
     participant Host as Runtime Adapter
-    participant App as app.fetch
+    participant App as toFetchHandler(app)
     participant MW as Middleware Onion
     participant Trie as Segment Trie
     participant H as Route Handler
@@ -89,12 +89,12 @@ Click any token below to inspect how raw HTTP parts map onto context fields and 
       MW-->>Host: Unwind headers and finalize
     end
   `}
-  axFallback={`Sequence: Runtime adapter passes Web Request and AbortSignal into app.fetch, which enters the middleware onion. If auth returns 401, routing and handler are skipped. Otherwise the Segment Trie matches the route and invokes the handler. Thrown errors go to the Error Shield for nextrush.error.v1 formatting before unwinding back through middleware to the host.`}
+  axFallback={`Sequence: Runtime adapter passes Web Request and AbortSignal into toFetchHandler(app), which enters the middleware onion. If auth returns 401, routing and handler are skipped. Otherwise the Segment Trie matches the route and invokes the handler. Thrown errors go to the Error Shield for nextrush.error.v1 formatting before unwinding back through middleware to the host.`}
 />
 
 <CheckListCard tone="info" pill="Runtime guarantees" cols={2}>
   <CheckItem tone="ok">
-    **Deadline protection:** Standalone `app.fetch` applies `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) to return `504` before serverless isolate hard limits kill the process.
+    **Deadline protection:** Standalone `toFetchHandler(app)` applies `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) to return `504` before serverless isolate hard limits kill the process.
   </CheckItem>
   <CheckItem tone="bun">
     **Cancellation propagation:** Client disconnects abort `ctx.signal`, letting streams and downstream fetches stop promptly.
@@ -191,7 +191,7 @@ Sources: `packages/core/src/application.ts` and `packages/runtime/src/universal-
       name: 'DEFAULT_UNIVERSAL_TIMEOUT_MS',
       type: 'number',
       defaultValue: '24000',
-      behavior: 'Default timeout for standalone app.fetch dispatches. Returns HTTP 504 before serverless isolate hard limits.',
+      behavior: 'Default timeout for standalone toFetchHandler(app) dispatches. Returns HTTP 504 before serverless isolate hard limits.',
     },
     {
       name: 'app.ready()',
