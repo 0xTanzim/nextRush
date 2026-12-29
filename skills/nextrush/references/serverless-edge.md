@@ -7,9 +7,9 @@
 
 So Lambda reports `ctx.runtime === 'edge'` and `ctx.platform === 'lambda'`.
 
-## Zero-Boilerplate Universal Export (Native `app.fetch`)
+## Zero-Boilerplate Universal Export (`toFetchHandler(app)`)
 
-Every NextRush application natively implements `app.fetch(request, env?, ctx?)`. Standard Fetch runtimes require **no adapter packages**:
+Convert any NextRush application into a standard Web Fetch handler using `toFetchHandler(app)` from `'nextrush/fetch'` (note: `app.fetch` was removed in v5):
 
 ```typescript
 import { createApp } from 'nextrush';
@@ -21,7 +21,7 @@ app.get('/health', (ctx) => ctx.json({ ok: true }));
 // Cloudflare Workers (automatically receives env and execution context on ctx.env and ctx.waitUntil)
 export default app;
 // Or explicit fetch export:
-// export default { fetch: app.fetch };
+// export default { fetch: toFetchHandler(app) };
 ```
 
 For advanced edge capabilities (custom timeout racing, specialized Netlify Edge context, or custom error formatting), use `@nextrush/adapter-edge` as detailed below.

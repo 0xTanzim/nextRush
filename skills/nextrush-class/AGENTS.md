@@ -28,7 +28,7 @@ Use the Class-Based API (`nextrush/class`) exclusively: `@Module`, `@Controller`
 8. **Headers, bodies, and validation:** read headers with `@Header(...)` or `ctx.get('name')` (never `ctx.headers.get()`). Register `bodyParser()` before reading `@Body()` or validating bodies. Validate with `@Validate(...)` and read typed payloads via `@Validated('body')`.
 9. **Errors:** NextRush returns `nextrush.error.v1` JSON errors by default. For opt-in RFC 9457 `application/problem+json`, see [error-contracts-rfc9457.md](https://nextrush.dev/.well-known/agent-skills/nextrush/references/error-contracts-rfc9457.md) or [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors). Never return `{ error }` with status `200`.
 10. **Portable shared code:** avoid `node:*`, `process`, `Buffer`, `Deno`, and `Bun` imports in shared modules and services. Check `ctx.platform` instead of `ctx.runtime`.
-11. **Ambient state and tests:** use `@nextrush/cls` for per-request ambient state across services. Test modules with `createTestModule` (`@nextrush/testing`) and verify HTTP status codes (`201`, `404`) through `await app.fetch(new Request(...))`.
+11. **Ambient state and tests:** use `@nextrush/cls` for per-request ambient state across services. Test modules with `createTestModule` (`@nextrush/testing`) and verify HTTP status codes (`201`, `404`) through `toFetchHandler(app)` from `'nextrush/fetch'` (`await fetchHandler(new Request(...))`). Note: `app.fetch` was removed in v5.
 
 ## Defaults and Optional Terminal Checks
 

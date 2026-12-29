@@ -16,7 +16,7 @@ src/
       users.service.ts        # business rules, no ctx dependency
       users.repository.ts     # DB / external API calls
       users.schema.ts         # Zod / Standard Schema request & response schemas
-      users.test.ts           # tests via app.fetch() or createTestModule()
+      users.test.ts           # tests via toFetchHandler(app) or createTestModule()
   shared/
     middleware/               # reusable auth, logging, or error wrappers
     errors/                   # custom domain errors extending NextRushError
@@ -62,7 +62,7 @@ Put server startup, env loading, DB pool creation, and `gracefulShutdown` wiring
 
 ## Testing your app
 
-1. **HTTP boundary tests with `app.fetch()`**: fastest end-to-end tests through your real middleware, validation, routing, and error handling.
+1. **HTTP boundary tests with `toFetchHandler(app)` (`nextrush/fetch`)**: fastest end-to-end tests through your real middleware, validation, routing, and error handling (`app.fetch` was removed in v5).
 2. **Class DI tests with `createTestModule`**: test controllers, guards, and filters with provider overrides (see `testing.md`).
 3. **Optional local checks**: run `bunx nextrush doctor` and `bunx nextrush request /health --trace` (see `ax-cli.md`).
 

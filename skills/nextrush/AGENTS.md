@@ -25,12 +25,12 @@ Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known
 8. **Streaming:** use `ctx.sse()`, `ctx.ndjson()`, `ctx.stream()`, or `ctx.sendStream()`. Never call `stream.send()`.
 9. **Portable shared logic:** avoid `node:*`, `process`, `Buffer`, `Deno`, and `Bun` imports outside runtime entrypoints. Use `ctx.platform` on edge/serverless hosts instead of `ctx.runtime`.
 10. **Serverless and Next.js:** initialize `app` and adapter handlers at module scope. For Next.js, use App Router `route.ts` with `handle(app)` from `nextrush/nextjs` only.
-11. **Real-pipeline tests:** verify happy paths and error statuses with `await app.fetch(new Request(...))`.
+11. **Real-pipeline tests:** verify happy paths and error statuses with `const fetchHandler = toFetchHandler(app)` from `'nextrush/fetch'` (`await fetchHandler(new Request(...))`). Note: `app.fetch` was removed in v5.
 
 ## Defaults
 
 - Scaffold new apps with `bun create nextrush my-api`.
-- Deploy order: Bun (`@nextrush/adapter-bun`) -> Node >= 24 (`nextrush/serve` / `nextrush/node`) -> Universal Fetch (`nextrush/fetch` / `app.fetch`) -> Edge (`@nextrush/adapter-edge`) -> Serverless (`@nextrush/adapter-serverless`) -> Deno (`@nextrush/adapter-deno` or `Deno.serve`) -> Next.js App Router (`nextrush/nextjs`).
+- Deploy order: Bun (`@nextrush/adapter-bun`) -> Node >= 24 (`nextrush/serve` / `nextrush/node`) -> Universal Fetch (`nextrush/fetch` `toFetchHandler(app)`) -> Edge (`@nextrush/adapter-edge`) -> Serverless (`@nextrush/adapter-serverless`) -> Deno (`@nextrush/adapter-deno` or `Deno.serve(toFetchHandler(app))`) -> Next.js App Router (`nextrush/nextjs`).
 
 ## Optional (when you have a terminal)
 

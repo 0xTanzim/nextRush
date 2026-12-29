@@ -59,7 +59,7 @@ Scaffold a new project: `bun create nextrush my-api`
    - **Cookie-authenticated web apps:** use `security()` (`@nextrush/security`) with explicit CSRF config: `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'` to opt out of session binding). Never call bare `security()`.
 4. **Return structured errors:** NextRush returns `nextrush.error.v1` JSON errors by default via `errorHandler()` and `NextRushError` subclasses (`BadRequestError`, `UnauthorizedError`, `NotFoundError`, etc.). If an external client needs RFC 9457 `application/problem+json`, see [references/error-contracts-rfc9457.md](references/error-contracts-rfc9457.md) or [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors).
 5. **Keep shared code portable:** stick to Web primitives (`Request`, `Response`, `ReadableStream`, `AbortSignal`, `URL`, `crypto.subtle`) inside shared app logic. Keep `node:*`, `process`, `Buffer`, `Deno`, and `Bun` inside runtime entrypoints.
-6. **Test the real pipeline:** exercise middleware, routing, validation, and errors via `await app.fetch(new Request(...))`.
+6. **Test the real pipeline:** exercise middleware, routing, validation, and errors via `toFetchHandler(app)` from `'nextrush/fetch'` (`const res = await fetchHandler(new Request(...))`). Note: `app.fetch` was removed in v5.
 
 ## Top-10 Common Mistakes
 
@@ -82,10 +82,10 @@ Scaffold a new project: `bun create nextrush my-api`
 |---|---|---|
 | **Bun** (default) | `@nextrush/adapter-bun` or `Bun.serve` | `await serve(app, { port })` / `export default app` |
 | **Node >= 24** | `nextrush/serve` (or `nextrush/node`) | `await serve(app, { port })` |
-| **Universal Fetch** | `nextrush/fetch` (or `app.fetch`) | `export default toFetchHandler(app)` |
+| **Universal Fetch** | `nextrush/fetch` | `export default toFetchHandler(app)` |
 | **Edge** (Cloudflare, Vercel, Netlify) | `@nextrush/adapter-edge` | `export default createCloudflareHandler(app)` |
 | **Serverless** (Lambda, GCF, Azure) | `@nextrush/adapter-serverless` | `export const handler = createLambdaHandler(app)` |
-| **Deno** | `@nextrush/adapter-deno` or `Deno.serve` | `await serve(app, { port })` / `Deno.serve(app.fetch)` |
+| **Deno** | `@nextrush/adapter-deno` or `Deno.serve` | `await serve(app, { port })` / `Deno.serve(toFetchHandler(app))` |
 | **Next.js App Router** | `nextrush/nextjs` | `export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app)` |
 
 Create `app` and adapter handlers at module scope for serverless cold-start reuse. Check `ctx.platform` on edge/serverless hosts instead of `ctx.runtime`.
@@ -111,7 +111,10 @@ Load only the recipe you need:
 | Functional routing and composition | [references/functional-api.md](references/functional-api.md) |
 | Class decorators, modules, and DI | [references/class-api.md](references/class-api.md) |
 | SSE, NDJSON, and streams | [references/streaming.md](references/streaming.md) |
-| Testing with `app.fetch` and `createTestModule` | [references/testing.md](references/testing.md) |
+| Testing with `toFetchHandler(app)` (`nextrush/fetch`) and `createTestModule` | [references/testing.md](references/testing.md) |
+| Continuation-Local Storage (`nextrush/cls` / `@nextrush/cls`) | [references/cls.md](references/cls.md) |
+| Observability, OTel & Profiling (`@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`) | [references/observability.md](references/observability.md) |
+| AX CLI & programmatic `@nextrush/ax` (`nextrush/ax`) | [references/ax-cli.md](references/ax-cli.md) |
 | Project scaffolding (`bun create nextrush`) | [references/scaffolding.md](references/scaffolding.md) |
 | CLI commands and JSON outputs | [references/ax-cli.md](references/ax-cli.md) |
 | Production checklist | [references/best-practices.md](references/best-practices.md) |
