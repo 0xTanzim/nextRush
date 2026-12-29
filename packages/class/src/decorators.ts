@@ -263,7 +263,7 @@ export function normalizePath(prefix: string, routePath: string): string {
 }
 
 export interface ControllerOptions {
-  readonly path?: string;
+  readonly path?: string | undefined;
 }
 
 export type ControllerOptionsInput = string | ControllerOptions;
