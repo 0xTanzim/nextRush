@@ -1,8 +1,10 @@
 import type { RouteScopedResolver, Scope, Token } from '@nextrush/di';
-import type { Middleware as CoreMiddleware } from '@nextrush/types';
+import type { Middleware as CoreMiddleware, SecurityCapability } from '@nextrush/types';
 import {
+  classifySecurityCapabilities,
   classifyStageEffects,
   registerClassLoweredPreStages,
+  tagSecurityCapabilities,
   tagStageEffects,
 } from '@nextrush/stage-meta';
 import { acceptQuery } from '@nextrush/router';
@@ -19,6 +21,7 @@ import {
 } from './param-invoker.js';
 import {
   GuardForbiddenError,
+  GuardUnauthorizedError,
   compileFilters,
   compileGuards,
   compileInterceptors,
@@ -52,7 +55,13 @@ import {
 } from './types.js';
 import { compileValidator, type CompiledValidatorFn } from './validation.js';
 
-export { GuardForbiddenError, isFilterClass, isGuardClass, isInterceptorClass };
+export {
+  GuardForbiddenError,
+  GuardUnauthorizedError,
+  isFilterClass,
+  isGuardClass,
+  isInterceptorClass,
+};
 
 export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const {
@@ -284,15 +293,24 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     }
   }
 
-  if (!lowerToStageIr && guardLen > 0) {
-    let guardEffects = 0;
+  if (!lowerToStageIr && (guardLen > 0 || mwLen > 0)) {
+    let combinedEffects = 0;
+    const combinedCaps = new Set<SecurityCapability>();
     for (const guard of compiledGuards) {
-      guardEffects |= classifyStageEffects(
-        (guard.singleton ?? guard.fn) as unknown as CoreMiddleware,
-      );
+      combinedEffects |= guard.effects;
+      for (const cap of guard.securityCapabilities) combinedCaps.add(cap);
     }
-    if (guardEffects !== 0) {
-      tagStageEffects(handler as unknown as CoreMiddleware, guardEffects);
+    for (const mw of compiledMiddlewares) {
+      combinedEffects |= classifyStageEffects(mw as unknown as CoreMiddleware);
+      for (const cap of classifySecurityCapabilities(mw as unknown as CoreMiddleware)) {
+        combinedCaps.add(cap);
+      }
+    }
+    if (combinedEffects !== 0) {
+      tagStageEffects(handler as unknown as CoreMiddleware, combinedEffects);
+    }
+    if (combinedCaps.size > 0) {
+      tagSecurityCapabilities(handler as unknown as CoreMiddleware, Array.from(combinedCaps));
     }
   }
 

@@ -61,10 +61,11 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     );
     expect(route).toBeDefined();
     const guardStages = route!.stages.filter((s) => s.kind === StageKind.GUARD);
-    expect(guardStages).toHaveLength(1);
-    const guardEffects = guardStages[0]!.effects ?? 0;
-    expect(guardEffects & StageEffects.ENFORCES_AUTHN).toBe(StageEffects.ENFORCES_AUTHN);
-    expect(guardEffects & StageEffects.ENFORCES_AUTHZ).toBe(StageEffects.ENFORCES_AUTHZ);
+    expect(guardStages).toHaveLength(3);
+    expect(guardStages.map((s) => s.name)).toEqual(['guard1', 'guard2', 'guard3']);
+    expect(guardStages[0]!.effects ?? 0).toBe(StageEffects.ENFORCES_AUTHN);
+    expect(guardStages[1]!.effects ?? 0).toBe(StageEffects.ENFORCES_AUTHZ);
+    expect(guardStages[2]!.effects ?? 0).toBe(StageEffects.NONE);
 
     const res1 = await appFetch(app, new Request('http://localhost/multi-guard/sync'));
     const res2 = await appFetch(app, new Request('http://localhost/multi-guard/sync'));

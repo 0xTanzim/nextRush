@@ -6,9 +6,8 @@ import {
   LazyGuardContext,
 } from './guard-context.js';
 import {
-  DEFAULT_FORBIDDEN_BODY,
-  GuardForbiddenError,
   collectMatchingFilters,
+  denyGuardResponse,
   handleBuiltInOrRethrow,
   type CompiledFilter,
   type CompiledGuardEntry,
@@ -239,6 +238,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       if (compiledGuards.length > 0) {
         const guardCtx = new LazyGuardContext(ctx, routeMetadata);
         let guardOk = true;
+        let deniedStatus: 401 | 403 = 403;
         for (const g of compiledGuards) {
           const allowed = sampled
             ? await runWithStage(observer, token, 'class.guard', g.name, () =>
@@ -247,14 +247,12 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
             : await g.fn(guardCtx, slots, ctx);
           if ((allowed as unknown) !== true) {
             guardOk = false;
+            deniedStatus = g.denyStatus;
             break;
           }
         }
         if (!guardOk) {
-          if (shortCircuitErrors) {
-            return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-          }
-          throw new GuardForbiddenError();
+          return denyGuardResponse(ctx, deniedStatus, shortCircuitErrors);
         }
       }
 
