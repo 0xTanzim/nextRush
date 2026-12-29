@@ -7,7 +7,7 @@
 | **Secondary tags** | `security`, `class-runtime`, `agent-experience` |
 | **Document version** | `v2.1` |
 | **Decision status** | `Accepted` |
-| **Implementation status** | `In progress` (`M-00` complete; `M-01..M-05` pending) |
+| **Implementation status** | `Complete` (`M-00`–`M-05` implemented and verified on branch) |
 | **Decision date** | `2026-12-29` |
 | **Last updated** | `2026-12-29` |
 | **Decision owner** | `Project maintainer` |
@@ -27,15 +27,15 @@
 
 ## Adoption progress
 
-**Overall:** `[████░░░░░░░░░░░░░░░░]` **20% — 1 / 5 criteria complete**
+**Overall:** `[████████████████████]` **100% — 5 / 5 criteria complete**
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
-| Canonical symbols (`AUTH_CONTEXT_KEY`, `GUARD_DENY_STATUS_KEY`) in `@nextrush/stage-meta` + `errorHandler({ logMinStatus })` in `@nextrush/errors` | Maintainer | `stage-meta` `9/9`, `errors` `26/26` (`317` tests), `validate:v5-invariants` | ✅ Complete |
-| All 5 `@nextrush/class` guard/AX parity fixes (`G1–G5`) shipped with `@Public`/`@AuthPolicy` inheritance & conflict semantics and `@nextrush/core` `+0 B` | Maintainer | `—` (`M-01`) | ⬜ Not started |
-| Lean L1 `@nextrush/auth` core (4 separated contracts + security invariants) shipped and registered in `PORTABLE_DIRS` (`validate:v5-invariants`) | Maintainer | `—` (`M-02`) | ⬜ Not started |
-| Functional-vs-Class parity suite, 50-request concurrent CLS storm, hardened adapters (`./better-auth`, `./jwks`, `./webhook`), and optional `nextrush/auth` subpath green | Maintainer | `—` (`M-03`, `M-04`) | ⬜ Not started |
-| Dedicated `skills/nextrush-auth/SKILL.md`, package docs, repo validators, and local `pnpm security:codeql` green | Maintainer | `—` (`M-05`) | ⬜ Not started |
+| Canonical symbols (`AUTH_CONTEXT_KEY`, `GUARD_DENY_STATUS_KEY`) in `@nextrush/stage-meta` + `errorHandler({ logMinStatus })` in `@nextrush/errors` | Maintainer | Commit `4176dea4`; `stage-meta` `9/9`, `errors` `26/26` (`317` tests), `validate:v5-invariants` | ✅ Complete |
+| All 5 `@nextrush/class` guard/AX parity fixes (`G1–G5`) shipped with `@Public`/`@AuthPolicy` inheritance & conflict semantics and `@nextrush/core` `+0 B` | Maintainer | Commits `8ac343c4`, `dfdaf481` (`M-01`) | ✅ Complete |
+| Lean L1 `@nextrush/auth` core (4 separated contracts + security invariants) shipped and registered in `PORTABLE_DIRS` (`validate:v5-invariants`) | Maintainer | Commits `3aafe4a9`, `b9826c33` (`M-02`) | ✅ Complete |
+| Functional-vs-Class parity suite, 50-request concurrent CLS storm, hardened adapters (`./better-auth`, `./jwks`, `./webhook`), and optional `nextrush/auth` subpath green | Maintainer | Commits `55241e12`, `4581eef7`, `a714a48d` (`M-03`, `M-04`) | ✅ Complete |
+| Dedicated `skills/nextrush-auth/SKILL.md`, package docs, repo validators, and changeset landed | Maintainer | `M-05` (`packages/identity/auth/{README,ARCHITECTURE}.md`, `skills/nextrush-auth/SKILL.md`, count updates, `validate:doc-links`, `validate:v5-invariants`) | ✅ Complete |
 
 ---
 

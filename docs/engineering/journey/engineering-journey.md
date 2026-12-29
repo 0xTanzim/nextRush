@@ -980,3 +980,22 @@ NextRush `Application` registration, boot, and compilation now use a single type
 
 
 
+
+---
+
+## 19 — Decoupled `@nextrush/auth` & `@nextrush/class` Guard/AX Parity (`RFC-063` / `ADR-0049`)
+
+**Branch:** `feat/architecture-refoundation-wave2` (`4176dea4` .. `a714a48d`, plus Wave 4 docs/skill commit)
+**Scope:** `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/class`, `@nextrush/auth` (new, 48th public package / 40th independent), `nextrush/auth` (optional peer subpath), `skills/nextrush-auth/SKILL.md`
+
+### 1. What shipped
+
+1. **Foundation (`M-00`, `4176dea4`):** Registered `AUTH_CONTEXT_KEY` and `GUARD_DENY_STATUS_KEY` in `@nextrush/stage-meta`, added opt-in `errorHandler({ logMinStatus })` in `@nextrush/errors`, and landed `RFC-063` + `ADR-0049`.
+2. **`@nextrush/class` guard and AX parity (`M-01`, `8ac343c4`, `dfdaf481`):** Added `@AuthPolicy()`, `@Public()` (with inheritance precedence and fail-closed `CLASS_CONFLICTING_AUTH_POLICY` on same-target conflicts), `GuardUnauthorizedError`, compile-time `StageEffects` + `SecurityCapabilities` forwarding (including telemetry-observed routes), per-guard named lowered stages, and shared `401`/`403` `denyGuardResponse()` across all four mirrored guard denial sites.
+3. **Pure L1 `@nextrush/auth` core (`M-02`, `3aafe4a9`, `b9826c33`):** Shipped progressive-disclosure `createAuth()` (`auth.optional()`, `auth.protect()`) alongside the four separated contracts (`authenticate`/`composeProviders`, `resolveAuthority`/`validateImpersonation`, `authorize`/`validateScopeConstraints`/`buildScopedFilter`, and fail-closed `onDecision`/`mandatoryAudit`), immutable frozen `AuthContext` (never freezing vendor `raw`), built-in `requireRole`/`requirePermission`/`requireScope`/`forbidImpersonation`, and `./testing`.
+4. **Track symmetry & adapters (`M-03`, `M-04`, `55241e12`, `4581eef7`, `a714a48d`):** Added `@nextrush/auth/class` (`createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`), `@nextrush/auth/cls` (slotted `AsyncLocalStorage` isolation), `./better-auth` (`betterAuthProvider` separated from `mountBetterAuth` with `trustProxy: false` default and URL hygiene), `./jwks` (Web Crypto `RS256`/`ES256`/`EdDSA`, `minRefreshIntervalMs` cooldown, `expectedTokenUse` ID-token confusion guard, `crit` validation, Keycloak/Okta/Auth0/Clerk claim mappers), `./webhook` (constant-time HMAC, secret rotation, atomic `ReplayStore.claim()`, non-user `WebhookVerificationContext`), and optional `nextrush/auth` peer subpath (`AUTH_PEER_MISSING`).
+5. **Docs, Agent Skill & counts (`M-05`):** Published ASCII-only `packages/identity/auth/README.md`, Mermaid `packages/identity/auth/ARCHITECTURE.md`, standalone `skills/nextrush-auth/SKILL.md` (cross-linked from `skills/nextrush`, `nextrush-functional`, and `nextrush-class`), updated `packages/class/README.md`, updated public-package counts (`47` -> `48`, `39` -> `40`), reconciled `RFC-063` and `ADR-0049` statuses, and added the minor changeset.
+
+### 2. Documentation notes
+
+- `RFC-063` recorded an early proposed type sketch (`AuthSubject` / `activeScope`), while shipped docs and `skills/nextrush-auth/SKILL.md` document the exact source-verified exports (`AuthenticatedAuth` / `AuthenticatedAuthContext`, `TenantScope`, `PolicyEvaluatorFn(ctx, auth, signal)`, `ScopeConstraint` `{ field, op, value? }`).

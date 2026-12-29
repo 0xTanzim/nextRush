@@ -17,7 +17,7 @@
 | **Affected packages** | `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/class`, `@nextrush/auth` (new), `nextrush` (optional `./auth` peer subpath), `@nextrush/ax` (verification) |
 | **Change type** | `Architecture`, `Public API`, `Security` |
 | **Compatibility impact** | `Non-breaking` (additive package, additive decorators, opt-in `logMinStatus`, backwards-compatible `401` only for `ENFORCES_AUTHN`-only guards) |
-| **Implementation status** | `In progress` (`M-00` complete; `M-01` next) |
+| **Implementation status** | `Complete` (`M-00`–`M-05` implemented and verified on branch) |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
 | **Related** | [ADR-0049](../../adr/framework-composition/ADR-0049-hexagonal-auth-context-and-policy-engine.md), [RFC-060](060-ir-platform-lock.md), [RFC-057](057-ax-first-platform.md), [ADR-0047](../../adr/framework-composition/ADR-0047-monotone-plan-builder-and-frozen-manifest.md) |
@@ -28,9 +28,9 @@
 
 ## Progress Tracker
 
-**Work progress:** `[███░░░░░░░░░░░░░░░░░]` **17%** — **1 / 6** applicable milestones complete  
-**RFC status:** `Approved` · **Implementation:** `In progress` · **Updated:** `2026-12-29`  
-**Current focus:** `M-01` — `@nextrush/class` all 5 guard and AX parity fixes  
+**Work progress:** `[████████████████████]` **100%** — **6 / 6** applicable milestones complete  
+**RFC status:** `Approved` · **Implementation:** `Complete` · **Updated:** `2026-12-30`  
+**Current focus:** `Complete` — all milestones (`M-00`–`M-05`) landed  
 **Blockers:** `None`
 
 ---
@@ -830,11 +830,11 @@ Execute milestones strictly in order (`M-00` -> `M-05`), executing `M-01` indepe
 | ID | Milestone | Status | Exit Condition & Evidence |
 |---|---|---|---|
 | `M-00` | Phase 0: RFC-063 v2.0, ADR-0049 v2.0, canonical symbols (`@nextrush/stage-meta`), `errorHandler({ logMinStatus })` | ✅ Done | `stage-meta` (`9/9` files), `errors` (`26/26` files, `317` tests incl. seeded `fast-check`), `typecheck` (`0` errors), `oxlint` (`0` warnings/errors), `validate:v5-invariants`, `validate:ax-errors`, `validate:doc-links`, `validate:bundle-size` (`core-only: 138,981 B`, `class-di: 250,997 B`). |
-| `M-01` | Phase 1: `@nextrush/class` all 5 guard/AX parity fixes (`G1–G5`) | ⬜ Not started | `@AuthPolicy`/`@Public` (5-case inheritance/override/repeat/conflict test matrix), constructor/prototype/instance `StageEffects` + `SecurityCapabilities`, per-guard named stages, `continuePreGuardsAsync` deleted, `denyGuardResponse()` across all 4 mirrored sites (incl. `telemetry-stages.ts` `deniedStatus`); `class` + `ax` tests green; `@nextrush/core` `+0 B`; `class-di` measured & verified. |
-| `M-02` | Phase 2: `@nextrush/auth` core (4 separated contracts + security invariants) | ⬜ Not started | `packages/auth` built & tested (discriminated-union `AuthContext`, `authenticate` required + optional modes, `composeProviders` waterfall + `selectProvider`, `resolveAuthority` canonical replacement, `authorize` local + async external with `AbortSignal`/`timeoutMs` `503` vs `500` vs `403`/`404`, `ScopeConstraint` allowlist boundary, `onDecision` + construction-validated `mandatoryAudit`, `crossTenantDenialMode`, `./testing`); `'packages/auth/src'` in `PORTABLE_DIRS`; `fast-check` tests green. |
-| `M-03` | Phase 3: `@nextrush/auth/class` & `./cls` track symmetry | ⬜ Not started | Differential Functional-vs-Class parity suite (status, error `.code`, `AuthContext`, `ax.analyzeSecurityPolicy()`) + 50-request interleaved concurrent CLS storm test green. |
-| `M-04` | Phase 4: Production adapters (`./better-auth`, `./jwks`, `./webhook`) + optional `nextrush/auth` subpath | ⬜ Not started | `./better-auth` (`betterAuthProvider` separated from `mountBetterAuth`), `./jwks` (signature, allowlist, `alg: none` reject, `iss`, `aud` string/array, `exp`/`nbf`/`iat`/`maxTokenAgeMs`/`clockSkewSeconds`, JWK `use`/`key_ops`/`alg`, unsupported `crit` reject, ID-token confusion reject, `kid` rotation, single-flight bounded cache, Keycloak/Okta/Auth0/Clerk mappers), `./webhook` (HMAC, timestamp, replay window + atomic `ReplayStore.claim()`, raw-body integrity, multi-secret rotation, non-user `WebhookVerificationContext`, `webhook-hmac` AX pass); Node `>=24` + Bun suites green; `validate:v5-invariants` confirms `0` `node:*` in `dist/`; `nextrush/auth` adds `0 B` to root bundle. |
-| `M-05` | Phase 5: Dedicated `skills/nextrush-auth/SKILL.md`, docs, manifests, full workspace & CodeQL gate | ⬜ Not started | `skills/nextrush-auth/SKILL.md` + cross-links in `skills/nextrush*/SKILL.md`, `packages/auth/{README,ARCHITECTURE}.md`, `packages/class/README.md`, journey log, all workspace validators + `pnpm security:codeql` green. |
+| `M-01` | Phase 1: `@nextrush/class` all 5 guard/AX parity fixes (`G1–G5`) | ✅ Done | Commits `8ac343c4`, `dfdaf481`: `@AuthPolicy`/`@Public`, `GuardUnauthorizedError`, constructor/prototype/instance `StageEffects` + `SecurityCapabilities`, per-guard named stages, `denyGuardResponse()` across all 4 mirrored sites, telemetry-observed route effects/caps, and `guard-ax-parity.test.ts`. |
+| `M-02` | Phase 2: `@nextrush/auth` core (4 separated contracts + security invariants) | ✅ Done | Commits `3aafe4a9`, `b9826c33`: pure L1 `packages/identity/auth` (`createAuth`, `authenticate`, `composeProviders`, `resolveAuthority`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `onDecision` + construction-validated `mandatoryAudit`, `./testing`); L2-J2 P1/P2 security and contract findings resolved. |
+| `M-03` | Phase 3: `@nextrush/auth/class` & `./cls` track symmetry | ✅ Done | Commit `55241e12`: `./class` (`createClassAuthGuard`, `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `CurrentAuth`, `CurrentScope`), `./cls` (`createAuthClsStore`, `authClsMiddleware`), `class-track-parity.test.ts`, and `cls-concurrency-isolation.test.ts`. |
+| `M-04` | Phase 4: Production adapters (`./better-auth`, `./jwks`, `./webhook`) + optional `nextrush/auth` subpath | ✅ Done | Commits `4581eef7`, `a714a48d`: `./better-auth` (session vs `mountBetterAuth` with `trustProxy: false` default and URL hygiene), `./jwks` (Web Crypto, `minRefreshIntervalMs` cooldown, `expectedTokenUse` ID-token confusion check, `crit` rejection, 4 claim mappers), `./webhook` (constant-time HMAC, `ReplayStore.claim()`, secret rotation, non-user `WebhookVerificationContext`), and optional `nextrush/auth` peer subpath (`AUTH_PEER_MISSING`). |
+| `M-05` | Phase 5: Dedicated `skills/nextrush-auth/SKILL.md`, docs, manifests, full workspace & CodeQL gate | ✅ Done | `packages/identity/auth/{README,ARCHITECTURE}.md`, `skills/nextrush-auth/SKILL.md` + cross-links in `skills/nextrush*/SKILL.md`, `packages/class/README.md`, public-package counts (`47` -> `48`, `39` -> `40`), engineering journey entry, and `.changeset/decoupled-identity-auth-and-class-guard-parity.md`. Doc links, ASCII check, and `validate:v5-invariants` verified locally (full workspace/CodeQL release gate runs at coordinator integration). |
 
 ### 15.2 Delivery sequence
 

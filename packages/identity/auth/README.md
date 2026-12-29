@@ -1,0 +1,340 @@
+**NextRush - Package documentation**
+
+# `@nextrush/auth`
+
+> Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush.
+
+Part of [NextRush](https://nextrush.dev/) - a TypeScript-first backend framework for explicit, composable HTTP APIs.
+
+[Website](https://nextrush.dev/) | [Documentation](https://nextrush.dev/docs) | [Package catalogue](https://nextrush.dev/packages) | [Source](https://github.com/0xTanzim/nextRush)
+
+- **Role:** L1 identity integration, context propagation, route enforcement, and AX security metadata
+- **Release status:** `0.1.0` (`sideEffects: false`, ESM-only)
+- **Runtime:** Node.js `>=24`, Bun, Deno, Cloudflare Workers, and Edge (Web Crypto `crypto.subtle` only; zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun` imports)
+- **Included in `nextrush`:** Optional peer subpath via `nextrush/auth` (install `@nextrush/auth` alongside `nextrush`; importing `nextrush/auth` without it throws `AUTH_PEER_MISSING`)
+
+## Install
+
+```bash
+bun add @nextrush/auth
+# pnpm add @nextrush/auth | npm install @nextrush/auth | yarn add @nextrush/auth
+```
+
+Optional peer packages are only needed for their corresponding subpaths:
+
+- `@nextrush/class` for `@nextrush/auth/class`
+- `@nextrush/cls` for `@nextrush/auth/cls`
+
+## Quick start (golden path)
+
+Start with `createAuth()` for the shortest path across both Functional and Class tracks. It composes authentication, optional live authority resolution, and authorization behind `auth.optional()` and `auth.protect()`.
+
+### Functional track (`createAuth`, `auth.optional`, `auth.protect`, `getAuth`)
+
+```ts
+import { createApp, errorHandler } from 'nextrush';
+import {
+  createAuth,
+  getAuth,
+  requirePermission,
+  type AuthenticatedAuth,
+  type AuthProvider,
+} from '@nextrush/auth';
+
+const provider: AuthProvider = {
+  name: 'demo',
+  authenticate(ctx) {
+    const token = ctx.get('authorization');
+    if (!token) return { status: 'abstain' };
+    if (token !== 'Bearer valid-token') {
+      return { status: 'unauthenticated', reason: 'Invalid token' };
+    }
+    const auth: AuthenticatedAuth = {
+      status: 'authenticated',
+      authenticated: true,
+      provider: 'demo',
+      method: 'bearer',
+      roles: ['member'],
+      permissions: ['items:read'],
+      principal: {
+        id: 'user-1',
+        roles: ['member'],
+        permissions: ['items:read'],
+        claims: {},
+      },
+    };
+    return { status: 'authenticated', auth };
+  },
+};
+
+const auth = createAuth({
+  provider,
+  // Optional: resolve live tenant membership, roles, and permissions per request.
+  authority: ({ auth: current }) => ({
+    status: 'active',
+    scope: { tenantId: 'tenant-1' },
+    roles: current.roles,
+    permissions: current.permissions,
+  }),
+});
+
+const app = createApp();
+app.use(errorHandler({ logMinStatus: 500 }));
+
+app.get('/public', auth.optional(), (ctx) => {
+  const current = getAuth(ctx);
+  if (current?.status === 'authenticated') {
+    ctx.json({ userId: current.principal.id });
+    return;
+  }
+  ctx.json({ userId: null });
+});
+
+app.get('/items', auth.protect(requirePermission('items:read')), (ctx) => {
+  const current = getAuth(ctx);
+  ctx.json({
+    userId: current?.status === 'authenticated' ? current.principal.id : null,
+  });
+});
+```
+
+Key behavior:
+
+- `auth.optional()` allows `'abstain'` to continue with `UnauthenticatedAuthContext` (`status: 'unauthenticated'`, `authenticated: false`). Invalid credentials (`'unauthenticated'`) still fail with `401 AUTH_INVALID_CREDENTIALS`.
+- `auth.protect()` rejects both `'abstain'` (`401 AUTH_REQUIRED`) and `'unauthenticated'` (`401 AUTH_INVALID_CREDENTIALS`).
+- `auth.protect(evaluator)` or `auth.protect({ evaluate, timeoutMs, crossTenantDenialMode, ... })` adds authorization enforcement (`403` or masked `404`).
+- `defaults.mandatoryAudit: true` cannot be downgraded by route-level options in `auth.optional()` or `auth.protect()`.
+
+### Class track (`createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`)
+
+```ts
+import { Controller, Get, UseGuard } from 'nextrush/class';
+import { requirePermission, type AuthenticatedAuth, type TenantScope } from '@nextrush/auth';
+import {
+  createClassAuthGuard,
+  CurrentAuth,
+  CurrentScope,
+} from '@nextrush/auth/class';
+
+const itemsGuard = createClassAuthGuard(auth, requirePermission('items:read'));
+const optionalAuthGuard = createClassAuthGuard(auth, { mode: 'optional' });
+
+@Controller('/items')
+class ItemsController {
+  @Get('/public')
+  @UseGuard(optionalAuthGuard)
+  publicInfo(@CurrentAuth({ required: false }) current: AuthenticatedAuth | undefined) {
+    return { userId: current?.status === 'authenticated' ? current.principal.id : null };
+  }
+
+  @Get()
+  @UseGuard(itemsGuard)
+  list(@CurrentAuth() current: AuthenticatedAuth, @CurrentScope() scope: TenantScope) {
+    return { userId: current.principal.id, tenantId: scope.tenantId };
+  }
+}
+```
+
+## Subpaths
+
+| Subpath | Exports | Notes |
+| --- | --- | --- |
+| `@nextrush/auth` | `createAuth`, `authenticate`, `composeProviders`, `resolveAuthority`, `validateImpersonation`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `requireRole`, `requirePermission`, `requireScope`, `forbidImpersonation`, `getAuth`, `requireAuth`, `setAuth`, `normalizeAuthContext`, `normalizePrincipal`, `normalizeScope`, `freezeStringList`, `sanitizeClaims`, `AuthError` and error factories | Pure L1 core; also re-exported from optional `nextrush/auth` peer subpath |
+| `@nextrush/auth/class` | `createClassAuthGuard`, `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `CurrentAuth`, `CurrentScope` | Optional peer `@nextrush/class` |
+| `@nextrush/auth/cls` | `createAuthClsStore`, `authClsMiddleware` | Optional peer `@nextrush/cls` |
+| `@nextrush/auth/better-auth` | `betterAuthProvider`, `mountBetterAuth` | Session resolution separated from endpoint mounting |
+| `@nextrush/auth/jwks` | `createJwksVerifier`, `jwksAuthProvider`, `keycloakClaimMapper`, `oktaClaimMapper`, `auth0ClaimMapper`, `clerkClaimMapper` | Web Crypto (`crypto.subtle`) JWT/OIDC verifier |
+| `@nextrush/auth/webhook` | `verifyWebhook`, `getWebhookContext`, `requireWebhookContext`, `constantTimeEqualBytes`, `WEBHOOK_CONTEXT_KEY` | Non-user `WebhookVerificationContext` HMAC verifier |
+| `@nextrush/auth/testing` | `mockAuthProvider`, `mockAuthorityResolver`, `createTestAuthContext`, `asImpersonator`, `createMemoryReplayStore` | Unit and security testing helpers |
+
+## The four separated contracts
+
+`@nextrush/auth` intentionally avoids building an IdP, ORM, or IAM database. It owns the framework boundary across four explicit contracts:
+
+1. **Authenticate (`AuthProvider`, `authenticate`, `composeProviders`)**
+   - Returns a 3-way `AuthResolution`: `'authenticated'`, `'unauthenticated'`, or `'abstain'`.
+   - `composeProviders(providers, { selectProvider? })` advances only on `'abstain'`. It fails closed (`401`) on `'unauthenticated'` so invalid credentials never downgrade to another provider or to anonymous access.
+   - `authenticate(provider, { mode: 'required' | 'optional', replace?, ...audit })` stores a frozen normalized `AuthContext` non-enumerably at `ctx.state[AUTH_CONTEXT_KEY]`. The vendor `raw` payload is never frozen. Overwriting an existing context requires `{ replace: true }`.
+2. **Resolve authority (`AuthorityResolver`, `resolveAuthority`, `validateImpersonation`)**
+   - Optional post-AuthN stage returning `'active' | 'inactive' | 'not_member'`.
+   - On `'active'`, returned `roles`, `permissions`, `entitlements`, `authorityVersion`, `claims`, and canonical `scope` (`TenantScope`) **replace** token-derived permissions via `setAuth(ctx, nextAuth, { replace: true })`. Stale token roles/permissions are never merged.
+   - Requested scope hints from `extractRequestedScope(ctx, auth)` are checked against the canonical scope (`tenantId`, `orgId`, `branchId`, `workspaceId`) and rejected with `403 AUTHZ_SCOPE_DENIED` on mismatch.
+   - Impersonation requires a finite future `expiresAt` (epoch ms), non-empty `actorId` and `reason`, forbids nested impersonation, and intersects `allowedActions`.
+3. **Authorize (`PolicyEvaluator`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`)**
+   - Runs a local sync/async callback `(ctx, auth, signal)` or `{ name?, evaluate }` object.
+   - Built-in policy helpers: `requireRole(roles, { mode: 'any' | 'all' })`, `requirePermission(perms, { mode: 'any' | 'all' })`, `requireScope(expectedOrFn)`, `forbidImpersonation()`.
+   - Distinguishes denial (`403` or masked `404`), timeout (`503 AUTHZ_EVALUATOR_TIMEOUT` with `AbortSignal`, no default retries), and unexpected evaluator throw (`500 AUTHZ_EVALUATION_FAILED`).
+   - `ScopeConstraint` (`{ field, op: 'eq' | 'neq' | 'in' | 'not_in' | 'exists', value? }`) is a declarative hint only. Use `validateScopeConstraints(constraints, { allowedFields, allowedOps?, tenantId? })` or `buildScopedFilter(tenantScope, userConstraints, options)` to reject forbidden prototype keys, non-allowlisted fields/operators, and any attempt to override `tenantId`.
+4. **Enforce and audit (`AuthAuditOptions`)**
+   - Emits `AuthAuditEvent` to `onDecision` at `authenticate`, `authority`, and `authorize` stages.
+   - `mandatoryAudit: true` without `onDecision` throws `AUTHZ_AUDIT_REQUIRED` synchronously at construction time.
+   - If `mandatoryAudit: true` and `onDecision` throws or rejects, the request fails closed with `500 AUTHZ_AUDIT_FAILED`.
+   - `minimizeAuditIdentifiers: true` redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId` with deterministic FNV-1a hashes (`redacted:<hex>`).
+   - `crossTenantDenialMode: '404'` masks cross-tenant denials (`decision.crossTenant === true`) to `404 NOT_FOUND` while keeping the real reason code in the audit event.
+
+## Adapters
+
+### Better Auth (`@nextrush/auth/better-auth`)
+
+Session verification and HTTP endpoint mounting are separate exports:
+
+```ts
+import { betterAuthProvider, mountBetterAuth } from '@nextrush/auth/better-auth';
+
+const auth = createAuth({
+  provider: betterAuthProvider(betterAuthInstance, {
+    mapRoles: (payload) => (payload.user?.role ? [String(payload.user.role)] : []),
+    mapScope: (payload) =>
+      typeof payload.session?.activeOrganizationId === 'string'
+        ? { tenantId: payload.session.activeOrganizationId }
+        : undefined,
+  }),
+});
+
+// Separate mount helper. Defaults to { trustProxy: false }.
+mountBetterAuth(app, betterAuthInstance, '/api/auth', { trustProxy: false });
+```
+
+- `betterAuthProvider()` abstains when no credential header (`cookie`, `authorization` by default) is present or when `getSession()` returns null/no user id.
+- `mountBetterAuth()` defaults to `trustProxy: false` (ignores `x-forwarded-proto` unless explicitly opted in), sanitizes `host` and control characters, and prevents origin confusion when constructing absolute `Request` URLs.
+
+### JWKS / OIDC (`@nextrush/auth/jwks`)
+
+```ts
+import {
+  jwksAuthProvider,
+  keycloakClaimMapper,
+} from '@nextrush/auth/jwks';
+
+const provider = jwksAuthProvider({
+  name: 'keycloak',
+  jwksUri: 'https://sso.example.com/realms/main/protocol/openid-connect/certs',
+  issuer: 'https://sso.example.com/realms/main',
+  audience: 'my-api',
+  algorithms: ['RS256', 'ES256', 'EdDSA'],
+  expectedTokenUse: 'access',
+  clockSkewSeconds: 30,
+  maxTokenAgeMs: 3600_000,
+  ttlMs: 300_000,
+  minRefreshIntervalMs: 30_000,
+  maxKeys: 64,
+  timeoutMs: 5_000,
+  mapClaims: keycloakClaimMapper({ clientId: 'my-api' }),
+});
+```
+
+- Built on Web Crypto `crypto.subtle`; rejects `alg: none` and any algorithm outside `RS256`, `ES256`, `EdDSA`.
+- Checks `iss`, `aud` (string or array), `exp` (`requireExp: true` by default), `nbf`, `iat`, optional `maxTokenAgeMs`, JWK `use === 'sig'` / `key_ops` / `alg`, and rejects unsupported `crit` JOSE headers.
+- ID-token confusion guard: when `expectedTokenUse: 'access'`, rejects tokens with a different `token_use` or with a `nonce` claim.
+- Single-flight bounded LRU key cache (`maxKeys: 64`, `ttlMs: 300_000`, `timeoutMs: 5_000`) with `minRefreshIntervalMs: 30_000` cooldown on unknown-`kid` refreshes (attempt timestamp is recorded before fetching so failing refreshes still respect the cooldown).
+- Built-in claim mappers: `keycloakClaimMapper`, `oktaClaimMapper`, `auth0ClaimMapper`, `clerkClaimMapper`.
+
+### Webhook HMAC (`@nextrush/auth/webhook`)
+
+```ts
+import { verifyWebhook, requireWebhookContext } from '@nextrush/auth/webhook';
+import { createMemoryReplayStore } from '@nextrush/auth/testing';
+
+const replayStore = createMemoryReplayStore(); // use a shared store (e.g. Redis) in multi-instance prod
+
+app.post(
+  '/webhooks/stripe',
+  verifyWebhook({
+    provider: 'stripe',
+    secrets: [process.env.WEBHOOK_SECRET_CURRENT!, process.env.WEBHOOK_SECRET_PREVIOUS!],
+    algorithm: 'SHA-256',
+    signatureHeader: 'x-webhook-signature',
+    timestampHeader: 'x-webhook-timestamp',
+    deliveryIdHeader: 'x-webhook-delivery-id',
+    toleranceSeconds: 300,
+    replayStore,
+  }),
+  (ctx) => {
+    const wh = requireWebhookContext(ctx);
+    ctx.json({ received: true, keyIndex: wh.keyIndex, deliveryId: wh.deliveryId });
+  }
+);
+```
+
+- Produces a dedicated non-user `WebhookVerificationContext` (`kind: 'webhook'`, `verified: true`, `provider`, `deliveryId?`, `timestamp`, `algorithm`, `keyIndex`, `rawBody`) stored at `WEBHOOK_CONTEXT_KEY`. It is never stored in `AUTH_CONTEXT_KEY`.
+- Verifies constant-time HMAC (`SHA-256` or `SHA-512`) over `<timestamp>.<rawBody>` (or custom `buildSignedPayload`) across multiple active secrets for zero-downtime secret rotation.
+- Mount before `bodyParser()` so raw request bytes remain intact (otherwise throws `500 AUTH_WEBHOOK_BODY_CONSUMED`), or provide `getRawBody(ctx)`.
+- When `replayStore` is configured, it must implement atomic `claim({ provider, deliveryId, expiresAt })`; duplicates fail with `409 AUTH_WEBHOOK_REPLAYED`, missing delivery IDs fail with `401 AUTH_WEBHOOK_DELIVERY_ID_MISSING`, and store failures fail closed with `500 AUTH_WEBHOOK_REPLAY_STORE_FAILED`.
+- Tagged with `StageKind.GUARD`, `StageEffects.READS_BODY`, and capability `'webhook-hmac'`.
+
+## CLS helper (`@nextrush/auth/cls`)
+
+Propagate the request's `AuthContext` into services via `@nextrush/cls` without threading `ctx` through every function:
+
+```ts
+import { createAuthClsStore, authClsMiddleware } from '@nextrush/auth/cls';
+
+export const authCls = createAuthClsStore();
+
+app.use(auth.optional());
+app.use(authClsMiddleware(authCls));
+
+// Inside a service or repository called during the request:
+const current = authCls.require();
+const scope = authCls.requireScope();
+```
+
+Reading outside an active CLS scope (`getOrThrow()`, `require()`, `requireScope()`) fails closed with `500 AUTH_CLS_CONTEXT_NOT_ACTIVE`.
+
+## Error codes (`nextrush.error.v1`)
+
+All thrown errors extend `AuthError` (`NextRushError`) and include actionable `fix` guidance:
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `AUTH_REQUIRED` | `401` | No provider claimed the request in required mode, or `requireAuth()` found no authenticated context |
+| `AUTH_INVALID_CREDENTIALS` | `401` | Invalid, malformed, or expired credentials (also thrown in `mode: 'optional'`) |
+| `AUTH_IMPERSONATION_EXPIRED` | `401` | Missing, non-finite, or expired `impersonation.expiresAt` |
+| `AUTH_IMPERSONATION_INVALID` | `401` | Invalid impersonation context (`actorId` or `reason` missing) |
+| `AUTH_IMPERSONATION_NESTED` | `403` | Nested impersonation attempted |
+| `AUTH_IMPERSONATION_FORBIDDEN` | `403` | Impersonation disabled or action absent from `allowedActions` |
+| `AUTHZ_SCOPE_DENIED` | `403` | Inactive/non-member authority, missing scope, or mismatched requested scope hint |
+| `AUTHZ_DENIED` | `403` | Authorization policy returned deny |
+| `AUTHZ_CROSS_TENANT_DENIED` | `403` | Cross-tenant denial (default audit reason code; masked to `404 NOT_FOUND` when `crossTenantDenialMode: '404'`) |
+| `AUTHZ_CONSTRAINT_INVALID` | `403` | `ScopeConstraint` used a forbidden key, non-allowlisted field/operator, or tried to override `tenantId` |
+| `AUTHZ_EVALUATOR_TIMEOUT` | `503` | Policy evaluator exceeded `timeoutMs` (`retryable: true`, no default retries) |
+| `AUTHZ_EVALUATION_FAILED` | `500` | Policy evaluator threw unexpectedly (`expose: false`) |
+| `AUTHZ_AUTHORITY_FAILED` | `500` | Authority resolver threw unexpectedly (`expose: false`) |
+| `AUTH_PROVIDER_FAILED` | `500` | Authentication provider or JWKS fetch threw unexpectedly (`expose: false`) |
+| `AUTH_STATE_MUTATION_ERROR` | `500` | Attempted to overwrite `ctx.state[AUTH_CONTEXT_KEY]` without `{ replace: true }` |
+| `AUTHZ_AUDIT_REQUIRED` | `500` | `mandatoryAudit: true` without `onDecision` |
+| `AUTHZ_AUDIT_FAILED` | `500` | Mandatory `onDecision` callback threw or rejected (`expose: false`) |
+| `AUTH_CONFIG_INVALID` | `500` | Invalid `@nextrush/auth` configuration passed at startup |
+| `AUTH_CLS_CONTEXT_NOT_ACTIVE` | `500` | CLS auth store read outside an active CLS request scope (`expose: false`) |
+| `AUTH_WEBHOOK_TIMESTAMP_INVALID` | `401` | Missing or non-integer webhook timestamp header |
+| `AUTH_WEBHOOK_TIMESTAMP_EXPIRED` | `401` | Webhook timestamp outside `toleranceSeconds` |
+| `AUTH_WEBHOOK_SIGNATURE_INVALID` | `401` | Missing, malformed, or mismatched webhook HMAC signature |
+| `AUTH_WEBHOOK_DELIVERY_ID_MISSING` | `401` | Missing delivery ID header while `replayStore` is enabled |
+| `AUTH_WEBHOOK_REPLAYED` | `409` | Duplicate webhook delivery rejected by `ReplayStore.claim()` |
+| `AUTH_WEBHOOK_BODY_CONSUMED` | `500` | Request body was consumed before `verifyWebhook()` ran |
+| `AUTH_WEBHOOK_REPLAY_STORE_FAILED` | `500` | `ReplayStore.claim()` threw or rejected (`expose: false`) |
+| `AUTH_PEER_MISSING` | `500` | `nextrush/auth` imported without `@nextrush/auth` installed |
+
+## Honest AX security boundary
+
+`@nextrush/auth` tags every middleware and guard with canonical `@nextrush/stage-meta` metadata (`StageKind.GUARD`, `StageEffects.PARSES_IDENTITY`, `StageEffects.ENFORCES_AUTHN`, `StageEffects.ENFORCES_AUTHZ`, `MIDDLEWARE_NAME_KEY`, `GUARD_DENY_STATUS_KEY`, and `'webhook-hmac'` capability).
+
+`@nextrush/ax` verifies:
+- Declared security capabilities and stage effects
+- Missing security coverage on protected or mutating routes
+- Opaque, untagged guards (`NR_SEC_OPAQUE_GUARD`)
+- Individual guard names in runtime traces
+- Functional-vs-Class track parity
+
+`@nextrush/ax` does **not** mathematically prove that authorization callback business logic is correct. For example, `authorize(() => true)` declares `ENFORCES_AUTHZ` while allowing every request. Treat AX output as structural verification, and cover policy logic with unit, property, and adversarial tests.
+
+## Architecture and decisions
+
+For internal module boundaries, 4-contract diagrams, request sequence flow, `ScopeConstraint` allowlist and `ReplayStore` boundaries, and invariants, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
+- Governing RFC: [RFC-063](../../../docs/RFC/framework-composition/063-decoupled-auth-and-class-guard-parity.md)
+- Governing ADR: [ADR-0049](../../../docs/adr/framework-composition/ADR-0049-hexagonal-auth-context-and-policy-engine.md)
+
+## License
+
+MIT - see [LICENSE](../../../LICENSE).
