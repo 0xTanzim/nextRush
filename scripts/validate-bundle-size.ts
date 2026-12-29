@@ -120,7 +120,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 65_500,
+    maxMinifiedBytes: 66_600,
     maxGzipBytes: 22_500,
     forbiddenModules: Object.freeze([FORBIDDEN_ROUTER_AX, FORBIDDEN_ACCEPT_QUERY]),
   },
@@ -166,7 +166,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { toFetchHandler } from '@nextrush/runtime/web'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: toFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 199_100,
+    maxMinifiedBytes: 200_800,
     maxGzipBytes: 66_800,
   },
   {
@@ -191,7 +191,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createHandler } from '@nextrush/adapter-node'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default createHandler(app);",
     platform: 'node',
-    maxMinifiedBytes: 206_000,
+    maxMinifiedBytes: 206_900,
     maxGzipBytes: 68_200,
     forbiddenModules: Object.freeze([FORBIDDEN_RUNTIME_WEB, FORBIDDEN_STREAM]),
   },
@@ -201,7 +201,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 199_900,
+    maxMinifiedBytes: 201_600,
     maxGzipBytes: 67_000,
     forbiddenModules: Object.freeze([FORBIDDEN_RUNTIME_SERVER, FORBIDDEN_STREAM]),
   },

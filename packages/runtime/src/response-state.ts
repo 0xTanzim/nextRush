@@ -431,6 +431,11 @@ export class ResponseState {
     return true;
   }
 
+  setTrustedContentLength(value: string): void {
+    if ((this._flags & F_FLUSHED) !== 0) return;
+    this._writeScalar(CONTENT_LENGTH, value);
+  }
+
   setTrustedBatch(names: readonly string[], values: readonly string[]): void {
     if ((this._flags & F_FLUSHED) !== 0) return;
     for (let i = 0; i < names.length; i++) this._writeScalar(names[i]!, values[i]!);
@@ -715,14 +720,11 @@ export function prepareBody(data: ResponseBody, hasContentType: boolean): Prepar
   const binCt = hasContentType ? undefined : BINARY_CONTENT_TYPE;
 
   if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
-    const bytes =
-      data instanceof ArrayBuffer
-        ? new Uint8Array(data)
-        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
     return {
       body: bytes as unknown as BodyInit,
       contentType: binCt,
-      contentLength: bytes.length,
+      contentLength: bytes.byteLength,
     };
   }
 
@@ -791,7 +793,7 @@ export function writeSendResponse(
     prepared.contentType
   );
   if (prepared.contentLength !== undefined) {
-    record.set('Content-Length', String(prepared.contentLength));
+    record.setTrustedContentLength(String(prepared.contentLength));
   }
   return undefined;
 }

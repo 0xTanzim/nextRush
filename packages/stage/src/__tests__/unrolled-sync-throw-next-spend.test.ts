@@ -8,13 +8,19 @@ import {
 import { composePipeline } from '../middleware.js';
 
 function makeCtx(): Context {
+  let currentNext: Next | undefined;
   return {
     method: 'GET',
     path: '/test',
     status: 200,
     responded: false,
     params: {},
-    setNext() {},
+    setNext(fn: Next) {
+      currentNext = fn;
+    },
+    next() {
+      return currentNext ? currentNext() : Promise.resolve();
+    },
   } as unknown as Context;
 }
 
@@ -94,4 +100,98 @@ describe('middleware runners spend next() synchronously on entry throw', () => {
     await expect(capturedNext!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
     expect(okRuns).toBe(1);
   });
+
+  it.each([3, 4, 5, 6, 7, 8])(
+    'enforces per-layer double-next, short-circuit spend, and sync/async ordering for %i-stage terminal chains',
+    async (len) => {
+      const order: string[] = [];
+      const stack: Middleware[] = Array.from({ length: len }, (_, i) =>
+        i === len - 1
+          ? () => {
+              order.push('last');
+            }
+          : (ctx, next) => {
+              order.push(`in-${i}`);
+              const p = i % 2 === 0 ? ctx.next() : next();
+              order.push(`out-${i}`);
+              return p;
+            }
+      );
+      const runner = composePipeline(stack, false, true);
+      await runner(makeCtx());
+      const expected = [
+        ...Array.from({ length: len - 1 }, (_, i) => `in-${i}`),
+        'last',
+        ...Array.from({ length: len - 1 }, (_, i) => `out-${len - 2 - i}`),
+      ];
+      expect(order).toEqual(expected);
+
+      let savedNext0: Next | undefined;
+      let releaseInner!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        releaseInner = resolve;
+      });
+      const raceStack: Middleware[] = Array.from({ length: len }, (_, i) => {
+        if (i === 0) {
+          return async (_ctx, next) => {
+            savedNext0 = next;
+            await next();
+          };
+        }
+        if (i === 1) {
+          return async (_ctx, next) => {
+            await gate;
+            await next();
+          };
+        }
+        if (i === len - 1) return () => undefined;
+        return (_ctx, next) => next();
+      });
+      const raceRunner = composePipeline(raceStack, false, true);
+      const inflight = raceRunner(makeCtx());
+      await expect(savedNext0!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+      releaseInner();
+      await inflight;
+
+      let shortCircuitNext: Next | undefined;
+      let lastRan = 0;
+      const shortStack: Middleware[] = Array.from({ length: len }, (_, i) => {
+        if (i === 1) {
+          return (_ctx, next) => {
+            shortCircuitNext = next;
+          };
+        }
+        if (i === len - 1) {
+          return () => {
+            lastRan += 1;
+          };
+        }
+        return (_ctx, next) => next();
+      });
+      const shortRunner = composePipeline(shortStack, false, true);
+      await shortRunner(makeCtx());
+      await expect(shortCircuitNext!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+      expect(lastRan).toBe(0);
+
+      let capturedBeforeAsyncSettle: Next | undefined;
+      const asyncShortStack: Middleware[] = Array.from({ length: len }, (_, i) => {
+        if (i === 1) {
+          return async (_ctx, next) => {
+            capturedBeforeAsyncSettle = next;
+            await Promise.resolve();
+          };
+        }
+        if (i === len - 1) {
+          return () => {
+            lastRan += 1;
+          };
+        }
+        return (_ctx, next) => next();
+      });
+      const asyncShortRunner = composePipeline(asyncShortStack, false, true);
+      await asyncShortRunner(makeCtx());
+      await expect(capturedBeforeAsyncSettle!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+      expect(lastRan).toBe(0);
+    }
+  );
 });

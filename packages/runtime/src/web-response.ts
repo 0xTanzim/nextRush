@@ -4,6 +4,7 @@ import {
   commitRecordBody,
   HTML_CONTENT_TYPE,
   isBodylessResponse,
+  isHeaderField,
   JSON_CONTENT_TYPE,
   LAST_RESORT_ERROR_STATUS,
   ResponseState,
@@ -22,7 +23,25 @@ const _headersByKind: HeadersInit[] = [];
 const _initByStatusKind: ResponseInit[] = [];
 const STATIC_204_INIT: ResponseInit = Object.freeze({ status: 204 });
 const STATIC_304_INIT: ResponseInit = Object.freeze({ status: 304 });
+const BINARY_INIT_CACHE = new Map<string, ResponseInit>();
+const BINARY_INIT_CACHE_CAP = 64;
 let webServiceUnavailableInit: ResponseInit | undefined;
+
+function getBinaryResponseInit(status: number, contentType: string, contentLength: string): ResponseInit {
+  const key = `${String(status)}\0${contentType}\0${contentLength}`;
+  const cached = BINARY_INIT_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const headers: HeadersInit = IS_BUN
+    ? new Headers({ 'Content-Type': contentType, 'Content-Length': contentLength })
+    : Object.freeze({ 'Content-Type': contentType, 'Content-Length': contentLength });
+  const init = Object.freeze({ status, headers });
+  if (BINARY_INIT_CACHE.size >= BINARY_INIT_CACHE_CAP) {
+    const oldest = BINARY_INIT_CACHE.keys().next().value;
+    if (oldest !== undefined) BINARY_INIT_CACHE.delete(oldest);
+  }
+  BINARY_INIT_CACHE.set(key, init);
+  return init;
+}
 
 function getKindHeaders(idx: number): HeadersInit {
   const existing = _headersByKind[idx];
@@ -207,8 +226,18 @@ function buildResponse(
   }
 
   if (!record.hasMultiHeaders()) {
-    const headerRecord: Record<string, string> = {};
     const singleName = record.singleHeaderName;
+    if (
+      extraCount === 1 &&
+      singleName !== undefined &&
+      contentType !== undefined &&
+      !record.hasExplicitContentType() &&
+      isHeaderField(singleName, 'content-length', 0x63) &&
+      isCacheableStaticStatus(status)
+    ) {
+      return new Response(body, getBinaryResponseInit(status, contentType, record.singleHeaderValue!));
+    }
+    const headerRecord: Record<string, string> = {};
     if (extraCount === 1 && singleName !== undefined) {
       headerRecord[singleName] = record.singleHeaderValue!;
     } else {

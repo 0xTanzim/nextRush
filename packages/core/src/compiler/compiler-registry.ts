@@ -8,6 +8,7 @@ import type {
   TelemetryEnvelopeHooks,
   TelemetryObserver,
 } from '@nextrush/types';
+import { COMPILER_PLUGIN_KEY } from '../symbols';
 import type { GlobalStackModel } from './dispatch-plan';
 import type { PlanObserver, SealedPlan } from './plan-builder';
 
@@ -41,18 +42,24 @@ export interface ColdCompilerPlugin {
   ) => RouteEntry[];
 }
 
-let registeredPlugin: ColdCompilerPlugin | undefined;
+interface CompilerPluginHost {
+  [COMPILER_PLUGIN_KEY]?: ColdCompilerPlugin;
+}
+
+// Share via globalThis so dual ESM/src/dist evaluations of @nextrush/core agree on one plugin slot.
+const pluginHost = globalThis as CompilerPluginHost;
 
 export function registerCompilerPlugin(plugin: ColdCompilerPlugin): void {
-  registeredPlugin = plugin;
+  pluginHost[COMPILER_PLUGIN_KEY] = plugin;
 }
 
 export function getCompilerPlugin(): ColdCompilerPlugin | undefined {
-  return registeredPlugin;
+  return pluginHost[COMPILER_PLUGIN_KEY];
 }
 
 export function requireCompilerPlugin(feature: string): ColdCompilerPlugin {
-  if (registeredPlugin === undefined) {
+  const plugin = pluginHost[COMPILER_PLUGIN_KEY];
+  if (plugin === undefined) {
     throw new NextRushError(
       `Cold compiler plugin is not registered; required for ${feature}.`,
       {
@@ -62,5 +69,5 @@ export function requireCompilerPlugin(feature: string): ColdCompilerPlugin {
       }
     );
   }
-  return registeredPlugin;
+  return plugin;
 }

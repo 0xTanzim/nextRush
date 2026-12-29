@@ -234,6 +234,7 @@ export function buildBunNativeRoutes(
         trustedContentLength
       );
     },
+    handleErrorSync: (err, ctx) => compiled.handleError(err, ctx),
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
         () => (ctx as BunContext).getResponse(),

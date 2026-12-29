@@ -106,7 +106,26 @@ const RESOLVED_NEXT: Promise<void> = /* @__PURE__ */ Promise.resolve();
 export type WebRawHttp = RawHttp<Request, undefined>;
 
 function createWebContextCold(): WebContextCold {
-  return Array.from({ length: 18 }) as unknown as WebContextCold;
+  return [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ];
 }
 
 type WebContextCold = [
