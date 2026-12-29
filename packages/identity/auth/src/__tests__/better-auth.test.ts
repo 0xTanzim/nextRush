@@ -161,6 +161,124 @@ describe('betterAuthProvider', () => {
       expect(res.reason).not.toContain('password_hash');
     }
   });
+
+  it('rejects invalid auth objects at construction and supports custom mappers, non-standard session shapes, and header sanitization', async () => {
+    expect(() => betterAuthProvider(null as unknown as BetterAuthLike)).toThrow(/getSession/);
+
+    const signalController = new AbortController();
+    const getSession = vi.fn<BetterAuthLike['api']['getSession']>(async () => ({
+      user: {
+        id: 'usr_arr',
+        role: ['admin', '', 42 as unknown as string, 'editor'],
+      },
+      session: {
+        id: '',
+        expiresAt: 1_900_000_000_000,
+        createdAt: new Date('2026-06-01T00:00:00.000Z'),
+      },
+    }));
+
+    const provider = betterAuthProvider(
+      { api: { getSession } },
+      {
+        requireCredentialHeader: false,
+      }
+    );
+
+    const ctx = createMockContext({
+      headers: {
+        host: 'bad host\r\ninjected',
+        'x-bad': 'val\0null',
+        'x-multi': ['one', 'two\r\nbad', 'three'],
+        cookie: '   ',
+      },
+    });
+    const res = await provider.authenticate(ctx, signalController.signal);
+    expect(res.status).toBe('authenticated');
+    if (res.status === 'authenticated') {
+      expect(res.auth.roles).toEqual(['admin', 'editor']);
+      expect(res.auth.sessionId).toBeUndefined();
+      expect(res.auth.expiresAt).toBe(1_900_000_000_000);
+      expect(res.auth.issuedAt).toBe(Date.parse('2026-06-01T00:00:00.000Z'));
+      expect(res.auth.principal.email).toBeUndefined();
+      expect(res.auth.principal.name).toBeUndefined();
+    }
+
+    const passedHeaders = getSession.mock.calls[0]?.[0].headers;
+    expect(passedHeaders?.get('host')).toBeNull();
+    expect(passedHeaders?.get('x-bad')).toBeNull();
+    expect(passedHeaders?.get('x-multi')).toBe('one, three');
+    expect(getSession.mock.calls[0]?.[0].signal).toBe(signalController.signal);
+
+    const mappedProvider = betterAuthProvider(
+      {
+        api: {
+          getSession: async () => ({
+            user: { id: 'usr_m', role: 'owner, billing' },
+            session: { expiresAt: new Date('invalid'), createdAt: 'not-a-date' },
+          }),
+        },
+      },
+      {
+        credentialHeaders: ['x-session-id'],
+        mapRoles: (p) => [`mapped:${String(p.user?.id)}`],
+        mapPermissions: () => ['billing:read'],
+        mapScope: () => ({ tenantId: 't-mapped' }),
+        mapClaims: () => ({ custom: true }),
+      }
+    );
+    const ctxMapped = createMockContext({ headers: { 'x-session-id': 's1' } });
+    const mappedRes = await mappedProvider.authenticate(ctxMapped);
+    expect(mappedRes.status).toBe('authenticated');
+    if (mappedRes.status === 'authenticated') {
+      expect(mappedRes.auth.roles).toEqual(['mapped:usr_m']);
+      expect(mappedRes.auth.permissions).toEqual(['billing:read']);
+      expect(mappedRes.auth.scope).toEqual({ tenantId: 't-mapped' });
+      expect(mappedRes.auth.principal.claims).toEqual({ custom: true });
+      expect(mappedRes.auth.expiresAt).toBeUndefined();
+      expect(mappedRes.auth.issuedAt).toBeUndefined();
+    }
+
+    const csvRoleProvider = betterAuthProvider({
+      api: {
+        getSession: async () => ({
+          user: { id: 'u-csv', role: 'viewer, editor, ' },
+        }),
+      },
+    });
+    const csvRes = await csvRoleProvider.authenticate(createMockContext({ headers: { cookie: 'c=1' } }));
+    expect(csvRes.status).toBe('authenticated');
+    if (csvRes.status === 'authenticated') {
+      expect(csvRes.auth.roles).toEqual(['viewer', 'editor']);
+    }
+
+    const noRoleProvider = betterAuthProvider({
+      api: {
+        getSession: async () => ({
+          user: { id: 'u-none', role: null },
+        }),
+      },
+    });
+    const noRoleRes = await noRoleProvider.authenticate(createMockContext({ headers: { cookie: 'c=1' } }));
+    expect(noRoleRes.status).toBe('authenticated');
+    if (noRoleRes.status === 'authenticated') {
+      expect(noRoleRes.auth.roles).toEqual([]);
+    }
+
+    const longErr = Object.assign(new Error('x'.repeat(250)), { status: 403 });
+    const longErrProvider = betterAuthProvider({
+      api: {
+        getSession: async () => {
+          throw longErr;
+        },
+      },
+    });
+    const longErrRes = await longErrProvider.authenticate(createMockContext({ headers: { cookie: 'c=1' } }));
+    expect(longErrRes).toMatchObject({
+      status: 'unauthenticated',
+      reason: 'Session rejected by authentication adapter',
+    });
+  });
 });
 
 describe('mountBetterAuth', () => {
@@ -326,5 +444,120 @@ describe('mountBetterAuth', () => {
         '/api/auth/*'
       )
     ).toThrow(/prefix/i);
+    expect(() =>
+      mountBetterAuth(
+        target,
+        { api: { getSession: async () => null }, handler: async () => new Response() },
+        ''
+      )
+    ).toThrow(/prefix/i);
+    expect(() =>
+      mountBetterAuth(
+        target,
+        { api: { getSession: async () => null }, handler: async () => new Response() },
+        '/api/auth?x=1'
+      )
+    ).toThrow(/prefix/i);
+  });
+
+  it('mounts at root prefix, converts POST bodies (bodySource, string, Uint8Array, JSON), and handles 204/HEAD/empty responses', async () => {
+    const { target, routes } = createFakeMountTarget();
+    const seenBodies: string[] = [];
+    const seenContentTypes: (string | null)[] = [];
+    const handler = vi.fn(async (req: Request) => {
+      if (req.method === 'POST') {
+        seenBodies.push(await req.text());
+        seenContentTypes.push(req.headers.get('content-type'));
+      }
+      if (req.headers.get('x-empty') === '204') {
+        return new Response(null, { status: 204 });
+      }
+      return new Response('ok', { status: 200, headers: { 'x-res': 'yes' } });
+    });
+
+    mountBetterAuth(target, { api: { getSession: async () => null }, handler }, '/', {
+      trustProxy: true,
+    });
+    expect(routes.has('/')).toBe(true);
+    expect(routes.has('/*')).toBe(true);
+    const rootForward = routes.get('/*')!;
+
+    const sent: { data: unknown; status?: number }[] = [];
+    const makeCtx = (overrides: Partial<Context>): Context => {
+      const ctx = createMockContext({
+        raw: { req: {}, res: undefined },
+        ...overrides,
+      });
+      ctx.send = (data, status) => {
+        sent.push({ data, status: typeof status === 'number' ? status : ctx.status });
+      };
+      return ctx;
+    };
+
+    const bodySourceCtx = makeCtx({
+      method: 'POST',
+      url: 'api/auth/body-src',
+      path: '/api/auth/body-src',
+      headers: { 'x-forwarded-proto': 'https, http', host: 'app.example.com' },
+    });
+    Object.defineProperty(bodySourceCtx, 'bodySource', {
+      value: {
+        consumed: false,
+        async buffer() {
+          return new TextEncoder().encode('from-source');
+        },
+      },
+    });
+    await rootForward(bodySourceCtx);
+
+    await rootForward(
+      makeCtx({
+        method: 'POST',
+        url: '/api/auth/str',
+        path: '/api/auth/str',
+        body: 'raw-string',
+      })
+    );
+
+    await rootForward(
+      makeCtx({
+        method: 'POST',
+        url: '/api/auth/bytes',
+        path: '/api/auth/bytes',
+        body: new TextEncoder().encode('raw-bytes'),
+      })
+    );
+
+    await rootForward(
+      makeCtx({
+        method: 'POST',
+        url: '/api/auth/json',
+        path: '/api/auth/json',
+        body: { ok: true },
+      })
+    );
+
+    await rootForward(
+      makeCtx({
+        method: 'GET',
+        url: '/api/auth/empty',
+        path: '/api/auth/empty',
+        headers: { 'x-empty': '204' },
+      })
+    );
+
+    await rootForward(
+      makeCtx({
+        method: 'HEAD',
+        url: '/api/auth/head',
+        path: '/api/auth/head',
+      })
+    );
+
+    expect(seenBodies).toEqual(['from-source', 'raw-string', 'raw-bytes', '{"ok":true}']);
+    expect(seenContentTypes[3]).toBe('application/json');
+    expect(sent[4]).toEqual({ data: '', status: 204 });
+    expect(sent[5]).toEqual({ data: '', status: 200 });
+    expect(new URL(handler.mock.calls[0]![0].url).protocol).toBe('https:');
   });
 });

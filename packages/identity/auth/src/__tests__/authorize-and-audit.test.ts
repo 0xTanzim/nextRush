@@ -361,4 +361,119 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
       code: 'AUTH_IMPERSONATION_FORBIDDEN',
     });
   });
+
+  it('covers requireRole/requirePermission empty and mode variants, requireScope edge cases, and non-impersonated allow', async () => {
+    const baseCtx = createMockContext();
+    setAuth(
+      baseCtx,
+      createTestAuthContext({
+        roles: ['editor', 'reviewer'],
+        permissions: ['docs:read'],
+      })
+    );
+
+    await expect(runMiddleware(authorize(requireRole([])), baseCtx, async () => {})).rejects.toMatchObject({
+      status: 403,
+      code: 'AUTHZ_DENIED',
+    });
+
+    const allRoleNext = vi.fn(async () => {});
+    await authorize(requireRole(['editor', 'reviewer'], { mode: 'all' }))(baseCtx, allRoleNext);
+    expect(allRoleNext).toHaveBeenCalledTimes(1);
+
+    await expect(
+      runMiddleware(authorize(requireRole(['editor', 'admin'], { mode: 'all' })), baseCtx, async () => {})
+    ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_DENIED' });
+
+    await expect(
+      runMiddleware(authorize(requirePermission([])), baseCtx, async () => {})
+    ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_DENIED' });
+
+    const anyPermNext = vi.fn(async () => {});
+    await authorize(requirePermission(['docs:write', 'docs:read'], { mode: 'any' }))(baseCtx, anyPermNext);
+    expect(anyPermNext).toHaveBeenCalledTimes(1);
+
+    await expect(
+      runMiddleware(authorize(requireScope(() => undefined)), baseCtx, async () => {})
+    ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_SCOPE_DENIED' });
+
+    await expect(
+      runMiddleware(authorize(requireScope({ tenantId: 't-1' })), baseCtx, async () => {})
+    ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_SCOPE_DENIED' });
+
+    const scopedCtx = createMockContext();
+    setAuth(scopedCtx, createTestAuthContext({ scope: { tenantId: 't-1', branchId: 'main' } }));
+    const scopeEvents: AuthAuditEvent[] = [];
+    await expect(
+      runMiddleware(
+        authorize(requireScope({ tenantId: 't-1', branchId: 'other' }), {
+          onDecision: (e) => void scopeEvents.push(e),
+        }),
+        scopedCtx,
+        async () => {}
+      )
+    ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_SCOPE_DENIED' });
+    expect(scopeEvents[0]?.crossTenant).toBeUndefined();
+    expect(
+      requireScope({ tenantId: 't-1', branchId: 'other' }).evaluate(
+        scopedCtx,
+        createTestAuthContext({ scope: { tenantId: 't-1', branchId: 'main' } }),
+        new AbortController().signal
+      )
+    ).toMatchObject({ allow: false, reasonCode: 'AUTHZ_SCOPE_DENIED', crossTenant: false });
+
+    const impNext = vi.fn(async () => {});
+    await authorize(forbidImpersonation())(baseCtx, impNext);
+    expect(impNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles missing mandatory audit hook, sync/async audit failures, and minimized event optional fields', async () => {
+    const { buildAuditEvent, emitAudit } = await import('../audit.js');
+    const baseEvent: AuthAuditEvent = {
+      timestamp: 1000,
+      stage: 'authorize',
+      decision: 'deny',
+      reasonCode: 'AUTHZ_DENIED',
+      reason: 'pii-reason',
+      httpStatus: 403,
+      provider: 'jwt',
+      method: 'POST',
+      path: '/items',
+      crossTenant: true,
+      durationMs: 12,
+    };
+
+    expect(() => emitAudit(undefined, true, baseEvent, false)).toThrow(
+      expect.objectContaining({ status: 500, code: 'AUTHZ_AUDIT_REQUIRED' })
+    );
+    expect(emitAudit(undefined, false, baseEvent, false)).toBeUndefined();
+    expect(
+      emitAudit(
+        () => {
+          throw new Error('non-mandatory failure');
+        },
+        false,
+        baseEvent,
+        false
+      )
+    ).toBeUndefined();
+
+    await expect(
+      emitAudit(async () => Promise.reject(new Error('sink down')), true, baseEvent, false)
+    ).rejects.toMatchObject({ status: 500, code: 'AUTHZ_AUDIT_FAILED' });
+
+    await expect(
+      emitAudit(async () => Promise.reject(new Error('sink down')), false, baseEvent, false)
+    ).resolves.toBeUndefined();
+
+    const minimized = buildAuditEvent(baseEvent, true);
+    expect(minimized.minimized).toBe(true);
+    expect(minimized.reason).toBeUndefined();
+    expect(minimized.crossTenant).toBe(true);
+    expect(minimized.durationMs).toBe(12);
+    expect(minimized.principalId).toBeUndefined();
+    expect(minimized.tenantId).toBeUndefined();
+    expect(minimized.sessionId).toBeUndefined();
+    expect(minimized.impersonatorId).toBeUndefined();
+  });
 });

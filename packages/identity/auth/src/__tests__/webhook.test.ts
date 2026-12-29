@@ -321,4 +321,177 @@ describe('verifyWebhook (Web Crypto HMAC + ReplayStore + WebhookVerificationCont
       code: 'AUTH_WEBHOOK_DELIVERY_ID_MISSING',
     });
   });
+
+  it('supports base64, base64url, signaturePrefix, custom getRawBody, and custom buildSignedPayload', async () => {
+    const nowSec = 1_700_000_000;
+    const rawText = '{"event":"ping"}';
+    const rawBytes = encoder.encode(rawText);
+
+    const signRaw = async (secret: string, payload: Uint8Array): Promise<Uint8Array> => {
+      const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+      );
+      return new Uint8Array(await crypto.subtle.sign('HMAC', key, payload as BufferSource));
+    };
+
+    const toB64 = (bytes: Uint8Array): string => {
+      let binary = '';
+      for (const b of bytes) binary += String.fromCharCode(b);
+      return btoa(binary);
+    };
+    const toB64Url = (bytes: Uint8Array): string =>
+      toB64(bytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+    const defaultPayload = encoder.encode(`${String(nowSec)}.${rawText}`);
+    const mac = await signRaw('sec-enc', defaultPayload);
+
+    const b64Mw = verifyWebhook({
+      provider: 'b64',
+      secrets: ['sec-enc'],
+      signatureEncoding: 'base64',
+      signaturePrefix: 'sha256=',
+      getRawBody: async () => rawText,
+      clock: () => nowSec * 1000,
+    });
+    const b64Ctx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': `sha256=${toB64(mac)}`,
+      },
+    });
+    await runMiddleware(b64Mw, b64Ctx, async () => {});
+    expect(getWebhookContext(b64Ctx)?.verified).toBe(true);
+
+    const wrongPrefixCtx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': `sha1=${toB64(mac)}`,
+      },
+    });
+    expect(await catchMiddlewareError(b64Mw, wrongPrefixCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
+    });
+
+    const badB64Ctx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': 'sha256=***invalid***',
+      },
+    });
+    expect(await catchMiddlewareError(b64Mw, badB64Ctx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
+    });
+
+    const emptyAfterPrefixCtx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': 'sha256=',
+      },
+    });
+    expect(await catchMiddlewareError(b64Mw, emptyAfterPrefixCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
+    });
+
+    const b64UrlMw = verifyWebhook({
+      provider: 'b64url',
+      secrets: ['sec-enc'],
+      signatureEncoding: 'base64url',
+      buildSignedPayload: (ts, body) => {
+        const out = new Uint8Array(body.byteLength + 1);
+        out[0] = ts & 0xff;
+        out.set(body, 1);
+        return out;
+      },
+      getRawBody: () => rawBytes,
+      clock: () => nowSec * 1000,
+    });
+    const customPayload = new Uint8Array(rawBytes.byteLength + 1);
+    customPayload[0] = nowSec & 0xff;
+    customPayload.set(rawBytes, 1);
+    const customMac = await signRaw('sec-enc', customPayload);
+
+    const b64UrlCtx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': toB64Url(customMac),
+      },
+    });
+    await runMiddleware(b64UrlMw, b64UrlCtx, async () => {});
+    expect(getWebhookContext(b64UrlCtx)?.provider).toBe('b64url');
+  });
+
+  it('rejects invalid startup options, malformed headers, missing bodySource, and requireWebhookContext without verification', async () => {
+    const { requireWebhookContext } = await import('../webhook.js');
+
+    expect(() => verifyWebhook({ provider: '', secrets: ['s'] })).toThrow(/provider/);
+    expect(() => verifyWebhook({ provider: 'p', secrets: [] })).toThrow(/secrets/);
+    expect(() => verifyWebhook({ provider: 'p', secrets: [''] })).toThrow(/index 0/);
+    expect(() =>
+      verifyWebhook({ provider: 'p', secrets: ['s'], algorithm: 'MD5' as 'SHA-256' })
+    ).toThrow(/algorithm/);
+    expect(() =>
+      verifyWebhook({
+        provider: 'p',
+        secrets: ['s'],
+        replayStore: {} as WebhookReplayStore,
+      })
+    ).toThrow(/claim/);
+
+    const nowSec = 1_700_000_000;
+    const mw = verifyWebhook({ provider: 'p', secrets: ['s'], clock: () => nowSec * 1000 });
+
+    const noTsCtx = createWebhookContext(encoder.encode('{}'), {});
+    expect(await catchMiddlewareError(mw, noTsCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_TIMESTAMP_INVALID',
+    });
+
+    const noSigCtx = createWebhookContext(encoder.encode('{}'), {
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': '   ',
+    });
+    expect(await catchMiddlewareError(mw, noSigCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
+    });
+
+    const badHexCtx = createWebhookContext(encoder.encode('{}'), {
+      'x-webhook-timestamp': String(nowSec),
+      'x-webhook-signature': 'abc',
+    });
+    expect(await catchMiddlewareError(mw, badHexCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
+    });
+
+    const noBodySourceCtx = createMockContext({
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': String(nowSec),
+        'x-webhook-signature': 'deadbeef',
+      },
+    });
+    expect(await catchMiddlewareError(mw, noBodySourceCtx, async () => {})).toMatchObject({
+      status: 500,
+      code: 'AUTH_WEBHOOK_BODY_CONSUMED',
+    });
+
+    expect(getWebhookContext({ state: null as unknown as Record<string, unknown> })).toBeUndefined();
+    expect(getWebhookContext(createMockContext())).toBeUndefined();
+    expect(() => requireWebhookContext(createMockContext())).toThrow(
+      expect.objectContaining({ status: 401, code: 'AUTH_WEBHOOK_SIGNATURE_INVALID' })
+    );
+  });
 });

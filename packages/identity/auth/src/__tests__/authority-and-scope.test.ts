@@ -305,6 +305,50 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
     expect(store.has?.('n3')).toBe(true);
   });
 
+  it('exercises createTestAuthContext optional fields, asImpersonator defaults/ids, and replay claim expiry/eviction', () => {
+    const rich = createTestAuthContext({
+      principal: {
+        id: 'p-1',
+        type: 'service',
+        provider: 'oidc',
+        email: 'svc@example.com',
+        name: 'Service',
+        claims: { tier: 'pro' },
+      },
+      method: 'bearer',
+      sessionId: 'sess-1',
+      authoritySource: 'authority',
+      expiresAt: 2_000_000,
+      issuedAt: 1_000_000,
+      raw: { orig: true },
+    });
+    expect(rich.principal.type).toBe('service');
+    expect(rich.principal.provider).toBe('oidc');
+    expect(rich.method).toBe('bearer');
+    expect(rich.sessionId).toBe('sess-1');
+    expect(rich.expiresAt).toBe(2_000_000);
+    expect(rich.issuedAt).toBe(1_000_000);
+    expect(rich.raw).toEqual({ orig: true });
+
+    const impDefault = asImpersonator(rich);
+    expect(impDefault.impersonation?.actorId).toBe('admin-1');
+    const impWithIds = asImpersonator(rich, { sessionId: 'imp-sess', ticketId: 'TICK-42' });
+    expect(impWithIds.impersonation?.sessionId).toBe('imp-sess');
+    expect(impWithIds.impersonation?.ticketId).toBe('TICK-42');
+
+    let now = 1_000;
+    const store = createMemoryReplayStore({ clock: () => now, maxEntries: 2 });
+    expect(store.has?.('missing')).toBe(false);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'past', expiresAt: 1_000 })).toBe(false);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd1', expiresAt: 1_500 })).toBe(true);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd1', expiresAt: 2_000 })).toBe(false);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd2', expiresAt: 2_500 })).toBe(true);
+    now = 1_600;
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd3', expiresAt: 2_600 })).toBe(true);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd4', expiresAt: 2_700 })).toBe(true);
+    expect(store.claim({ provider: 'stripe', deliveryId: 'd2', expiresAt: 3_000 })).toBe(true);
+  });
+
   it('emits error audit event and wraps unexpected resolver throws/rejections into 500 AuthError', async () => {
     const events: AuthAuditEvent[] = [];
     const syncThrower = mockAuthorityResolver(() => {

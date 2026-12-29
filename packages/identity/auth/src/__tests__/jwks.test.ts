@@ -629,4 +629,324 @@ describe('jwks pure Web Crypto verification', () => {
       expect(Object.isFrozen(res.auth)).toBe(true);
     }
   });
+
+  it('validates jwksUri and algorithms configuration', () => {
+    expect(() => createJwksVerifier({ jwksUri: '' })).toThrow(/jwksUri/);
+    expect(() => createJwksVerifier({ jwksUri: 'https://idp.example.com/jwks', algorithms: [] })).toThrow(
+      /at least one algorithm/
+    );
+    expect(() =>
+      createJwksVerifier({
+        jwksUri: 'https://idp.example.com/jwks',
+        algorithms: ['HS256' as unknown as 'RS256'],
+      })
+    ).toThrow(/unsupported algorithm/);
+  });
+
+  it('surfaces 503 on JWKS fetch network error, invalid JSON, malformed keys payload, and timeout', async () => {
+    const rsa = await generateRsaKeyPair('r-err');
+    const token = await signJwt('RS256', rsa.privateKey, { sub: 'u1', exp: 2_000_000_000 }, { kid: 'r-err' });
+
+    const networkFail = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      clock: () => 1_700_000_000_000,
+      fetch: vi.fn(async () => {
+        throw new TypeError('connection reset');
+      }),
+    });
+    await expect(networkFail.verify(token)).rejects.toMatchObject({ status: 503 });
+
+    const badJson = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      clock: () => 1_700_000_000_000,
+      fetch: vi.fn(async () => new Response('not-json', { status: 200 })),
+    });
+    await expect(badJson.verify(token)).rejects.toMatchObject({ status: 503 });
+
+    const missingKeys = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      clock: () => 1_700_000_000_000,
+      fetch: vi.fn(async () => new Response(JSON.stringify({ wrong: [] }), { status: 200 })),
+    });
+    await expect(missingKeys.verify(token)).rejects.toMatchObject({ status: 503 });
+
+    const timedOut = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      timeoutMs: 15,
+      clock: () => 1_700_000_000_000,
+      fetch: vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          })
+      ),
+    });
+    await expect(timedOut.verify(token)).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('skips non-JWK entries, evicts least-recently-used CryptoKeys at maxKeys, and resets on clearCache()', async () => {
+    const nowSec = 1_700_000_000;
+    const k1 = await generateEcKeyPair('k1');
+    const k2 = await generateEcKeyPair('k2');
+    const k3 = await generateEcKeyPair('k3');
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ keys: [null, { noKty: true }, k1.publicJwk, k2.publicJwk, k3.publicJwk] }), {
+        status: 200,
+      })
+    );
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    try {
+      const verifier = createJwksVerifier({
+        jwksUri: 'https://idp.example.com/jwks',
+        maxKeys: 2,
+        clock: () => nowSec * 1000,
+        fetch: fetchMock,
+      });
+
+      const t1 = await signJwt('ES256', k1.privateKey, { sub: 'u1', exp: nowSec + 100 }, { kid: 'k1' });
+      const t2 = await signJwt('ES256', k2.privateKey, { sub: 'u2', exp: nowSec + 100 }, { kid: 'k2' });
+      const t3 = await signJwt('ES256', k3.privateKey, { sub: 'u3', exp: nowSec + 100 }, { kid: 'k3' });
+
+      await verifier.verify(t1);
+      await verifier.verify(t2);
+      // Touch k1 so k2 becomes LRU and gets evicted when k3 is imported
+      await verifier.verify(t1);
+      await verifier.verify(t3);
+      const beforeReimport = importSpy.mock.calls.length;
+
+      await verifier.verify(t1);
+      expect(importSpy.mock.calls.length).toBe(beforeReimport);
+
+      await verifier.verify(t2);
+      expect(importSpy.mock.calls.length).toBe(beforeReimport + 1);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      verifier.clearCache();
+      await verifier.verify(t1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  it('rejects aborted signal, malformed JWT framing, invalid base64url/JSON, crit errors, bad kid, and wrong signature length', async () => {
+    const nowSec = 1_700_000_000;
+    const ec = await generateEcKeyPair('ec-fmt');
+    const badOnly: JwksKey = {
+      kty: 'EC',
+      crv: 'P-256',
+      kid: 'bad-only',
+      use: 'sig',
+      alg: 'ES256',
+      x: '!!!',
+      y: '!!!',
+    };
+    const verifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      understoodCritHeaders: ['x-ok'],
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([ec.publicJwk, badOnly]),
+    });
+
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled'));
+    await expect(verifier.verify('a.b.c', controller.signal)).rejects.toMatchObject({ status: 401 });
+    await expect(verifier.verify('')).rejects.toMatchObject({ status: 401 });
+    await expect(verifier.verify('only.two')).rejects.toMatchObject({ status: 401 });
+    await expect(verifier.verify('a..c')).rejects.toMatchObject({ status: 401 });
+    await expect(verifier.verify('a.b.c')).rejects.toMatchObject({ status: 401 });
+    await expect(verifier.verify(`${base64UrlEncode(encoder.encode('{bad'))}.e30.AA`)).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(verifier.verify(`${encodeJson([])}.e30.AA`)).rejects.toMatchObject({ status: 401 });
+
+    const validPayload = { sub: 'u1', exp: nowSec + 100 };
+    for (const badHeader of [
+      { crit: [] },
+      { crit: ['x-ok', 'x-ok'], 'x-ok': 1 },
+      { crit: ['x-ok'] },
+      { kid: '' },
+      { kid: 123 },
+    ]) {
+      const tok = await signJwt('ES256', ec.privateKey, validPayload, badHeader);
+      await expect(verifier.verify(tok)).rejects.toMatchObject({ status: 401 });
+    }
+
+    const shortSigTok = `${encodeJson({ alg: 'ES256', kid: 'ec-fmt' })}.${encodeJson(validPayload)}.${base64UrlEncode(new Uint8Array(32))}`;
+    await expect(verifier.verify(shortSigTok)).rejects.toMatchObject({ status: 401 });
+
+    const otherEc = await generateEcKeyPair('ec-other');
+    const wrongSigTok = await signJwt('ES256', otherEc.privateKey, validPayload, { kid: 'ec-fmt' });
+    await expect(verifier.verify(wrongSigTok)).rejects.toMatchObject({ status: 401 });
+
+    const badImportTok = await signJwt('ES256', ec.privateKey, validPayload, { kid: 'bad-only' });
+    await expect(verifier.verify(badImportTok)).rejects.toMatchObject({ status: 401 });
+
+    const noKidResult = await verifier.verify(await signJwt('ES256', ec.privateKey, validPayload));
+    expect(noKidResult.payload.sub).toBe('u1');
+    expect(noKidResult.kid).toBeUndefined();
+
+    const headerSeg = encodeJson({ alg: 'ES256', kid: 'ec-fmt' });
+    const arrayPayloadInput = `${headerSeg}.${encodeJson(['not', 'object'])}`;
+    const arrayPayloadSig = new Uint8Array(
+      await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ec.privateKey, encoder.encode(arrayPayloadInput))
+    );
+    await expect(verifier.verify(`${arrayPayloadInput}.${base64UrlEncode(arrayPayloadSig)}`)).rejects.toMatchObject({
+      status: 401,
+    });
+
+    const badJsonPayloadInput = `${headerSeg}.${base64UrlEncode(encoder.encode('{broken'))}`;
+    const badJsonPayloadSig = new Uint8Array(
+      await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ec.privateKey, encoder.encode(badJsonPayloadInput))
+    );
+    await expect(
+      verifier.verify(`${badJsonPayloadInput}.${base64UrlEncode(badJsonPayloadSig)}`)
+    ).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('validates no-kid mismatch, non-string token_use, requireExp, non-numeric exp/nbf, and missing iat with maxTokenAgeMs', async () => {
+    const nowSec = 1_700_000_000;
+    const ec = await generateEcKeyPair('ec-c');
+    const rsa = await generateRsaKeyPair('rsa-only');
+
+    const mismatchVerifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([rsa.publicJwk]),
+    });
+    await expect(
+      mismatchVerifier.verify(await signJwt('ES256', ec.privateKey, { sub: 'u', exp: nowSec + 100 }))
+    ).rejects.toMatchObject({ status: 401 });
+
+    const verifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      issuer: ['https://a.example', 'https://b.example'],
+      expectedTokenUse: 'access',
+      maxTokenAgeMs: 60_000,
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([ec.publicJwk]),
+    });
+
+    for (const payload of [
+      { sub: 'u', iss: 'https://a.example', token_use: 42, iat: nowSec, exp: nowSec + 100 },
+      { sub: 'u', iss: 'https://a.example', token_use: 'access', iat: nowSec },
+      { sub: 'u', iss: 'https://a.example', token_use: 'access', iat: nowSec, exp: 'soon' },
+      { sub: 'u', iss: 'https://a.example', token_use: 'access', iat: nowSec, exp: nowSec + 100, nbf: 'later' },
+      { sub: 'u', iss: 'https://a.example', token_use: 'access', exp: nowSec + 100 },
+    ]) {
+      await expect(
+        verifier.verify(await signJwt('ES256', ec.privateKey, payload, { kid: 'ec-c' }))
+      ).rejects.toMatchObject({ status: 401 });
+    }
+
+    const noExpVerifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      requireExp: false,
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([ec.publicJwk]),
+    });
+    const res = await noExpVerifier.verify(await signJwt('ES256', ec.privateKey, { sub: 'no-exp' }, { kid: 'ec-c' }));
+    expect(res.payload.sub).toBe('no-exp');
+  });
+
+  it('covers claim mapper optional branches, missing sub rejection, and jwksAuthProvider error forwarding', async () => {
+    const key = await generateEcKeyPair('k-def');
+    const nowSec = 1_700_000_000;
+
+    expect(() => keycloakClaimMapper()({}, 'kc')).toThrow(/sub/);
+    expect(() => oktaClaimMapper()({ sub: '' }, 'okta')).toThrow(/sub/);
+
+    const kc = keycloakClaimMapper({ clientId: 'app' })(
+      {
+        sub: 'k1',
+        name: 'Full Name',
+        preferred_username: 'ignored',
+        realm_access: { roles: ['r1', 123, ''] },
+        resource_access: { app: 'not-object' },
+        scope: '   ',
+        tenant_id: 't-kc',
+        sid: 'sid-kc',
+      },
+      'kc'
+    );
+    expect(kc.principal.name).toBe('Full Name');
+    expect(kc.roles).toEqual(['r1']);
+    expect(kc.permissions).toEqual([]);
+    expect(kc.scope).toEqual({ tenantId: 't-kc', orgId: 't-kc' });
+    expect(kc.sessionId).toBe('sid-kc');
+
+    const okta = oktaClaimMapper({ rolesClaim: 'custom_roles', permissionsClaim: 'custom_scp' })(
+      { sub: 'o1', name: 'Okta User', scope: 'read write', org_id: 'org-ok' },
+      'okta'
+    );
+    expect(okta.principal.name).toBe('Okta User');
+    expect(okta.permissions).toEqual(['read', 'write']);
+    expect(okta.scope).toEqual({ tenantId: 'org-ok', orgId: 'org-ok' });
+
+    const auth0Default = auth0ClaimMapper()(
+      { sub: 'a1', email: 'a@x.com', name: 'A0', roles: ['member'], tenant_id: 't-a0' },
+      'auth0'
+    );
+    expect(auth0Default.principal.email).toBe('a@x.com');
+    expect(auth0Default.principal.name).toBe('A0');
+    expect(auth0Default.roles).toEqual(['member']);
+    expect(auth0Default.scope).toEqual({ tenantId: 't-a0', orgId: 't-a0' });
+
+    const clerk = clerkClaimMapper()(
+      { sub: 'c1', email: 'c@x.com', name: 'Clk', roles: ['r'], permissions: ['p'], tenant_id: 't-c' },
+      'clerk'
+    );
+    expect(clerk.principal.email).toBe('c@x.com');
+    expect(clerk.principal.name).toBe('Clk');
+    expect(clerk.roles).toEqual(['r']);
+    expect(clerk.permissions).toEqual(['p']);
+
+    const provider = jwksAuthProvider({
+      jwksUri: 'https://idp.example.com/.well-known/jwks.json',
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([key.publicJwk]),
+    });
+    expect(
+      await provider.authenticate(createMockContext({ headers: { authorization: 'Bearer   ' } }))
+    ).toMatchObject({ status: 'unauthenticated', statusCode: 401 });
+    expect(
+      await provider.authenticate(createMockContext({ headers: { authorization: 'Bearer bad.jwt' } }))
+    ).toMatchObject({ status: 'unauthenticated', statusCode: 401 });
+
+    const validTok = await signJwt(
+      'ES256',
+      key.privateKey,
+      {
+        sub: 'u-default',
+        email: 'u@x.com',
+        name: 'Default User',
+        roles: ['user'],
+        permissions: ['p1'],
+        scope: 's1',
+        sid: 'sid-1',
+        iat: nowSec - 5,
+        exp: nowSec + 300,
+      },
+      { kid: 'k-def' }
+    );
+    const authed = await provider.authenticate(
+      createMockContext({ headers: { authorization: `Bearer ${validTok}` } })
+    );
+    expect(authed.status).toBe('authenticated');
+    if (authed.status === 'authenticated') {
+      expect(authed.auth.principal.email).toBe('u@x.com');
+      expect(authed.auth.principal.name).toBe('Default User');
+      expect(authed.auth.permissions).toEqual(['p1', 's1']);
+      expect(authed.auth.sessionId).toBe('sid-1');
+    }
+
+    const failingProvider = jwksAuthProvider({
+      jwksUri: 'https://idp.example.com/.well-known/jwks.json',
+      clock: () => nowSec * 1000,
+      fetch: vi.fn(async () => new Response('down', { status: 503 })),
+    });
+    await expect(
+      failingProvider.authenticate(createMockContext({ headers: { authorization: `Bearer ${validTok}` } }))
+    ).rejects.toMatchObject({ status: 503 });
+  });
 });

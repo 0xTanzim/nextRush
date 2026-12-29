@@ -288,6 +288,83 @@ describe('authenticate and composeProviders', () => {
     expect(() => authenticate(provider, { mandatoryAudit: true })).toThrow(
       expect.objectContaining({ status: 500, code: 'AUTHZ_AUDIT_REQUIRED' })
     );
+    expect(() => composeProviders([{} as unknown as AuthProvider])).toThrow(
+      expect.objectContaining({ status: 500, code: 'AUTH_CONFIG_INVALID' })
+    );
+    expect(() => authenticate({} as unknown as AuthProvider)).toThrow(
+      expect.objectContaining({ status: 500, code: 'AUTH_CONFIG_INVALID' })
+    );
+  });
+
+  it('handles async selectProvider, attaches missing provider names, wraps sync/async throws, and awaits async audit hooks', async () => {
+    const emptyNameAuth = createTestAuthContext({ provider: '' });
+    const p1: AuthProvider = {
+      name: 'first',
+      authenticate: async () => ({ status: 'authenticated', auth: emptyNameAuth }),
+    };
+    const p2: AuthProvider = {
+      name: 'second',
+      authenticate: () => ({ status: 'abstain' }),
+    };
+
+    const composed = composeProviders([p1, p2], {
+      selectProvider: () => 'first',
+    });
+    const selectedRes = await composed.authenticate(createMockContext());
+    expect(selectedRes).toMatchObject({
+      status: 'authenticated',
+      auth: { provider: 'first' },
+    });
+
+    const abstainAll = composeProviders([p2]).authenticate(createMockContext()) as AuthResolution;
+    expect(abstainAll).toEqual({
+      status: 'abstain',
+      reason: 'No authentication provider claimed the request',
+    });
+
+    const events: string[] = [];
+    const syncThrower: AuthProvider = {
+      name: 'sync-boom',
+      authenticate() {
+        throw new Error('boom');
+      },
+    };
+    await expect(
+      runMiddleware(
+        authenticate(syncThrower, {
+          onDecision: async (e) => {
+            await new Promise((r) => setTimeout(r, 5));
+            events.push(`${e.decision}:${e.reasonCode}`);
+          },
+        }),
+        createMockContext(),
+        async () => {}
+      )
+    ).rejects.toMatchObject({ status: 500, code: 'AUTH_PROVIDER_FAILED' });
+    expect(events).toEqual(['error:AUTH_PROVIDER_FAILED']);
+
+    const asyncThrower: AuthProvider = {
+      name: 'async-boom',
+      async authenticate() {
+        throw new Error('async boom');
+      },
+    };
+    await expect(
+      runMiddleware(authenticate(asyncThrower), createMockContext(), async () => {})
+    ).rejects.toMatchObject({ status: 500, code: 'AUTH_PROVIDER_FAILED' });
+
+    const optionalWithReason: AuthProvider = {
+      name: 'opt-r',
+      authenticate: () => ({ status: 'abstain', reason: 'missing token' }),
+    };
+    const optCtx = createMockContext();
+    await authenticate(optionalWithReason, { mode: 'optional' })(optCtx, async () => {});
+    expect(getAuth(optCtx)).toEqual({
+      status: 'unauthenticated',
+      authenticated: false,
+      reason: 'missing token',
+      provider: 'opt-r',
+    });
   });
 
   it('property: first non-abstain provider always decides composeProviders outcome', async () => {
