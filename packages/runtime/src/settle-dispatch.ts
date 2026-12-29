@@ -21,11 +21,12 @@ export interface SettleContext {
 }
 
 export interface DispatchSink<TCtx extends SettleContext, TOut = void> {
-  flush(ctx: TCtx, value?: unknown): TOut | Promise<TOut>;
+  flush(ctx: TCtx, value?: unknown, isDone?: () => boolean): TOut | Promise<TOut>;
   onError(error: unknown, ctx: TCtx): TOut | Promise<TOut>;
   onTimeout(ctx: TCtx): TOut | Promise<TOut>;
   onCapacityExceeded?(ctx: TCtx): TOut;
   onFatalError?(fatal: unknown, originalError: unknown, ctx: TCtx): TOut;
+  onSourceError?(error: unknown, ctx: TCtx): unknown;
   extendTimeout?(ctx: TCtx): number;
 }
 
@@ -112,9 +113,10 @@ function failFatal<TCtx extends SettleContext, TOut>(
   orig: unknown,
   claimed: boolean
 ): void {
+  if (!claimed && s.done) return;
   if (s.sink.onFatalError !== undefined) {
     try {
-      finish(s, s.sink.onFatalError(fatal, orig, s.ctx), fatal, claimed);
+      finish(s, s.sink.onFatalError(fatal, orig, s.ctx), orig !== undefined ? orig : fatal, claimed);
       return;
     } catch (nested: unknown) {
       fatal = nested;
@@ -166,7 +168,7 @@ function runFlush<TCtx extends SettleContext, TOut>(
 ): void {
   if (s.done) return;
   try {
-    settleOut(s, s.sink.flush(s.ctx, value), undefined, false, (e) => {
+    settleOut(s, s.sink.flush(s.ctx, value, () => s.done), undefined, false, (e) => {
       runErr(s, e);
     });
   } catch (err: unknown) {
@@ -227,19 +229,56 @@ function makeState<TCtx extends SettleContext, TOut>(
   return [promise, state];
 }
 
+function resolveScheduler<TCtx extends SettleContext, TOut>(
+  timeoutMs: number,
+  hooks?: DispatchSettleHooks<TCtx, TOut>
+): DeadlineScheduler | undefined {
+  return timeoutMs > 0
+    ? (hooks?.scheduler ?? (sharedDefaultScheduler ??= new DeadlineScheduler()))
+    : hooks?.scheduler;
+}
+
+function armDeadline<TCtx extends SettleContext, TOut>(
+  state: SettleState<TCtx, TOut>,
+  timeoutMs: number,
+  turns: number
+): void {
+  const sched = state.sched;
+  if (timeoutMs <= 0 || sched === undefined) return;
+  const arm = (): void => {
+    if (state.done) return;
+    const id = sched.tryRegisterArg(timeoutMs, onDeadline, state);
+    if (id !== -1) {
+      state.id = id;
+      return;
+    }
+    if (state.sink.onCapacityExceeded !== undefined) {
+      finish(state, state.sink.onCapacityExceeded(state.ctx));
+    } else {
+      const capErr = new HttpError(503, DEADLINE_CAPACITY_EXCEEDED_MESSAGE, { expose: true });
+      if (state.err) failFatal(state, capErr, undefined, false);
+      else runErr(state, capErr);
+    }
+  };
+  if (turns > 0) deferMicrotasks(turns, () => state.done, arm);
+  else arm();
+}
+
 export function settleDispatch<TCtx extends SettleContext, TOut = void>(
   ctx: TCtx,
   dispatch: unknown,
   sink: DispatchSink<TCtx, TOut>,
   hooks?: DispatchSettleHooks<TCtx, TOut>
 ): TOut | Promise<TOut> {
+  const timeoutMs = hooks?.timeoutMs ?? 0;
   let raw: unknown;
   if (typeof dispatch === 'function') {
     try {
       raw = (dispatch as () => unknown)();
     } catch (err: unknown) {
-      const [p, s] = makeState(ctx, sink, hooks, undefined);
+      const [p, s] = makeState(ctx, sink, hooks, resolveScheduler(timeoutMs, hooks));
       runErr(s, err);
+      if (!s.done) armDeadline(s, timeoutMs, 0);
       return p;
     }
   } else {
@@ -271,11 +310,7 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
     return p;
   }
 
-  const timeoutMs = hooks?.timeoutMs ?? 0;
-  const sched =
-    timeoutMs > 0
-      ? (hooks?.scheduler ?? (sharedDefaultScheduler ??= new DeadlineScheduler()))
-      : hooks?.scheduler;
+  const sched = resolveScheduler(timeoutMs, hooks);
   const [promise, state] = makeState(ctx, sink, hooks, sched);
 
   const signal = hooks?.signal;
@@ -313,25 +348,18 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
       runFlush(state, v);
     },
     (e: unknown) => {
+      if (sink.onSourceError !== undefined) {
+        try {
+          e = sink.onSourceError(e, ctx);
+        } catch (m: unknown) {
+          e = m;
+        }
+      }
       runErr(state, e);
     }
   );
 
-  if (timeoutMs > 0 && sched !== undefined) {
-    const turns = hooks?.settleTurns ?? 0;
-    const arm = (): void => {
-      if (state.done) return;
-      const id = sched.tryRegisterArg(timeoutMs, onDeadline, state);
-      if (id === -1) {
-        if (sink.onCapacityExceeded !== undefined) finish(state, sink.onCapacityExceeded(ctx));
-        else runErr(state, new HttpError(503, DEADLINE_CAPACITY_EXCEEDED_MESSAGE, { expose: true }));
-        return;
-      }
-      state.id = id;
-    };
-    if (turns > 0) deferMicrotasks(turns, () => state.done, arm);
-    else arm();
-  }
+  armDeadline(state, timeoutMs, hooks?.settleTurns ?? 0);
 
   return promise;
 }

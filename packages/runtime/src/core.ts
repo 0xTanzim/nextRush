@@ -140,6 +140,20 @@ export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
 export { memoizeAppSource, resolveAppSourceSync } from './memoize-app';
 
 export {
+  AbstractContextBase,
+  ContextCold,
+  CTX_BODY_CONSUMED,
+  CTX_BODYLESS_METHOD,
+  CTX_HAS_QUERY,
+  CTX_HAS_TELEMETRY,
+  CTX_ROUTE_MISS_404,
+  CTX_SETTLED_SYNC,
+  CTX_TIMED_OUT,
+  EMPTY_PARAMS,
+  RESOLVED_NEXT,
+} from './context-base';
+
+export {
   getActiveAxCapture,
   registerAxCaptureProvider,
 } from './ax-capture';

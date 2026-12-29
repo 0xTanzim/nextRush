@@ -6,13 +6,16 @@ import {
 } from '../universal-context';
 
 describe('UniversalWebContext', () => {
-  it('creates a dense array for lazily allocated cold context slots', () => {
+  it('lazily allocates a named ContextCold instance only when cold slots are accessed', () => {
     const ctx = new UniversalWebContext(new Request('http://localhost/'));
+    expect((ctx as unknown as { _cold?: unknown })._cold).toBeUndefined();
     expect(ctx.headers).toBeDefined();
-    const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
-    expect(Array.isArray(cold)).toBe(true);
+    const cold = (ctx as unknown as { _cold?: Record<string, unknown> })._cold;
     expect(cold).toBeDefined();
-    for (let i = 0; i < 18; i++) expect(i in cold!).toBe(true);
+    expect(typeof cold).toBe('object');
+    expect(Array.isArray(cold)).toBe(false);
+    expect('inHeaders' in cold!).toBe(true);
+    expect('bodySource' in cold!).toBe(true);
   });
   describe('5-signature invocation normalization', () => {
     it('normalizes Shape 1: Cloudflare Workers 3-arg (req, env, ctx)', () => {

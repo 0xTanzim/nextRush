@@ -23,7 +23,6 @@ import {
 import {
   buildNativeRouteTable,
   createWebRunner,
-  jsonErrorResponse,
 } from '@nextrush/runtime/web';
 import { LoweringFlags } from '@nextrush/stage-meta';
 import type {
@@ -236,13 +235,7 @@ export function buildBunNativeRoutes(
     },
     handleErrorSync: (err, ctx) => compiled.handleError(err, ctx),
     onError: (err, ctx) =>
-      compiled.handleError(err, ctx).then(
-        () => (ctx as BunContext).getResponse(),
-        () => {
-          logger.error('Request error:', err);
-          return jsonErrorResponse(500, 'Internal Server Error');
-        }
-      ),
+      compiled.handleError(err, ctx).then(() => (ctx as BunContext).getResponse()),
     onFormatterError: (formatterErr, originalErr) => {
       logger.error('Request error formatter failed:', formatterErr, 'Original error:', originalErr);
     },

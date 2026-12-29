@@ -33,7 +33,7 @@ describe('nextrush.error.v1 OpenAPI schema conformance', () => {
       '../../../runtime/src/native-routes.ts',
       '../../../adapters/node/src/adapter.ts',
       '../../../adapters/node/src/context.ts',
-      '../../../adapters/bun/src/adapter.ts',
+      '../../../adapters/serverless/src/azure.ts',
       '../../../adapters/serverless/src/vercel.ts',
       '../../../adapters/serverless/src/google.ts',
       '../../../class/src/pipeline-stages.ts',

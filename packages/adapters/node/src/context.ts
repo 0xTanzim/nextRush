@@ -1,19 +1,24 @@
-import { HttpError, toError as coerceError } from '@nextrush/errors';
+import { toError as coerceError } from '@nextrush/errors';
 import {
+  AbstractContextBase,
   applyStatusOrOptions,
   assertHeaderSafe,
   BodyConsumedError,
   BodyTooLargeError,
+  ContextCold,
   createNullProtoBag,
+  CTX_BODY_CONSUMED,
+  CTX_BODYLESS_METHOD,
+  CTX_HAS_QUERY,
+  CTX_SETTLED_SYNC,
+  CTX_TIMED_OUT,
   EMPTY_QUERY,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
-  NULL_PROTO,
   OutgoingResponse,
   parseQueryRange,
   parseTargetInto,
-  readContextBody,
   RequestAbortedError,
   resolveBodyLimit,
   resolveClientIp,
@@ -22,7 +27,6 @@ import {
   specialHeaderMask,
   TARGET_SLOT,
   unansweredErrorBody,
-  UNINITIALIZED_COOKIES,
 } from '@nextrush/runtime/core';
 import { hdrBit } from '@nextrush/http-codec/http';
 import {
@@ -31,21 +35,15 @@ import {
   REMOVE_RESPONSE_HEADER_KEY,
   SET_TRUSTED_HEADERS,
 } from '@nextrush/http-codec/symbols';
-import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { utf8ByteLength } from '@nextrush/http-codec/text';
 import {
-  DISPATCH_SETTLED_SYNC,
-  INGRESS_TIME_KEY,
   RAW_ABORTED_KEY,
   RAW_CLOSE_TARGET_KEY,
   RAW_SIGNAL_KEY,
-  STREAM_OBSERVER_KEY,
   STREAM_SINK_KEY,
-  TELEMETRY_CARRIER_KEY,
-  TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/stage-meta';
-import type { AdapterContext, BodySource, ContextState, CookieCapability, IncomingHeaders, HttpMethod, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, RouteParams, Runtime, WebStreamLike } from '@nextrush/types';
+import type { AdapterContext, BodySource, IncomingHeaders, HttpMethod, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, Runtime, WebStreamLike } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
@@ -53,9 +51,6 @@ import { createNodeStreamSink, pumpWebStreamToRes, recordStreamProgress, type No
 
 export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
-
-const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
-const RESOLVED_NEXT: Promise<void> = RESOLVED_PROMISE;
 
 interface FastBodyReadState<T = unknown> {
   readonly resolve: (value: T | PromiseLike<T>) => void;
@@ -246,24 +241,22 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
 
-const NODE_RES_COMMITTED = 1 << 0;
-const NODE_RES_FLUSHED = 1 << 1;
-const NODE_RES_BODYLESS_METHOD = 1 << 2;
-const NODE_RES_SETTLED_SYNC = 1 << 3;
-const NODE_RES_HAS_QUERY = 1 << 4;
-const NODE_RES_KIND_JSON = 1 << 5;
-const NODE_RES_KIND_TEXT = 2 << 5;
-const NODE_RES_KIND_HTML = 3 << 5;
-const NODE_RES_KIND_MASK = 3 << 5;
-const NODE_RES_ROUTE_MISS_404 = 1 << 7;
-const NODE_RES_HEADERS_OVERRIDE = 1 << 8;
-const NODE_RES_BODY_CONSUMED = 1 << 9;
+const NODE_RES_BODYLESS_METHOD = CTX_BODYLESS_METHOD;
+const NODE_RES_SETTLED_SYNC = CTX_SETTLED_SYNC;
+const NODE_RES_HAS_QUERY = CTX_HAS_QUERY;
+const NODE_RES_BODY_CONSUMED = CTX_BODY_CONSUMED;
+const NODE_RES_TIMED_OUT = CTX_TIMED_OUT;
+const NODE_RES_COMMITTED = 1 << 8;
+const NODE_RES_FLUSHED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
-const NODE_RES_SETTLE_DONE = 1 << 11;
-const NODE_RES_ERROR_SETTLING = 1 << 12;
-const NODE_RES_HAS_TELEMETRY = 1 << 14;
-const NODE_RES_TIMED_OUT = 1 << 16;
-const NODE_RES_QSTART_SHIFT = 18;
+const NODE_RES_KIND_JSON = 1 << 11;
+const NODE_RES_KIND_TEXT = 2 << 11;
+const NODE_RES_KIND_HTML = 3 << 11;
+const NODE_RES_KIND_MASK = 3 << 11;
+const NODE_RES_HEADERS_OVERRIDE = 1 << 13;
+const NODE_RES_SETTLE_DONE = 1 << 14;
+const NODE_RES_ERROR_SETTLING = 1 << 15;
+const NODE_RES_QSTART_SHIFT = 16;
 const NODE_RES_QSTART_MASK = 0xfff << NODE_RES_QSTART_SHIFT;
 
 const JSON_CONTENT_TYPE = 'application/json';
@@ -304,43 +297,20 @@ function kindContentType(flags: number): string {
       : JSON_CONTENT_TYPE;
 }
 
-class NodeContextCold {
-  bodySource: BodySource | undefined = undefined;
-  cachedIp: string | undefined = undefined;
-  cookies: CookieCapability | undefined = undefined;
-  state: ContextState | undefined = undefined;
+class NodeContextCold extends ContextCold {
   abortCtrl: AbortController | undefined = undefined;
-  raw: NodeRawHttp | undefined = undefined;
-  originalPath: string | undefined = undefined;
   headersOverride: IncomingHeaders | undefined = undefined;
-  canonicalValuePath: string | undefined = undefined;
-  canonicalForPath: string | undefined = undefined;
-  guardCache: unknown = undefined;
-  telCarrier: unknown = undefined;
-  telStreamObs: unknown = undefined;
-  ingressMs = -1;
 }
 
-export class NodeContext implements AdapterContext {
-  declare private _resFlags: number;
+export class NodeContext extends AbstractContextBase<NodeContextCold> implements AdapterContext {
   declare private readonly _req: IncomingMessage;
   declare private readonly _res: ServerResponse;
-  declare private readonly _method: HttpMethod;
-  declare path: string;
-  declare status: number;
-  declare params: RouteParams;
   declare private _resBody: string | null;
-  declare body: unknown;
-  declare private _next: (() => Promise<void>) | null;
   declare private _record: OutgoingResponse | undefined;
   declare private _fastHeaders: string[] | undefined;
   declare private _fastHdrMask: number;
   declare private readonly _drain: DrainStateRef | undefined;
-  declare private _contentLength: number;
-  declare private _cold: NodeContextCold | undefined;
   declare private _query: QueryParams | undefined;
-  /** @internal */
-  declare _publishedCanonicalPath: string | undefined;
   declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
@@ -364,26 +334,17 @@ export class NodeContext implements AdapterContext {
       if (qStart > 0 && qStart < 4096) flags |= qStart << NODE_RES_QSTART_SHIFT;
     }
 
-    this._resFlags = flags;
+    super(method, hasKnown ? knownPath : TARGET_SLOT.path, flags, isBodyless ? 0 : -2);
     this._req = req;
     this._res = res;
-    this._method = method;
-    this.path = hasKnown ? knownPath : TARGET_SLOT.path;
-    this.status = 200;
-    this.params = EMPTY_PARAMS;
     this._resBody = null;
-    this.body = undefined;
-    this._next = null;
     this._record = undefined;
     this._fastHeaders = undefined;
     this._fastHdrMask = 0;
     this._drain = options
       ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
       : undefined;
-    this._contentLength = isBodyless ? 0 : -2;
-    this._cold = undefined;
     this._query = undefined;
-    this._publishedCanonicalPath = undefined;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
 
@@ -393,52 +354,8 @@ export class NodeContext implements AdapterContext {
     }
   }
 
-  private _ensureCold(): NodeContextCold {
-    return (this._cold ??= new NodeContextCold());
-  }
-
-  /** @internal */
-  get _routeMiss404(): boolean {
-    return (this._resFlags & NODE_RES_ROUTE_MISS_404) !== 0;
-  }
-
-  set _routeMiss404(value: boolean) {
-    if (value) this._resFlags |= NODE_RES_ROUTE_MISS_404;
-    else this._resFlags &= ~NODE_RES_ROUTE_MISS_404;
-  }
-
-  /** @internal */
-  get _canonicalValuePath(): string | undefined {
-    return this._cold?.canonicalValuePath;
-  }
-
-  set _canonicalValuePath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold().canonicalValuePath = value;
-    else if (this._cold !== undefined) this._cold.canonicalValuePath = undefined;
-  }
-
-  /** @internal */
-  get _canonicalForPath(): string | undefined {
-    return this._cold?.canonicalForPath;
-  }
-
-  set _canonicalForPath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold().canonicalForPath = value;
-    else if (this._cold !== undefined) this._cold.canonicalForPath = undefined;
-  }
-
-  /** @internal */
-  get _guardCache(): unknown {
-    return this._cold?.guardCache;
-  }
-
-  set _guardCache(value: unknown) {
-    if (value !== undefined) this._ensureCold().guardCache = value;
-    else if (this._cold !== undefined) this._cold.guardCache = undefined;
-  }
-
-  get method(): HttpMethod {
-    return this._method;
+  protected _createCold(): NodeContextCold {
+    return new NodeContextCold();
   }
 
   get runtime(): Runtime {
@@ -464,14 +381,6 @@ export class NodeContext implements AdapterContext {
     return this._req.url ?? '/';
   }
 
-  get originalPath(): string {
-    return this._cold?.originalPath ?? this.path;
-  }
-
-  set originalPath(value: string) {
-    this._ensureCold().originalPath = value;
-  }
-
   get query(): QueryParams {
     const cached = this._query;
     if (cached !== undefined) return cached;
@@ -492,26 +401,6 @@ export class NodeContext implements AdapterContext {
   get ip(): string {
     const cold = this._ensureCold();
     return cold.cachedIp ?? (cold.cachedIp = this._req.socket.remoteAddress ?? '');
-  }
-
-  get cookies(): CookieCapability {
-    return this._cold?.cookies ?? UNINITIALIZED_COOKIES;
-  }
-
-  set cookies(value: CookieCapability) {
-    this._ensureCold().cookies = value;
-  }
-
-  get state(): ContextState {
-    return (this._ensureCold().state ??= {});
-  }
-
-  set state(value: ContextState) {
-    this._ensureCold().state = value;
-  }
-
-  _peekState(): ContextState | undefined {
-    return this._cold?.state;
   }
 
   get bodyLength(): number | undefined {
@@ -552,81 +441,6 @@ export class NodeContext implements AdapterContext {
       src._markConsumed();
     }
     return (cold.bodySource = src);
-  }
-
-  /** @internal */
-  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
-    return (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0 ? true : undefined;
-  }
-
-  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
-    if (value) this._resFlags |= NODE_RES_SETTLED_SYNC;
-    else this._resFlags &= ~NODE_RES_SETTLED_SYNC;
-  }
-
-  /** @internal */
-  get _telActive(): boolean {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0;
-  }
-
-  get [TELEMETRY_CARRIER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telCarrier : undefined;
-  }
-
-  set [TELEMETRY_CARRIER_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().telCarrier = value;
-  }
-
-  get [STREAM_OBSERVER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telStreamObs : undefined;
-  }
-
-  set [STREAM_OBSERVER_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().telStreamObs = value;
-  }
-
-  get [INGRESS_TIME_KEY](): number | undefined {
-    if ((this._resFlags & NODE_RES_HAS_TELEMETRY) === 0) return undefined;
-    const ms = this._cold?.ingressMs ?? -1;
-    return ms >= 0 ? ms : undefined;
-  }
-
-  set [INGRESS_TIME_KEY](value: number | undefined) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().ingressMs = value ?? -1;
-  }
-
-  /** @internal */
-  get [TIMED_OUT_KEY](): boolean | undefined {
-    return (this._resFlags & NODE_RES_TIMED_OUT) !== 0 ? true : undefined;
-  }
-
-  set [TIMED_OUT_KEY](value: boolean | undefined) {
-    if (value) this._resFlags |= NODE_RES_TIMED_OUT;
-    else this._resFlags &= ~NODE_RES_TIMED_OUT;
-  }
-
-  /** @internal */
-  setNext(fn: () => Promise<void>): void {
-    this._next = fn;
-  }
-
-  next(): Promise<void> {
-    return this._next ? this._next() : RESOLVED_NEXT;
-  }
-
-  throw(status: number, message?: string): never {
-    throw new HttpError(status, message);
-  }
-
-  assert(condition: unknown, status: number, message?: string): asserts condition {
-    if (!condition) this.throw(status, message);
-  }
-
-  readBody<T = unknown>(): Promise<T> {
-    return readContextBody<T>(this);
   }
 
   get responded(): boolean {
@@ -827,12 +641,13 @@ export class NodeContext implements AdapterContext {
 
   get raw(): NodeRawHttp {
     const cold = this._ensureCold();
-    let pair = cold.raw;
+    let pair = cold.raw as NodeRawHttp | undefined;
     if (pair === undefined) {
       if (this._drain !== undefined && !(this._req.httpVersionMajor >= 2)) {
         attachDrainWriteHead(this._res, this._drain);
       }
-      pair = cold.raw = { req: this._req, res: this._res };
+      pair = { req: this._req, res: this._res };
+      cold.raw = pair;
     }
     return pair;
   }
