@@ -262,7 +262,19 @@ export function normalizePath(prefix: string, routePath: string): string {
   return joinNormalizedPath(prefix.trim(), routePath.trim());
 }
 
-export function Controller(prefix = ''): DualClassDecorator {
+export interface ControllerOptions {
+  readonly path?: string;
+}
+
+export type ControllerOptionsInput = string | ControllerOptions;
+
+export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualClassDecorator {
+  const input: unknown = prefixOrOptions;
+  const p = typeof input === 'object' && input ? (input as { readonly path?: unknown }).path : input;
+  const raw = p === undefined ? '' : p;
+  if (typeof raw !== 'string') {
+    throw new ClassError('@Controller: path', 'CLASS_INVALID_DECORATOR_TARGET');
+  }
   return (target: object, context?: unknown): undefined => {
     if (isStage3Context(context)) {
       if (context.kind !== 'class') {
@@ -280,7 +292,7 @@ export function Controller(prefix = ''): DualClassDecorator {
     }
     const meta = getOrCreateControllerMeta(target);
     meta.isController = true;
-    meta.prefix = prefix;
+    meta.prefix = raw;
   };
 }
 
