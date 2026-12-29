@@ -931,3 +931,19 @@ Local development performance verification for Phase 1 cutover MUST complete wit
 - **GIVEN** a bounded local dev `ABAB` X-Ray run where one cell (e.g., Node `post-json`) shows `passes.pmu.instructionsPerReq > +1.5%` above baseline or exceeds the A/A noise floor
 - **WHEN** the local cutover gate evaluates that cell
 - **THEN** only the offending cell is escalated to a targeted `VERDICT_ELIGIBLE` (`--warmup 15s --duration 30s`, `>= 3` pairs) diagnostic run (or `perf-loop.mjs init/evaluate --entry serve-nextrush --pairs 5` in source mode) to confirm or fix the regression before Phase 1 completion
+
+### Requirement: Production bundle-size and cross-runtime isolation gates enforce measured Wave 4 ceilings mechanically in CI
+`scripts/validate-bundle-size.ts` SHALL enforce the measured Wave 4 production ceilings (`router-leaf <= 66.6 kB`, `di-leaf <= 42.5 kB`, `cookies-leaf <= 22.5 kB`, `core-only <= 142.3 kB`, `node-root <= 142.3 kB`, `edge-core-router <= 200.8 kB`, `edge-adapter <= 201.6 kB`, `node-adapter <= 206.9 kB`, `class-di <= 276.8 kB`) and dual-granularity (`dist` + `nextrush-source`) `0 B` isolation checks failing CI if `/runtime/web` leaks into Node, `/runtime/server` leaks into Edge, or `@nextrush/stream` / `PlanBuilder` / `@nextrush/schema` leaks into plain bundles.
+
+#### Scenario: Regressing cross-runtime or cold-subsystem isolation fails `pnpm validate:bundle-size`
+- **GIVEN** a commit that re-introduces an import from `@nextrush/runtime/web` into `@nextrush/adapter-node` or `@nextrush/stream` into `@nextrush/core`
+- **WHEN** `pnpm validate:bundle-size` runs
+- **THEN** the gate exits non-zero naming the leaked module and target bundle
+
+### Requirement: Cold-start `N=1000` route-table build stays `<= 12 ms` on Node and Bun
+`N=1000` route-table cold compilation SHALL complete in `<= 12 ms` median on both Node `v26.15.1` and Bun `1.5.0` inside `scripts/validate-bundle-size.ts` (app-level `compileApp() + buildNativeRouteTable()` reported alongside as supplementary diagnostic telemetry).
+
+#### Scenario: `N=1000` route-table cold compilation meets the `<= 12 ms` budget on both Node and Bun
+- **GIVEN** an application with `1,000` registered routes compiled in an isolated `0o700` temp directory
+- **WHEN** measured across warm-up and timed runs on Node `v26.15.1` and Bun `1.5.0`
+- **THEN** median route-table cold-start build time is `<= 12 ms` on both runtimes with zero errors and guaranteed temp-directory cleanup
