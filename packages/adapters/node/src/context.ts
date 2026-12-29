@@ -958,6 +958,8 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
     }
 
     const extraCount = record.extraHeaderCount();
+    const hasComputedLength = !noBodyStatus && body !== null;
+    let hasConnection = false;
     if (extraCount > 0) {
       const names = record.extraHeaderNames();
       const values = record.extraHeaderValues();
@@ -967,21 +969,31 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
         const name = names[i];
         const value = values[i];
         if (name === undefined || value === undefined) continue;
+        if (hasComputedLength && name.length === 14 && sameHeaderName(name, 'content-length')) {
+          continue;
+        }
+        if (name.length === 10 && sameHeaderName(name, 'connection')) {
+          hasConnection = true;
+        }
         if (simple || !Object.hasOwn(headers, name)) {
           headers[name] = value;
           continue;
         }
         const existing = headers[name];
-        headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
+        if (Array.isArray(existing)) {
+          existing.push(value);
+        } else {
+          headers[name] = [String(existing), value];
+        }
       }
     }
 
-    if (!noBodyStatus && body !== null) {
+    if (hasComputedLength) {
       headers['Content-Length'] = String(
         typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
       );
     }
-    if (draining && !(this._req.httpVersionMajor >= 2) && headers.Connection === undefined) {
+    if (draining && !(this._req.httpVersionMajor >= 2) && !hasConnection) {
       headers.Connection = 'close';
     }
 

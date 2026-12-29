@@ -434,6 +434,15 @@ export async function serve(
         : currentBaseHandler;
       let nextShedder = shedder;
       if (loadSheddingChanged) {
+        if (nextLoadShedding && totalMemBytes === undefined) {
+          totalMemBytes = (
+            globalThis as {
+              process?: { getBuiltinModule?: (id: string) => { totalmem?: () => number } | undefined };
+            }
+          ).process
+            ?.getBuiltinModule?.('node:os')
+            ?.totalmem?.();
+        }
         nextShedder = nextLoadShedding
           ? createLoadShedder(nextLoadShedding, totalMemBytes)
           : undefined;

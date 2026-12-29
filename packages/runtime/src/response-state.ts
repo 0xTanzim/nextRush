@@ -211,6 +211,8 @@ export class HeaderList {
     if (len === 0) return;
 
     const values = this._values;
+    const hadMulti = (this._flags & HL_MULTI) !== 0;
+    let seen: Set<string> | undefined;
     let writeIdx = 0;
     let newFlags = 0;
     for (let i = 0; i < len; i++) {
@@ -224,11 +226,15 @@ export class HeaderList {
       writeIdx += 1;
       const special = specialHeaderMask(name);
       newFlags |= special & (HL_CONTENT_LENGTH | HL_CONTENT_TYPE);
-      if (
-        (special & HL_SET_COOKIE) !== 0 ||
-        ((this._flags & HL_MULTI) !== 0 && this.firstIndex(name) < writeIdx - 1)
-      ) {
-        newFlags |= HL_MULTI;
+      if ((newFlags & HL_MULTI) === 0) {
+        if ((special & HL_SET_COOKIE) !== 0 || (name.length === 9 && name === '__proto__')) {
+          newFlags |= HL_MULTI;
+        } else if (hadMulti) {
+          const lower = name.toLowerCase();
+          seen ??= new Set<string>();
+          if (seen.has(lower)) newFlags |= HL_MULTI;
+          else seen.add(lower);
+        }
       }
     }
     names.length = writeIdx;
