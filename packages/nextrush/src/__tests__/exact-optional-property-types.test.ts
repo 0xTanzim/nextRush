@@ -97,7 +97,7 @@ describe('exactOptionalPropertyTypes consumer compatibility', () => {
       const res = spawnSync(TSC_BIN, ['--noEmit', '-p', tsconfigPath], {
         encoding: 'utf8',
       });
-      const output = `${res.stdout ?? ''}${res.stderr ?? ''}`;
+      const output = `${res.stdout}${res.stderr}`;
       expect(res.status, output).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
