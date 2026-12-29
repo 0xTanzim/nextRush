@@ -208,6 +208,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     (needsErrorBoundary ? RF_ERROR_BOUNDARY : 0);
 
   const lowerToStageIr =
+    input.telemetryObserver === undefined &&
     input.isCompilableHost === true &&
     !needsSlotArray &&
     !hasFilters &&

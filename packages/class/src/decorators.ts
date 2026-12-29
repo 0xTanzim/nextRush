@@ -170,7 +170,6 @@ function assignAuthPolicy(
   policy: RouteAuthPolicy,
   targetLabel: string,
 ): void {
-  if (!isRouteAuthPolicy(policy)) throw invalidAuthPolicyError(policy, targetLabel);
   if (dest.authPolicy !== undefined && dest.authPolicy !== policy) {
     throw new ClassError(
       `Conflicting auth policies ("${dest.authPolicy}" vs "${policy}") on ${targetLabel}.`,
@@ -194,10 +193,6 @@ function mergeStage3MetaInto(target: object, metadataObj: object | undefined): v
     ctrl.prefix = staged.prefix;
   }
   if (staged.tags && !ctrl.tags) ctrl.tags = [...staged.tags];
-  if (staged.authPolicy !== undefined) {
-    assignAuthPolicy(ctrl, staged.authPolicy, 'controller');
-    staged.authPolicy = undefined;
-  }
   if (staged.guards.length > 0) {
     ctrl.guards.push(...staged.guards);
     staged.guards.length = 0;
@@ -771,7 +766,11 @@ export function defineController<TInstance extends object>(
   ctrl.prefix = definition.prefix ?? '';
   if (definition.tags) ctrl.tags = [...definition.tags];
   if (definition.authPolicy !== undefined) {
-    assignAuthPolicy(ctrl, definition.authPolicy, `controller "${target.name || '<Anonymous>'}"`);
+    const label = `controller "${target.name || '<Anonymous>'}"`;
+    if (!isRouteAuthPolicy(definition.authPolicy)) {
+      throw invalidAuthPolicyError(definition.authPolicy, label);
+    }
+    assignAuthPolicy(ctrl, definition.authPolicy, label);
   }
   if (definition.guards) ctrl.guards.push(...definition.guards);
   if (definition.interceptors) ctrl.interceptors.push(...definition.interceptors);
@@ -816,7 +815,11 @@ export function defineController<TInstance extends object>(
       });
     }
     if (r.authPolicy !== undefined) {
-      assignAuthPolicy(route, r.authPolicy, `method "${String(r.handler)}"`);
+      const label = `method "${String(r.handler)}"`;
+      if (!isRouteAuthPolicy(r.authPolicy)) {
+        throw invalidAuthPolicyError(r.authPolicy, label);
+      }
+      assignAuthPolicy(route, r.authPolicy, label);
     }
     if (r.endpoint) {
       route.doc = mergeRouteDoc(route.doc, r.endpoint);

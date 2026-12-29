@@ -27,6 +27,7 @@ import {
   UseGuard,
   UseInterceptor,
   UseMiddleware,
+  defineController,
   getControllerMetadata,
   registerControllers,
   type CanActivate,
@@ -315,6 +316,35 @@ describe('@nextrush/class guard and AX parity', () => {
       const meta = getControllerMetadata(Stage3Child);
       expect(meta?.routes.find((r) => r.handlerName === 'action')?.authPolicy).toBe('authorized');
     });
+
+    it('throws ClassError with CLASS_INVALID_AUTH_POLICY for invalid @AuthPolicy() and defineController() values', () => {
+      let caughtDecorator: unknown;
+      try {
+        AuthPolicy('invalid' as never);
+      } catch (err) {
+        caughtDecorator = err;
+      }
+      expect(caughtDecorator).toBeInstanceOf(ClassError);
+      expect((caughtDecorator as ClassError).code).toBe('CLASS_INVALID_AUTH_POLICY');
+
+      class BadDefCtrl {
+        ok() {
+          return { ok: true };
+        }
+      }
+      let caughtDef: unknown;
+      try {
+        defineController({
+          target: BadDefCtrl,
+          authPolicy: 'invalid' as never,
+          routes: [{ method: 'GET', path: '/ok', handler: 'ok' }],
+        });
+      } catch (err) {
+        caughtDef = err;
+      }
+      expect(caughtDef).toBeInstanceOf(ClassError);
+      expect((caughtDef as ClassError).code).toBe('CLASS_INVALID_AUTH_POLICY');
+    });
   });
 
   describe('guard StageEffects and SecurityCapabilities propagation', () => {
@@ -459,6 +489,69 @@ describe('@nextrush/class guard and AX parity', () => {
         StageEffects.RATE_LIMITS,
       );
       expect(classifySecurityCapabilities(handlerStage.fn)).toContain('webhook-hmac');
+    });
+
+    it('preserves guard and middleware effects and capabilities when telemetryObserver is set before registerControllers', async () => {
+      class AuthGuard implements CanActivate {
+        canActivate() {
+          return true;
+        }
+      }
+      tagStageEffects(
+        AuthGuard as unknown as Middleware,
+        StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+      );
+
+      const hmacMw: Middleware = async (_ctx, next) => next();
+      tagSecurityCapabilities(hmacMw, ['webhook-hmac']);
+      tagStageEffects(hmacMw, StageEffects.RATE_LIMITS);
+
+      @Controller('/obs-meta')
+      class ObsCtrl {
+        @Post('/guarded')
+        @UseGuard(AuthGuard)
+        guarded() {
+          return { ok: true };
+        }
+
+        @Post('/webhook')
+        @AuthPolicy('webhook-hmac')
+        @UseMiddleware(hmacMw as never)
+        webhook() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp(makeSampledObserver());
+      registerControllers(app, [ObsCtrl]);
+      await app.ready();
+
+      const compiled = app.compile();
+      const guardedRoute = compiled.ir.routes.find(
+        (r) => r.method === 'POST' && r.pattern === '/obs-meta/guarded',
+      )!;
+      let guardedEffects = 0;
+      for (const s of guardedRoute.stages) guardedEffects |= classifyStageEffects(s.fn);
+      expect(guardedEffects & StageEffects.ENFORCES_AUTHN).toBe(StageEffects.ENFORCES_AUTHN);
+      expect(guardedEffects & StageEffects.ENFORCES_AUTHZ).toBe(StageEffects.ENFORCES_AUTHZ);
+
+      const webhookRoute = compiled.ir.routes.find(
+        (r) => r.method === 'POST' && r.pattern === '/obs-meta/webhook',
+      )!;
+      let webhookEffects = 0;
+      for (const s of webhookRoute.stages) webhookEffects |= classifyStageEffects(s.fn);
+      const webhookCaps = webhookRoute.stages.flatMap((s) => classifySecurityCapabilities(s.fn));
+      expect(webhookEffects & StageEffects.RATE_LIMITS).toBe(StageEffects.RATE_LIMITS);
+      expect(webhookCaps).toContain('webhook-hmac');
+
+      const report = doctor(app, { profile: 'strict-api' });
+      const violations = report.checks.filter(
+        (c) =>
+          (c.target === 'POST /obs-meta/guarded' || c.target === 'POST /obs-meta/webhook') &&
+          (c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' ||
+            c.code === 'NR_SEC_UNAUTHORIZED_MUTATION'),
+      );
+      expect(violations).toEqual([]);
     });
   });
 
@@ -696,6 +789,30 @@ describe('@nextrush/class guard and AX parity', () => {
       registerControllers(app, [FnGuardController]);
       const res = await toFetchHandler(app)(new Request('http://localhost/fn-guard/blocked'));
       expect(res.status).toBe(401);
+    });
+
+    it('respects explicit GUARD_DENY_STATUS_KEY=403 override on an ENFORCES_AUTHN-only guard', async () => {
+      class AuthNForced403Guard implements CanActivate {
+        canActivate() {
+          return false;
+        }
+      }
+      tagStageEffects(AuthNForced403Guard as unknown as Middleware, StageEffects.ENFORCES_AUTHN);
+      (AuthNForced403Guard as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 403;
+
+      @Controller('/override-403')
+      class Override403Controller {
+        @Get('/blocked')
+        @UseGuard(AuthNForced403Guard)
+        blocked() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp();
+      registerControllers(app, [Override403Controller]);
+      const res = await toFetchHandler(app)(new Request('http://localhost/override-403/blocked'));
+      expect(res.status).toBe(403);
     });
   });
 });
