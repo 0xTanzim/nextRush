@@ -95,6 +95,7 @@ catalog:
     publint: ^0.3.25
     husky: ^9.1.7
     mitata: 1.0.34
+    arktype: ^3.0.11
 
 overrides:
   cross-spawn: '>=7.1.1'
