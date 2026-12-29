@@ -76,6 +76,21 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/serverless"
     },
     {
+      "name": "@nextrush/auth",
+      "version": "0.1.0",
+      "responsibility": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
+      "entrypoints": [
+        ".",
+        "./better-auth",
+        "./class",
+        "./cls",
+        "./jwks",
+        "./testing",
+        "./webhook"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/auth"
+    },
+    {
       "name": "@nextrush/ax",
       "version": "1.0.0-beta.0",
       "responsibility": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
@@ -534,6 +549,7 @@
       "responsibility": "Minimal, modular, blazing fast Node.js framework",
       "entrypoints": [
         ".",
+        "./auth",
         "./ax",
         "./class",
         "./cls",

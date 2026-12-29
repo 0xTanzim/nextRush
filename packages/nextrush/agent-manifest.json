@@ -6,6 +6,7 @@
   "source": "packages/nextrush",
   "entrypoints": [
     ".",
+    "./auth",
     "./ax",
     "./class",
     "./cls",
@@ -24,6 +25,7 @@
   },
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
+    "@nextrush/auth": "workspace:^",
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",

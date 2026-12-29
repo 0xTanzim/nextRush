@@ -97,6 +97,7 @@ Load only the recipe you need:
 | Area | Reference |
 |---|---|
 | Auth, JWT, cookies, CSRF, CORS | [references/auth-and-security.md](references/auth-and-security.md) |
+| Decoupled auth (`@nextrush/auth`, Better Auth, JWKS, webhooks) | [nextrush-auth](../nextrush-auth/SKILL.md) |
 | CRUD, databases, pagination | [references/crud-db-pagination.md](references/crud-db-pagination.md) |
 | Config, logging, health, ops | [references/config-logging-ops.md](references/config-logging-ops.md) |
 | File uploads and OpenAPI docs | [references/uploads-and-openapi.md](references/uploads-and-openapi.md) |

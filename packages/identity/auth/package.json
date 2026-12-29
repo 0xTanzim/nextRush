@@ -44,7 +44,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "agent-manifest.json"
   ],
   "scripts": {
     "build": "tsdown",
