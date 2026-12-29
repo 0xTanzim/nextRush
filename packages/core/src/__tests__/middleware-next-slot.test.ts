@@ -78,9 +78,9 @@ describe('generic dispatcher: terminalLast', () => {
     const terminal = ((_c: Context, next?: Next) => {
       received.push(next);
     }) as Middleware;
-    await composePipeline([pass, pass, pass, pass, terminal], false, true)(ctx);
+    await composePipeline([pass, pass, pass, pass, pass, pass, terminal], false, true)(ctx);
     expect(received).toEqual([undefined]);
-    expect(slotWrites).toHaveLength(7);
+    expect(slotWrites).toHaveLength(11);
   });
 
   it('passes an outer next through when one is supplied (terminalLast is inactive)', async () => {

@@ -493,7 +493,8 @@ function createNativeRouteHandlerInternal(
   sharedSinks?: SharedNativeRouteSinks
 ): NativeRouteHandlerFn {
   const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
-  const activeScheduler = scheduler ?? (timeoutMs > 0 ? new DeadlineScheduler() : undefined);
+  const activeScheduler =
+    scheduler ?? options.scheduler ?? (timeoutMs > 0 ? new DeadlineScheduler() : undefined);
   const sinks =
     sharedSinks ?? createSharedNativeRouteSinks(options, compiled, activeScheduler, timeoutMs);
   const finalizeTelemetry = sinks.finalizeTelemetry;

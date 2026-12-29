@@ -387,7 +387,7 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
       res = new ResponseState();
       res.status = this._status;
       const flags = this._resFlags;
-      if ((flags & WEB_RES_COMMITTED) !== 0 && (flags & WEB_RES_FLUSHED) === 0) {
+      if ((flags & WEB_RES_COMMITTED) !== 0) {
         const kind = flags & WEB_RES_KIND_MASK;
         if (kind !== 0) {
           res.setBody(this._resBody, webKindContentType(kind));

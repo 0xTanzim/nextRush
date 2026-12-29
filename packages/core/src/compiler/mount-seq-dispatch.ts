@@ -158,7 +158,7 @@ function syncCtx(c: GuardCarrier, arr: unknown[], write?: 1): void {
       arr[i] = c[k];
     }
   }
-  arr.length = write ? 0 : 5;
+  if (!write) arr.length = 5;
 }
 
 function restoreCtx(
@@ -176,9 +176,9 @@ function restoreCtx(
   if (c._canonicalForPath !== cf) c._canonicalForPath = cf;
 }
 
-function freeCache(c: GuardCarrier): void {
+function freeCache(c: GuardCarrier, token: unknown): void {
   const e = c._guardCache;
-  if (e) {
+  if (e && e[9] === token) {
     c._guardCache = undefined;
     if (POOL.length < 64) {
       e.length = 0;
@@ -201,7 +201,7 @@ export function compileMountSeq(
   const lastA = pre.findLastIndex((st) => st.some((s) => s.kind === StageKind.AFTER));
   const pass = (next?: (() => Promise<void>) | false) => (next ? next() : RESOLVED_PROMISE);
   const finish = (c: GuardCarrier, s: CompiledSlot | null | undefined) => (
-    freeCache(c), s ? execSlot(c, s) : s === null ? RESOLVED_PROMISE : dispatchMiss(c)
+    freeCache(c, fns), s ? execSlot(c, s) : s === null ? RESOLVED_PROMISE : dispatchMiss(c)
   );
 
   const fns: Middleware[] = [];
@@ -211,10 +211,10 @@ export function compileMountSeq(
     appendStagesWithAfter(fns, st, after);
     if (si !== n - 1 || rootPre.length) {
       fns.push((c: GuardCarrier, next?: () => Promise<void>) => {
-        if (c.responded) return freeCache(c), pass(after && next);
+        if (c.responded) return freeCache(c, fns), pass(after && next);
         const { method: m, path: p } = c;
         let e = c._guardCache;
-        if (e?.[5] === m && e[6] === p) {
+        if (e?.[9] === fns && e[5] === m && e[6] === p) {
           if (!isTerm && e[8] !== si) return pass(next);
           const s = e[7] as CompiledSlot | undefined;
           if (s) syncCtx(c, e, 1);
@@ -231,13 +231,17 @@ export function compileMountSeq(
           owner = slot && !isTerm ? routeOwner(slot.route, guards, table) : -1;
         } catch (err) {
           restoreCtx(c, p, savedOrig, savedParams, savedCv, savedCf);
-          freeCache(c);
+          freeCache(c, fns);
           throw err;
         }
         if (slot === null || isTerm || owner === si) return finish(c, slot);
+        if (e !== undefined && e[9] !== fns) {
+          restoreCtx(c, p, savedOrig, savedParams, savedCv, savedCf);
+          return pass(next);
+        }
         e ??= c._guardCache = POOL.pop() ?? [];
         syncCtx(c, e);
-        e.push(m, p, slot, owner);
+        e.push(m, p, slot, owner, fns);
         restoreCtx(c, p, savedOrig, savedParams, savedCv, savedCf);
         return pass(next);
       });

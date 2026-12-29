@@ -664,7 +664,7 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
       }
     }
     const flags = this._resFlags;
-    if ((flags & NODE_RES_COMMITTED) !== 0 && (flags & NODE_RES_FLUSHED) === 0) {
+    if ((flags & NODE_RES_COMMITTED) !== 0) {
       record.status = this.status;
       record.setBody(this._resBody, kindContentType(flags));
     }
