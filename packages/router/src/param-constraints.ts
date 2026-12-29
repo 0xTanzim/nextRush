@@ -1,3 +1,4 @@
+import { isValidUuid } from '@nextrush/http-codec/text';
 import type { ParamConstraintIR, ParamConstraintKind } from '@nextrush/types';
 import { RouterError } from './errors';
 
@@ -17,31 +18,6 @@ function isIntParam(value: string): boolean {
   for (let i = 0; i < len; i++) {
     const c = value.charCodeAt(i);
     if (c < 0x30 || c > 0x39) return false;
-  }
-  return true;
-}
-
-function isHexChar(c: number): boolean {
-  return (
-    (c >= 0x30 && c <= 0x39) ||
-    (c >= 0x61 && c <= 0x66) ||
-    (c >= 0x41 && c <= 0x46)
-  );
-}
-
-function isUuidParam(value: string): boolean {
-  if (value.length !== 36) return false;
-  if (
-    value.charCodeAt(8) !== 0x2d ||
-    value.charCodeAt(13) !== 0x2d ||
-    value.charCodeAt(18) !== 0x2d ||
-    value.charCodeAt(23) !== 0x2d
-  ) {
-    return false;
-  }
-  for (let i = 0; i < 36; i++) {
-    if (i === 8 || i === 13 || i === 18 || i === 23) continue;
-    if (!isHexChar(value.charCodeAt(i))) return false;
   }
   return true;
 }
@@ -92,7 +68,7 @@ function createEnumValidator(values: readonly string[]): ParamConstraintValidato
 
 const BUILTIN_VALIDATORS: Readonly<Record<Exclude<ParamConstraintKind, 'enum'>, ParamConstraintValidator>> = {
   int: isIntParam,
-  uuid: isUuidParam,
+  uuid: isValidUuid,
   slug: isSlugParam,
   alpha: isAlphaParam,
   alnum: isAlnumParam,

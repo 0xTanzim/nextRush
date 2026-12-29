@@ -1,4 +1,5 @@
 import { toError } from '@nextrush/errors';
+import { utf8ByteLength } from '@nextrush/http-codec/text';
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
 import { getObserveHandle } from './observe-handle';
@@ -10,34 +11,11 @@ import {
   type WSConnection,
 } from './types';
 
-export { DEFAULT_MAX_BUFFERED_AMOUNT };
+export { DEFAULT_MAX_BUFFERED_AMOUNT, utf8ByteLength };
 
 const randomUUID = (): string => crypto.randomUUID();
 const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
-
-export function utf8ByteLength(str: string): number {
-  let bytes = 0;
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i++;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
 
 function toBytes(raw: unknown): Uint8Array {
   if (raw instanceof Uint8Array) return raw;

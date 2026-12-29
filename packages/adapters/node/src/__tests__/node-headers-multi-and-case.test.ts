@@ -2,7 +2,7 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { ResponseState } from '@nextrush/runtime/core';
-import { NodeContext } from '../context';
+import { DRAIN_STATE_KEY, NodeContext, type NodeContextOptions } from '../context';
 
 function makeNodeContext(): NodeContext {
   const socket = new Socket();
@@ -41,5 +41,57 @@ describe('NodeContext.nodeHeaders multi-value and case-insensitive special heade
     expect(headers['content-length']).toBeUndefined();
     expect(headers['connection']).toBe('keep-alive');
     expect(headers['Connection']).toBeUndefined();
+  });
+
+  it('does not append a duplicate Connection: close header in flushBareJson when connection is already set while draining', () => {
+    const socket = new Socket();
+    const req = new IncomingMessage(socket);
+    req.method = 'GET';
+    req.url = '/ok';
+    req.httpVersionMajor = 1;
+    const res = new ServerResponse(req);
+    let capturedHead: unknown;
+    res.writeHead = ((_status: number, head?: unknown) => {
+      capturedHead = head;
+      return res;
+    }) as typeof res.writeHead;
+    res.end = (() => res) as typeof res.end;
+
+    const ctx = new NodeContext(
+      req,
+      res,
+      { [DRAIN_STATE_KEY]: { draining: true } } as NodeContextOptions
+    );
+    ctx.set('CONNECTION', 'keep-alive');
+    ctx.json({ ok: true });
+    ctx.flushResponse();
+
+    expect(Array.isArray(capturedHead)).toBe(false);
+    const bag = capturedHead as Record<string, unknown>;
+    expect(bag['CONNECTION']).toBe('keep-alive');
+    expect(bag['Connection']).toBeUndefined();
+  });
+
+  it('does not emit duplicate Connection headers on the native writeHead flat-array path while draining', () => {
+    const socket = new Socket();
+    const req = new IncomingMessage(socket);
+    req.method = 'GET';
+    req.url = '/ok';
+    req.httpVersionMajor = 1;
+    const res = new ServerResponse(req);
+    const ctx = new NodeContext(
+      req,
+      res,
+      { [DRAIN_STATE_KEY]: { draining: true } } as NodeContextOptions
+    );
+    ctx.set('Connection', 'keep-alive');
+    ctx.json({ ok: true });
+    ctx.flushResponse();
+
+    const rawHeader = (res as unknown as { _header?: string })._header ?? '';
+    const connLines = rawHeader
+      .split('\r\n')
+      .filter((line) => line.toLowerCase().startsWith('connection:'));
+    expect(connLines).toEqual(['Connection: keep-alive']);
   });
 });

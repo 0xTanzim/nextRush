@@ -88,7 +88,7 @@ describe('parseIpv6Groups single-pass differential parity', () => {
     expect(parseIpv6Groups(input)).toEqual(referenceParseIpv6Groups(input));
   });
 
-  it('matches reference oracle across random IPv6-like inputs', () => {
+  it('matches reference oracle across random IPv6-like inputs', async () => {
     const token = fc.oneof(
       fc.stringMatching(/^[0-9a-fA-F]{0,5}$/),
       fc.tuple(
@@ -116,7 +116,7 @@ describe('parseIpv6Groups single-pass differential parity', () => {
         return bracket ? `[${withZone}]` : withZone;
       });
 
-    fc.assert(
+    await fc.assert(
       fc.property(arb, (input) => {
         expect(parseIpv6Groups(input)).toEqual(referenceParseIpv6Groups(input));
       }),

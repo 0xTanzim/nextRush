@@ -111,10 +111,21 @@ export function escapeHtml(value: string): string {
   return out + value.slice(last);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function isValidUuid(value: string): boolean {
-  return UUID_RE.test(value);
+  if (
+    value.length !== 36 ||
+    value.charCodeAt(8) !== 0x2d ||
+    value.charCodeAt(13) !== 0x2d ||
+    value.charCodeAt(18) !== 0x2d ||
+    value.charCodeAt(23) !== 0x2d
+  ) {
+    return false;
+  }
+  for (let i = 0; i < 36; i++) {
+    if (i === 8 || i === 13 || i === 18 || i === 23) continue;
+    if (!isHexCharCode(value.charCodeAt(i))) return false;
+  }
+  return true;
 }
 
 export function safeDecodeURIComponent(str: string): string {

@@ -26,8 +26,7 @@ export function extractLoadShedPath(rawUrl: string): string {
 }
 
 function hasBypassPath(bypass: readonly string[], rawUrl: string, end: number): boolean {
-  for (let j = 0; j < bypass.length; j++) {
-    const path = bypass[j]!;
+  for (const path of bypass) {
     if (path.length !== end) continue;
     let i = 0;
     while (i < end && path.charCodeAt(i) === rawUrl.charCodeAt(i)) i += 1;

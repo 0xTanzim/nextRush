@@ -822,10 +822,20 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
       const arr = this._fastHeaders;
       let head: OutgoingHttpHeaders | undefined;
       if (arr !== undefined) {
+        if (draining) {
+          let hasConn = false;
+          for (let i = 0; i < arr.length; i += 2) {
+            const name = arr[i]!;
+            if (name.length === 10 && sameHeaderName(name, 'connection')) {
+              hasConn = true;
+              break;
+            }
+          }
+          if (!hasConn) arr.push('Connection', 'close');
+        }
         if (!statusBodyless) {
           arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
         }
-        if (draining) arr.push('Connection', 'close');
         if (isNativeWriteHead(res)) {
           head = arr as unknown as OutgoingHttpHeaders;
         } else {
