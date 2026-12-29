@@ -1,0 +1,108 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "packages/adapters/conformance/deploy-verification/**",
+    "packages/create-nextrush/src/templates/**"
+  ],
+  "ignoreBinaries": [
+    "taskset",
+    "perf",
+    "wrk"
+  ],
+  "ignoreDependencies": [
+    "@arethetypeswrong/cli",
+    "publint",
+    "@std/expect"
+  ],
+  "includeEntryExports": false,
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.ts",
+        "scripts/*.mjs",
+        "tools/tsdown/*.mjs",
+        "tools/eslint-rules/*.mjs"
+      ],
+      "project": [
+        "scripts/**/*.{ts,mjs}",
+        "tools/**/*.{ts,mjs}"
+      ],
+      "ignore": [
+        "tools/**/*.test.mjs"
+      ]
+    },
+    "packages/*": {
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts}"
+      ],
+      "ignore": [
+        "src/__tests__/**",
+        "**/*.test.ts",
+        "**/*.spec.ts"
+      ]
+    },
+    "packages/middleware/*": {
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts}"
+      ],
+      "ignore": [
+        "src/__tests__/**",
+        "**/*.test.ts",
+        "**/*.spec.ts"
+      ]
+    },
+    "packages/extensions/*": {
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts}"
+      ],
+      "ignore": [
+        "src/__tests__/**",
+        "**/*.test.ts",
+        "**/*.spec.ts"
+      ]
+    },
+    "packages/adapters/*": {
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts}",
+        "bin/*.js",
+        "bun-runner/*.ts",
+        "deno-runner/*.ts"
+      ],
+      "ignore": [
+        "src/__tests__/**",
+        "**/*.test.ts",
+        "**/*.spec.ts",
+        "deploy-verification/**"
+      ]
+    },
+    "packages/interop/*": {
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts}"
+      ],
+      "ignore": [
+        "src/__tests__/**",
+        "**/*.test.ts",
+        "**/*.spec.ts"
+      ]
+    },
+    "apps/benchmark": {
+      "entry": [
+        "scripts/**/*.{js,mjs}",
+        "catalog/servers/**/*.{js,mjs}",
+        "suites/**/*.{js,mjs}"
+      ],
+      "project": [
+        "**/*.{js,mjs,ts}"
+      ]
+    },
+    "apps/website": {
+      "entry": [
+        "scripts/*.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,mdx,css}",
+        "scripts/*.ts"
+      ]
+    }
+  }
+}

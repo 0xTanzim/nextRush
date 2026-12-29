@@ -61,7 +61,11 @@
     "validate:foundation-legacy-purge": "node scripts/validate-foundation-legacy-purge.mjs",
     "validate:architecture-boundaries": "bun scripts/validate-architecture-boundaries.ts",
     "test:scripts": "bun test scripts/__tests__/*.test.ts",
-    "security:codeql": "bun scripts/security-codeql.ts"
+    "security:codeql": "bun scripts/security-codeql.ts",
+    "audit:unused": "knip --no-progress",
+    "audit:unused:json": "knip --reporter json --no-progress",
+    "audit:dupes": "jscpd",
+    "audit:hygiene": "knip --no-progress && jscpd"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
@@ -73,6 +77,8 @@
     "esbuild": "^0.28.2",
     "eslint": "catalog:tooling",
     "husky": "catalog:",
+    "jscpd": "catalog:tooling",
+    "knip": "catalog:tooling",
     "miniflare": "5.20261216.0",
     "oxlint": "catalog:tooling",
     "oxlint-tsgolint": "catalog:tooling",
