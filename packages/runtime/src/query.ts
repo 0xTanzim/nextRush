@@ -1,3 +1,4 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import type { QueryParams } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
@@ -9,7 +10,7 @@ const MAX_QUERY_LENGTH = 2048;
 export const EMPTY_QUERY: QueryParams = Object.freeze(createNullProtoBag());
 
 function appendQueryParam(result: QueryParams, key: string, value: string): boolean {
-  if (key === '__proto__' || key === 'constructor' || key === 'prototype') return false;
+  if (isForbiddenProtoKey(key)) return false;
   const existing = result[key];
   if (Array.isArray(existing)) {
     existing.push(value);

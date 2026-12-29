@@ -13,7 +13,7 @@
 
 ## 1. Problem
 
-`packages/testing/src/test-module.ts` (`193–233`) currently installs an undocumented, hand-rolled body-parsing middleware inside `TestModule.compile()` for every non-`GET`/`HEAD` request. It duplicates `@nextrush/body-parser` and silently diverges from production applications on:
+Before this RFC, `packages/testing/src/test-module.ts` installed an undocumented, hand-rolled body-parsing middleware inside `TestModule.compile()` for every non-`GET`/`HEAD` request. It duplicated `@nextrush/body-parser` and silently diverged from production applications on:
 
 - `multipart/form-data` parsing (reconstructs a `Request` with `method: 'POST'` and calls `.formData()` without `@nextrush/body-parser`'s limits/guards)
 - `text/*` handling and content-type matching
@@ -42,6 +42,6 @@ In `@nextrush/testing` `2.0.0`:
   - Update `packages/testing/src/__tests__/test-module.test.ts` and `http-query-method.test.ts` alongside `packages/testing/README.md` and `ARCHITECTURE.md`.
 - **Release vehicle:** Ship as `@nextrush/testing` `2.0.0` (independent version train; outside the 8-package fixed group) with a dedicated changeset.
 
-## 4. Open Question
+## 4. Implementation status
 
-- If a `2.0.0` major bump for `@nextrush/testing` is deferred past V5 RC, emit a one-time deprecation warning from the hand-rolled parser and document the production divergence until v2.0.0 ships.
+Source now matches the proposal: `TestModule.compile()` mounts `@nextrush/body-parser` only when `bodyParser` is `true` or an options object (`packages/testing/src/test-module.ts`). The published package version is still `1.0.6`. The major bump to `2.0.0` is requested by `.changeset/testing-v2-explicit-body-parser.md` and has not been applied.

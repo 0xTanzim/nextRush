@@ -161,8 +161,20 @@ Each recurring mistake class is enforced at the highest practical level (archite
 | `DiskStorage` `writeFile`/`createWriteStream` symlink TOCTOU | `validate:security-hygiene` (`no-disk-write-without-nofollow`) | Validator + CI | `open(..., O_NOFOLLOW)` + `FileHandle` |
 | `node:*` leaking into L1 portable source or built `dist/` | `validate:v5-invariants` (`l1-node-import`, `l1-dist-node-import`) | Validator + CI | Subpath split (e.g. `@nextrush/form-data/disk`) |
 | Hand-synced audit checklist math drifting (`03-gap-checklist.md`) | `validate:v5-invariants` (`audit-checklist-math`) | Validator + CI | `docs/audits/03-gap-checklist.md` |
+| Hand-synced RFC INDEX glance counts drifting from listed catalogue rows | `validate:v5-invariants` (`rfc-index-count`) | Validator + CI | `docs/RFC/INDEX.md` |
+| Gap-checklist narrative calling a completed task still open | `validate:v5-invariants` (`audit-checklist-math`) | Validator + CI | `docs/audits/03-gap-checklist.md` |
+| Hand-synced public-package counts drifting from manifests | `validate:v5-invariants` (`public-package-count`) | Validator + CI | `packages/**/package.json` + `.changeset/config.json` |
+| Published CLI bin importing a missing `dist` export | `validate:bins` loads each published `.js` bin with `node <bin> --help` | Validator + CI | Re-export the imported symbol from the package `dist` entry (`packages/dev/src/cli.ts` for `devCli`) |
+| Published CLI `--help` writing files (e.g. treating `--help` as an output directory) | `validate:bins` runs `--help` in an isolated temp cwd and fails if any file appears | Validator + CI | Handle `-h`/`--help` before positional args (`packages/adapters/serverless/bin/nextrush-serverless-prep.js`) |
 | Legacy `hasOwnProperty` / hot-path `delete` / unauthorized `Symbol.for` | `validate:v5-invariants` | Validator + CI | `Object.hasOwn`, canonical symbol owners |
 | Bare `Error` / hand-rolled error JSON / empty `catch {}` | `validate:ax-errors` | Validator + CI | `NextRushError` + `toErrorEnvelope()` |
+| Tracked docs linking to local-only/gitignored files (passes locally, fails CI) | `validate:doc-links` (`isTrackedRepoPath`) + `verify-doc-links.test.ts` | Validator + CI | Inline code path or `git add` the target |
+| App scripts importing `packages/*/src/*` via relative paths | `validate:architecture-boundaries` (`apps-relative-internal-import`) | Validator + CI | Declared workspace export (e.g. `@nextrush/errors/catalog`) |
+| `apps/benchmark` tests inheriting ambient `NODE_OPTIONS` or unstubbed `wrk`/`oha` | `nextrush-benchmark#test` (`env: {}` / `runCli` stripping + `writeStubWrk` + flag-before-probe order) | Test + CI | `apps/benchmark/src/__tests__/` |
+| Package README/ARCHITECTURE or website timeout docs drifting from CLI flags, generated files, or the conformance driver registry | `package-docs-match-cli-and-templates.test.ts` and `readme-driver-count-matches-registry.test.ts` | Test + CI | Keep package docs and website adapter claims aligned with `cli.ts`, templates, `drivers/index.ts`, and `ConformanceDriver` flags |
+| Generated website MDX reintroducing legacy `<Callout>` or prose dashes | `generate-ax-artifacts.test.ts` and `sync-docs.test.ts` | Test + CI | Emit v7 `<CheckListCard>` markup and ASCII punctuation from `scripts/generate-ax-artifacts.ts` and `scripts/sync-docs.ts` |
+| Scaffold `--example secure-api` writing `secure.routes.ts` without mounting `/secure` on generated `src/app.ts` | `secure-api-and-json-scaffold.test.ts` (`mounts the secure-api example router on the generated app for every style`) | Test + CI | Mount `secureRouter` from `generateAppTemplate()` in `packages/create-nextrush/src/templates/shared.ts` |
+| Website or README capability-flag docs undercounting `ConformanceDriver` flags | `readme-driver-count-matches-registry.test.ts` (`keeps website and README capability-flag tables aligned with ConformanceDriver`) | Test + CI | List every `ConformanceDriver` capability flag on `apps/website/content/docs/architecture/adapters.mdx` and `packages/adapters/conformance/README.md` |
 </rule_enforcement_table>
 <playbook_routing>
 <!-- NRPB:ROUTING:START 9.0.0 -->

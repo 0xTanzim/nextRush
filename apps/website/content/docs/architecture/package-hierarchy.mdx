@@ -194,7 +194,8 @@ The scan covered **54 `package.json` files** (47 public packages, `@nextrush/ada
 <TrackCodeTabs title="Meta package vs. class-based DI" defaultTrack="fn">
   <TrackPanel track="fn">
     ```ts
-    import { createApp, createRouter, listen } from 'nextrush';
+    import { createApp, createRouter } from 'nextrush';
+    import { listen } from 'nextrush/serve';
 
     const app = createApp();
     const router = createRouter();
@@ -206,7 +207,8 @@ The scan covered **54 `package.json` files** (47 public packages, `@nextrush/ada
   </TrackPanel>
   <TrackPanel track="cls">
     ```ts
-    import { createApp, listen } from 'nextrush';
+    import { createApp } from 'nextrush';
+    import { listen } from 'nextrush/serve';
     import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
     @Service()

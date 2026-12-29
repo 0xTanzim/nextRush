@@ -1,4 +1,4 @@
-import { capabilitiesFor, getRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
+import { capabilitiesFor, getRuntime, getRuntimeCapabilities } from '@nextrush/runtime/core';
 import type { Runtime, RuntimeCapabilities } from '@nextrush/types';
 
 import { createBunJscDriver } from './drivers/bun-jsc';

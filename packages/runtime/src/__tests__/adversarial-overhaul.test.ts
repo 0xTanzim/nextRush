@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HeaderList, isHeaderField, sameHeaderName, specialHeaderMask } from '../outgoing-headers';
+import { HeaderList, isHeaderField, sameHeaderName, specialHeaderMask } from '../response-state';
 
 describe('Adversarial overhaul — RFC 9110 header name comparison (AO-02)', () => {
   it('does not collide distinct RFC 9110 tchar symbols that differ only by bit 0x20', () => {

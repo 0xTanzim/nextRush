@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/http-codec",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.0",
   "description": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
   "type": "module",
   "main": "./dist/index.js",
@@ -12,10 +12,20 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./als": {
+      "nextrush-source": "./src/als.ts",
+      "types": "./dist/als.d.ts",
+      "import": "./dist/als.js"
+    },
     "./http": {
       "nextrush-source": "./src/http.ts",
       "types": "./dist/http.d.ts",
       "import": "./dist/http.js"
+    },
+    "./json": {
+      "nextrush-source": "./src/json.ts",
+      "types": "./dist/json.d.ts",
+      "import": "./dist/json.js"
     },
     "./net": {
       "nextrush-source": "./src/net.ts",

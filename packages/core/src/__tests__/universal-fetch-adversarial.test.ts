@@ -1,6 +1,8 @@
+import { appFetch, fetchFor } from './_shared/test-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Context, Extension } from '@nextrush/types';
 import { Application, createApp } from '../application';
+import { createRestartableApp } from '../restartable';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 function createTestRouter() {
@@ -114,7 +116,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         microtaskRan = true;
       });
 
-      const res = app.fetch(req('/instant-sync'));
+      const res = appFetch(app, req('/instant-sync'));
 
       expect(res).toBeInstanceOf(Response);
 
@@ -131,7 +133,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
       });
 
       for (let i = 0; i < 100; i++) {
-        const res = app.fetch(req('/bench-sync'));
+        const res = appFetch(app, req('/bench-sync'));
         expect(res).toBeInstanceOf(Response);
         expect(typeof (res as { then?: unknown }).then).toBe('undefined');
         expect((res as Response).status).toBe(200);
@@ -144,7 +146,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         ctx.json({ async: true });
       });
 
-      const res = app.fetch(req('/async-route'));
+      const res = appFetch(app, req('/async-route'));
 
       expect(res).toBeInstanceOf(Promise);
       expect(typeof (res as { then?: unknown }).then).toBe('function');
@@ -163,7 +165,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       const timeoutApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 40 },
       });
 
       timeoutApp.get('/hanging', async (ctx) => {
@@ -174,7 +175,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         await new Promise(() => {});
       });
 
-      const res = await timeoutApp.fetch(req('/hanging'));
+      const res = await fetchFor(timeoutApp, { timeout: 40 })(req('/hanging'));
       expect(res.status).toBe(504);
       expect(await res.json()).toEqual({
         schema: 'nextrush.error.v1',
@@ -192,7 +193,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     it('EMP-TIMEOUT-02: response commitment protection preserves 200 when background work exceeds timeout', async () => {
       const timeoutApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 35 },
       });
 
       timeoutApp.get('/committed-slow', async (ctx) => {
@@ -200,7 +200,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
-      const res = await timeoutApp.fetch(req('/committed-slow'));
+      const res = await fetchFor(timeoutApp, { timeout: 35 })(req('/committed-slow'));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ acknowledged: true, task: 'background' });
 
@@ -221,7 +221,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
       const controller = new AbortController();
       const request = req('/client-abort', { signal: controller.signal });
 
-      const promise = app.fetch(request);
+      const promise = appFetch(app, request);
       controller.abort();
 
       await promise;
@@ -231,7 +231,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     it('EMP-TIMEOUT-04: options.fetch.timeout = 0 completely disables framework timeout', async () => {
       const unboundedApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 0 },
       });
 
       unboundedApp.get('/slow-worker', async (ctx) => {
@@ -239,7 +238,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         ctx.send('worker-finished');
       });
 
-      const res = await unboundedApp.fetch(req('/slow-worker'));
+      const res = await fetchFor(unboundedApp, { timeout: 0 })(req('/slow-worker'));
       expect(res.status).toBe(200);
       expect(await res.text()).toBe('worker-finished');
 
@@ -253,7 +252,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         const testApp = createApp({ router: createTestRouter() as never });
         testApp.get('/cycle', (ctx) => ctx.json({ cycle }));
 
-        const res1 = await testApp.fetch(req('/cycle'));
+        const res1 = await appFetch(testApp, req('/cycle'));
         expect(res1.status).toBe(200);
         expect(await res1.json()).toEqual({ cycle });
 
@@ -266,6 +265,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
 
     it('EMP-REBOOT-02: extension teardown and clean re-registration across multiple app.close() calls', async () => {
+      const restartable = createRestartableApp({ router: createTestRouter() as never });
       let setupCalls = 0;
       let destroyCalls = 0;
 
@@ -280,27 +280,27 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         },
       };
 
-      app.extend(dynamicExt);
-      app.get('/decor', (ctx) => {
-        ctx.send((app as unknown as { decoratedValue: string }).decoratedValue);
+      restartable.extend(dynamicExt);
+      restartable.get('/decor', (ctx) => {
+        ctx.send((restartable as unknown as { decoratedValue: string }).decoratedValue);
       });
 
-      const res1 = await app.fetch(req('/decor'));
+      const res1 = await appFetch(restartable, req('/decor'));
       expect(await res1.text()).toBe('decor-1');
       expect(setupCalls).toBe(1);
       expect(destroyCalls).toBe(0);
 
-      await app.close();
+      await restartable.close();
       expect(destroyCalls).toBe(1);
-      expect((app as unknown as Record<string, unknown>).decoratedValue).toBeUndefined();
+      expect((restartable as unknown as Record<string, unknown>).decoratedValue).toBeUndefined();
 
-      app.extend(dynamicExt);
-      const res2 = await app.fetch(req('/decor'));
+      restartable.extend(dynamicExt);
+      const res2 = await appFetch(restartable, req('/decor'));
       expect(await res2.text()).toBe('decor-2');
       expect(setupCalls).toBe(2);
       expect(destroyCalls).toBe(1);
 
-      await app.close();
+      await restartable.close();
       expect(destroyCalls).toBe(2);
     });
   });
@@ -309,21 +309,20 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     it('EMP-ERR-01: custom options.fetch.onError transforms uncaught sync exception into custom status', async () => {
       const errorApp = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: (err: Error, ctx: Context) => {
-            return new Response(JSON.stringify({ custom: true, error: err.message, path: ctx.path }), {
-              status: 422,
-              headers: { 'content-type': 'application/json', 'x-custom-boundary': 'active' },
-            });
-          },
-        },
       });
 
       errorApp.get('/fail-sync', () => {
         throw new Error('Sync operation failed validation');
       });
 
-      const res = await errorApp.fetch(req('/fail-sync'));
+      const res = await fetchFor(errorApp, {
+        onError: (err: Error, ctx: Context) => {
+          return new Response(JSON.stringify({ custom: true, error: err.message, path: ctx.path }), {
+            status: 422,
+            headers: { 'content-type': 'application/json', 'x-custom-boundary': 'active' },
+          });
+        },
+      })(req('/fail-sync'));
       expect(res.status).toBe(422);
       expect(res.headers.get('x-custom-boundary')).toBe('active');
       expect(await res.json()).toEqual({
@@ -338,14 +337,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     it('EMP-ERR-02: custom options.fetch.onError transforms uncaught async rejection', async () => {
       const errorApp = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: (err: Error) => {
-            return new Response(JSON.stringify({ asyncCustom: true, reason: err.message }), {
-              status: 418,
-              headers: { 'content-type': 'application/json' },
-            });
-          },
-        },
       });
 
       errorApp.get('/fail-async', async () => {
@@ -353,7 +344,14 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         throw new Error('Async network failure');
       });
 
-      const res = await errorApp.fetch(req('/fail-async'));
+      const res = await fetchFor(errorApp, {
+        onError: (err: Error) => {
+          return new Response(JSON.stringify({ asyncCustom: true, reason: err.message }), {
+            status: 418,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      })(req('/fail-async'));
       expect(res.status).toBe(418);
       expect(await res.json()).toEqual({
         asyncCustom: true,
@@ -366,18 +364,17 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     it('EMP-ERR-03: crashing custom onError hook falls back safely to 500 without crashing process', async () => {
       const brokenHookApp = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: () => {
-            throw new Error('Crash inside the custom error boundary itself');
-          },
-        },
       });
 
       brokenHookApp.get('/crash-both', () => {
         throw new Error('Initial route failure');
       });
 
-      const res = await brokenHookApp.fetch(req('/crash-both'));
+      const res = await fetchFor(brokenHookApp, {
+        onError: () => {
+          throw new Error('Crash inside the custom error boundary itself');
+        },
+      })(req('/crash-both'));
       expect(res.status).toBe(500);
       expect(await res.json()).toEqual({
         schema: 'nextrush.error.v1',

@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/adapter-bun",
-  "version": "1.2.2",
+  "version": "2.0.0-beta.0",
   "description": "Bun HTTP adapter for NextRush",
   "type": "module",
   "main": "./dist/index.js",
@@ -31,11 +31,12 @@
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/stream": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "@nextrush/router": "workspace:^",
+    "@nextrush/stream": "workspace:^",
     "@types/bun": "catalog:node",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

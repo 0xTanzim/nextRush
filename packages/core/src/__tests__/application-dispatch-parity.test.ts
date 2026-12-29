@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { StageKind } from '@nextrush/stage-meta';
 import type {
   CompiledApp,
@@ -15,7 +16,10 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
+import { registerCompiler } from '../compiler/index';
 import { createMockContext } from './_shared/create-mock-context';
+
+registerCompiler();
 
 interface DoubleRouteSpec {
   id: number;
@@ -331,7 +335,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         await expect(compiled!.execute(execCtx)).rejects.toThrow('async-boom');
         expect(execCtx.responded).toBe(false);
 
-        const fetchRes = await app.fetch(new Request('http://localhost/boom'));
+        const fetchRes = await appFetch(app, new Request('http://localhost/boom'));
         expect(fetchRes.status).toBe(418);
         expect(await fetchRes.json()).toEqual({ teapot: 'async-boom' });
         expect(legacyRoutesCalls).toBe(0);
@@ -382,7 +386,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       await runner(runnerCtx);
       expect(runnerCtx.get('x-sub-wrap')).toBe('yes');
 
-      const res = await app.fetch(new Request('http://localhost/sub-fail'));
+      const res = await appFetch(app, new Request('http://localhost/sub-fail'));
       expect(res.status).toBe(418);
       expect(res.headers.get('x-sub-wrap')).toBe('yes');
       expect(await res.json()).toEqual({ subErr: 'sub-boom' });
@@ -435,7 +439,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
           'unbaked-boom'
         );
 
-        const fetchRes = await app.fetch(new Request('http://localhost/unbaked/anything'));
+        const fetchRes = await appFetch(app, new Request('http://localhost/unbaked/anything'));
         expect(fetchRes.status).toBe(418);
         expect(await fetchRes.json()).toEqual({ custom: 'unbaked-boom' });
 
@@ -547,7 +551,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         expect((compileCtx as { _routeMiss404?: boolean })._routeMiss404).toBe(false);
         expect(compileCtx.body).toEqual(expect.objectContaining({ site: expectedSite }));
 
-        const fetchRes = await denseApp.fetch(new Request(`http://localhost${path}`));
+        const fetchRes = await appFetch(denseApp, new Request(`http://localhost${path}`));
         expect(fetchRes.status).toBe(200);
         expect(await fetchRes.json()).toMatchObject({ site: expectedSite });
       }
@@ -618,7 +622,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         },
       });
       await instrumentedApp.ready();
-      const instrumentedRes = await instrumentedApp.fetch(new Request('http://localhost/ping'));
+      const instrumentedRes = await appFetch(instrumentedApp, new Request('http://localhost/ping'));
       expect(instrumentedRes.status).toBe(200);
       expect(starts).toBe(1);
       expect(ends).toBe(1);
@@ -637,7 +641,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         runInContext: <T>(_token: unknown, fn: () => T) => fn(),
       } as unknown as TelemetryObserver);
       await observerOnlyApp.ready();
-      const obsRes = await observerOnlyApp.fetch(new Request('http://localhost/ping'));
+      const obsRes = await appFetch(observerOnlyApp, new Request('http://localhost/ping'));
       expect(obsRes.status).toBe(200);
       expect(await obsRes.json()).toEqual({ plainObserver: true });
 
@@ -669,11 +673,11 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       await app.ready();
       expect(app.compile().syncDispatchSafe).toBe(true);
 
-      const warmRes = await app.fetch(new Request('http://localhost/onion-async'));
+      const warmRes = await appFetch(app, new Request('http://localhost/onion-async'));
       expect(warmRes.status).toBe(200);
       expect(warmRes.headers.get('x-after')).toBe('done');
 
-      const steadyRes = await app.fetch(new Request('http://localhost/onion-async'));
+      const steadyRes = await appFetch(app, new Request('http://localhost/onion-async'));
       expect(steadyRes.status).toBe(200);
       expect(await steadyRes.json()).toEqual({ ok: true });
       expect(steadyRes.headers.get('x-after')).toBe('done');
@@ -734,15 +738,15 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       const execRejects = runnerCompiled.execute(makeStatefulMockCtx({ path: '/matcher-sync-boom' }));
       await expect(execRejects).rejects.toThrow('matcher sync boom');
 
-      const matcherRes = await app.fetch(new Request('http://localhost/matcher-sync-boom'));
+      const matcherRes = await appFetch(app, new Request('http://localhost/matcher-sync-boom'));
       expect(matcherRes.status).toBe(422);
       expect(await matcherRes.json()).toEqual({ caught: 'matcher sync boom' });
 
-      const routeRes = await app.fetch(new Request('http://localhost/sync-boom'));
+      const routeRes = await appFetch(app, new Request('http://localhost/sync-boom'));
       expect(routeRes.status).toBe(422);
       expect(await routeRes.json()).toEqual({ caught: 'sync route boom' });
 
-      const mwRes = await app.fetch(new Request('http://localhost/mw-sync-boom'));
+      const mwRes = await appFetch(app, new Request('http://localhost/mw-sync-boom'));
       expect(mwRes.status).toBe(422);
       expect(await mwRes.json()).toEqual({ caught: 'sync mw boom' });
 
@@ -777,7 +781,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         makeStatefulMockCtx({ path: '/direct-matcher-boom' })
       );
       await expect(directExecPromise).rejects.toThrow('direct matcher sync boom');
-      const directFetchRes = await directApp.fetch(new Request('http://localhost/direct-matcher-boom'));
+      const directFetchRes = await appFetch(directApp, new Request('http://localhost/direct-matcher-boom'));
       expect(directFetchRes.status).toBe(422);
       expect(await directFetchRes.json()).toEqual({ caught: 'direct matcher sync boom' });
 
@@ -788,7 +792,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
   describe('Routerless dispatch parity and seeded differential fuzzing', () => {
     it('preserves empty, middleware-only, manual standalone-router, and pre-ready snapshot parity across app.fetch and app.callback()', async () => {
       const emptyApp = createApp();
-      const emptyRes = await emptyApp.fetch(new Request('http://localhost/none'));
+      const emptyRes = await appFetch(emptyApp, new Request('http://localhost/none'));
       expect(emptyRes.status).toBe(200);
       const emptyCtx = makeStatefulMockCtx({ path: '/none' });
       await emptyApp.callback()(emptyCtx);
@@ -796,7 +800,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
 
       const mwApp = createApp();
       mwApp.use((ctx) => ctx.json({ mwOnly: ctx.path }, 202));
-      const mwRes = await mwApp.fetch(new Request('http://localhost/hello'));
+      const mwRes = await appFetch(mwApp, new Request('http://localhost/hello'));
       expect(mwRes.status).toBe(202);
       const mwCtx = makeStatefulMockCtx({ path: '/hello' });
       await mwApp.callback()(mwCtx);
@@ -813,9 +817,9 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         ctx.json({ error: 'Method Not Allowed' });
       });
       manualApp.use(manualRouter.routes());
-      const manualOk = await manualApp.fetch(new Request('http://localhost/manual'));
+      const manualOk = await appFetch(manualApp, new Request('http://localhost/manual'));
       expect(manualOk.status).toBe(200);
-      const manual405 = await manualApp.fetch(new Request('http://localhost/other'));
+      const manual405 = await appFetch(manualApp, new Request('http://localhost/other'));
       expect(manual405.status).toBe(405);
       expect(manual405.headers.get('allow')).toBe('GET');
 
@@ -926,7 +930,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
                       ? '/async-throw'
                       : '/definitely-missing';
 
-            const fetchRes = await app.fetch(new Request(`http://localhost${targetPath}`));
+            const fetchRes = await appFetch(app, new Request(`http://localhost${targetPath}`));
             const fetchJson = (await fetchRes.json()) as Record<string, unknown>;
 
             const cbCtx = makeStatefulMockCtx({ path: targetPath });

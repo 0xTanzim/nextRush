@@ -21,7 +21,7 @@ If you are choosing a runtime for a traditional server or container, Node.js 24+
 
 <CheckListCard tone="ok" pill="What you learn">
   <CheckItem>Verify Node.js 24+ is installed and install `nextrush` with zero extra adapter packages.</CheckItem>
-  <CheckItem>Start a server with `listen(app, 8080)` imported directly from `nextrush`.</CheckItem>
+  <CheckItem>Start a server with `listen(app, 8080)` imported from `nextrush/serve`.</CheckItem>
   <CheckItem>Understand how your code moves to Bun, Edge, Lambda, or Deno with one import change.</CheckItem>
 </CheckListCard>
 
@@ -42,7 +42,8 @@ If you are choosing a runtime for a traditional server or container, Node.js 24+
 </StepFlow>
 
 ```ts title="src/index.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();
@@ -76,7 +77,7 @@ await listen(app, 8080);
 
 <ConceptCards cols={3}>
   <ConceptCard title="Single package install" tone="ok" badge="Bundled">
-    `nextrush` re-exports `listen()` from `@nextrush/adapter-node`. You do not need to install the Node adapter separately.
+    `nextrush/serve` (and `nextrush/node`) re-exports `listen()` from `@nextrush/adapter-node`. You do not need to install the Node adapter separately.
   </ConceptCard>
   <ConceptCard title="Full node:* access" tone="info" badge="Unrestricted">
     Every middleware package targets Node.js and Web standards together, with full filesystem, stream, and TLS support.

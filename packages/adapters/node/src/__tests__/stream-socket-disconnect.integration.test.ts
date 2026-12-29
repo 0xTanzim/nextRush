@@ -1,3 +1,4 @@
+import { stream } from '@nextrush/stream';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createServer, request as httpRequest, type Server } from 'node:http';
@@ -62,7 +63,7 @@ describe('Node Adapter — Socket-Level Stream Disconnect Integration (F-04)', (
       );
 
       try {
-        await ctx.stream(async (writer) => {
+        await stream(ctx, async (writer) => {
           writer.onAbort(() => {
             onAbortCallbackFired = true;
           });

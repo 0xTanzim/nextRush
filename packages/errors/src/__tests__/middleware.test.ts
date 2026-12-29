@@ -379,10 +379,148 @@ describe('errorHandler', () => {
       expect(() => errorHandler({ validationErrorStatus: 500 })).toThrow(RangeError);
       expect(() => errorHandler({ validationErrorStatus: 422.5 })).toThrow(RangeError);
     });
+
+    it('should accept concrete subclasses with required constructor params in handlers without casts', async () => {
+      class DomainNotFoundError extends Error {
+        readonly resourceId: string;
+        constructor(resourceId: string) {
+          super(`Missing ${resourceId}`);
+          this.resourceId = resourceId;
+        }
+      }
+      const handlers = new Map<
+        abstract new (...args: never[]) => Error,
+        (error: Error, ctx: Context) => void
+      >([
+        [
+          DomainNotFoundError,
+          (err, c) => {
+            c.status = 404;
+            c.json({ ok: false, error: err.message });
+          },
+        ],
+      ]);
+      const handler = errorHandler({ handlers });
+      const ctx = createMockContext();
+
+      await handler(ctx, async () => {
+        throw new DomainNotFoundError('u_1');
+      });
+
+      expect(ctx.status).toBe(404);
+      expect(ctx.json).toHaveBeenCalledWith({ ok: false, error: 'Missing u_1' });
+    });
+
+    it('should run mapError before logger, redact unmapped 5xx, and propagate requestId', async () => {
+      class DomainRuleError extends Error {}
+      class DatabaseError extends Error {}
+      const logSpy = vi.fn();
+      const handler = errorHandler({
+        isProduction: true,
+        logger: logSpy,
+        mapError: (err) => {
+          if (err instanceof DomainRuleError) {
+            return new ValidationError([{ path: 'quota', message: err.message }], err.message, 422);
+          }
+          return undefined;
+        },
+      });
+
+      const ctx1 = createMockContext();
+      (ctx1 as { state: Record<string, unknown> }).state = { requestId: 'req-422' };
+      await handler(ctx1, async () => {
+        throw new DomainRuleError('Quota exceeded');
+      });
+      expect(ctx1.status).toBe(422);
+      expect(logSpy).toHaveBeenCalledTimes(1);
+      expect(logSpy.mock.calls[0]?.[0]).toBeInstanceOf(ValidationError);
+      expect(ctx1.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 422,
+          message: 'Quota exceeded',
+          requestId: 'req-422',
+        })
+      );
+
+      const ctx2 = createMockContext();
+      (ctx2 as { state: Record<string, unknown> }).state = { requestId: 'req-500' };
+      await handler(ctx2, async () => {
+        throw new DatabaseError('SELECT password FROM users');
+      });
+      expect(ctx2.status).toBe(500);
+      expect(ctx2.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 500,
+          message: 'Internal Server Error',
+          requestId: 'req-500',
+        })
+      );
+    });
+
+    it('should fail closed without recursion when mapError throws', async () => {
+      const handler = errorHandler({
+        isProduction: true,
+        logger: vi.fn(),
+        mapError: () => {
+          throw new Error('mapper crash');
+        },
+      });
+      const ctx = createMockContext();
+      await handler(ctx, async () => {
+        throw new Error('original');
+      });
+      expect(ctx.status).toBe(500);
+      expect(ctx.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 500,
+          message: 'Internal Server Error',
+        })
+      );
+    });
   });
 });
 
 describe('notFoundHandler', () => {
+  it('should support custom render object and direct-write returning undefined without double response', async () => {
+    const ctx1 = createMockContext();
+    ctx1.status = 404;
+    await notFoundHandler({
+      render: (c) => ({ ok: false, error: 'Custom missing', path: c.path }),
+    })(ctx1, noop);
+    expect(ctx1.json).toHaveBeenCalledTimes(1);
+    expect(ctx1.json).toHaveBeenCalledWith({
+      ok: false,
+      error: 'Custom missing',
+      path: ctx1.path,
+    });
+
+    const ctx2 = createMockContext();
+    ctx2.status = 404;
+    await notFoundHandler({
+      render: (c) => {
+        c.json({ ok: false, direct: true });
+        (c as { responded: boolean }).responded = true;
+      },
+    })(ctx2, noop);
+    expect(ctx2.json).toHaveBeenCalledTimes(1);
+    expect(ctx2.json).toHaveBeenCalledWith({ ok: false, direct: true });
+  });
+
+  it('should attach requestId from ctx.state on default 404 envelope', async () => {
+    const ctx = createMockContext();
+    ctx.status = 404;
+    (ctx as { state: Record<string, unknown> }).state = { requestId: 'req-404' };
+    await notFoundHandler('Route missing')(ctx, noop);
+    expect(ctx.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        schema: 'nextrush.error.v1',
+        code: 'NOT_FOUND',
+        message: 'Route missing',
+        status: 404,
+        requestId: 'req-404',
+      })
+    );
+  });
   it('should return 404 response', async () => {
     const handler = notFoundHandler();
     const ctx = createMockContext();

@@ -3,6 +3,7 @@ import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
+import { dispatchTestRequest } from './_test-fetch.js';
 import {
   bodyParser,
   BodyParserError,
@@ -1539,7 +1540,7 @@ describe('Exact app.fetch boundary contracts', () => {
     });
     await app.ready();
 
-    const ok = await app.fetch(
+    const ok = await dispatchTestRequest(app,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1558,7 +1559,7 @@ describe('Exact app.fetch boundary contracts', () => {
     });
     await app2.ready();
 
-    const parsed = await app2.fetch(
+    const parsed = await dispatchTestRequest(app2,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1568,7 +1569,7 @@ describe('Exact app.fetch boundary contracts', () => {
     expect(parsed.status).toBe(200);
     expect(await parsed.text()).toBe('{"body":{"a":1}}');
 
-    const malformed = await app2.fetch(
+    const malformed = await dispatchTestRequest(app2,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1582,7 +1583,7 @@ describe('Exact app.fetch boundary contracts', () => {
     expect(causeChain).toHaveLength(1);
     expect(causeChain[0]?.relation).toBe('root');
 
-    const wrongType = await app2.fetch(
+    const wrongType = await dispatchTestRequest(app2,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'text/plain' },
@@ -1592,7 +1593,7 @@ describe('Exact app.fetch boundary contracts', () => {
     expect(wrongType.status).toBe(200);
     expect(await wrongType.text()).toBe('{"body":null}');
 
-    const multipart = await app2.fetch(
+    const multipart = await dispatchTestRequest(app2,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'multipart/form-data; boundary=x' },
@@ -1616,7 +1617,7 @@ describe('Exact app.fetch boundary contracts', () => {
     await app.ready();
     const responses = await Promise.all(
       Array.from({ length: 50 }, async (_, id) =>
-        app.fetch(
+        dispatchTestRequest(app,
           new Request('http://localhost/echo', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },

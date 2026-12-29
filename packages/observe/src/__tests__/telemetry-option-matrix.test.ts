@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -123,7 +124,7 @@ describe('ignore rule matrix', () => {
     }
     await app.ready();
     for (const path of ['/exact', '/prefix/deep', '/rx42', '/fn', '/traced']) {
-      expect((await app.fetch(new Request(`http://localhost${path}`))).status).toBe(200);
+      expect((await appFetch(app, new Request(`http://localhost${path}`))).status).toBe(200);
     }
     await app.close();
 
@@ -151,7 +152,7 @@ describe('status class and tier accounting', () => {
     });
     await app.ready();
     for (const path of ['/ok', '/moved', '/missing', '/boom']) {
-      await app.fetch(new Request(`http://localhost${path}`));
+      await appFetch(app, new Request(`http://localhost${path}`));
     }
     await app.close();
 
@@ -174,8 +175,8 @@ describe('status class and tier accounting', () => {
     const app = createApp({ router: createRouter(), telemetry: tel });
     app.get('/t', (ctx) =>{  ctx.send('ok'); });
     await app.ready();
-    await app.fetch(new Request('http://localhost/t', { headers: { 'x-tier': 'enterprise' } }));
-    await app.fetch(new Request('http://localhost/t'));
+    await appFetch(app, new Request('http://localhost/t', { headers: { 'x-tier': 'enterprise' } }));
+    await appFetch(app, new Request('http://localhost/t'));
     await app.close();
 
     const tiers = new Set(tel.snapshot().routes.map((r) => r.tier));
@@ -191,7 +192,7 @@ describe('status class and tier accounting', () => {
     }
     await app.ready();
     for (let i = 0; i < 8; i++) {
-      await app.fetch(new Request(`http://localhost/r${String(i)}`));
+      await appFetch(app, new Request(`http://localhost/r${String(i)}`));
     }
     await app.close();
     const routes = tel.snapshot().routes;
@@ -341,8 +342,8 @@ describe('wide events, redaction and trust-parent sampling', () => {
         throw new Error('wide-error');
       });
       await app.ready();
-      await app.fetch(new Request('http://localhost/w'));
-      await app.fetch(new Request('http://localhost/we'));
+      await appFetch(app, new Request('http://localhost/w'));
+      await appFetch(app, new Request('http://localhost/we'));
       await app.close();
       expect(Array.isArray(logs)).toBe(true);
     }
@@ -363,7 +364,7 @@ describe('wide events, redaction and trust-parent sampling', () => {
        ctx.send('ok');
     });
     await app.ready();
-    await app.fetch(new Request('http://localhost/u'));
+    await appFetch(app, new Request('http://localhost/u'));
     await app.close();
     const root = spans.find((s) => s.name === '/u');
     expect(root?.attributes?.['enduser.id']).not.toBe('user-123');
@@ -382,7 +383,7 @@ describe('wide events, redaction and trust-parent sampling', () => {
       const app = createApp({ router: createRouter(), telemetry: tel });
       app.get('/p', (ctx) =>{  ctx.send('ok'); });
       await app.ready();
-      await app.fetch(
+      await appFetch(app, 
         new Request('http://localhost/p', {
           headers: { traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00' },
         }),
@@ -445,7 +446,7 @@ describe('observe() option plumbing into telemetry', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     app.get('/plumb', (ctx) =>{  ctx.send('ok'); });
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/plumb'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/plumb'))).status).toBe(200);
     await app.close();
     expect(spans.some((s) => s.name === '/plumb')).toBe(true);
   });

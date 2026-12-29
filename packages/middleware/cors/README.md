@@ -83,7 +83,8 @@ pnpm add @nextrush/cors
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 
 const app = createApp();

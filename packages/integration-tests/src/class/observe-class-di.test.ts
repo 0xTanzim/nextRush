@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { Repository, Service } from '@nextrush/di';
 import { createApp } from '@nextrush/core';
@@ -106,7 +107,7 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     registerModule(app, AppModule);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/orders/21'));
+    const res = await appFetch(app, new Request('http://localhost/orders/21'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ total: 43, isRepo: true });
 
@@ -181,7 +182,7 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/billing'));
+    const res = await appFetch(app, new Request('http://localhost/billing'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
     expect(spans.length).toBe(0);

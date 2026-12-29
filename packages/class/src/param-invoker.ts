@@ -1,4 +1,5 @@
 import type { RouteScopedResolver } from '@nextrush/di';
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { finishPlain } from './response-settler.js';
 import { BODY_READER, type ParamDescriptor, type RouteContext, type RouteHandler } from './types.js';
 import { validated } from './validation.js';
@@ -19,9 +20,7 @@ const VALIDATED_QUERY_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).query;
 const VALIDATED_PARAMS_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).params;
 const VALIDATED_HEADERS_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).headers;
 
-function isDeniedKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
-}
+const isDeniedKey = isForbiddenProtoKey;
 
 function isUnshadowedPlainKey(key: string): boolean {
   return !isDeniedKey(key) && !(key in Object.prototype);

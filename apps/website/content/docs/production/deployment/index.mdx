@@ -101,7 +101,8 @@ serve(app, { port: 8080 });
 </Tab>
 <Tab value="Node.js">
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();
@@ -166,7 +167,7 @@ serve(app, { port: 8080 });
 
 <CheckListCard tone="info" pill="Meta package default">
   <CheckItem tone="info" icon="alert">
-    `import { listen } from 'nextrush'` re-exports `@nextrush/adapter-node`. For Bun, Edge, Serverless, or Deno, import `createApp` from `@nextrush/core` and install the matching adapter package.
+    `import { listen } from 'nextrush/serve'` re-exports `@nextrush/adapter-node`. For Bun, Edge, Serverless, or Deno, import `createApp` from `nextrush` (or `@nextrush/core`) and install the matching adapter package.
   </CheckItem>
 </CheckListCard>
 

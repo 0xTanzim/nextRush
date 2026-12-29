@@ -6,7 +6,7 @@ import {
   OUTGOING_RESPONSE,
   REMOVE_RESPONSE_HEADER_KEY,
 } from '@nextrush/http-codec/symbols';
-import { OutgoingResponse } from '@nextrush/runtime';
+import { OutgoingResponse } from '@nextrush/runtime/core';
 import { describe, expect, it, vi } from 'vitest';
 import { compat } from '../compat';
 import { createRequestProxy } from '../request-proxy';

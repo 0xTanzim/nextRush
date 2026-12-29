@@ -1,3 +1,4 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import { DEFAULT_PARAMETER_LIMITS } from '../constants.js';
 import { Errors } from '../errors.js';
@@ -54,10 +55,6 @@ function isAsciiDigits(value: string): boolean {
   return true;
 }
 
-function isForbiddenKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
-}
-
 export function setNestedValue(
   obj: Record<string, unknown>,
   key: string,
@@ -75,7 +72,7 @@ export function setNestedValue(
   }
 
   for (const part of parts) {
-    if (isForbiddenKey(part)) {
+    if (isForbiddenProtoKey(part)) {
       throw Errors.invalidParameter(part);
     }
   }
@@ -88,7 +85,7 @@ export function setNestedValue(
 
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
-    if (part === undefined || isForbiddenKey(part)) {
+    if (part === undefined || isForbiddenProtoKey(part)) {
       continue;
     }
     if (Array.isArray(current)) {
@@ -124,7 +121,7 @@ export function setNestedValue(
   }
 
   const lastPart = parts[parts.length - 1];
-  if (lastPart === undefined || isForbiddenKey(lastPart)) {
+  if (lastPart === undefined || isForbiddenProtoKey(lastPart)) {
     return;
   }
 
@@ -203,7 +200,7 @@ export function parseUrlEncoded(
         const hasEq = eqIndex !== -1 && eqIndex < end;
         const key = hasEq ? str.slice(pos, eqIndex) : str.slice(pos, end);
         if (key.length > 0) {
-          if (isForbiddenKey(key)) {
+          if (isForbiddenProtoKey(key)) {
             throw Errors.invalidParameter(key);
           }
           const value = hasEq ? str.slice(eqIndex + 1, end) : '';
@@ -248,7 +245,7 @@ export function parseUrlEncoded(
         : safeDecodeURIComponent(str.slice(pos, end));
 
       if (key.length > 0) {
-        if (isForbiddenKey(key)) {
+        if (isForbiddenProtoKey(key)) {
           throw Errors.invalidParameter(key);
         }
 

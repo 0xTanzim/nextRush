@@ -3,10 +3,12 @@ import { StageKind } from '@nextrush/stage-meta';
 import type { CompiledMatcher, CompiledRouteIR, Context, HttpMethod } from '@nextrush/types';
 import {
   buildCompiledDispatchPlan,
-  guardOwnsRoute,
   type GlobalStackModel,
 } from '../compiler/dispatch-plan';
-import type { MountOwnershipAssignment } from '../compiler/mount-ownership';
+import {
+  assignMountSeq,
+  routeOwner,
+} from '../compiler/mount-seq-dispatch';
 
 function makeContext(method: HttpMethod, path: string): Context {
   const ctx = {
@@ -62,21 +64,15 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       findAllowed: () => ({ allowed: [], allowHeader: '' }),
     };
 
-    const adminAssignment: MountOwnershipAssignment = {
-      spec: { index: 0, prefixes: ['/admin'] },
-      patterns: undefined,
-      routeIds: new Set([2]),
-    };
-    const billingAssignment: MountOwnershipAssignment = {
-      spec: { index: 1, prefixes: ['/billing'] },
-      patterns: undefined,
-      routeIds: new Set([3]),
-    };
+    const routeMountSeq = new Map<number | string, number>([
+      [2, 0],
+      [3, 1],
+    ]);
 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
-          assignment: adminAssignment,
+          mountSeq: 0,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -89,7 +85,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
           ],
         },
         {
-          assignment: billingAssignment,
+          mountSeq: 1,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -106,6 +102,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       postStages: [],
       fallbackStages: [],
       hasGlobalFallback: false,
+      routeMountSeq,
     };
 
     const entries = [adminRoute, billingRoute, publicRoute].map((compiled) => ({
@@ -164,11 +161,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
-          assignment: {
-            spec: { index: 0, prefixes: ['/admin'] },
-            patterns: undefined,
-            routeIds: new Set([2]),
-          },
+          mountSeq: 0,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -180,11 +173,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
           ],
         },
         {
-          assignment: {
-            spec: { index: 1, prefixes: ['/billing'] },
-            patterns: undefined,
-            routeIds: new Set([99]),
-          },
+          mountSeq: 1,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -209,6 +198,10 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       postStages: [],
       fallbackStages: [],
       hasGlobalFallback: false,
+      routeMountSeq: new Map<number | string, number>([
+        [2, 0],
+        [99, 1],
+      ]),
     };
 
     const entries = [adminRoute, publicRoute].map((compiled) => ({
@@ -274,11 +267,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
-          assignment: {
-            spec: { index: 0, prefixes: ['/admin'] },
-            patterns: undefined,
-            routeIds: new Set([2]),
-          },
+          mountSeq: 0,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -290,11 +279,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
           ],
         },
         {
-          assignment: {
-            spec: { index: 1, prefixes: ['/rewritten'] },
-            patterns: undefined,
-            routeIds: new Set([3]),
-          },
+          mountSeq: 1,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -312,6 +297,10 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       postStages: [],
       fallbackStages: [],
       hasGlobalFallback: false,
+      routeMountSeq: new Map<number | string, number>([
+        [2, 0],
+        [3, 1],
+      ]),
     };
 
     const entries = [adminRoute, targetRoute, itemRoute].map((compiled) => ({
@@ -358,11 +347,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
-          assignment: {
-            spec: { index: 0, prefixes: ['/admin'] },
-            patterns: undefined,
-            routeIds: new Set([2]),
-          },
+          mountSeq: 0,
           preStages: [
             {
               kind: StageKind.ONION,
@@ -379,6 +364,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       postStages: [],
       fallbackStages: [],
       hasGlobalFallback: false,
+      routeMountSeq: new Map<number | string, number>([[2, 0]]),
     };
 
     const entries = [adminRoute, itemRoute].map((compiled) => ({
@@ -406,42 +392,28 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
     expect(results.sort()).toEqual(['/items/1:1', '/items/2:2']);
   });
 
-  it('matches mount prefixes case-insensitively in guardOwnsRoute without mutating prefixes', () => {
+  it('matches mount prefixes case-insensitively in assignMountSeq without mutating prefixes', () => {
     const prefixes = ['/API/V1', '/Admin'];
-    const assignment: MountOwnershipAssignment = {
-      spec: { index: 0, prefixes },
-      patterns: undefined,
-      routeIds: new Set(),
-    };
     const route = makeRoute(5, 'GET', '/api/v1/users', '/API/v1');
+    const table = assignMountSeq([route], [{ mountSeq: 0, prefixes }]);
 
-    expect(guardOwnsRoute(assignment, route)).toBe(true);
-    expect(guardOwnsRoute(assignment, route)).toBe(true);
+    expect(routeOwner(route, [], table)).toBe(0);
+    expect(routeOwner(route, [], table)).toBe(0);
     expect(prefixes).toEqual(['/API/V1', '/Admin']);
   });
 
-  it('uses numeric routeIds fast path when patterns and routeIds are in lockstep and falls back to mountPrefix when patterns is undefined', () => {
-    const ownedRoute = makeRoute(2, 'GET', '/api/users', '/api');
+  it('uses numeric route IDs for dense routes and method+pattern keys for overflow routes', () => {
+    const ownedDense = makeRoute(2, 'GET', '/api/users', '/api');
+    const ownedOverflow = makeRoute(1, 'GET', '/api/overflow', '/api');
     const otherRoute = makeRoute(3, 'GET', '/public/users', '/public');
-    const patternSet = new Set(['GET /api/users']);
-    const patternHasSpy = vi.spyOn(patternSet, 'has');
 
-    const lockstepAssignment: MountOwnershipAssignment = {
-      spec: { index: 0, prefixes: ['/api'] },
-      patterns: patternSet,
-      routeIds: new Set([2]),
-    };
+    const table = assignMountSeq(
+      [ownedDense, ownedOverflow, otherRoute],
+      [{ mountSeq: 0, prefixes: ['/api'], patterns: ['GET /api/users', 'GET /api/overflow'] }]
+    );
 
-    expect(guardOwnsRoute(lockstepAssignment, ownedRoute)).toBe(true);
-    expect(guardOwnsRoute(lockstepAssignment, otherRoute)).toBe(false);
-    expect(patternHasSpy).not.toHaveBeenCalled();
-
-    const fallbackAssignment: MountOwnershipAssignment = {
-      spec: { index: 0, prefixes: ['/API'] },
-      patterns: undefined,
-      routeIds: new Set([99]),
-    };
-    expect(guardOwnsRoute(fallbackAssignment, ownedRoute)).toBe(true);
-    expect(guardOwnsRoute(fallbackAssignment, otherRoute)).toBe(false);
+    expect(routeOwner(ownedDense, [], table)).toBe(0);
+    expect(routeOwner(ownedOverflow, [], table)).toBe(0);
+    expect(routeOwner(otherRoute, [], table)).toBe(-1);
   });
 });

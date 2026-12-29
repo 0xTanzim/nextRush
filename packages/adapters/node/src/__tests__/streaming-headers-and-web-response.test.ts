@@ -1,3 +1,4 @@
+import { sse, stream } from '@nextrush/stream';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { request as httpRequest } from 'node:http';
@@ -35,13 +36,13 @@ function rawGet(
 }
 
 describe('Node streaming Set-Cookie and multi-header preservation', () => {
-  it('preserves all 3 Set-Cookie headers on ctx.stream() responses', async () => {
+  it('preserves all 3 Set-Cookie headers on stream(ctx, ) responses', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/stream', async (ctx) => {
       ctx.set('Set-Cookie', 'a=1; Path=/');
       ctx.set('Set-Cookie', 'b=2; Path=/; HttpOnly');
       ctx.set('Set-Cookie', 'c=3; Path=/; SameSite=Lax');
-      await ctx.stream(async (writer) => {
+      await stream(ctx, async (writer) => {
         await writer.write('hello ');
         await writer.write('world');
       });
@@ -58,7 +59,7 @@ describe('Node streaming Set-Cookie and multi-header preservation', () => {
     ]);
   });
 
-  it('preserves raw res headers and all Set-Cookie headers on ctx.sse() responses', async () => {
+  it('preserves raw res headers and all Set-Cookie headers on sse(ctx, ) responses', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/sse', async (ctx) => {
       const nodeCtx = ctx as NodeContext;
@@ -68,7 +69,7 @@ describe('Node streaming Set-Cookie and multi-header preservation', () => {
       ctx.set('Set-Cookie', 'a=1; Path=/');
       ctx.set('Set-Cookie', 'b=2; Path=/');
       ctx.set('Set-Cookie', 'c=3; Path=/');
-      await ctx.sse(async (writer) => {
+      await sse(ctx, async (writer) => {
         await writer.write({ data: 'event-1' });
       });
     });

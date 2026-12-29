@@ -1,16 +1,23 @@
 {
   "name": "@nextrush/runtime",
-  "version": "4.4.0",
+  "version": "5.0.0-beta.0",
   "description": "Runtime detection and cross-runtime abstractions for NextRush",
   "type": "module",
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
-    ".": {
-      "nextrush-source": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+    "./core": {
+      "nextrush-source": "./src/core.ts",
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./server": {
+      "nextrush-source": "./src/server.ts",
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./web": {
+      "nextrush-source": "./src/web.ts",
+      "types": "./dist/web.d.ts",
+      "import": "./dist/web.js"
     }
   },
   "files": [

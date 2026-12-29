@@ -3,7 +3,8 @@
 //
 // Uses the real, current, non-deprecated `nextrush` meta package (functional
 // API) — the same imports shown in the docs page.
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();

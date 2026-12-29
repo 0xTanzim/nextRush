@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WebResponseBuilder } from '../response-builder.js';
+import { WebResponseBuilder } from '../web-response.js';
 
 function makeBuilder(): WebResponseBuilder {
   return new WebResponseBuilder('GET');

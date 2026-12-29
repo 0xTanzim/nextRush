@@ -198,3 +198,16 @@ Active sampled telemetry requests SHALL expose their real `traceId` to `@nextrus
 - **GIVEN** a non-production Next.js adapter wrapping a telemetry-observed application mounted with `GET /items` where `/api/items` triggers a `404` mount-mismatch check
 - **WHEN** a client requests `/api/items` in development mode
 - **THEN** the client receives `404` and the mount-mismatch warning is logged, while `onRequestStart` and `onRequestEnd` are invoked exactly once (for the real `/api/items` request only) and the `/items` handler is NOT executed as a side-effecting probe
+
+### Requirement: Observability SSE streams close their stream controller on client abort and remove legacy `irPass` wiring
+The `/_nextrush/logs/stream` (`@nextrush/observe`) and `/_nextrush/traces/stream` (`@nextrush/telemetry`) SSE endpoints SHALL close their `ReadableStreamDefaultController` (guarded against double-close) on both pre-aborted entry and mid-stream `ctx.signal` abort. `@nextrush/telemetry` SHALL integrate exclusively via `observePlan` with legacy `observer.irPass` / `optionsClosedIrPass` removed.
+
+#### Scenario: Client aborting `/_nextrush/logs/stream` or `/_nextrush/traces/stream` closes the stream controller and cleans up listeners
+- **GIVEN** a connected client reading either `/_nextrush/logs/stream` or `/_nextrush/traces/stream` with an `AbortController` attached to `ctx.signal`
+- **WHEN** the client aborts the request mid-stream (or connects with an already-aborted `ctx.signal`)
+- **THEN** the endpoint removes the client listener, invokes `controller.close()` cleanly without throwing `ERR_INVALID_STATE`, and the reader observes `{ done: true }` promptly with zero dangling stream handles
+
+#### Scenario: Telemetry observer attaches cleanly via `observePlan` without legacy `irPass` hooks
+- **GIVEN** an application configured with `createTelemetry()` and wrapped via `diagnostics/index.ts`
+- **WHEN** `app.compile()` executes
+- **THEN** telemetry instrumentation installs exclusively through `observePlan`, `observer.irPass` is absent, and HTTP span timing and route attribution behave identically

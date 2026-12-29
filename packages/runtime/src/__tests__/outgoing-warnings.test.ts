@@ -6,7 +6,7 @@ afterEach(() => {
 
 async function freshWarn(): Promise<(field: string, owner?: object) => void> {
   vi.resetModules();
-  return (await import('../outgoing-warnings')).warnDiscardedWriteOnce as (
+  return (await import('../response-state')).warnDiscardedWriteOnce as (
     field: string,
     owner?: object
   ) => void;

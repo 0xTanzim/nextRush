@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BodyTooLargeError, DEFAULT_BODY_LIMIT, WebBodySource } from '../body-source';
+import { BodyTooLargeError, DEFAULT_BODY_LIMIT } from '../body-transport';
+import { WebBodySource } from '../web-body-transport';
 import { UniversalWebContext } from '../universal-context';
 
 function jsonRequest(payload: string, headers: Record<string, string> = {}): Request {

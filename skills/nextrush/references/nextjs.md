@@ -109,7 +109,7 @@ If the URL is `/api/users` but routes were registered at `/users` (or the revers
 
 ```typescript
 // Standalone Node (no Next)
-import { serve } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import { app } from './server/app.js';
 await serve(app, { port: 8080 });
 

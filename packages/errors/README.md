@@ -92,7 +92,8 @@ pnpm add @nextrush/errors
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { errorHandler, NotFoundError, BadRequestError } from '@nextrush/errors';
 
 const app = createApp();

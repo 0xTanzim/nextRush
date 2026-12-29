@@ -1,20 +1,24 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
   assertValidMaxBodySize,
-  createLoadShedder,
-  createServerErrorHandler,
-  createWebRunner,
+  DEFAULT_BODY_LIMIT,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  drainAndCloseServer,
   getActiveAxCapture,
+  resolveBodyLimit,
+} from '@nextrush/runtime/core';
+import {
+  createLoadShedder,
+  createServerErrorHandler,
+  drainAndCloseServer,
   normalizeStartupError,
   ServerStartError,
   wireGracefulShutdown,
   wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/server';
+import { createWebRunner } from '@nextrush/runtime/web';
 import type {
   AdapterContextFactory,
   HandlerOptions,
@@ -37,6 +41,7 @@ export interface ServeOptions {
   };
   shutdownTimeout?: number;
   timeout?: number;
+  maxBodySize?: number;
   logger?: Logger;
   reusePort?: boolean;
   loadShedding?: boolean | LoadSheddingOptions;
@@ -56,20 +61,46 @@ export interface ServerInstance {
 
 
 
-export function createHandler(
+function resolveEffectiveDenoBodyLimit(
+  caller: string,
+  requested: number | undefined,
+  appCeiling: number | undefined
+): number {
+  const validated = assertValidMaxBodySize(requested, caller);
+  return validated !== undefined
+    ? resolveBodyLimit(appCeiling, validated)
+    : (appCeiling ?? DEFAULT_BODY_LIMIT);
+}
+
+function createDenoHandler(
   app: Application,
-  options: HandlerOptions = {}
+  options: HandlerOptions,
+  trustedContentLength: boolean,
+  caller = 'createHandler',
+  disposeOnClose?: boolean
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
-  const maxBodySize =
-    assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
+  const maxBodySize = resolveEffectiveDenoBodyLimit(
+    caller,
+    options.maxBodySize,
+    app.options.maxBodySize
+  );
 
   return createWebRunner(app, {
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => createDenoContext(request, info, proxy, maxBodySize),
+    disposeOnClose,
+    makeContext: (request, info) =>
+      createDenoContext(request, info, proxy, maxBodySize, trustedContentLength),
   });
+}
+
+export function createHandler(
+  app: Application,
+  options: HandlerOptions = {}
+): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
+  return createDenoHandler(app, options, false);
 }
 
 export async function serve(
@@ -82,6 +113,7 @@ export async function serve(
   if (typeof axCapture === 'function') {
     return axCapture(app);
   }
+  const explicitMaxBodySize = assertValidMaxBodySize(options.maxBodySize, 'serve');
   const {
     port = 8080,
     onListen,
@@ -108,11 +140,17 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(app, {
-    timeout,
-    logger: options.logger,
-    maxBodySize: app.options.maxBodySize,
-  });
+  const baseHandler = createDenoHandler(
+    app,
+    {
+      timeout,
+      logger: options.logger,
+      maxBodySize: explicitMaxBodySize,
+    },
+    true,
+    'serve',
+    false
+  );
   const disposeBaseHandler = (): void => {
     (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();
   };

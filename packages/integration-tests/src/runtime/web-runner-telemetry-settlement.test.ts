@@ -1,5 +1,9 @@
+import { appFetch, fetchFor } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { createRouter } from '@nextrush/router';
+
+registerCompiler();
 import { INGRESS_TIME_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +12,6 @@ describe('web runner telemetry settlement', () => {
     const ends: number[] = [];
     const app = createApp({
       router: createRouter(),
-      fetch: { timeout: 20 },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true } }),
@@ -23,7 +26,7 @@ describe('web runner telemetry settlement', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/hang'));
+    const res = await fetchFor(app, { timeout: 20 })(new Request('http://localhost/hang'));
     expect(res.status).toBe(504);
     expect(ends).toEqual([504]);
     await app.close();
@@ -45,7 +48,7 @@ describe('web runner telemetry settlement', () => {
       ctx.status = 204;
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/t'));
+    const res = await appFetch(app, new Request('http://localhost/t'));
     expect(res.status).toBe(204);
     expect(starts).toHaveLength(1);
     expect(starts[0]).toBeGreaterThan(0);
@@ -56,9 +59,6 @@ describe('web runner telemetry settlement', () => {
     const ends: number[] = [];
     const app = createApp({
       router: createRouter(),
-      fetch: {
-        onError: () => new Response('teapot', { status: 418 }),
-      },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true } }),
@@ -70,7 +70,9 @@ describe('web runner telemetry settlement', () => {
       throw new Error('boom');
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/boom'));
+    const res = await fetchFor(app, {
+      onError: () => new Response('teapot', { status: 418 }),
+    })(new Request('http://localhost/boom'));
     expect(res.status).toBe(418);
     expect(ends).toEqual([418]);
     await app.close();
@@ -88,7 +90,7 @@ describe('web runner telemetry settlement', () => {
       ctx.status = 204;
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/ingress'));
+    const res = await appFetch(app, new Request('http://localhost/ingress'));
     expect(res.status).toBe(204);
     expect(typeof ingress).toBe('number');
     await app.close();
@@ -97,7 +99,6 @@ describe('web runner telemetry settlement', () => {
   it('still answers the deadline response when finalization throws', async () => {
     const app = createApp({
       router: createRouter(),
-      fetch: { timeout: 20 },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true } }),
@@ -112,7 +113,7 @@ describe('web runner telemetry settlement', () => {
     });
     await app.ready();
     const raced = await Promise.race([
-      app.fetch(new Request('http://localhost/hang')),
+      fetchFor(app, { timeout: 20 })(new Request('http://localhost/hang')),
       new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 500)),
     ]);
     expect(raced).not.toBe('pending');
@@ -124,7 +125,6 @@ describe('web runner telemetry settlement', () => {
     const ends: { status: number; aborted: boolean }[] = [];
     const app = createApp({
       router: createRouter(),
-      fetch: { timeout: 20 },
     });
     app.setTelemetryObserver({
       onRequestStart: (ctx) => {
@@ -141,7 +141,7 @@ describe('web runner telemetry settlement', () => {
       ctx.body = 'late';
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/hang-signal'));
+    const res = await fetchFor(app, { timeout: 20 })(new Request('http://localhost/hang-signal'));
     expect(res.status).toBe(504);
     expect(ends).toEqual([{ status: 504, aborted: false }]);
     await app.close();
@@ -161,7 +161,6 @@ describe('web runner telemetry settlement', () => {
       const startNsSeen: number[] = [];
       const app = createApp({
         router: createRouter(),
-        fetch: { timeout: 15 },
       });
       app.setTelemetryObserver({
         onRequestStart: (ctx, startNs) => {
@@ -182,7 +181,7 @@ describe('web runner telemetry settlement', () => {
         ctx.body = 'ok';
       });
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/prop'));
+      const res = await fetchFor(app, { timeout: 15 })(new Request('http://localhost/prop'));
       const expectedStatus = timedOut ? 504 : throwOnEnd ? 500 : 200;
       expect(res.status).toBe(expectedStatus);
       expect(ends).toEqual([200 === expectedStatus ? 200 : timedOut ? 504 : 200]);

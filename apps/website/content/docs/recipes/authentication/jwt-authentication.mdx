@@ -82,7 +82,8 @@ export const requireAuth: Middleware = async (ctx) => {
 ## 2. Mount it on protected routes
 
 ```ts title="src/index.ts"
-import { createApp, listen, errorHandler } from 'nextrush';
+import { createApp, errorHandler } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { requireAuth } from './middleware/require-auth';
 
 const app = createApp();

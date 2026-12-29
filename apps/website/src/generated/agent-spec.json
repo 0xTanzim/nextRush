@@ -1,6 +1,6 @@
 {
   "name": "nextrush",
-  "version": "4.4.0",
+  "version": "5.0.0-beta.0",
   "description": "Minimal, modular TypeScript HTTP framework for Node.js and other runtimes",
   "homepage": "https://nextrush.dev",
   "repository": "https://github.com/0xTanzim/nextRush",
@@ -19,7 +19,7 @@
   "packages": [
     {
       "name": "@nextrush/adapter-bun",
-      "version": "1.2.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Bun HTTP adapter for NextRush",
       "entrypoints": [
         "."
@@ -28,7 +28,7 @@
     },
     {
       "name": "@nextrush/adapter-deno",
-      "version": "1.2.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Deno HTTP adapter for NextRush",
       "entrypoints": [
         "."
@@ -37,7 +37,7 @@
     },
     {
       "name": "@nextrush/adapter-edge",
-      "version": "1.1.3",
+      "version": "2.0.0-beta.0",
       "responsibility": "Edge runtime adapter for NextRush (Cloudflare Workers, Vercel Edge, etc.)",
       "entrypoints": [
         "."
@@ -46,7 +46,7 @@
     },
     {
       "name": "@nextrush/adapter-nextjs",
-      "version": "1.2.1",
+      "version": "1.2.2-beta.0",
       "responsibility": "Mount a NextRush app in a Next.js App Router route handler (Web-standard, App Router only, Next 14/15/16)",
       "entrypoints": [
         "."
@@ -55,7 +55,7 @@
     },
     {
       "name": "@nextrush/adapter-node",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Node.js HTTP adapter for NextRush",
       "entrypoints": [
         "."
@@ -67,7 +67,7 @@
     },
     {
       "name": "@nextrush/adapter-serverless",
-      "version": "1.2.2",
+      "version": "1.2.3-beta.0",
       "responsibility": "Serverless adapter for NextRush (AWS Lambda, API Gateway, GCF, Azure) via a generic, adapter-scoped EventMapper registry",
       "entrypoints": [
         ".",
@@ -77,7 +77,7 @@
     },
     {
       "name": "@nextrush/ax",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
       "entrypoints": [
         "."
@@ -86,7 +86,7 @@
     },
     {
       "name": "@nextrush/body-parser",
-      "version": "4.3.0",
+      "version": "4.3.1-beta.0",
       "responsibility": "Body parsing middleware for NextRush",
       "entrypoints": [
         "."
@@ -95,7 +95,7 @@
     },
     {
       "name": "@nextrush/class",
-      "version": "1.2.0",
+      "version": "2.0.0-beta.0",
       "responsibility": "Class-based API for NextRush - decorators, DI, and controller registration",
       "entrypoints": [
         "."
@@ -121,7 +121,7 @@
     },
     {
       "name": "@nextrush/cls",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Zero-bubbling AsyncLocalStorage ambient request context for NextRush (Node, Bun, Deno, Workers nodejs_compat)",
       "entrypoints": [
         "."
@@ -137,7 +137,7 @@
     },
     {
       "name": "@nextrush/compression",
-      "version": "3.1.1",
+      "version": "3.1.2-beta.0",
       "responsibility": "High-performance response compression middleware for NextRush with Gzip, Brotli, and Deflate support",
       "entrypoints": [
         "."
@@ -146,7 +146,7 @@
     },
     {
       "name": "@nextrush/cookies",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Cookie parsing and serialization middleware for NextRush",
       "entrypoints": [
         "."
@@ -155,11 +155,13 @@
     },
     {
       "name": "@nextrush/core",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Core functionality for NextRush framework - Application, Context, Middleware",
       "entrypoints": [
         ".",
-        "./manifest"
+        "./compiler",
+        "./manifest",
+        "./restartable"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
       "public_api": [
@@ -171,7 +173,7 @@
     },
     {
       "name": "@nextrush/cors",
-      "version": "4.2.0",
+      "version": "4.2.1-beta.0",
       "responsibility": "CORS middleware for NextRush",
       "entrypoints": [
         "."
@@ -180,7 +182,7 @@
     },
     {
       "name": "@nextrush/csrf",
-      "version": "1.3.0",
+      "version": "1.3.1-beta.0",
       "responsibility": "CSRF protection middleware for NextRush — Signed Double-Submit Cookie pattern with HMAC-SHA256",
       "entrypoints": [
         "."
@@ -189,7 +191,7 @@
     },
     {
       "name": "@nextrush/dev",
-      "version": "1.1.5",
+      "version": "2.0.0-beta.0",
       "responsibility": "Development server and build tools for NextRush - multi-runtime support",
       "entrypoints": [
         "."
@@ -198,7 +200,7 @@
     },
     {
       "name": "@nextrush/di",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Lightweight dependency injection container for NextRush",
       "entrypoints": [
         ".",
@@ -216,13 +218,16 @@
     },
     {
       "name": "@nextrush/errors",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Standardized error handling for NextRush",
       "entrypoints": [
         ".",
         "./capabilities",
         "./catalog",
-        "./structured"
+        "./http",
+        "./operator",
+        "./structured",
+        "./validation"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",
       "public_api": [
@@ -239,7 +244,7 @@
     },
     {
       "name": "@nextrush/events",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Type-safe event emitter for NextRush - simple, fast, and async-ready",
       "entrypoints": [
         "."
@@ -248,7 +253,7 @@
     },
     {
       "name": "@nextrush/express-bridge",
-      "version": "0.1.2",
+      "version": "0.1.3-beta.0",
       "responsibility": "Opt-in Express/Connect middleware compatibility bridge for NextRush (Node-shaped raw HTTP only)",
       "entrypoints": [
         "."
@@ -257,7 +262,7 @@
     },
     {
       "name": "@nextrush/form-data",
-      "version": "1.0.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Streaming multipart/form-data parser and file upload middleware for NextRush",
       "entrypoints": [
         ".",
@@ -267,7 +272,7 @@
     },
     {
       "name": "@nextrush/health",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Liveness and readiness health check endpoints for NextRush, built for orchestrator probes (Kubernetes, PM2, systemd)",
       "entrypoints": [
         "."
@@ -276,7 +281,7 @@
     },
     {
       "name": "@nextrush/helmet",
-      "version": "4.0.2",
+      "version": "5.0.0-beta.0",
       "responsibility": "Security headers middleware for NextRush",
       "entrypoints": [
         "."
@@ -285,12 +290,14 @@
     },
     {
       "name": "@nextrush/http-codec",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
       "entrypoints": [
         ".",
+        "./als",
         "./encoding",
         "./http",
+        "./json",
         "./metadata",
         "./net",
         "./symbols",
@@ -302,7 +309,7 @@
     },
     {
       "name": "@nextrush/logger",
-      "version": "2.0.1",
+      "version": "3.0.0-beta.0",
       "responsibility": "Request logging middleware for NextRush - wraps @nextrush/log",
       "entrypoints": [
         "."
@@ -311,7 +318,7 @@
     },
     {
       "name": "@nextrush/observe",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
       "entrypoints": [
         ".",
@@ -324,7 +331,7 @@
     },
     {
       "name": "@nextrush/openapi",
-      "version": "1.2.0",
+      "version": "2.0.0-beta.0",
       "responsibility": "Zero-config OpenAPI 3.1 generation for NextRush — reads route metadata (validate() schemas + endpoint()) and serves /openapi.json + docs. The first renderer of the Route Metadata System.",
       "entrypoints": [
         "."
@@ -333,7 +340,7 @@
     },
     {
       "name": "@nextrush/otel",
-      "version": "1.0.0",
+      "version": "1.1.0-beta.0",
       "responsibility": "Zero-dependency hybrid OTLP Protobuf/JSON wire-codec, HTTP exporter transport, @opentelemetry/api bridge, and Deno native OTEL interop for NextRush",
       "entrypoints": [
         "."
@@ -342,7 +349,7 @@
     },
     {
       "name": "@nextrush/profiler",
-      "version": "1.0.0",
+      "version": "1.0.1-beta.0",
       "responsibility": "Multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint for NextRush",
       "entrypoints": [
         "."
@@ -351,7 +358,7 @@
     },
     {
       "name": "@nextrush/rate-limit",
-      "version": "1.0.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Production-grade rate limiting middleware for NextRush with multiple algorithms",
       "entrypoints": [
         "."
@@ -360,7 +367,7 @@
     },
     {
       "name": "@nextrush/request-id",
-      "version": "1.0.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Request ID middleware for NextRush - generates unique identifiers for distributed tracing",
       "entrypoints": [
         "."
@@ -369,7 +376,7 @@
     },
     {
       "name": "@nextrush/router",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "High-performance segment trie router for NextRush",
       "entrypoints": [
         ".",
@@ -383,16 +390,18 @@
     },
     {
       "name": "@nextrush/runtime",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Runtime detection and cross-runtime abstractions for NextRush",
       "entrypoints": [
-        "."
+        "./core",
+        "./server",
+        "./web"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
     {
       "name": "@nextrush/schema",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Portable Standard Schema v1 runtime validation helpers for NextRush",
       "entrypoints": [
         "."
@@ -401,7 +410,7 @@
     },
     {
       "name": "@nextrush/security",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Composite secure-by-default preset for NextRush — helmet + strict cookies + CSRF + rate limit in one call",
       "entrypoints": [
         "."
@@ -410,27 +419,29 @@
     },
     {
       "name": "@nextrush/stage",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
       "entrypoints": [
         ".",
         "./exec",
-        "./meta"
+        "./meta",
+        "./policy"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage"
     },
     {
       "name": "@nextrush/stage-meta",
-      "version": "1.0.0",
+      "version": "1.0.0-beta.0",
       "responsibility": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
       "entrypoints": [
-        "."
+        ".",
+        "./ext"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage-meta"
     },
     {
       "name": "@nextrush/static",
-      "version": "1.0.3",
+      "version": "1.0.4-beta.0",
       "responsibility": "High-performance static file serving middleware for NextRush",
       "entrypoints": [
         "."
@@ -439,7 +450,7 @@
     },
     {
       "name": "@nextrush/stream",
-      "version": "1.2.0",
+      "version": "1.2.1-beta.0",
       "responsibility": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
       "entrypoints": [
         ".",
@@ -449,7 +460,7 @@
     },
     {
       "name": "@nextrush/telemetry",
-      "version": "1.0.2",
+      "version": "2.0.0-beta.0",
       "responsibility": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
       "entrypoints": [
         ".",
@@ -460,7 +471,7 @@
     },
     {
       "name": "@nextrush/template",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "Modern template engine for NextRush - Mustache-like syntax with helpers, partials, layouts, and streaming",
       "entrypoints": [
         "."
@@ -469,7 +480,7 @@
     },
     {
       "name": "@nextrush/testing",
-      "version": "1.0.6",
+      "version": "2.0.0-beta.0",
       "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
       "entrypoints": [
         "."
@@ -478,7 +489,7 @@
     },
     {
       "name": "@nextrush/types",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Shared TypeScript types for NextRush framework",
       "entrypoints": [
         "."
@@ -492,7 +503,7 @@
     },
     {
       "name": "@nextrush/validation",
-      "version": "1.1.2",
+      "version": "1.2.0-beta.0",
       "responsibility": "Standard Schema request validation middleware for NextRush — works with Zod, Valibot, ArkType, and any Standard Schema library",
       "entrypoints": [
         "."
@@ -501,7 +512,7 @@
     },
     {
       "name": "@nextrush/websocket",
-      "version": "1.0.2",
+      "version": "1.0.3-beta.0",
       "responsibility": "WebSocket support for NextRush with rooms, broadcasting, and simple DX",
       "entrypoints": [
         "."
@@ -510,7 +521,7 @@
     },
     {
       "name": "create-nextrush",
-      "version": "1.3.3",
+      "version": "1.4.0-beta.0",
       "responsibility": "Create a new NextRush project with one command",
       "entrypoints": [
         "."
@@ -519,14 +530,17 @@
     },
     {
       "name": "nextrush",
-      "version": "4.4.0",
+      "version": "5.0.0-beta.0",
       "responsibility": "Minimal, modular, blazing fast Node.js framework",
       "entrypoints": [
         ".",
         "./ax",
         "./class",
         "./cls",
-        "./nextjs"
+        "./fetch",
+        "./nextjs",
+        "./node",
+        "./serve"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
     }

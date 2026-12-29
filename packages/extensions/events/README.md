@@ -88,7 +88,8 @@ call `app.ready()` once before handling traffic (adapters do this automatically 
 `listen()`).
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { events } from '@nextrush/events';
 
 interface AppEvents {
@@ -163,7 +164,8 @@ app.close()               --> destroy(): emitter.clear()
 ### Attach to the app and use directly
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { events } from '@nextrush/events';
 
 const app = createApp().extend(events());

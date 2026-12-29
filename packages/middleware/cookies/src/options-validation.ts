@@ -2,7 +2,7 @@ import type { PublicSuffixOptions } from './domain-validation.js';
 import { isPublicSuffix, isValidDomain } from './domain-validation.js';
 import { isValidPath } from './path-validation.js';
 import type { CookieOptions } from './types.js';
-import { isSameSiteNone, SecurityError } from './validation.js';
+import { isSameSiteNone, SecurityError } from './validation-shared.js';
 
 export function validateCookieOptions(
   options: CookieOptions,

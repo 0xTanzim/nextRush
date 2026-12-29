@@ -5,11 +5,10 @@ import {
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
-  createWebBodySource,
   DEFAULT_BODY_LIMIT,
   EmptyBodySource,
-  WebBodySource,
-} from '../body-source.js';
+} from '../body-transport.js';
+import { createWebBodySource, WebBodySource } from '../web-body-transport.js';
 
 describe('BodySource', () => {
   describe('EmptyBodySource', () => {

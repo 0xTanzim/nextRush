@@ -8,6 +8,7 @@ import {
 import { bodyParser } from '@nextrush/body-parser';
 import { registerModuleAsync, type RegisteredApplication } from 'nextrush/class';
 import { observe, type ObserveHandle } from '@nextrush/observe';
+import { ndjson, sse } from '@nextrush/stream';
 import { validate } from '@nextrush/validation';
 import { requestTraceMiddleware, requireAdmin, requireAuth } from './middleware.js';
 import { AuditStore } from './modules/audit.module.js';
@@ -55,14 +56,14 @@ export async function createSandboxApp(options: SandboxAppOptions = {}): Promise
   const v1 = createRouter();
 
   v1.get('/events', async (ctx) => {
-    await ctx.sse(async (sse) => {
-      await sse.write({ id: '1', event: 'order', data: JSON.stringify({ step: 'created' }) });
-      await sse.write({ id: '2', event: 'order', data: JSON.stringify({ step: 'paid' }) });
+    await sse(ctx, async (writer) => {
+      await writer.write({ id: '1', event: 'order', data: JSON.stringify({ step: 'created' }) });
+      await writer.write({ id: '2', event: 'order', data: JSON.stringify({ step: 'paid' }) });
     });
   });
 
   v1.get('/stream/items', async (ctx) => {
-    await ctx.ndjson(async (nd) => {
+    await ndjson(ctx, async (nd) => {
       await nd.write({ index: 1, label: 'alpha' });
       await nd.write({ index: 2, label: 'beta' });
       await nd.write({ index: 3, label: 'gamma' });

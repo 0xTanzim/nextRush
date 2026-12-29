@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/adapter-bun",
-  "version": "1.2.2",
+  "version": "2.0.0-beta.0",
   "description": "Bun HTTP adapter for NextRush",
   "source": "packages/adapters/bun",
   "entrypoints": [
@@ -11,7 +11,7 @@
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/stream": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

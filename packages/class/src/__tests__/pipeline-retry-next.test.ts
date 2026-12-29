@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
@@ -50,7 +51,7 @@ describe('class pipeline — interceptor retry next() (real-world case)', () => 
     registerModule(app, RetryModule);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/retry/flaky'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/retry/flaky'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ attempts: 2, wrapped: true });
     await app.close();

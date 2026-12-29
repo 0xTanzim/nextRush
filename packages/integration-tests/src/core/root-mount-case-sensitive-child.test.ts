@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
@@ -12,11 +13,11 @@ describe('root-mounted option-differing child routers', () => {
     app.route('/', child);
     await app.ready();
 
-    const hit = await app.fetch(new Request('http://localhost/Item'));
+    const hit = await appFetch(app, new Request('http://localhost/Item'));
     expect(hit.status).toBe(200);
     await expect(hit.json()).resolves.toEqual({ path: '/Item', originalPath: '/Item' });
 
-    const miss = await app.fetch(new Request('http://localhost/item'));
+    const miss = await appFetch(app, new Request('http://localhost/item'));
     expect(miss.status).toBe(404);
 
     await app.close();

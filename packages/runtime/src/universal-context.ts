@@ -8,11 +8,7 @@ import {
   resolveGlobalWaitUntilContext,
   trackBackgroundPromise,
 } from './wait-until';
-import {
-  WebContextBase,
-  type WebStreamRunners,
-  type WebStreamRunnersOrLoader,
-} from './web-context-base';
+import { WebContextBase } from './web-context-base';
 
 /**
  * Host execution context interface (e.g. Cloudflare Workers, Vercel Edge).
@@ -58,25 +54,13 @@ export interface UniversalContextOptions {
   isProduction?: boolean;
   /** Explicit deployment platform override. */
   platform?: PlatformId;
-  /** Concrete stream runners or lazy loader for ctx.stream(), ctx.sse(), ctx.ndjson(). */
-  streamRunners?: WebStreamRunnersOrLoader;
   maxBodySize?: number;
 }
-
-/** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
-const RESOLVED_VOID: Promise<void> = /* @__PURE__ */ Promise.resolve();
 
 const UFLAG_IS_PRODUCTION = 1 << 0;
 const UFLAG_WAIT_UNTIL_WARNED = 1 << 1;
 const UFLAG_IP_WARNED = 1 << 2;
 const UFLAG_IP_MODE_SHIFT = 3;
-
-const noopStreamRunner = (): Promise<void> => RESOLVED_VOID;
-const DEFAULT_STREAM_RUNNERS: WebStreamRunners = /* @__PURE__ */ Object.freeze({
-  runTextStream: noopStreamRunner,
-  runSSEStream: noopStreamRunner,
-  runNDJSONStream: noopStreamRunner,
-});
 
 /**
  * Universal Web Context supporting 5-signature runtime invocation normalization.
@@ -158,7 +142,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     }
 
     const [runtime, defaultPlatform] = getRuntimePlatform();
-    super(request, '', runtime, options?.streamRunners ?? DEFAULT_STREAM_RUNNERS, options?.platform ?? defaultPlatform, options?.maxBodySize);
+    super(request, '', runtime, options?.platform ?? defaultPlatform, options?.maxBodySize);
 
     this.env = env;
     this.executionContext = executionContext;

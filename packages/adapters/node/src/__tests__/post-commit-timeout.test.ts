@@ -1,5 +1,9 @@
+import { sse } from '@nextrush/stream';
 import { createApp } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { createRouter } from '@nextrush/router';
+
+registerCompiler();
 import { IncomingMessage, request as httpRequest, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { Readable } from 'node:stream';
@@ -71,7 +75,7 @@ describe('Node post-commit timeout enforcement', () => {
     expect(telemetryEnds).toHaveLength(1);
   });
 
-  it('aborts active ctx.sse() stream on post-commit timeout and settles telemetry exactly once', async () => {
+  it('aborts active sse(ctx, ) stream on post-commit timeout and settles telemetry exactly once', async () => {
     const telemetryEnds: { status: number; bytesOut: number; aborted: boolean; error: unknown }[] = [];
     let signalAborted = false;
     let writerAborted = false;
@@ -87,7 +91,7 @@ describe('Node post-commit timeout enforcement', () => {
       ctx.signal.addEventListener('abort', () => {
         signalAborted = true;
       });
-      await ctx.sse(async (writer) => {
+      await sse(ctx, async (writer) => {
         writer.onAbort(() => {
           writerAborted = true;
         });

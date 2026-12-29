@@ -1,17 +1,21 @@
 import type { Context } from '@nextrush/types';
-import { isIpInCidr, isValidIpv4, isValidIpv6, parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
+import {
+  isIpInCidr,
+  isValidIpv4,
+  isValidIpv6,
+  normalizeCanonicalIp,
+  parseIpv4Int,
+  parseIpv6Groups,
+} from '@nextrush/http-codec/net';
 import {
   CIDR_MAX_IPV4,
   CIDR_MAX_IPV6,
   CIDR_PATTERN,
   DEFAULT_KEY_PREFIX,
   INVALID_IP_BUCKET,
-  IPV4_MAPPED_PREFIX,
 } from '../constants';
 
 export { isValidIpv4, isValidIpv6 };
-
-const IPV4_MAPPED_REGEX = new RegExp(`^${IPV4_MAPPED_PREFIX}(\\d+\\.\\d+\\.\\d+\\.\\d+)$`, 'i');
 
 function isCleanLowerNoPortOrZone(ip: string): boolean {
   const len = ip.length;
@@ -40,82 +44,7 @@ export function normalizeIp(ip: string): string {
     if (ip === '::1' || ip === '::') return ip;
   }
 
-  let normalized = ip.trim();
-
-  normalized = normalized.replace(/^\[|\]$/g, '');
-
-  if (normalized.includes('%')) return '';
-
-  const portMatch = /^(.+):(\d+)$/.exec(normalized);
-  if (portMatch?.[1] && isValidIpv4(portMatch[1])) {
-    normalized = portMatch[1];
-  }
-
-  const ipv4Mapped = normalized.match(IPV4_MAPPED_REGEX);
-  if (ipv4Mapped?.[1]) {
-    normalized = ipv4Mapped[1];
-  } else if (normalized.includes(':')) {
-    const groups = parseIpv6Groups(normalized);
-    if (groups !== undefined) {
-      if (
-        groups[0] === 0 &&
-        groups[1] === 0 &&
-        groups[2] === 0 &&
-        groups[3] === 0 &&
-        groups[4] === 0 &&
-        groups[5] === 0xffff
-      ) {
-        const hi = groups[6] ?? 0;
-        const lo = groups[7] ?? 0;
-        return `${String((hi >>> 8) & 0xff)}.${String(hi & 0xff)}.${String((lo >>> 8) & 0xff)}.${String(lo & 0xff)}`;
-      }
-      return formatIpv6Canonical(groups);
-    }
-  }
-
-  return isValidIpv4(normalized) ? normalized.toLowerCase() : '';
-}
-
-function formatIpv6Canonical(groups: readonly number[]): string {
-  let bestStart = -1;
-  let bestLen = 0;
-  let curStart = -1;
-  let curLen = 0;
-
-  for (let i = 0; i < 8; i++) {
-    if (groups[i] === 0) {
-      if (curStart === -1) curStart = i;
-      curLen++;
-      if (curLen > bestLen) {
-        bestStart = curStart;
-        bestLen = curLen;
-      }
-    } else {
-      curStart = -1;
-      curLen = 0;
-    }
-  }
-
-  if (bestLen < 2) {
-    let out = (groups[0] ?? 0).toString(16);
-    for (let i = 1; i < 8; i++) {
-      out += `:${(groups[i] ?? 0).toString(16)}`;
-    }
-    return out;
-  }
-
-  let out = '';
-  for (let i = 0; i < bestStart; i++) {
-    if (i > 0) out += ':';
-    out += (groups[i] ?? 0).toString(16);
-  }
-  out += '::';
-  const after = bestStart + bestLen;
-  for (let i = after; i < 8; i++) {
-    if (i > after) out += ':';
-    out += (groups[i] ?? 0).toString(16);
-  }
-  return out;
+  return normalizeCanonicalIp(ip);
 }
 
 /**

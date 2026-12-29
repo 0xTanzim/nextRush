@@ -1,7 +1,7 @@
 import type { Context, HttpMethod, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
-import { NodeType, parseSegments } from '../segment-trie';
+import { NodeType, parseSegments } from '../compiled-trie';
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   return {

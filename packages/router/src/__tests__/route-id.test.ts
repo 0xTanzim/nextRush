@@ -7,7 +7,7 @@ import {
 import type { Context, TelemetryObserver } from '@nextrush/types';
 import { createRouter } from '../router';
 import { allocRouteId, createRouteIdTable, MAX_DENSE_ROUTE_ID, resetRouteIdTable } from '../route-id';
-import { methodToId } from '../segment-trie';
+import { methodToId } from '../compiled-trie';
 
 function createMockContext(method: string, path: string, observer?: TelemetryObserver): Context {
   const ctx = {

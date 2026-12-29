@@ -21,6 +21,8 @@ export interface AzureHttpRequestLike {
   readonly method: string;
   readonly url: string;
   readonly headers: Iterable<[string, string]>;
+  readonly body?: ReadableStream<Uint8Array> | null;
+  readonly socket?: { readonly remoteAddress?: string };
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
@@ -47,6 +49,7 @@ export interface VercelIncomingMessageLike {
   readonly method?: string;
   readonly url?: string;
   readonly headers: Record<string, string | string[] | undefined>;
+  readonly socket?: { readonly remoteAddress?: string };
   readonly signal?: AbortSignal;
   [Symbol.asyncIterator]?(): AsyncIterableIterator<Uint8Array | Buffer | string>;
   readonly body?: unknown;

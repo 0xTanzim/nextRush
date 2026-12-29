@@ -82,7 +82,8 @@ pnpm add @nextrush/health
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { health } from '@nextrush/health';
 
 const app = createApp();

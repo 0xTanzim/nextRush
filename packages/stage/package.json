@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/stage",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.0",
   "description": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,6 +21,11 @@
       "nextrush-source": "./src/meta.ts",
       "types": "./dist/meta.d.ts",
       "import": "./dist/meta.js"
+    },
+    "./policy": {
+      "nextrush-source": "./src/policy.ts",
+      "types": "./dist/policy.d.ts",
+      "import": "./dist/policy.js"
     }
   },
   "files": [

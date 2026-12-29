@@ -1,4 +1,4 @@
-import { HttpError, NextRushError } from '@nextrush/errors';
+import { HttpError, toError } from '@nextrush/errors';
 import {
   GET_RESPONSE_HEADER_KEY,
   OUTGOING_RESPONSE,
@@ -6,42 +6,24 @@ import {
   SET_TRUSTED_HEADERS,
 } from '@nextrush/http-codec/symbols';
 import {
-  DISPATCH_SETTLED_SYNC,
-  INGRESS_TIME_KEY,
   RAW_ABORTED_KEY,
   RAW_SIGNAL_KEY,
-  STREAM_OBSERVER_KEY,
-  TELEMETRY_CARRIER_KEY,
-  TIMED_OUT_KEY,
+  STREAM_SINK_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/stage-meta';
-import { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
 import type {
-  BaseStreamWriter,
   BodySource,
-  ContextState,
-  CookieCapability,
   FetchContext,
   HttpMethod,
   IncomingHeaders,
-  NDJSONStreamWriter,
   OutgoingResponseHandle,
   PlatformId,
   QueryParams,
   RawHttp,
   ResponseBody,
   ResponseOptions,
-  RouteParams,
   Runtime,
-  SSEStreamOptions,
-  SSEStreamWriter,
-  StreamOptions,
-  StreamRun,
-  TextStreamWriter,
 } from '@nextrush/types';
-import { combineAbortSignal, type CombinedAbort } from './request-signal';
-import { getTargetUrl, parseTargetInto, TARGET_SLOT } from './request-target';
-import { UNINITIALIZED_COOKIES } from './capabilities';
 import {
   assertTextWithinUtf8Limit,
   BodyConsumedError,
@@ -50,367 +32,192 @@ import {
   parseContentLength,
   readStreamBounded,
   resolveBodyLimit,
-  WebBodySource,
-} from './body-source';
-import { decodeTextBytes } from './text-decoder';
+} from './body-transport';
 import {
+  AbstractContextBase,
+  ContextCold,
+  CTX_BODY_CONSUMED,
+  CTX_BODYLESS_METHOD,
+  CTX_HAS_QUERY,
+  CTX_TIMED_OUT,
+} from './context-base';
+import { headersToRecord } from './headers';
+import { EMPTY_QUERY, parseQueryRange } from './query';
+import { combineAbortSignal, type CombinedAbort } from './request-signal';
+import { getTargetUrl, parseTargetInto, TARGET_SLOT } from './request-target';
+import {
+  applyStatusOrOptions,
   commitRecordBody,
-  finishRecordResponse,
   HTML_CONTENT_TYPE,
+  isBodylessResponse,
+  isHeaderField,
   JSON_CONTENT_TYPE,
+  ResponseState,
   STATIC_JSON_404_BODY,
-  staticKindInit,
   TEXT_CONTENT_TYPE,
   writeRedirectResponse,
   writeSendResponse,
-} from './response-builder';
-import { assertHeaderSafe, isBodylessResponse } from './header-guards';
-import { isHeaderField, specialHeaderMask } from './outgoing-headers';
-import { OutgoingResponse } from './outgoing-response';
+} from './response-state';
 import { serializeJson } from './serialize-json';
-import { headersToRecord } from './headers';
-import { applyStatusOrOptions, readContextBody } from './response-args';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
+import { decodeTextBytes } from './text-decoder';
+import { WebBodyTransport } from './web-body-transport';
+import { finishRecordResponse, staticKindInit } from './web-response';
+
 export type ClientAddress = string | (() => string);
-import { NULL_PROTO } from './null-proto';
-import { EMPTY_QUERY, parseQueryRange } from './query';
 
-const RES_COMMITTED = 1 << 0;
-const RES_FLUSHED = 1 << 1;
-const RES_BODYLESS_METHOD = 1 << 2;
-const RES_SETTLED_SYNC = 1 << 3;
-const RES_HAS_QUERY = 1 << 4;
-const RES_KIND_SHIFT = 5;
-const RES_KIND_JSON = 1 << RES_KIND_SHIFT;
-const RES_KIND_TEXT = 2 << RES_KIND_SHIFT;
-const RES_KIND_HTML = 3 << RES_KIND_SHIFT;
-const RES_KIND_MASK = 3 << RES_KIND_SHIFT;
-const RES_EAGER_RESPONSE = 1 << 7;
-const RES_ADOPTED_RESPONSE = 1 << 8;
-const RES_BODY_CONSUMED = 1 << 9;
-const RES_FLUSHING = 1 << 10;
-const RES_META_SHIFT = 11;
-const RES_META_MASK = 7 << RES_META_SHIFT;
-const RES_HAS_TELEMETRY = 1 << 14;
-const RES_SKIP_RESPONSE_CACHE = 1 << 15;
-const RES_TIMED_OUT = 1 << 16;
-const RES_ROUTE_MISS_404 = 1 << 17;
-const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
-const FAST_RESPONSE_CACHE_CAP = 64;
-let lastMissBody: string | undefined;
-let lastMissStatus = 0;
-let lastMissKind = 0;
+const WEB_RES_COMMITTED = 1 << 8;
+const WEB_RES_FLUSHED = 1 << 9;
+const WEB_RES_FLUSHING = 1 << 10;
+const WEB_RES_KIND_JSON = 1 << 11;
+const WEB_RES_KIND_TEXT = 2 << 11;
+const WEB_RES_KIND_HTML = 3 << 11;
+const WEB_RES_KIND_MASK = 3 << 11;
+const WEB_TRUSTED_CL = 1 << 13;
+const WEB_ADOPTED_HEADERS_COPIED = 1 << 14;
+const WEB_LAZY_TRUSTED_CL = 1 << 15;
 
-function kindContentType(flags: number): string {
-  const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
-  return k === 2 ? TEXT_CONTENT_TYPE : k === 3 ? HTML_CONTENT_TYPE : JSON_CONTENT_TYPE;
+const decodeUtf8 = (bytes: Uint8Array): string => decodeTextBytes(bytes, 'utf-8');
+
+let unsafeNativeTargetRequests: WeakMap<Request, string> | undefined;
+
+export function markUnsafeNativeTargetRequest(request: Request, rawSegment: string): void {
+  (unsafeNativeTargetRequests ??= new WeakMap()).set(request, rawSegment);
 }
 
-/**
- * Shared empty params object built on {@link NULL_PROTO} to stay in fast-property mode.
- */
-const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
-
-/**
- * O(1) fast path for uppercase `'GET'` and `'POST'`; normalizes all other methods.
- */
 function normalizeMethod(raw: string): HttpMethod {
   return (raw === 'GET' ? 'GET' : raw === 'POST' ? 'POST' : raw.toUpperCase()) as HttpMethod;
 }
 
-/** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
-const RESOLVED_NEXT: Promise<void> = /* @__PURE__ */ Promise.resolve();
+function webKindContentType(kind: number): string {
+  return kind === WEB_RES_KIND_TEXT
+    ? TEXT_CONTENT_TYPE
+    : kind === WEB_RES_KIND_HTML
+      ? HTML_CONTENT_TYPE
+      : JSON_CONTENT_TYPE;
+}
 
-/** The `{ req, res }` shape every Web adapter's `ctx.raw` returns (`res` is always `undefined`). */
 export type WebRawHttp = RawHttp<Request, undefined>;
 
-/**
- * Streaming primitives wired once by each concrete Web context subclass.
- */
-export interface WebStreamRunners {
-  runTextStream: (
-    ctx: FetchContext,
-    run: StreamRun<TextStreamWriter>,
-    options?: StreamOptions
-  ) => Promise<void>;
-  runSSEStream: (
-    ctx: FetchContext,
-    run: StreamRun<SSEStreamWriter>,
-    options?: SSEStreamOptions
-  ) => Promise<void>;
-  runNDJSONStream: (
-    ctx: FetchContext,
-    run: StreamRun<NDJSONStreamWriter>,
-    options?: StreamOptions
-  ) => Promise<void>;
+class WebContextCold extends ContextCold {
+  inHeaders: IncomingHeaders | undefined = undefined;
+  cachedUrl: string | undefined = undefined;
+  resStream: ReadableStream<Uint8Array> | undefined = undefined;
+  query: QueryParams | undefined = undefined;
+  abort: CombinedAbort | undefined = undefined;
 }
-
-export type WebStreamRunnersOrLoader =
-  | WebStreamRunners
-  | (() => WebStreamRunners | Promise<WebStreamRunners>);
-
-type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunnersOrLoader];
-
-let cachedMeta0: WebRuntimeMeta | undefined;
-const extraMetaSlots: WebRuntimeMeta[] = [];
-
-function matchMetaSlot(
-  runtime: Runtime,
-  platform: PlatformId | undefined,
-  streamRunners: WebStreamRunnersOrLoader
-): number {
-  if (
-    cachedMeta0?.[0] === runtime &&
-    cachedMeta0[1] === platform &&
-    cachedMeta0[2] === streamRunners
-  ) {
-    return 1;
-  }
-  if (cachedMeta0 === undefined) {
-    cachedMeta0 = [runtime, platform, streamRunners];
-    return 1;
-  }
-  for (let i = 0; i < extraMetaSlots.length; i++) {
-    const m = extraMetaSlots[i]!;
-    if (m[0] === runtime && m[1] === platform && m[2] === streamRunners) {
-      return i + 2;
-    }
-  }
-  if (extraMetaSlots.length < 6) {
-    extraMetaSlots.push([runtime, platform, streamRunners]);
-    return extraMetaSlots.length + 1;
-  }
-  return 0;
-}
-
-function initMetaSlow(
-  runtime: Runtime,
-  platform: PlatformId | undefined,
-  streamRunners: WebStreamRunnersOrLoader
-): WebContextCold {
-  const cold = createWebContextCold();
-  cold[11] = [runtime, platform, streamRunners];
-  return cold;
-}
-
-function createWebContextCold(): WebContextCold {
-  return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined];
-}
-
-type WebContextCold = [
-  bodySource?: BodySource,
-  inHeaders?: IncomingHeaders,
-  cachedIp?: string,
-  cachedUrl?: string,
-  cookies?: CookieCapability,
-  record?: OutgoingResponse,
-  resStream?: ReadableStream<Uint8Array>,
-  query?: QueryParams,
-  state?: ContextState,
-  abort?: CombinedAbort,
-  raw?: RawHttp,
-  metaOverride?: WebRuntimeMeta,
-  originalPathOverride?: string,
-  fastHeaders?: unknown,
-  telCarrier?: unknown,
-  telStreamObs?: unknown,
-  telCtx?: unknown,
-  ingressMs?: number,
-  canonicalValuePath?: string,
-  canonicalForPath?: string,
-  guardCache?: unknown,
-];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
   return Promise.reject(err).then(undefined, onReadError);
 }
 
-function copyHeadersToRecord(headers: Headers, record: OutgoingResponse): void {
+function copyHeadersToState(headers: Headers, state: ResponseState): void {
   const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
   const hasGetSetCookie = typeof getSetCookie === 'function';
   if (hasGetSetCookie) {
     for (const cookie of getSetCookie.call(headers)) {
-      record.set('set-cookie', cookie);
+      state.set('set-cookie', cookie);
     }
   }
   headers.forEach((value, key) => {
     if (hasGetSetCookie && isHeaderField(key, 'set-cookie', 0x73)) return;
-    record.set(key, value);
+    state.set(key, value);
   });
 }
 
-/**
- * Shared Context shell for every Fetch-API adapter (Bun, Deno, Edge).
- */
-export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> implements FetchContext {
-  declare protected _resFlags: number;
+export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
+  extends AbstractContextBase<WebContextCold>
+  implements FetchContext
+{
   declare protected readonly _req: Request;
-  declare protected readonly _method: HttpMethod;
-  declare readonly path: string;
-  declare protected _resBody: string | Response | null;
-  declare protected _cold: WebContextCold | undefined;
-  declare status: number;
-  declare protected _contentLength: number;
-  declare params: RouteParams;
-  declare protected _next: (() => Promise<void>) | null;
-  declare body: unknown;
+  declare readonly runtime: Runtime;
+  declare readonly platform: PlatformId | undefined;
+  declare protected _res: ResponseState | undefined;
+  declare protected _resBody: string | null;
+  declare protected _adoptedResponse: Response | undefined;
+  declare protected _cachedResponse: Response | undefined;
   declare protected readonly _ipSource: unknown;
   declare protected readonly _maxBodySize: number | undefined;
-  /** @internal */
-  declare _publishedCanonicalPath: string | undefined;
 
   protected constructor(
     request: Request,
     ip: unknown,
     runtime: Runtime,
-    streamRunners: WebStreamRunnersOrLoader,
     platform?: PlatformId,
     maxBodySize?: number,
     knownMethod?: HttpMethod,
-    knownPath?: string
+    knownPath?: string,
+    trustedContentLength?: boolean,
+    deferWireHeaderRead?: boolean
   ) {
-    const url = request.url;
+    const lazyWire =
+      deferWireHeaderRead === true &&
+      trustedContentLength === true &&
+      knownMethod !== undefined &&
+      knownPath !== undefined;
     const hasKnownTarget =
       knownMethod !== undefined &&
       knownPath !== undefined &&
-      !url.includes('?') &&
-      !url.includes('#');
-    const method = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
-    const qStart = hasKnownTarget ? -1 : parseTargetInto(url);
+      (lazyWire || (!request.url.includes('?') && !request.url.includes('#')));
+    const method: HttpMethod = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
+    const qStart = hasKnownTarget ? -1 : parseTargetInto(request.url);
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
-    let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
-    if (qStart >= 0) flags |= RES_HAS_QUERY;
-    const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
-    flags |= metaSlot << RES_META_SHIFT;
-    if (runtime === 'bun') flags |= RES_SKIP_RESPONSE_CACHE; // capability-exempt: measured Bun Response.clone (782ns) costs more than construct (651ns), so the template cache is a pessimization there
+    let flags = isBodyless ? CTX_BODYLESS_METHOD : 0;
+    let contentLength = isBodyless ? 0 : -2;
+    if (!isBodyless && trustedContentLength === true) {
+      if (lazyWire) {
+        flags |= WEB_TRUSTED_CL | WEB_LAZY_TRUSTED_CL;
+      } else {
+        const cl = parseContentLength(request.headers.get('content-length') ?? undefined);
+        if (cl !== undefined) {
+          flags |= WEB_TRUSTED_CL;
+          contentLength = cl;
+        } else {
+          contentLength = -1;
+        }
+      }
+    }
+    if (qStart >= 0 || lazyWire) flags |= CTX_HAS_QUERY;
 
-    this._resFlags = flags;
+    const unsafeSeg =
+      !hasKnownTarget && unsafeNativeTargetRequests !== undefined
+        ? unsafeNativeTargetRequests.get(request)
+        : undefined;
+    const path = hasKnownTarget
+      ? knownPath
+      : unsafeSeg !== undefined
+        ? `${TARGET_SLOT.path.endsWith('/') ? TARGET_SLOT.path : `${TARGET_SLOT.path}/`}${unsafeSeg}`
+        : TARGET_SLOT.path;
+
+    super(method, path, flags, contentLength);
     this._req = request;
-    this._method = method;
-    this.path = hasKnownTarget ? knownPath : TARGET_SLOT.path;
+    this.runtime = runtime;
+    this.platform = platform;
+    this._res = undefined;
     this._resBody = null;
-    this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
-    this.status = 200;
-    this._contentLength = isBodyless ? 0 : -2;
-    this.params = EMPTY_PARAMS;
-    this._next = null;
-    this.body = undefined;
+    this._adoptedResponse = undefined;
+    this._cachedResponse = undefined;
     this._ipSource = ip;
     this._maxBodySize = maxBodySize;
-    this._publishedCanonicalPath = undefined;
   }
 
-  /** @internal */
-  get _routeMiss404(): boolean {
-    return (this._resFlags & RES_ROUTE_MISS_404) !== 0;
+  protected _createCold(): WebContextCold {
+    return new WebContextCold();
   }
 
-  set _routeMiss404(value: boolean) {
-    if (value) this._resFlags |= RES_ROUTE_MISS_404;
-    else this._resFlags &= ~RES_ROUTE_MISS_404;
+  override get status(): number {
+    return this._res !== undefined ? this._res.status : this._status;
   }
 
-  /** @internal */
-  get _canonicalValuePath(): string | undefined {
-    return this._cold?.[18];
-  }
-
-  set _canonicalValuePath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold()[18] = value;
-    else if (this._cold !== undefined) this._cold[18] = undefined;
-  }
-
-  /** @internal */
-  get _canonicalForPath(): string | undefined {
-    return this._cold?.[19];
-  }
-
-  set _canonicalForPath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold()[19] = value;
-    else if (this._cold !== undefined) this._cold[19] = undefined;
-  }
-
-  /** @internal */
-  get _guardCache(): unknown {
-    return this._cold?.[20];
-  }
-
-  set _guardCache(value: unknown) {
-    if (value !== undefined) this._ensureCold()[20] = value;
-    else if (this._cold !== undefined) this._cold[20] = undefined;
-  }
-
-  protected _ensureCold(): WebContextCold {
-    return (this._cold ??= createWebContextCold());
-  }
-
-  private _getMeta(): WebRuntimeMeta {
-    const slot = (this._resFlags & RES_META_MASK) >>> RES_META_SHIFT;
-    const meta =
-      slot === 1
-        ? cachedMeta0
-        : slot > 1
-          ? extraMetaSlots[slot - 2]
-          : this._cold?.[11];
-    if (meta === undefined) {
-      throw new NextRushError('uninit', { code: 'WEB_CONTEXT_UNINITIALIZED', status: 500 });
-    }
-    return meta;
-  }
-
-  /**
-   * Dispatch settled synchronously marker packed into `_resFlags` (`RES_SETTLED_SYNC`)
-   * so steady-state instances pay zero extra Symbol own-property slot or constructor write.
-   * @internal
-   */
-  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
-    return (this._resFlags & RES_SETTLED_SYNC) !== 0 ? true : undefined;
-  }
-
-  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
-    if (value) this._resFlags |= RES_SETTLED_SYNC;
-    else this._resFlags &= ~RES_SETTLED_SYNC;
-  }
-
-  /** @internal */
-  get _telActive(): boolean {
-    return (this._resFlags & RES_HAS_TELEMETRY) !== 0;
-  }
-
-  get [TELEMETRY_CARRIER_KEY](): unknown {
-    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[14] : undefined;
-  }
-
-  set [TELEMETRY_CARRIER_KEY](value: unknown) {
-    this._resFlags |= RES_HAS_TELEMETRY;
-    this._ensureCold()[14] = value;
-  }
-
-  get [STREAM_OBSERVER_KEY](): unknown {
-    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[15] : undefined;
-  }
-
-  set [STREAM_OBSERVER_KEY](value: unknown) {
-    this._resFlags |= RES_HAS_TELEMETRY;
-    this._ensureCold()[15] = value;
-  }
-
-  get [INGRESS_TIME_KEY](): number | undefined {
-    if ((this._resFlags & RES_HAS_TELEMETRY) === 0) return undefined;
-    const ms = this._cold?.[17];
-    return ms !== undefined && ms >= 0 ? ms : undefined;
-  }
-
-  set [INGRESS_TIME_KEY](value: number | undefined) {
-    this._resFlags |= RES_HAS_TELEMETRY;
-    this._ensureCold()[17] = value;
+  override set status(value: number) {
+    if (this._res !== undefined) this._res.status = value;
+    else this._status = value;
   }
 
   /** @internal */
   isAbortedWithoutAlloc(): boolean {
-    return this._cold?.[9]?.signal.aborted ?? this._req.signal.aborted;
+    return this._cold?.abort?.signal.aborted ?? this._req.signal.aborted;
   }
 
   /** @internal */
@@ -420,105 +227,102 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
 
   /** @internal */
   get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
-    return this._cold?.[9]?.signal ?? this._req.signal;
-  }
-
-  /** @internal */
-  get [TIMED_OUT_KEY](): boolean {
-    return (this._resFlags & RES_TIMED_OUT) !== 0;
-  }
-
-  _peekState(): ContextState | undefined {
-    return this._cold?.[8];
-  }
-
-  /** Readonly HTTP method (Web Standards Fetch `Request.method` semantics). */
-  get method(): HttpMethod {
-    return this._method;
-  }
-
-  /** Active runtime identifier. */
-  get runtime(): Runtime {
-    return this._getMeta()[0];
-  }
-
-  /** Deployment platform identifier when known (RFC-026). */
-  get platform(): PlatformId | undefined {
-    return this._getMeta()[1];
-  }
-
-  /** Cookie store capability (lazy backing slot until activated). */
-  get cookies(): CookieCapability {
-    return this._cold?.[4] ?? UNINITIALIZED_COOKIES;
-  }
-
-  set cookies(value: CookieCapability) {
-    this._ensureCold()[4] = value;
+    return this._cold?.abort?.signal ?? this._req.signal;
   }
 
   get bodySource(): BodySource {
     const cold = this._ensureCold();
-    const src = cold[0];
+    const src = cold.bodySource;
     if (src !== undefined) return src;
-    if ((this._resFlags & RES_BODYLESS_METHOD) !== 0) {
-      return (cold[0] = createEmptyBodySource());
+    if ((this._resFlags & CTX_BODYLESS_METHOD) !== 0) {
+      return (cold.bodySource = createEmptyBodySource());
     }
     const maxBodySize = this._maxBodySize;
+    const trustedCl =
+      (this._resFlags & WEB_TRUSTED_CL) !== 0
+        ? (this._resFlags & WEB_LAZY_TRUSTED_CL) !== 0
+          ? this._resolveLazyTrustedCl()
+          : this._contentLength
+        : undefined;
     const webSrc =
       maxBodySize === undefined
-        ? new WebBodySource(this._req)
-        : new WebBodySource(this._req, { limit: maxBodySize, hardLimit: maxBodySize });
-    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) webSrc._markConsumed();
-    cold[0] = webSrc;
+        ? new WebBodyTransport(this._req, undefined, trustedCl)
+        : new WebBodyTransport(this._req, { limit: maxBodySize, hardLimit: maxBodySize }, trustedCl);
+    if ((this._resFlags & CTX_BODY_CONSUMED) !== 0) webSrc._markConsumed();
+    cold.bodySource = webSrc;
     this._contentLength = webSrc.contentLength ?? -1;
     return webSrc;
   }
 
-  /**
-   * Direct bounded `request.text()` fast path for `body-parser` JSON reads without
-   * allocating `_cold` or `WebBodySource` on normal `Content-Length <= limit` requests.
-   * @internal
-   */
+  /** @internal */
+  _readTextPromiseWithin(limit: number): Promise<string> | undefined {
+    const cold = this._cold;
+    if (cold?.bodySource !== undefined || (this._resFlags & CTX_BODYLESS_METHOD) !== 0) {
+      return undefined;
+    }
+    if (
+      (this._resFlags & CTX_BODY_CONSUMED) !== 0 ||
+      (((this._resFlags & WEB_LAZY_TRUSTED_CL) === 0 || cold?.raw !== undefined) &&
+        this._req.bodyUsed)
+    ) {
+      this._resFlags |= CTX_BODY_CONSUMED;
+      throw new BodyConsumedError();
+    }
+    const effectiveLimit = resolveBodyLimit(this._maxBodySize, limit);
+    const cl = this.bodyLength;
+    if (cl === undefined) return undefined;
+    if (cl > effectiveLimit) {
+      throw new BodyTooLargeError(effectiveLimit, cl);
+    }
+    this._resFlags |= CTX_BODY_CONSUMED;
+    if ((this._resFlags & WEB_TRUSTED_CL) !== 0) {
+      return this._req.text();
+    }
+    const body = this._req.body;
+    if (body !== null && typeof body.getReader === 'function') {
+      return readStreamBounded(body, effectiveLimit).then(decodeUtf8);
+    }
+    return this._req.text().then((text) => {
+      assertTextWithinUtf8Limit(text, effectiveLimit);
+      return text;
+    });
+  }
+
+  /** @internal */
   _readTextFastWithin<T>(
     limit: number,
     transform: (text: string) => T | PromiseLike<T>,
     onReadError: (err: unknown) => never
   ): Promise<T> | undefined {
-    const cold = this._cold;
-    if (cold?.[0] !== undefined || (this._resFlags & RES_BODYLESS_METHOD) !== 0) {
-      return undefined;
+    let raw: Promise<string> | undefined;
+    try {
+      raw = this._readTextPromiseWithin(limit);
+    } catch (err: unknown) {
+      return rejectMapped(toError(err), onReadError);
     }
-    if ((this._resFlags & RES_BODY_CONSUMED) !== 0 || this._req.bodyUsed) {
-      this._resFlags |= RES_BODY_CONSUMED;
-      return rejectMapped(new BodyConsumedError(), onReadError);
+    return raw === undefined ? undefined : raw.then(transform, onReadError);
+  }
+
+  private _resolveLazyTrustedCl(): number | undefined {
+    const cached = this._contentLength;
+    if (cached >= -1) return cached === -1 ? undefined : cached;
+    const cl = parseContentLength(this._req.headers.get('content-length') ?? undefined);
+    if (cl !== undefined) {
+      this._contentLength = cl;
+      return cl;
     }
-    const maxBodySize = this._maxBodySize;
-    const effectiveLimit = resolveBodyLimit(maxBodySize, limit);
-    const cl = this.bodyLength;
-    if (cl === undefined) return undefined;
-    if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
-    this._resFlags |= RES_BODY_CONSUMED;
-    const body = this._req.body;
-    // Content-Length is untrusted; always bound streaming reads so spoofed small lengths cannot OOM.
-    if (body !== null && typeof body.getReader === 'function') {
-      return readStreamBounded(body, effectiveLimit).then(
-        (bytes) => transform(decodeTextBytes(bytes, 'utf-8')),
-        onReadError
-      );
-    }
-    return this._req.text().then(
-      (text) => {
-        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
-        return transform(text);
-      },
-      onReadError
-    );
+    this._resFlags &= ~WEB_TRUSTED_CL;
+    this._contentLength = -1;
+    return undefined;
   }
 
   get bodyLength(): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
-    const record = this._cold?.[1];
+    if ((this._resFlags & WEB_LAZY_TRUSTED_CL) !== 0) {
+      return this._resolveLazyTrustedCl();
+    }
+    const record = this._cold?.inHeaders;
     let raw: string | undefined;
     if (record === undefined) {
       raw = this._req.headers.get('content-length') ?? undefined;
@@ -531,394 +335,223 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return len === -1 ? undefined : len;
   }
 
-  /** Lazily materialized per-request shared state bag. */
-  get state(): ContextState {
-    const cold = this._ensureCold();
-    return (cold[8] ??= {});
-  }
-
-  set state(value: ContextState) {
-    this._ensureCold()[8] = value;
-  }
-
-  /** Untouched incoming request path prior to router folding. */
-  get originalPath(): string {
-    return this._cold?.[12] ?? this.path;
-  }
-
-  set originalPath(value: string) {
-    this._ensureCold()[12] = value;
-  }
-
-  /** Raw request target (`path` + query string), memoized per context. */
   get url(): string {
-    const cached = this._cold?.[3];
+    const cached = this._cold?.cachedUrl;
     if (cached !== undefined) return cached;
-    return (this._ensureCold()[3] = getTargetUrl(this._req.url));
+    return (this._ensureCold().cachedUrl = getTargetUrl(this._req.url));
   }
 
-  /** Parsed query bag, materialized from `this._req.url` on first read when `RES_HAS_QUERY` is set. */
   get query(): QueryParams {
-    const cached = this._cold?.[7];
+    const cached = this._cold?.query;
     if (cached !== undefined) return cached;
-    if ((this._resFlags & RES_HAS_QUERY) === 0) return EMPTY_QUERY;
+    if ((this._resFlags & CTX_HAS_QUERY) === 0) return EMPTY_QUERY;
     const raw = this._req.url;
     const q = raw.indexOf('?');
     if (q < 0) return EMPTY_QUERY;
     const hash = raw.indexOf('#', q + 1);
-    return (this._ensureCold()[7] = parseQueryRange(
-      hash < 0 ? raw : raw.slice(0, hash),
-      q + 1
-    ));
+    return (this._ensureCold().query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
   }
 
   set query(value: QueryParams) {
-    this._ensureCold()[7] = value;
-  }
-
-  /** Resolved client IP, memoized on first read. */
-  get ip(): string {
-    const cached = this._cold?.[2];
-    if (cached !== undefined) return cached;
-    const src = this._ipSource as ClientAddress;
-    return this._setCachedIp(typeof src === 'string' ? src : src());
+    this._ensureCold().query = value;
   }
 
   /** @internal */
   protected _getCachedIp(): string | undefined {
-    return this._cold?.[2];
+    return this._cold?.cachedIp;
   }
 
   /** @internal */
   protected _setCachedIp(resolved: string): string {
-    return (this._ensureCold()[2] = resolved);
+    return (this._ensureCold().cachedIp = resolved);
   }
 
-  /**
-   * Set the next function for middleware chaining
-   * @internal
-   */
-  setNext(fn: () => Promise<void>): void {
-    this._next = fn;
+  get ip(): string {
+    const cached = this._cold?.cachedIp;
+    if (cached !== undefined) return cached;
+    const src = this._ipSource as ClientAddress;
+    return (this._ensureCold().cachedIp = typeof src === 'string' ? src : src());
   }
 
-  /** @internal */
-  protected _getEagerJsonBody(): string | null {
-    return null;
+  private _syncAdoptedHeaders(res: ResponseState): void {
+    const adopted = this._adoptedResponse;
+    if (adopted !== undefined && (this._resFlags & WEB_ADOPTED_HEADERS_COPIED) === 0) {
+      this._resFlags |= WEB_ADOPTED_HEADERS_COPIED;
+      copyHeadersToState(adopted.headers, res);
+    }
   }
 
-  protected _replayFastHeaders(record: OutgoingResponse, bag: unknown): void {
-    (bag as Headers).forEach((value, key) => {
-      record.set(key, value);
-    });
-  }
-
-  protected _ensureRecord(): OutgoingResponse {
-    const cold = this._ensureCold();
-    let record = cold[5];
-    if (record !== undefined) return record;
-
-    record = new OutgoingResponse();
-    const fastHeaders = cold[13];
-    if (fastHeaders !== undefined) cold[13] = undefined;
-    const flags = this._resFlags;
-    if ((flags & RES_ADOPTED_RESPONSE) !== 0) {
-      const adopted = this._resBody as Response;
-      record.status = this.status;
-      copyHeadersToRecord(adopted.headers, record);
-      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
-      record.setBody(null);
-      this._resFlags &= ~RES_EAGER_RESPONSE;
-    } else {
-      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
-      if (
-        (flags & RES_COMMITTED) !== 0 &&
-        ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
-      ) {
-        const eager = (flags & RES_EAGER_RESPONSE) !== 0;
-        record.status = this.status;
-        record.setBody(
-          eager
-            ? this._getEagerJsonBody()
-            : typeof this._resBody === 'string'
-              ? this._resBody
-              : null,
-          eager ? JSON_CONTENT_TYPE : kindContentType(flags)
-        );
-        if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+  protected _ensureRecord(): ResponseState {
+    let res = this._res;
+    if (res === undefined) {
+      res = new ResponseState();
+      res.status = this._status;
+      const flags = this._resFlags;
+      if ((flags & WEB_RES_COMMITTED) !== 0) {
+        const kind = flags & WEB_RES_KIND_MASK;
+        if (kind !== 0) {
+          res.setBody(this._resBody, webKindContentType(kind));
+        } else {
+          res.commit();
+        }
       }
+      this._syncAdoptedHeaders(res);
+      if ((flags & (WEB_RES_FLUSHING | WEB_RES_FLUSHED)) !== 0) {
+        res.enterFlush();
+        if ((flags & WEB_RES_FLUSHED) !== 0) res.finishFlush(true);
+      }
+      this._res = res;
+    } else {
+      this._syncAdoptedHeaders(res);
     }
-    if ((flags & (RES_FLUSHING | RES_FLUSHED)) !== 0) {
-      record.enterFlush();
-      if ((flags & RES_FLUSHED) !== 0) record.finishFlush(true);
-    }
-    cold[5] = record;
-    return record;
+    return res;
   }
 
-  /** @internal */
-  protected _applyStatusOrOptions(
-    statusOrOptions: number | ResponseOptions | undefined,
-    method: 'json' | 'send' | 'html'
-  ): boolean {
-    return applyStatusOrOptions(this, statusOrOptions, method);
-  }
-
-  /** @internal */
-  protected _tryCommitEagerJson(
-    data: unknown,
-    build: (payload: unknown, init: ResponseInit) => Response
-  ): boolean {
-    const cold = this._cold;
-    const status = this.status;
-    if (
-      cold?.[5] !== undefined ||
-      cold?.[13] !== undefined ||
-      (this._resFlags & RES_FLUSHED) !== 0 ||
-      status < 200 ||
-      status === 204 ||
-      status === 304 ||
-      this._method === 'HEAD'
-    ) {
-      return false;
-    }
-    let res: Response;
-    try {
-      res = build(data, staticKindInit(status, 0));
-    } catch {
-      serializeJson(data);
-      // ax-allow: web-spec
-      throw new TypeError('Response JSON serialization failed');
-    }
-    this._resBody = res;
-    this._resFlags = (this._resFlags & ~RES_KIND_MASK) | RES_COMMITTED | RES_EAGER_RESPONSE;
-    return true;
-  }
-
-  /** @internal */
-  private _commitFastKind(body: string, kindFlag: number): boolean {
-    if (this._cold?.[5] === undefined && (this._resFlags & RES_FLUSHED) === 0) {
+  private _commitInline(body: string, kindFlag: number): boolean {
+    if (this._res === undefined && (this._resFlags & WEB_RES_FLUSHED) === 0) {
       this._resBody = body;
-      this._resFlags = (this._resFlags & ~(RES_KIND_MASK | RES_EAGER_RESPONSE)) | RES_COMMITTED | kindFlag;
+      this._resFlags = (this._resFlags & ~WEB_RES_KIND_MASK) | WEB_RES_COMMITTED | kindFlag;
       return true;
     }
     return false;
   }
 
-  /** @internal */
-  protected _commitJsonFast(data: unknown): void {
-    const serialized = serializeJson(data);
-    if (this._commitFastKind(serialized, RES_KIND_JSON)) return;
-    commitRecordBody(this._ensureRecord(), serialized, JSON_CONTENT_TYPE, this.status);
-  }
-
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
-    if (!this._applyStatusOrOptions(statusOrOptions, 'json')) return;
-    this._commitJsonFast(data);
+    if (!applyStatusOrOptions(this, statusOrOptions, 'json')) return;
+    const serialized = serializeJson(data);
+    if (this._commitInline(serialized, WEB_RES_KIND_JSON)) return;
+    const rec = this._res ?? this._ensureRecord();
+    commitRecordBody(rec, serialized, JSON_CONTENT_TYPE, rec.status);
   }
 
   /** @internal Zero-copy passthrough for handler-returned Web `Response`. */
   _adoptWebResponse(response: Response): boolean {
-    const cold = this._cold;
-    if (
-      this.responded ||
-      cold?.[5] !== undefined ||
-      cold?.[13] !== undefined ||
-      (this._resFlags & RES_FLUSHED) !== 0
-    ) {
-      return false;
+    const res = this._res;
+    if (res !== undefined) {
+      if (
+        res.committed ||
+        res.flushed ||
+        res.hasExtraHeaders() ||
+        res.contentType !== undefined
+      ) {
+        return false;
+      }
+      res.status = response.status;
+      res.commit();
+    } else {
+      if ((this._resFlags & (WEB_RES_COMMITTED | WEB_RES_FLUSHED)) !== 0) {
+        return false;
+      }
+      this._status = response.status;
+      this._resFlags |= WEB_RES_COMMITTED;
     }
-    this.status = response.status;
-    this._resBody = response;
-    this._resFlags =
-      (this._resFlags & ~RES_KIND_MASK) | RES_COMMITTED | RES_EAGER_RESPONSE | RES_ADOPTED_RESPONSE;
+    this._adoptedResponse = response;
     return true;
   }
 
-  /** @internal Commit pre-encoded default 404 body without object/stringify allocation. */
+  /** @internal */
   _commitStaticNotFound(): void {
-    if (this._commitFastKind(STATIC_JSON_404_BODY, RES_KIND_JSON)) return;
-    commitRecordBody(this._ensureRecord(), STATIC_JSON_404_BODY, JSON_CONTENT_TYPE, 404);
+    if (this._res === undefined && (this._resFlags & WEB_RES_FLUSHED) === 0) {
+      this._status = 404;
+      this._resBody = STATIC_JSON_404_BODY;
+      this._resFlags = (this._resFlags & ~WEB_RES_KIND_MASK) | WEB_RES_COMMITTED | WEB_RES_KIND_JSON;
+      return;
+    }
+    commitRecordBody(this._res ?? this._ensureRecord(), STATIC_JSON_404_BODY, JSON_CONTENT_TYPE, 404);
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
-    if (!this._applyStatusOrOptions(statusOrOptions, 'send')) return;
-    if (typeof data === 'string' && this._commitFastKind(data, RES_KIND_TEXT)) return;
-    const stream = writeSendResponse(this._method, this._ensureRecord(), data, this.status);
-    if (stream !== undefined) this._ensureCold()[6] = stream;
+    if (!applyStatusOrOptions(this, statusOrOptions, 'send')) return;
+    if (typeof data === 'string') {
+      if (this._commitInline(data, WEB_RES_KIND_TEXT)) return;
+      const rec = this._res ?? this._ensureRecord();
+      commitRecordBody(rec, data, TEXT_CONTENT_TYPE, rec.status);
+      return;
+    }
+    const rec = this._res ?? this._ensureRecord();
+    const stream = writeSendResponse(this._method, rec, data, rec.status);
+    if (stream !== undefined) this._ensureCold().resStream = stream;
   }
 
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
-    if (!this._applyStatusOrOptions(statusOrOptions, 'html')) return;
-    if (this._commitFastKind(content, RES_KIND_HTML)) return;
-    commitRecordBody(this._ensureRecord(), content, HTML_CONTENT_TYPE, this.status);
+    if (!applyStatusOrOptions(this, statusOrOptions, 'html')) return;
+    if (this._commitInline(content, WEB_RES_KIND_HTML)) return;
+    const rec = this._res ?? this._ensureRecord();
+    commitRecordBody(rec, content, HTML_CONTENT_TYPE, rec.status);
   }
 
   redirect(url: string, status = 302): void {
-    writeRedirectResponse(this._ensureRecord(), url, status);
+    writeRedirectResponse(this._res ?? this._ensureRecord(), url, status);
   }
 
-  /** Raw platform request/response handles, built lazily and memoized. */
   get raw(): RawHttp<TRawReq, TRawRes> {
     const cold = this._ensureCold();
-    return (cold[10] ??= { req: this._req, res: undefined }) as RawHttp<TRawReq, TRawRes>;
+    return (cold.raw ??= { req: this._req, res: undefined }) as RawHttp<TRawReq, TRawRes>;
   }
 
   private _ensureAbort(): CombinedAbort {
     const cold = this._ensureCold();
-    return (cold[9] ??= combineAbortSignal(this._req.signal));
+    return (cold.abort ??= combineAbortSignal(this._req.signal));
   }
 
-  /** Abort signal combining the request signal and timeout cancellation (F-08). */
   get signal(): AbortSignal {
     return this._ensureAbort().signal;
   }
 
-  /**
-   * Abort the in-flight request via `ctx.signal` (e.g. on timeout).
-   * @internal
-   */
+  /** @internal */
   triggerTimeout(reason?: unknown): void {
-    this._resFlags |= RES_TIMED_OUT;
-    this._ensureAbort().abort(reason ?? new Error('Request timeout'));
+    this._resFlags |= CTX_TIMED_OUT;
+    this._ensureAbort().abort(reason ?? new HttpError(504, 'Request timeout', { expose: true }));
   }
 
-  /** @internal Wire a byte stream as the response body (drained by the runtime). */
+  /** @internal */
   sendStream(source: ReadableStream<Uint8Array>): Promise<void> {
-    const cold = this._ensureCold();
-    const rec = this._ensureRecord();
-    if (!rec.committed) {
-      rec.status = this.status;
+    if (!this.responded) {
       if (isBodylessResponse(this._method, this.status)) {
         void source.cancel().catch((): undefined => undefined);
       } else {
-        cold[6] = source;
+        this._ensureCold().resStream = source;
       }
-      rec.commit();
+      this.markResponded();
     }
     return Promise.resolve();
   }
 
-  private _stream<W extends BaseStreamWriter>(
-    key: keyof WebStreamRunners,
-    run: StreamRun<W>,
-    options?: StreamOptions
-  ): Promise<void> {
-    const r = this._getMeta()[2];
-    const resolved = typeof r === 'function' ? r() : r;
-    if (typeof (resolved as Promise<WebStreamRunners>).then !== 'function') {
-      const fn = (resolved as WebStreamRunners)[key] as unknown as (
-        c: FetchContext,
-        r: StreamRun<W>,
-        o?: StreamOptions
-      ) => Promise<void>;
-      return options === undefined ? fn(this, run) : fn(this, run, options);
-    }
-    return (resolved as Promise<WebStreamRunners>).then((m) => {
-      const fn = m[key] as unknown as (
-        c: FetchContext,
-        r: StreamRun<W>,
-        o?: StreamOptions
-      ) => Promise<void>;
-      return options === undefined ? fn(this, run) : fn(this, run, options);
-    });
+  /** @internal */
+  [STREAM_SINK_KEY](): unknown {
+    return undefined;
   }
 
-  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void> {
-    return this._stream('runTextStream', run, options);
-  }
-
-  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void> {
-    return this._stream('runSSEStream', run, options);
-  }
-
-  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void> {
-    return this._stream('runNDJSONStream', run, options);
-  }
-
-  /** Incoming request headers, as a record — built on first read. */
   get headers(): IncomingHeaders {
+    if ((this._resFlags & WEB_LAZY_TRUSTED_CL) !== 0 && this._contentLength === -2) {
+      this._resolveLazyTrustedCl();
+    }
     const cold = this._ensureCold();
-    return (cold[1] ??= headersToRecord(this._req.headers));
+    return (cold.inHeaders ??= headersToRecord(this._req.headers));
   }
 
   set headers(value: IncomingHeaders) {
-    this._ensureCold()[1] = value;
+    this._ensureCold().inHeaders = value;
   }
 
-  [SET_TRUSTED_HEADERS](
-    names: readonly string[],
-    values: readonly string[],
-    mask = -1,
-    tpl?: unknown
-  ): void {
-    const existing = this._cold;
-    const rec = existing?.[5];
-    if (rec !== undefined) {
-      for (let i = 0; i < names.length; i++) rec.set(names[i]!, values[i]!);
-      return;
-    }
-    this._setFastBatch(existing ?? this._ensureCold(), names, values, mask, tpl);
-  }
-
-  protected _setFastBatch(
-    cold: unknown[],
-    names: readonly string[],
-    values: readonly string[],
-    _mask: number,
-    tpl?: unknown
-  ): void {
-    if (tpl instanceof Headers) {
-      const prev = cold[13] as Headers | undefined;
-      if (prev === undefined) {
-        cold[13] = new Headers(tpl);
-        return;
-      }
-      const cloned = new Headers(tpl);
-      prev.forEach((v, k) => {
-        if (!cloned.has(k)) cloned.set(k, v);
-      });
-      cold[13] = cloned;
-      return;
-    }
-    for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
-  }
-
-  protected _setFastHeader(cold: unknown[], field: string, str: string): void {
-    ((cold[13] ??= new Headers()) as Headers).set(field, str);
+  [SET_TRUSTED_HEADERS](names: readonly string[], values: readonly string[]): void {
+    this._ensureRecord().setTrustedBatch(names, values);
   }
 
   set(field: string, value: string | number | string[]): void {
-    const cold = this._cold;
-    if (cold?.[5] !== undefined || typeof value !== 'string' || specialHeaderMask(field) !== 0) {
-      this._ensureRecord().set(field, value);
-      return;
-    }
-    assertHeaderSafe(field, value);
-    this._setFastHeader(cold ?? this._ensureCold(), field, value);
+    this._ensureRecord().set(field, value);
   }
 
   [GET_RESPONSE_HEADER_KEY](field: string): string | undefined {
-    const cold = this._cold;
-    if (cold?.[5] !== undefined) {
-      return cold[5].getHeader(field);
-    }
-    const fast = cold?.[13] as Headers | undefined;
-    return fast?.get(field) ?? undefined;
+    return this._ensureRecord().getHeader(field);
   }
 
   [REMOVE_RESPONSE_HEADER_KEY](field: string): void {
-    const cold = this._cold;
-    if (cold?.[5] !== undefined) {
-      cold[5].removeHeader(field);
-    }
-    const fast = cold?.[13] as Headers | undefined;
-    fast?.delete(field);
+    this._ensureRecord().removeHeader(field);
   }
 
-  /** Read one incoming header directly unless the record was already materialized. */
   get(field: string): string | undefined {
-    const record = this._cold?.[1];
+    const record = this._cold?.inHeaders;
     if (record === undefined) {
       const headers = this._req.headers;
       if (isHeaderField(field, 'set-cookie', 0x73)) {
@@ -932,193 +565,111 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   [SNAPSHOT_RESPONSE_HEADERS_KEY](): Record<string, string> {
-    const out = Object.create(null) as Record<string, string>;
-    const cold = this._cold;
-    if (cold !== undefined) {
-      const rec = cold[5];
-      if (rec !== undefined) {
-        if (typeof rec.contentType === 'string' && rec.contentType.length > 0) {
-          out['content-type'] = rec.contentType;
-        }
-        for (const [k, v] of rec.extraHeaders()) {
-          out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
-        }
-        return out;
-      }
-      const fastHeaders = cold[13];
-      if (fastHeaders instanceof Headers) {
-        fastHeaders.forEach((v, k) => {
-          out[k.toLowerCase()] = v;
-        });
-        return out;
-      }
-    }
-    return out;
+    return this._ensureRecord().snapshotHeaders();
   }
 
-  readBody<T = unknown>(): Promise<T> {
-    return readContextBody<T>(this);
-  }
-
-  next(): Promise<void> {
-    return this._next ? this._next() : RESOLVED_NEXT;
-  }
-
-  throw(status: number, message?: string): never {
-    throw new HttpError(status, message);
-  }
-
-  assert(condition: unknown, status: number, message?: string): asserts condition {
-    if (!condition) this.throw(status, message);
-  }
-
-  /** Whether a response has been committed. */
   get responded(): boolean {
-    const rec = this._cold?.[5];
-    return rec !== undefined ? rec.committed : (this._resFlags & RES_COMMITTED) !== 0;
+    return this._res !== undefined
+      ? this._res.committed
+      : (this._resFlags & WEB_RES_COMMITTED) !== 0;
   }
 
   /** @internal */
   [TRY_SKIP_UNCOMPRESSED](threshold: number): boolean {
+    if (this._res !== undefined) {
+      const body = this._res.body;
+      return this._res.committed && typeof body === 'string' && body.length * 3 < threshold;
+    }
     return (
-      this._cold?.[5] === undefined &&
-      (this._resFlags & RES_COMMITTED) !== 0 &&
-      typeof this._resBody === 'string' &&
+      (this._resFlags & WEB_RES_COMMITTED) !== 0 &&
+      this._resBody !== null &&
       this._resBody.length * 3 < threshold
     );
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   get [OUTGOING_RESPONSE](): OutgoingResponseHandle {
     return this._ensureRecord();
   }
 
-  /** Mark the response as committed (for streaming scenarios). */
   markResponded(): void {
-    this._ensureRecord().commit();
+    if (this._res !== undefined) this._res.commit();
+    else if ((this._resFlags & WEB_RES_FLUSHED) === 0) this._resFlags |= WEB_RES_COMMITTED;
   }
 
-  private _sealResponse(flags: number, built: Response): Response {
-    this._resFlags = flags | RES_FLUSHED;
-    this._resBody = built;
-    return built;
+  private _sealFastResponse(built: Response): Response {
+    this._resFlags = (this._resFlags & ~WEB_RES_FLUSHING) | WEB_RES_FLUSHED;
+    return (this._cachedResponse = built);
   }
 
-  protected _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
-    const h = fastHeaders as Headers;
-    const cookies = typeof h.getSetCookie === 'function' ? h.getSetCookie() : undefined;
-    if (cookies !== undefined && cookies.length > 0) {
-      for (const cookie of cookies) merged.append('set-cookie', cookie);
-    }
-    h.forEach((value, key) => {
-      if (key.toLowerCase() === 'set-cookie') {
-        if (cookies === undefined) merged.append(key, value);
-        return;
-      }
-      merged.set(key, value);
-    });
+  private _sealResponse(res: ResponseState, built: Response): Response {
+    if (res.flushing) res.finishFlush(true);
+    else if (res.enterFlush()) res.finishFlush(true);
+    this._resFlags = (this._resFlags & ~WEB_RES_FLUSHING) | WEB_RES_FLUSHED;
+    return (this._cachedResponse = built);
   }
 
-  protected _buildFastResponse(
-    bodyStr: string | null,
-    status: number,
-    contentType: string,
-    fastHeaders: unknown
-  ): Response {
-    const h = fastHeaders as Headers;
-    h.set('content-type', contentType);
-    return new Response(bodyStr, { status, headers: h });
-  }
-
-  /** Build the Web `Response` accumulated by the context. */
   getResponse(): Response {
-    const flags = this._resFlags;
-    if ((flags & RES_FLUSHED) !== 0 && typeof this._resBody !== 'string' && this._resBody !== null) {
-      return this._resBody;
+    if (this._cachedResponse !== undefined) return this._cachedResponse;
+
+    const res = this._res;
+    const adopted = this._adoptedResponse;
+    if (res === undefined) {
+      const stream = this._cold?.resStream;
+      const flags = this._resFlags;
+      if (adopted !== undefined && (flags & WEB_RES_KIND_MASK) === 0) {
+        const status = this._status;
+        if (!isBodylessResponse(this._method, status) && status === adopted.status) {
+          return this._sealFastResponse(adopted);
+        }
+      } else if (
+        stream === undefined &&
+        (flags & (WEB_RES_COMMITTED | WEB_RES_FLUSHING | WEB_RES_FLUSHED)) === WEB_RES_COMMITTED
+      ) {
+        const status = this._status;
+        if (status < 200) {
+          // ax-allow: web-spec
+          throw new RangeError(`Cannot build Response with 1xx status ${String(status)}`);
+        }
+        const kind = flags & WEB_RES_KIND_MASK;
+        if (kind !== 0 && !isBodylessResponse(this._method, status) && this._resBody !== null) {
+          const kindIdx = kind === WEB_RES_KIND_JSON ? 0 : kind === WEB_RES_KIND_TEXT ? 2 : 3;
+          return this._sealFastResponse(new Response(this._resBody, staticKindInit(status, kindIdx)));
+        }
+      }
     }
 
-    const cold = this._cold;
-    if (
-      cold?.[5] === undefined &&
-      (flags & RES_COMMITTED) !== 0 &&
-      !isBodylessResponse(this._method, this.status)
-    ) {
-      const status = this.status;
-      const fastHeaders = cold?.[13];
-      if ((flags & RES_EAGER_RESPONSE) !== 0 && fastHeaders === undefined) {
-        return this._sealResponse(flags, this._resBody as Response);
+    const record = this._ensureRecord();
+    if (adopted !== undefined && record.body === null) {
+      const status = record.status;
+      const suppressBody = isBodylessResponse(this._method, status);
+      if (
+        !suppressBody &&
+        !record.hasExtraHeaders() &&
+        record.contentType === undefined &&
+        status === adopted.status
+      ) {
+        return this._sealResponse(record, adopted);
       }
-      if ((flags & RES_ADOPTED_RESPONSE) !== 0 && fastHeaders !== undefined) {
-        const adopted = this._resBody as Response;
-        const merged = new Headers(adopted.headers);
-        this._mergeFastHeaders(merged, fastHeaders);
-        return this._sealResponse(flags, new Response(adopted.body, { status, headers: merged }));
-      }
-      const bodyStr =
-        (flags & RES_EAGER_RESPONSE) !== 0 ? this._getEagerJsonBody() : (this._resBody as string | null);
-      if (fastHeaders === undefined) {
-        const kind = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
-        if ((flags & RES_SKIP_RESPONSE_CACHE) === 0 && kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
-          const hit = FAST_RESPONSE_CACHE.get(bodyStr);
-          if (hit?.status === status && hit.kind === kind) {
-            try {
-              return this._sealResponse(flags, hit.template.clone());
-            } catch {
-              FAST_RESPONSE_CACHE.delete(bodyStr);
-              return this._sealResponse(
-                flags,
-                new Response(bodyStr, staticKindInit(status, kind))
-              );
-            }
-          }
-          const built = new Response(bodyStr, staticKindInit(status, kind));
-          if (bodyStr === lastMissBody && status === lastMissStatus && kind === lastMissKind) {
-            try {
-              const first = built.clone();
-              if (FAST_RESPONSE_CACHE.size >= FAST_RESPONSE_CACHE_CAP) {
-                const oldest = FAST_RESPONSE_CACHE.keys().next().value;
-                if (oldest !== undefined) FAST_RESPONSE_CACHE.delete(oldest);
-              }
-              FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
-              return this._sealResponse(flags, first);
-            } catch {
-              return this._sealResponse(flags, built);
-            }
-          }
-          lastMissBody = bodyStr;
-          lastMissStatus = status;
-          lastMissKind = kind;
-          return this._sealResponse(flags, built);
-        }
-        return this._sealResponse(flags, new Response(bodyStr, staticKindInit(status, kind)));
-      }
+      this._syncAdoptedHeaders(record);
+      const headers = new Headers();
+      for (const [name, value] of record.extraHeaders()) headers.append(name, value);
+      if (record.contentType !== undefined) headers.set('content-type', record.contentType);
+      if (suppressBody) void adopted.body?.cancel().catch((): undefined => undefined);
       return this._sealResponse(
-        flags,
-        this._buildFastResponse(bodyStr, status, kindContentType(flags), fastHeaders)
+        record,
+        new Response(suppressBody ? null : adopted.body, { status, headers })
       );
     }
 
-    const guaranteed = this._ensureRecord();
-    if ((this._resFlags & RES_ADOPTED_RESPONSE) !== 0 && guaranteed.body === null) {
-      const adopted = this._resBody as Response;
-      const status = this.status;
-      const headers = new Headers();
-      for (const [name, value] of guaranteed.extraHeaders()) headers.append(name, value);
-      if (guaranteed.contentType !== undefined) headers.set('content-type', guaranteed.contentType);
-      const suppressBody = isBodylessResponse(this._method, status);
-      if (suppressBody) {
-        void adopted.body?.cancel().catch((): undefined => undefined);
-      }
-      const response = new Response(suppressBody ? null : adopted.body, {
-        status,
-        headers,
-      });
-      return this._sealResponse(this._resFlags, response);
+    const stream = this._cold?.resStream;
+    const built = finishRecordResponse(this._method, record.status, record, stream);
+    if (record.flushed) {
+      this._resFlags = (this._resFlags & ~WEB_RES_FLUSHING) | WEB_RES_FLUSHED;
+      this._cachedResponse = built;
     }
-    const built = finishRecordResponse(this._method, this.status, guaranteed, cold?.[6]);
-    if (guaranteed.flushed) this._resBody = built;
     return built;
   }
 }
+
+export { SlimWebContext as WebContextBase };

@@ -1,6 +1,6 @@
 import { inspectCompiledIR } from '@nextrush/ax';
 import { createApp } from '@nextrush/core';
-import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import { RouteCaps, StageKind } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
@@ -72,28 +72,29 @@ function createCountingObserver(): TelemetryObserver & { starts: number; ends: n
 
 describe('telemetry compiled IR diagnostics', () => {
   it('clears route HAS_TELEMETRY deopt and route caps for trace:false vs traced routes', async () => {
-    const pass = (ir: {
-      irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
-      routes: CompiledRouteIR[];
-      hasTelemetry: boolean;
+    const observePlan = (builder: {
+      readonly routes: readonly CompiledRouteIR[];
+      getRouteMeta(ri: number): { readonly trace?: false | string } | undefined;
+      setHasTelemetry(flag: boolean): void;
+      setRouteTraceDisabled(ri: number): void;
+      setRouteCaps(ri: number, caps: number): void;
     }) => {
-      const routes = ir.routes.map((r) => {
-        const traceDisabled = r.metadata?.trace === false;
-        if (traceDisabled) {
-          return { ...r, caps: r.caps & ~RouteCaps.HAS_TELEMETRY };
+      builder.setHasTelemetry(true);
+      for (let ri = 0; ri < builder.routes.length; ri++) {
+        const route = builder.routes[ri]!;
+        if (builder.getRouteMeta(ri)?.trace === false) {
+          if ((route.caps & RouteCaps.HAS_TELEMETRY) !== 0) {
+            builder.setRouteTraceDisabled(ri);
+          }
+        } else {
+          builder.setRouteCaps(ri, route.caps | RouteCaps.HAS_TELEMETRY);
         }
-        return { ...r, caps: r.caps | RouteCaps.HAS_TELEMETRY };
-      });
-      return {
-        ir: { ...ir, routes, hasTelemetry: true },
-        routeCount: routes.length,
-        tracedRouteCount: routes.filter((r) => (r.caps & RouteCaps.HAS_TELEMETRY) !== 0).length,
-      };
+      }
     };
 
     const makeApp = async (traceFalse: boolean) => {
       const observer = Object.assign(createCountingObserver(), {
-        irPass: pass,
+        observePlan,
       }) as TelemetryObserver;
       const router = createCompiledRouterDouble([
         {

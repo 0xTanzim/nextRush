@@ -9,6 +9,7 @@ describe('@nextrush/schema public surface', () => {
       'freezeStandardSchemaWrapper',
       'isStandardSchema',
       'readStandardSchema',
+      'runStandardSchemaSnapshot',
       'runStandardSchemaSyncOrAsync',
     ]);
   });

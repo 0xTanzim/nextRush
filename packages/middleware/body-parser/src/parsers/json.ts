@@ -1,5 +1,7 @@
+import { scanJsonDepthAndEscape } from '@nextrush/http-codec/json';
+import { hasForbiddenProtoKeyDeep } from '@nextrush/http-codec/metadata';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import { JSON_FAST_STAGE_KEY, StageEffects, tagStageEffects } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
 
 import {
@@ -18,73 +20,9 @@ import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { createDeliver } from './deliver.js';
-import { readBody, readBodyTextMapped } from './reader.js';
+import { mapBodyReadError, readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
-
-function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
-  let count = 0;
-  let pos = 0;
-  while ((pos = str.indexOf('{', pos)) !== -1) {
-    count += 1;
-    if (count > maxDepth) return false;
-    pos += 1;
-  }
-  pos = 0;
-  while ((pos = str.indexOf('[', pos)) !== -1) {
-    count += 1;
-    if (count > maxDepth) return false;
-    pos += 1;
-  }
-  return true;
-}
-
-function preScanTight(str: string, maxDepth: number): void {
-  let depth = 0;
-  const len = str.length;
-  for (let i = 0; i < len; i++) {
-    const c = str.charCodeAt(i);
-    if (c === 0x22) {
-      let j = i + 1;
-      const fastEnd = j + 16 < len ? j + 16 : len;
-      let hit = -1;
-      while (j < fastEnd) {
-        const ch = str.charCodeAt(j);
-        if (ch === 0x5c) {
-          j += 2;
-          continue;
-        }
-        if (ch === 0x22) {
-          hit = j;
-          break;
-        }
-        j += 1;
-      }
-      if (hit !== -1) {
-        i = hit;
-        continue;
-      }
-      let q = str.indexOf('"', i + 1);
-      while (q !== -1) {
-        let bs = q - 1;
-        while (bs > i && str.charCodeAt(bs) === 0x5c) bs -= 1;
-        if (((q - 1 - bs) & 1) === 0) break;
-        q = str.indexOf('"', q + 1);
-      }
-      if (q === -1) return;
-      i = q;
-      continue;
-    }
-    if (c === 0x7b || c === 0x5b) {
-      depth += 1;
-      if (depth > maxDepth) {
-        throw Errors.jsonDepthExceeded(depth, maxDepth);
-      }
-    } else if (c === 0x7d || c === 0x5d) {
-      if (depth > 0) depth -= 1;
-    }
-  }
-}
 
 function checkJsonDepthIterative(value: unknown, startDepth: number, maxDepth: number): void {
   const values: unknown[] = [value];
@@ -143,26 +81,6 @@ function checkJsonDepth(value: unknown, maxDepth: number, depth = 1): void {
   }
 }
 
-function hasForbiddenEscapedKey(value: unknown): boolean {
-  const stack: unknown[] = [value];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (typeof cur !== 'object' || cur === null) continue;
-    if (Array.isArray(cur)) {
-      for (const item of cur as unknown[]) {
-        if (typeof item === 'object' && item !== null) stack.push(item);
-      }
-      continue;
-    }
-    for (const k of Object.keys(cur)) {
-      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
-      const v = (cur as Record<string, unknown>)[k];
-      if (typeof v === 'object' && v !== null) stack.push(v);
-    }
-  }
-  return false;
-}
-
 function parseAndCheckJson(
   str: string,
   reviver: JsonOptions['reviver'],
@@ -173,19 +91,21 @@ function parseAndCheckJson(
     return undefined;
   }
 
-  const bs = str.indexOf('\\');
-  const hasEscapeOrProto =
-    (bs !== -1 && str.includes('\\u00', bs)) ||
-    str.includes('__proto__') ||
-    str.includes('constructor') ||
-    str.includes('prototype');
-
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
-  if (checkDepth && reviver === undefined) {
-    if (!countBracketsSimdWithin(str, maxDepth)) {
-      preScanTight(str, maxDepth);
+  let hasProtoRisk: boolean;
+  if (checkDepth) {
+    const scan = scanJsonDepthAndEscape(str, maxDepth);
+    if (reviver === undefined && scan.depthExceeded) {
+      throw Errors.jsonDepthExceeded(scan.maxDepthSeen, maxDepth);
     }
+    hasProtoRisk = scan.hasProtoRisk;
+  } else {
+    hasProtoRisk =
+      str.includes('\\u00') ||
+      str.includes('__proto__') ||
+      str.includes('constructor') ||
+      str.includes('prototype');
   }
 
   let parsed: unknown;
@@ -195,7 +115,7 @@ function parseAndCheckJson(
     throw Errors.invalidJson((err as Error).message);
   }
 
-  if (hasEscapeOrProto && typeof parsed === 'object' && parsed !== null && hasForbiddenEscapedKey(parsed)) {
+  if (hasProtoRisk && typeof parsed === 'object' && parsed !== null && hasForbiddenProtoKeyDeep(parsed)) {
     throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
   }
 
@@ -204,7 +124,8 @@ function parseAndCheckJson(
   }
 
   if (
-    checkDepth &&
+    maxDepth !== undefined &&
+    maxDepth < Infinity &&
     reviver !== undefined &&
     typeof parsed === 'object' &&
     parsed !== null
@@ -303,7 +224,21 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     return deliver(ctx, next);
   });
 
-  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
+  const tagged = tagStageEffects(middleware, StageEffects.READS_BODY);
+  if (!needsBytes && !lazy && useSimpleCheck && reviver === undefined) {
+    Object.defineProperty(tagged, JSON_FAST_STAGE_KEY, {
+      value: {
+        limitBytes,
+        isMatch: isJsonContentType,
+        parse: parseBound,
+        mapError: (err: unknown) => mapBodyReadError(err, limitBytes),
+        unsupportedEncoding: (raw: string) => Errors.unsupportedContentEncoding(raw.trim()),
+      },
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  return { middleware: tagged, read, deliver };
 }
 
 export function json(options: JsonOptions = {}): Middleware {

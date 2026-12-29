@@ -1,21 +1,37 @@
 #!/usr/bin/env node
 
-/**
- * NextRush Standalone Serverless Packaging CLI
- *
- * Prepares a build directory (e.g. dist/) for AWS Lambda, Google Cloud Functions,
- * Azure Functions, and Vercel by emitting a companion package.json with
- * {"type": "module"} and a dual-entry .mjs bridge.
- *
- * Usage:
- *   npx nextrush-serverless-prep [outDir] [entryName]
- *   node bin/nextrush-serverless-prep.js dist index
- */
-
 import { prepareServerlessPackage } from '../dist/index.js';
 
-const outDir = process.argv[2] || 'dist';
-const entryName = process.argv[3] || 'index';
+const HELP = `Usage:
+  nextrush-serverless-prep [outDir] [entryName]
+
+Prepare a build directory for serverless deploys by writing package.json
+{"type": "module"} and a dual-entry .mjs bridge.
+
+Arguments:
+  outDir       Output directory (default: dist)
+  entryName    Entry basename (default: index)
+
+Options:
+  -h, --help   Show this help
+`;
+
+const args = process.argv.slice(2);
+
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(HELP);
+  process.exit(0);
+}
+
+const unknown = args.find((arg) => arg.startsWith('-'));
+if (unknown) {
+  console.error(`[nextrush/serverless] Unknown option "${unknown}".`);
+  console.error('Run nextrush-serverless-prep --help.');
+  process.exit(1);
+}
+
+const outDir = args[0] || 'dist';
+const entryName = args[1] || 'index';
 
 try {
   const result = await prepareServerlessPackage({ outDir, entryName, verbose: true });

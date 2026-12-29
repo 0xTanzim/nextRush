@@ -46,7 +46,8 @@ When an orchestrator sends `SIGTERM`, stop accepting new connections, let active
 </StepFlow>
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 
@@ -93,7 +94,8 @@ class Database implements OnInit, OnShutdown {
 `@nextrush/health` mounts `/livez` (liveness) and `/readyz` (readiness) with a check registry. `/livez` always returns `200` once mounted without running checks. `/readyz` runs every registered check (bounded by `checkTimeoutMs`, default `5000` ms) and returns `503` if any check fails, throws, or times out.
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { health } from '@nextrush/health';
 
 const app = createApp();
@@ -143,7 +145,7 @@ All adapters share default timing constants from `@nextrush/runtime`:
 Verified against the six built-in conformance drivers (Node, Bun, Deno, Edge, serverless, and Next.js), every driver sets `handlerTimeout504: true`. Each adapter races handlers against `timeout` and returns a `504` response while firing `ctx.signal`.
 
 ```ts
-import { serve } from 'nextrush';
+import { serve } from 'nextrush/serve';
 
 const server = await serve(app, {
   port: 8080,

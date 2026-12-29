@@ -4,7 +4,7 @@ import { HttpError, NextRushError } from './base';
 import { getErrorStatus, toError } from './coerce';
 import { toErrorEnvelope } from './envelope';
 import { CAUGHT_ERROR_KEY } from './structured';
-import { readActiveTraceId } from './trace-context';
+import { readActiveRequestId, readActiveTraceId } from './trace-context';
 import { ValidationError } from './validation';
 
 export interface ErrorHandlerOptions {
@@ -13,7 +13,13 @@ export interface ErrorHandlerOptions {
   isProduction?: boolean;
   logger?: (error: Error, ctx: Context) => void;
   transform?: (error: Error, ctx: Context) => Record<string, unknown>;
-  handlers?: Map<new (...args: unknown[]) => Error, (error: Error, ctx: Context) => void>;
+  handlers?: Map<abstract new (...args: never[]) => Error, (error: Error, ctx: Context) => void>;
+  mapError?: (error: Error, ctx: Context) => Error | undefined;
+}
+
+export interface NotFoundHandlerOptions {
+  message?: string;
+  render?: (ctx: Context) => unknown;
 }
 
 function defaultLogger(error: Error, ctx: Context, isProduction = false): void {
@@ -49,6 +55,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     logger = defaultLogger,
     transform,
     handlers,
+    mapError,
     validationErrorStatus,
   } = options;
 
@@ -69,8 +76,21 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   let warnedIncludeStackInProduction = false;
 
   function handleCaught(ctx: Context, error: unknown): void {
-    const err = toError(error);
-    (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
+    const originalErr = toError(error);
+    (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = originalErr;
+
+    let err = originalErr;
+    if (mapError !== undefined) {
+      try {
+        const mapped = mapError(originalErr, ctx);
+        if (mapped !== undefined) {
+          err = toError(mapped);
+        }
+      } catch (mapErr) {
+        err = toError(mapErr);
+      }
+    }
+
     if (logger === defaultLogger) {
       defaultLogger(err, ctx, isProduction);
     } else {
@@ -113,6 +133,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       body = { ...toErrorEnvelope(err, { isProduction, traceId: readActiveTraceId(ctx) }) };
       if (err instanceof ValidationError && status !== err.status) {
         body.status = status;
+      }
+      if (body.requestId === undefined) {
+        const reqId = readActiveRequestId(ctx);
+        if (reqId !== undefined) body.requestId = reqId;
       }
     }
 
@@ -176,32 +200,57 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   return handler;
 }
 
-function sendNotFound(ctx: Context, message: string): void {
+function hasResponded(ctx: Context): boolean {
+  return ctx.responded;
+}
+
+function sendNotFound(
+  ctx: Context,
+  message: string,
+  render?: (ctx: Context) => unknown
+): void {
   if (!ctx.responded && ctx.status === 404) {
-    ctx.json({
+    if (render !== undefined) {
+      const rendered = render(ctx);
+      if (rendered !== undefined && !hasResponded(ctx)) {
+        ctx.json(rendered);
+      }
+      return;
+    }
+    const payload: Record<string, unknown> = {
       schema: 'nextrush.error.v1',
       error: 'NotFoundError',
       message,
       code: 'NOT_FOUND',
       status: 404,
       traceId: readActiveTraceId(ctx),
-    });
+    };
+    const reqId = readActiveRequestId(ctx);
+    if (reqId !== undefined) {
+      payload.requestId = reqId;
+    }
+    ctx.json(payload);
   }
 }
 
-export function notFoundHandler(message = 'Not Found'): Middleware {
+export function notFoundHandler(messageOrOptions: string | NotFoundHandlerOptions = 'Not Found'): Middleware {
+  const message =
+    typeof messageOrOptions === 'string'
+      ? messageOrOptions
+      : (messageOrOptions.message ?? 'Not Found');
+  const render = typeof messageOrOptions === 'string' ? undefined : messageOrOptions.render;
   const mw: Middleware = (ctx: Context, next: Next): Promise<void> => {
     const res = next();
     if (res === RESOLVED_PROMISE || (res as unknown) === undefined) {
-      sendNotFound(ctx, message);
+      sendNotFound(ctx, message, render);
       return RESOLVED_PROMISE;
     }
     if (typeof (res as PromiseLike<void>).then === 'function') {
       return (res).then(() => {
-        sendNotFound(ctx, message);
+        sendNotFound(ctx, message, render);
       });
     }
-    sendNotFound(ctx, message);
+    sendNotFound(ctx, message, render);
     return RESOLVED_PROMISE;
   };
   Object.defineProperty(mw, MIDDLEWARE_META, {

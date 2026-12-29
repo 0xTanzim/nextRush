@@ -1,5 +1,7 @@
+import { NextRushError } from '@nextrush/errors';
 import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
 import type {
+  Context,
   NDJSONStreamWriter,
   SSEStreamOptions,
   SSEStreamWriter,
@@ -44,7 +46,7 @@ function runStream<W>(
   ctx: StreamCapableContext,
   contentType: string,
   makeWriter: (controller: StreamController) => W,
-  run: (writer: W) => Promise<void>,
+  run: (writer: W) => void | Promise<void>,
   isSSE = false,
   options?: StreamOptions & SSEStreamOptions,
 ): Promise<void> {
@@ -195,4 +197,48 @@ export function runNDJSONStream(
   options?: StreamOptions,
 ): Promise<void> {
   return runStream(ctx, CONTENT_TYPE.ndjson, (c) => new NDJSONWriter(c), run, false, options);
+}
+
+function assertStreamSinkCapable(ctx: unknown): asserts ctx is StreamCapableContext {
+  if (
+    ctx === null ||
+    typeof ctx !== 'object' ||
+    typeof (ctx as SinkCapableContext)[STREAM_SINK_KEY] !== 'function'
+  ) {
+    throw new NextRushError(
+      'Cannot stream response: context does not implement STREAM_SINK_KEY.',
+      {
+        code: 'NR_STREAM_SINK_MISSING',
+        status: 500,
+        fix: 'Pass a NextRush adapter Context (Node, Bun, Deno, Edge, or UniversalWebContext) implementing [STREAM_SINK_KEY].',
+      },
+    );
+  }
+}
+
+export async function stream(
+  ctx: Context | StreamCapableContext,
+  fn: StreamRun<TextStreamWriter>,
+  options?: StreamOptions,
+): Promise<void> {
+  assertStreamSinkCapable(ctx);
+  return runTextStream(ctx, fn, options);
+}
+
+export async function sse(
+  ctx: Context | StreamCapableContext,
+  fn: StreamRun<SSEStreamWriter>,
+  options?: SSEStreamOptions,
+): Promise<void> {
+  assertStreamSinkCapable(ctx);
+  return runSSEStream(ctx, fn, options);
+}
+
+export async function ndjson(
+  ctx: Context | StreamCapableContext,
+  fn: StreamRun<NDJSONStreamWriter>,
+  options?: StreamOptions,
+): Promise<void> {
+  assertStreamSinkCapable(ctx);
+  return runNDJSONStream(ctx, fn, options);
 }

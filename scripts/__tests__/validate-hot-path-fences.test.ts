@@ -20,12 +20,17 @@ function newestSourceMtimeMs(dir: string): { mtimeMs: number; file: string } {
   return newest;
 }
 
-function assertFreshDistArtifacts(repoRoot: string, packageDirs: readonly string[]): void {
-  for (const pkgDir of packageDirs) {
-    const distEntry = path.join(repoRoot, pkgDir, 'dist/index.js');
+function assertFreshDistArtifacts(
+  repoRoot: string,
+  entries: readonly (string | { readonly pkgDir: string; readonly entry: string })[]
+): void {
+  for (const item of entries) {
+    const pkgDir = typeof item === 'string' ? item : item.pkgDir;
+    const entry = typeof item === 'string' ? 'dist/index.js' : item.entry;
+    const distEntry = path.join(repoRoot, pkgDir, entry);
     if (!existsSync(distEntry)) {
       throw new Error(
-        `Missing built artifact ${pkgDir}/dist/index.js required by hot-path gates; run "pnpm build" before "pnpm test:scripts".`
+        `Missing built artifact ${pkgDir}/${entry} required by hot-path gates; run "pnpm build" before "pnpm test:scripts".`
       );
     }
     const distMtimeMs = statSync(distEntry).mtimeMs;
@@ -33,7 +38,7 @@ function assertFreshDistArtifacts(repoRoot: string, packageDirs: readonly string
     if (newestSrc.mtimeMs > distMtimeMs) {
       const relSrc = path.relative(repoRoot, newestSrc.file).replaceAll('\\', '/');
       throw new Error(
-        `Stale built artifact ${pkgDir}/dist/index.js (${relSrc} is newer than dist/index.js); run "pnpm build" before "pnpm test:scripts".`
+        `Stale built artifact ${pkgDir}/${entry} (${relSrc} is newer than ${entry}); run "pnpm build" before "pnpm test:scripts".`
       );
     }
   }
@@ -232,7 +237,7 @@ describe('validate-hot-path-fences', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     assertFreshDistArtifacts(repoRoot, [
       'packages/router',
-      'packages/runtime',
+      { pkgDir: 'packages/runtime', entry: 'dist/core.js' },
       'packages/middleware/body-parser',
       'packages/middleware/cookies',
     ]);

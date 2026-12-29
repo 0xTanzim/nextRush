@@ -69,7 +69,8 @@ pnpm add @nextrush/express-bridge
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { compat } from '@nextrush/express-bridge';
 import morgan from 'morgan';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';
-import { parseSegments, type TrieNode } from '../segment-trie';
+import { parseSegments, type TrieNode } from '../compiled-trie';
 import { RouterError } from '../errors';
 
 describe('Router precedence and parameter constraint safety', () => {

@@ -74,7 +74,7 @@ describe('NodeContext threads maxBodySize into every body read', () => {
   });
 
   it('reads a body inside both limits through the fast read', async () => {
-    const { req, res } = makePair({ 'content-length': '9', 'content-type': 'application/json' });
+    const { req, res } = makePair({ 'content-length': '8', 'content-type': 'application/json' });
     feed(req, ['{"ok":1}']);
     const ctx = createNodeContext(req, res, { maxBodySize: 4096 });
 

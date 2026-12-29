@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
 import type { CompiledMatcher, CompiledRouteIR, Middleware, Router } from '@nextrush/types';
@@ -168,14 +169,14 @@ describe('Router compile contract enforcement', () => {
     app.route('/Exact', strictChild);
     await app.ready();
 
-    const hitRes = await app.fetch(new Request('http://localhost/Exact/Item'));
+    const hitRes = await appFetch(app, new Request('http://localhost/Exact/Item'));
     expect(hitRes.status).toBe(200);
     await expect(hitRes.json()).resolves.toEqual({ matched: '/Item', originalPath: '/Exact/Item' });
 
-    const wrongCaseRes = await app.fetch(new Request('http://localhost/Exact/item'));
+    const wrongCaseRes = await appFetch(app, new Request('http://localhost/Exact/item'));
     expect(wrongCaseRes.status).toBe(404);
 
-    const wrongPrefixCase = await app.fetch(new Request('http://localhost/exact/Item'));
+    const wrongPrefixCase = await appFetch(app, new Request('http://localhost/exact/Item'));
     expect(wrongPrefixCase.status).toBe(404);
 
     const ctx = createMockContext({ method: 'GET', path: '/Exact/Item' });

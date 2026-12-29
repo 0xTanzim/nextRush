@@ -1,4 +1,5 @@
 import type { Constructor } from '@nextrush/di';
+import { joinNormalizedPath } from '@nextrush/http-codec/text';
 import { acceptQuery } from '@nextrush/router';
 import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
 import { ClassError } from './errors.js';
@@ -258,17 +259,7 @@ function resolveMethodRouteTarget(
 }
 
 export function normalizePath(prefix: string, routePath: string): string {
-  const parts: string[] = [];
-  for (const raw of [prefix, routePath]) {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === '/') continue;
-    let start = 0;
-    let end = trimmed.length;
-    while (start < end && trimmed.charCodeAt(start) === 0x2f) start++;
-    while (end > start && trimmed.charCodeAt(end - 1) === 0x2f) end--;
-    if (end > start) parts.push(trimmed.slice(start, end));
-  }
-  return '/' + parts.join('/');
+  return joinNormalizedPath(prefix.trim(), routePath.trim());
 }
 
 export function Controller(prefix = ''): DualClassDecorator {

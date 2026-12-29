@@ -1,3 +1,4 @@
+import { ndjson, sse, stream } from '@nextrush/stream';
 import { createServer, type Server } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -33,7 +34,7 @@ afterEach(() => {
 describe('Node streaming integration', () => {
   it('streams incremental text with chunked transfer encoding', async () => {
     await serve(async (ctx) => {
-      await ctx.stream(async (writer) => {
+      await stream(ctx, async (writer) => {
         await writer.write('chunk-1;');
         await writer.write('chunk-2;');
         await writer.write('chunk-3;');
@@ -47,7 +48,7 @@ describe('Node streaming integration', () => {
 
   it('streams Server-Sent Events with correct framing and headers', async () => {
     await serve(async (ctx) => {
-      await ctx.sse(async (writer) => {
+      await sse(ctx, async (writer) => {
         await writer.write({ data: 'hello' });
         await writer.write({ data: 'world', event: 'token', id: '1' });
       });
@@ -61,7 +62,7 @@ describe('Node streaming integration', () => {
 
   it('streams NDJSON one object per line', async () => {
     await serve(async (ctx) => {
-      await ctx.ndjson(async (writer) => {
+      await ndjson(ctx, async (writer) => {
         await writer.write({ n: 1 });
         await writer.write({ n: 2 });
       });
@@ -79,7 +80,7 @@ describe('Node streaming integration', () => {
       yield 'fox';
     }
     await serve(async (ctx) => {
-      await ctx.sse(async (writer) => {
+      await sse(ctx, async (writer) => {
         await writer.consume(tokens());
       });
     });
@@ -92,7 +93,7 @@ describe('Node streaming integration', () => {
     let observedAbort = false;
 
     await serve(async (ctx) => {
-      await ctx.stream(async (writer) => {
+      await stream(ctx, async (writer) => {
         writer.onAbort(() => {
           observedAbort = true;
         });
@@ -123,7 +124,7 @@ describe('Node streaming integration', () => {
       ctx.signal.addEventListener('abort', () => {
         aborted = true;
       });
-      await ctx.stream(async (writer) => {
+      await stream(ctx, async (writer) => {
         await writer.write('complete');
       });
       handlerFinished = true;
@@ -157,7 +158,7 @@ describe('Node streaming integration', () => {
 
       await serve(async (ctx) => {
         try {
-          await ctx.sse(async (writer) => {
+          await sse(ctx, async (writer) => {
             const chunk = 'x'.repeat(64 * 1024);
             for (;;) {
               await writer.write({ data: chunk });
@@ -224,7 +225,7 @@ describe('Node streaming integration', () => {
   it('allows outer try/catch to catch pre-first-write errors and send 502 JSON', async () => {
     await serve(async (ctx) => {
       try {
-        await ctx.sse(async () => {
+        await sse(ctx, async () => {
           throw new Error('upstream boom');
         });
       } catch {
@@ -245,7 +246,7 @@ describe('Node streaming integration', () => {
     const { createServer } = await import('node:http');
     const app = createApp();
     app.use(async (ctx) => {
-      await ctx.sse(async (w) => {
+      await sse(ctx, async (w) => {
         for (let i = 0; i < 4; i++) {
           await w.write({ data: String(i) });
           await new Promise((r) => setTimeout(r, 35));

@@ -1,6 +1,13 @@
+import { HTTP_STATUS_MESSAGES } from '@nextrush/errors';
 import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
-import type { CompiledRouteIR, ParamConstraintIR, StandardSchemaV1 } from '@nextrush/types';
+import type {
+  CompiledRouteIR,
+  HostInspectionPort,
+  ParamConstraintIR,
+  StandardSchemaV1,
+} from '@nextrush/types';
 import { resolveConverter, stripNestedDollarSchema } from './json-schema.js';
 import type {
   OpenApiAppInspectionMount,
@@ -9,23 +16,6 @@ import type {
   OpenApiGeneratorOptions,
   SchemaConverter,
 } from './types.js';
-
-const STATUS_TEXT: Readonly<Record<number, string>> = {
-  200: 'OK',
-  201: 'Created',
-  202: 'Accepted',
-  204: 'No Content',
-  304: 'Not Modified',
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  404: 'Not Found',
-  409: 'Conflict',
-  415: 'Unsupported Media Type',
-  422: 'Unprocessable Entity',
-  429: 'Too Many Requests',
-  500: 'Internal Server Error',
-};
 
 const ALL_OPENAPI_VERBS_32 = [
   'get',
@@ -378,7 +368,7 @@ async function buildResponses(
     const out: Record<string, unknown> = statusCode !== undefined
       ? {
           [String(statusCode)]: {
-            description: responseDescriptions?.[statusCode] ?? STATUS_TEXT[statusCode] ?? 'Response',
+            description: responseDescriptions?.[statusCode] ?? HTTP_STATUS_MESSAGES[statusCode] ?? 'Response',
           },
         }
       : { default: { description: 'Response' } };
@@ -403,7 +393,7 @@ async function buildResponses(
   for (const [status, schema] of Object.entries(responses)) {
     const code = Number(status);
     const entry: Record<string, unknown> = {
-      description: responseDescriptions?.[code] ?? STATUS_TEXT[code] ?? 'Response',
+      description: responseDescriptions?.[code] ?? HTTP_STATUS_MESSAGES[code] ?? 'Response',
     };
     const headerDefs = md.responseHeaders?.[code];
     if (headerDefs !== undefined) {
@@ -444,7 +434,7 @@ async function buildResponses(
       out['400'] === undefined
     ) {
       out['400'] = {
-        description: STATUS_TEXT[400],
+        description: HTTP_STATUS_MESSAGES[400],
         content: {
           'application/json': { schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' } },
         },
@@ -617,7 +607,7 @@ async function buildOperation(
   if (queryAccept !== undefined && builtResponses['415'] === undefined) {
     builtResponses['415'] = defaultErr
       ? {
-          description: STATUS_TEXT[415] ?? 'Unsupported Media Type',
+          description: HTTP_STATUS_MESSAGES[415] ?? 'Unsupported Media Type',
           headers: {
             'Accept-Query': {
               description: 'Supported media types for HTTP QUERY requests.',
@@ -630,15 +620,18 @@ async function buildOperation(
             },
           },
         }
-      : { description: STATUS_TEXT[415] ?? 'Unsupported Media Type' };
+      : { description: HTTP_STATUS_MESSAGES[415] ?? 'Unsupported Media Type' };
   }
   op.responses = builtResponses;
   return op;
 }
 
 export function collectRoutesFromApp(app: OpenApiAppSource): readonly CompiledRouteIR[] {
-  const ir = app.compile().ir;
-  const routes: CompiledRouteIR[] = [...ir.routes];
+  const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
+  const routes: CompiledRouteIR[] =
+    typeof portFn === 'function'
+      ? [...(portFn as () => HostInspectionPort).call(app).getCompiledRoutes()]
+      : [...app.compile().ir.routes];
   const inspector = app[INSPECT_PROVIDER];
   if (typeof inspector === 'function') {
     const snap = inspector.call(app) as

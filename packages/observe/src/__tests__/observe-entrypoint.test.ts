@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -20,7 +21,7 @@ describe('@nextrush/observe entrypoint', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/hello'));
+    const res = await appFetch(app, new Request('http://localhost/hello'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     await app.close();

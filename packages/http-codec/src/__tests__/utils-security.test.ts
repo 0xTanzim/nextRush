@@ -4,7 +4,6 @@ import {
   encodeLiteralUriSpecials,
   escapeHtml,
   formatBytes,
-  hasControlChar,
   hasCtlChar,
   hasDotSegment,
   isNodeReadable,
@@ -119,8 +118,8 @@ describe('Web-pure utils security invariants', () => {
 
     expect(hasCtlChar('a\tb', true)).toBe(false);
     expect(hasCtlChar('a\tb', false)).toBe(true);
-    expect(hasControlChar('ok')).toBe(false);
-    expect(hasControlChar('bad\x7f')).toBe(true);
+    expect(hasCtlChar('ok')).toBe(false);
+    expect(hasCtlChar('bad\x7f')).toBe(true);
 
     expect(encodeLiteralUriSpecials('/café/🚀/%20/%zz')).toBe('/caf%C3%A9/%F0%9F%9A%80/%20/%25zz');
     expect(resolveMountPathEquivalence('/caf%C3%A9/items', '/café', true)).toBe('/items');

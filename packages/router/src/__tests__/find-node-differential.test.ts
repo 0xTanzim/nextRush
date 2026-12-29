@@ -1,8 +1,7 @@
 import type { HttpMethod, RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { findAllowedMethods, findNode } from '../find-node';
+import { createNode, findAllowedMethods, findNode, type TrieNode } from '../compiled-trie';
 import { addRoute, type RegistrationState } from '../registration';
-import { createNode, type TrieNode } from '../segment-trie';
 
 const noop: RouteHandler = async () => {};
 

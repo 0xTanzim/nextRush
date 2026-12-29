@@ -1,6 +1,7 @@
 import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
+import { toFetchHandler } from '@nextrush/runtime/web';
 import { createContainer } from '@nextrush/di';
 import type { CompiledContainer, Container, Constructor, Token } from '@nextrush/di';
 import { registerControllers } from '@nextrush/class';
@@ -55,13 +56,19 @@ export interface TestResponse<TBody = unknown> {
 
 export class TestModuleRef {
   readonly compiled: CompiledContainer;
+  private readonly app: Application;
+  private readonly container: Container;
+  private readonly fetchHandler: ReturnType<typeof toFetchHandler>;
 
   constructor(
-    private readonly app: Application,
-    private readonly container: Container,
+    app: Application,
+    container: Container,
     registered: RegisteredApplication,
   ) {
+    this.app = app;
+    this.container = container;
     this.compiled = registered.compiled;
+    this.fetchHandler = toFetchHandler(app);
   }
 
   get<T>(token: Token<T>): T {
@@ -112,12 +119,16 @@ export class TestModuleRef {
       }
     }
 
-    const req = new Request(url.toString(), {
+    const reqInit: RequestInit & { duplex?: 'half' } = {
       method: upperMethod,
       headers,
       body: initBody,
-    });
-    const response = await this.app.fetch(req);
+    };
+    if (initBody instanceof ReadableStream) {
+      reqInit.duplex = 'half';
+    }
+    const req = new Request(url.toString(), reqInit);
+    const response = await this.fetchHandler(req);
 
     const contentType = response.headers.get('content-type') ?? '';
     const rawText = await response.text();
@@ -143,6 +154,7 @@ export class TestModuleRef {
   }
 
   async close(): Promise<void> {
+    (this.fetchHandler as { dispose?: () => void }).dispose?.();
     await this.app.close();
   }
 }

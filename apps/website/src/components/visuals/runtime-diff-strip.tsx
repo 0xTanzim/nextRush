@@ -31,11 +31,11 @@ const RUNTIMES: readonly RuntimeSpec[] = [
     id: 'node',
     label: 'Node >= 24',
     priority: 'Priority 2',
-    adapterImport: "import { createApp, serve } from 'nextrush';",
+    adapterImport: "import { serve } from 'nextrush/serve';",
     bootLine: 'await serve(app, { port: 3000 });',
     filesystem: 'node:fs/promises + DiskStorage',
     sse: 'Web Stream over http.Server',
-    subpath: 'nextrush / @nextrush/adapter-node',
+    subpath: 'nextrush/serve / @nextrush/adapter-node',
   },
   {
     id: 'edge',

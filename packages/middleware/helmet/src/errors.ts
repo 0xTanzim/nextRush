@@ -1,4 +1,4 @@
-import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, describeThrown } from '@nextrush/errors/structured';
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/errors/structured';
 
 export class HelmetError extends Error {
   readonly code: string;
@@ -22,5 +22,3 @@ export class HelmetError extends Error {
     };
   }
 }
-
-export { describeThrown };

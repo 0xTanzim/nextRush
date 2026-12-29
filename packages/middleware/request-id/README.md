@@ -85,7 +85,8 @@ pnpm add @nextrush/request-id
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { requestId } from '@nextrush/request-id';
 
 const app = createApp();

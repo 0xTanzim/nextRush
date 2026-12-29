@@ -1,10 +1,11 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID } from '@nextrush/stage-meta';
+import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, StageKind, UNMATCHED_ROUTE_ID } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
   CompiledSlot,
   Context,
   DirectStaticGetTable,
+  DirectStaticPostTable,
   DispatchMarkerCarrier,
   HttpMethod,
   RouteHandler,
@@ -12,10 +13,12 @@ import type {
 } from '@nextrush/types';
 import { isBodylessMethod } from '@nextrush/http-codec/http';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import type { MountOwnershipAssignment } from './mount-ownership';
 import { compileSlotWithPrefix, compileStageExecutor, rejectSyncError, resetRouteMiss404 } from '@nextrush/stage/exec';
-import { guardOwnsRoute } from './dispatch-guard-cache';
-import { compileGuardedVariant } from './dispatch-guarded-compiler';
+import {
+  compileMountSeq,
+  type MountSegmentPlan,
+  type MountSeqTable,
+} from './mount-seq-dispatch';
 import {
   markDotSegmentReject,
   publishPathFallback,
@@ -27,10 +30,7 @@ const EMPTY_PARAMS: Record<string, string> = Object.freeze(
 );
 const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
 
-export interface MountSegmentPlan {
-  readonly preStages: StageIR[];
-  readonly assignment: MountOwnershipAssignment;
-}
+export type { MountSegmentPlan };
 
 export interface GlobalStackModel {
   readonly guardSegments: readonly MountSegmentPlan[];
@@ -39,6 +39,7 @@ export interface GlobalStackModel {
   readonly fallbackStages: readonly StageIR[];
   readonly hasGlobalFallback: boolean;
   readonly hasUnbakedMounts?: boolean;
+  readonly routeMountSeq?: MountSeqTable;
 }
 
 export interface CompiledRouteBuildEntry {
@@ -61,6 +62,7 @@ interface CompiledDispatchPlanInput {
 export interface CompiledDispatchPlan {
   readonly slotsById: readonly (CompiledSlot | undefined)[];
   readonly directStaticGet?: DirectStaticGetTable;
+  readonly directStaticPost?: DirectStaticPostTable;
   readonly dispatchRaw: (ctx: Context) => Promise<void>;
   readonly dispatchTracked: (ctx: Context) => Promise<void>;
 }
@@ -70,7 +72,7 @@ function execMatchedSlot(ctx: Context, slot: CompiledSlot): Promise<void> {
   return slot.exec(ctx);
 }
 
-export { guardOwnsRoute, isBodylessMethod };
+export { isBodylessMethod };
 
 function filterBodylessStages(stages: readonly StageIR[]): StageIR[] {
   return stages.filter((s) => s.skipOnBodyless !== true);
@@ -136,7 +138,9 @@ export function buildCompiledDispatchPlan(
     if (compiled.id >= 2) {
       slotsById[compiled.id] = fullSlot;
       if (hasGlobalPre) {
-        baseSlotsById[compiled.id] = { route: compiled, exec: baseSlotExec };
+        baseSlotsById[compiled.id] = directHandlerOnly
+          ? { route: compiled, exec: baseSlotExec, directHandlerOnly: true }
+          : { route: compiled, exec: baseSlotExec };
       }
     } else {
       const routeKey = `${compiled.method}\0${compiled.pattern}`;
@@ -153,6 +157,8 @@ export function buildCompiledDispatchPlan(
   const staticGet = new Map<string, CompiledSlot>();
   const directGetHandlers = new Map<string, RouteHandler>();
   const staticPost = new Map<string, CompiledSlot>();
+  const directPostSlots = new Map<string, CompiledSlot>();
+  const directPostHandlers = new Map<string, RouteHandler>();
   const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
   let staticGetMaxLen = -1;
   let staticGetLenMask = 0;
@@ -175,8 +181,25 @@ export function buildCompiledDispatchPlan(
       if (len > staticGetMaxLen) staticGetMaxLen = len;
       staticGetLenMask |= 1 << (len & 31);
       staticGet.set(key, slot);
-      if (slot.directHandlerOnly === true && slot.route.stages.length === 1) {
-        const directFn = slot.route.stages[0]!.fn;
+      if (slot.directHandlerOnly === true) {
+        const stages = slot.route.stages;
+        let directFn: RouteHandler | undefined;
+        if (stages.length === 1) {
+          directFn = stages[0]!.fn;
+        } else if (stages.length > 1) {
+          const lastIdx = stages.length - 1;
+          const lastStage = stages[lastIdx]!;
+          if (lastStage.kind === StageKind.HANDLER && lastStage.fn === slot.route.handler) {
+            let allSkip = true;
+            for (let i = 0; i < lastIdx; i++) {
+              if (stages[i]!.skipOnBodyless !== true) {
+                allSkip = false;
+                break;
+              }
+            }
+            if (allSkip) directFn = lastStage.fn;
+          }
+        }
         if (typeof directFn === 'function') {
           if (len > directGetMaxLen) directGetMaxLen = len;
           directGetLenMask |= 1 << (len & 31);
@@ -188,6 +211,18 @@ export function buildCompiledDispatchPlan(
       if (len > staticPostMaxLen) staticPostMaxLen = len;
       staticPostLenMask |= 1 << (len & 31);
       staticPost.set(key, slot);
+      const fullSlot = slotsById[routeId];
+      if (fullSlot !== undefined) {
+        directPostSlots.set(key, fullSlot);
+        if (
+          fullSlot.directHandlerOnly === true &&
+          fullSlot.route.stages.length === 1 &&
+          fullSlot.route.stages[0]!.kind === StageKind.HANDLER &&
+          typeof fullSlot.route.stages[0]!.fn === 'function'
+        ) {
+          directPostHandlers.set(key, fullSlot.route.stages[0]!.fn);
+        }
+      }
     } else {
       let methodMap = staticOther.get(method);
       if (methodMap === undefined) {
@@ -270,9 +305,10 @@ export function buildCompiledDispatchPlan(
     if (!hasUnsafeStatic) {
       const staticSlot = resolveStaticSlot(method, path);
       if (staticSlot !== undefined) {
-        if (ctx.path !== path) {
+        if (ctx.originalPath === ctx.path) {
           (ctx as { originalPath: string }).originalPath = path;
         }
+        (ctx as { params: Record<string, string> }).params = EMPTY_PARAMS;
         return staticSlot;
       }
     }
@@ -328,22 +364,22 @@ export function buildCompiledDispatchPlan(
       return compileSlotWithPrefix(rootPreStages, dispatchTerminal, warnDoubleResponse);
     }
 
-    return compileGuardedVariant({
+    return compileMountSeq(
       guardSegments,
       rootPreStages,
-      matcher,
-      caseSensitive,
-      hasUnsafeStatic,
-      skipCleanStatic,
+      stackModel.routeMountSeq,
       warnDoubleResponse,
-      emptyParams: EMPTY_PARAMS,
-      baseSlotsById,
-      resolveStaticSlot,
-      resolveOverflowOrDenseSlot,
+      (ctx) => {
+        const slot = resolveSlotAny(ctx);
+        if (slot === DOT_REJECT_SENTINEL) {
+          void markDotSegmentReject(ctx);
+          return null;
+        }
+        return slot;
+      },
       execMatchedSlot,
-      dispatchTerminal,
-      dispatchMiss,
-    });
+      dispatchMiss
+    );
   };
 
   const fullDispatch = compileVariant(
@@ -370,32 +406,37 @@ export function buildCompiledDispatchPlan(
   };
 
   let rawDispatch = withPublishedPath(fullDispatch);
+  let getMissFallbackDispatch = fullDispatch;
   const anyBodylessSkip = hasAnyBodylessSkip(stackModel);
   if (anyBodylessSkip) {
     const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
+      ...seg,
       preStages: filterBodylessStages(seg.preStages),
-      assignment: seg.assignment,
     }));
-    const bodylessDispatch = withPublishedPath(
-      compileVariant(
-        bodylessGuards,
-        filterBodylessStages(stackModel.rootPreStages),
-        filterBodylessStages(stackModel.postStages)
-      )
+    const bodylessInner = compileVariant(
+      bodylessGuards,
+      filterBodylessStages(stackModel.rootPreStages),
+      filterBodylessStages(stackModel.postStages)
     );
+    getMissFallbackDispatch = bodylessInner;
+    const bodylessDispatch = withPublishedPath(bodylessInner);
     const publishedFull = rawDispatch;
     rawDispatch = (ctx: Context): Promise<void> =>
       isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : publishedFull(ctx);
   }
 
+  const hasBodylessGlobalPre =
+    stackModel.rootPreStages.some((s) => s.skipOnBodyless !== true) ||
+    stackModel.guardSegments.some((seg) => seg.preStages.some((s) => s.skipOnBodyless !== true));
+  const hasBodylessPost = stackModel.postStages.some((s) => s.skipOnBodyless !== true);
+
   const directGet =
-    !hasGlobalPre &&
+    !hasBodylessGlobalPre &&
     !hasUnsafeStatic &&
-    !anyBodylessSkip &&
-    stackModel.postStages.length === 0 &&
+    !hasBodylessPost &&
     baseOverflowSlots.size === 0;
 
-  const isPureDirectGet = directGet && matcher !== null && stackModel.guardSegments.length === 0;
+  const isPureDirectGet = directGet && matcher !== null && !hasBodylessGlobalPre;
 
   const rawDispatchDirectGetMiss = (ctx: Context): Promise<void> => {
     const prePath = ctx.path;
@@ -418,7 +459,7 @@ export function buildCompiledDispatchPlan(
       (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
       return RESOLVED_PROMISE;
     }
-    return fullDispatch(ctx);
+    return getMissFallbackDispatch(ctx);
   };
 
   const getMissDispatch = isPureDirectGet ? rawDispatchDirectGetMiss : rawDispatch;
@@ -451,9 +492,31 @@ export function buildCompiledDispatchPlan(
       ? { maxLen: directGetMaxLen, lenMask: directGetLenMask, handlers: directGetHandlers }
       : undefined;
 
+  const directStaticPost: DirectStaticPostTable | undefined =
+    matcher !== null &&
+    !hasUnsafeStatic &&
+    stackModel.postStages.length === 0 &&
+    !stackModel.hasUnbakedMounts &&
+    baseOverflowSlots.size === 0 &&
+    directPostSlots.size > 0
+      ? directPostHandlers.size > 0
+        ? {
+            maxLen: staticPostMaxLen,
+            lenMask: staticPostLenMask,
+            slots: directPostSlots,
+            handlers: directPostHandlers,
+          }
+        : {
+            maxLen: staticPostMaxLen,
+            lenMask: staticPostLenMask,
+            slots: directPostSlots,
+          }
+      : undefined;
+
   return {
     slotsById,
     directStaticGet,
+    directStaticPost,
     dispatchRaw,
     dispatchTracked,
   };

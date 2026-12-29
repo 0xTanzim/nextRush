@@ -208,8 +208,10 @@ Usage:
 Options:
   --json      Output machine-readable JSON (AX-first)
   --mermaid   Output Mermaid flowchart diagram
-  --check     Run Django-style boot system checks
+  --check     Accepted for compatibility; boot checks always run
+  --ir        Force the compiler IR projection instead of module inspect()
   --strict    Exit with code 1 if any warning checks are found (CI gate)
+  --plain     Human-readable text instead of the JSON envelope
   -h, --help  Show this help message
 `);
 }

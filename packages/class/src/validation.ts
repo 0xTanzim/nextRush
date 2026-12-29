@@ -1,5 +1,7 @@
 import {
   ValidationError as CoreValidationError,
+  toErrorEnvelope,
+  type ValidationIssue,
 } from '@nextrush/errors';
 import { formatStandardIssues, isStandardSchema, readStandardSchema } from '@nextrush/schema';
 import type { StandardSchemaSnapshot } from '@nextrush/schema';
@@ -89,12 +91,8 @@ export class ValidationError extends CoreValidationError {
     issues: readonly StandardSchemaIssue[],
     status = 400,
   ) {
-    const first = issues[0]?.message ?? 'Invalid input';
-    super(
-      formatStandardIssues(issues),
-      `Validation failed for ${target}: ${first}`,
-      status,
-    );
+    const formatted: ValidationIssue[] = formatStandardIssues(issues, target);
+    super(formatted, undefined, status);
     this.name = 'ValidationError';
     this.target = target;
     this.schemaIssues = Object.freeze([...issues]);
@@ -184,16 +182,8 @@ function failValidation(
   if (!shortCircuit) {
     throw new ValidationError(target, issues, errorStatus);
   }
-  const first = issues[0]?.message ?? 'Invalid input';
-  ctx.json(
-    {
-      error: `Validation failed for ${target}: ${first}`,
-      code: 'VALIDATION_ERROR',
-      target,
-      issues,
-    },
-    errorStatus,
-  );
+  const envelope = toErrorEnvelope(new ValidationError(target, issues, errorStatus));
+  ctx.json({ ...envelope, target }, errorStatus);
   return VALIDATION_ABORTED;
 }
 

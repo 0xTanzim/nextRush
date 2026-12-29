@@ -18,7 +18,6 @@ import {
   collectCollapsedDuplicatePaths,
   escapeHtml,
   formatBytes,
-  hasControlChar,
   hasCtlChar,
   hasDotDotSegment,
   hasDotSegment,
@@ -201,7 +200,7 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
     expect(hasDotSegment('/a/%2e/b')).toBe(true);
     expect(hasDotSegment('/a/..')).toBe(true);
     expect(hasDotSegment('/a/b')).toBe(false);
-    expect(hasControlChar('a\nb')).toBe(true);
+    expect(hasCtlChar('a\nb')).toBe(true);
     expect(hasCtlChar('ok')).toBe(false);
     expect(hasCtlChar('a\x00b')).toBe(true);
     expect(hasCtlChar('a\nb')).toBe(true);
@@ -232,6 +231,17 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
     );
 
     expect(isValidUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
+    expect(isValidUuid('550E8400-E29B-41D4-A716-446655440000')).toBe(true);
+    expect(isValidUuid('550e8400-e29b-41d4-a716-44665544000g')).toBe(false);
+    expect(isValidUuid('550e8400_e29b-41d4-a716-446655440000')).toBe(false);
+    expect(isValidUuid('550e8400-e29b-41d4-a716-44665544000')).toBe(false);
+    const uuidOracle = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    await fc.assert(
+      fc.property(fc.oneof(fc.uuid(), fc.string({ maxLength: 42 })), (candidate) => {
+        expect(isValidUuid(candidate)).toBe(uuidOracle.test(candidate));
+      }),
+      { seed: 0x55554944, numRuns: 200 }
+    );
     expect(parseSizeLimit('2kb', 10)).toBe(2048);
     expect(formatBytes(1024)).toBe('1.00 KB');
     expect(utf8ByteLength('a\u00e9\u2603\ud83d\ude00')).toBe(10);

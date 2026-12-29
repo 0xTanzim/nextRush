@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@nextrush/runtime', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nextrush/runtime')>();
+vi.mock('@nextrush/runtime/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nextrush/runtime/core')>();
   return {
     ...actual,
     getEdgeClientIp: vi.fn(actual.getEdgeClientIp),
@@ -9,7 +9,7 @@ vi.mock('@nextrush/runtime', async (importOriginal) => {
   };
 });
 
-import { getEdgeClientIp, isValidClientIp } from '@nextrush/runtime';
+import { getEdgeClientIp, isValidClientIp } from '@nextrush/runtime/core';
 import { EdgeContext } from '../context';
 
 function makeRequest(headers?: Record<string, string>): Request {

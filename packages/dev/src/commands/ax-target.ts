@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { bootstrapModuleClass } from '../app-entry/bootstrap-module.js';
 import { importFromEntry } from '../app-entry/import-from-entry.js';
 import { loadAppEntry, type LoadedAppEntry } from '../app-entry/load-app-entry.js';
-import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
+import { cliError, toCliErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
 import { captureStdoutLines, type CapturedRun } from '../output/stdout-capture.js';
 import { fail, type AxOutcome } from './ax-result.js';
 import { isRecord } from '../utils/guards.js';
@@ -172,7 +172,7 @@ async function resolveApplication(absEntry: string, loaded: LoadedAppEntry): Pro
 
 function shutdownErrorMessages(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value.map((err: unknown) => toErrorEnvelope(err).message);
+  return value.map((err: unknown) => toCliErrorEnvelope(err).message);
 }
 
 async function disposeCaptured(dispose: () => Promise<unknown>): Promise<void> {
@@ -204,7 +204,7 @@ async function importFirstAvailable(fromFile: string, specifiers: readonly strin
 export async function loadCoreAx(fromFile: string): Promise<CoreAx | CliErrorEnvelope> {
   const loaded = await importFirstAvailable(fromFile, CORE_AX_SPECIFIERS);
   if (!loaded.ok) {
-    return cliError('NR_CORE_AX_UNAVAILABLE', toErrorEnvelope(loaded.error).message, {
+    return cliError('NR_CORE_AX_UNAVAILABLE', toCliErrorEnvelope(loaded.error).message, {
       status: 500,
       fix: 'Install `@nextrush/ax` (or `nextrush` with the optional `@nextrush/ax` peer) in the project that owns the entry file.',
     });
@@ -236,7 +236,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
   try {
     loaded = await loadAppEntry(absEntry);
   } catch (err) {
-    return cliError('NR_ENTRY_LOAD_FAILED', toErrorEnvelope(err).message, {
+    return cliError('NR_ENTRY_LOAD_FAILED', toCliErrorEnvelope(err).message, {
       status: 500,
       fix: 'Fix the import-time error in the entry file. The entry must be importable without binding a port.',
     });
@@ -246,7 +246,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
   try {
     bootstrap = await captureStdoutLines(() => resolveApplication(absEntry, loaded));
   } catch (err) {
-    return cliError('NR_ENTRY_LOAD_FAILED', toErrorEnvelope(err).message, {
+    return cliError('NR_ENTRY_LOAD_FAILED', toCliErrorEnvelope(err).message, {
       status: 500,
       fix: 'Fix the bootstrap error in the entry or its module providers. Static inspection must not need live services.',
     });

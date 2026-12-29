@@ -8,10 +8,14 @@ import type {
   RouteEntry,
   RouteMetaMarker,
   StandardSchemaIssue,
-  StandardSchemaV1,
 } from '@nextrush/types';
 import { tagStage, tagStageEffects } from '@nextrush/stage-meta';
-import { formatStandardIssues, isStandardSchema, runStandardSchemaSyncOrAsync } from '@nextrush/schema';
+import {
+  formatStandardIssues,
+  isStandardSchema,
+  readStandardSchema,
+  type StandardSchemaSnapshot,
+} from '@nextrush/schema';
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { ValidationError } from '@nextrush/errors';
 
@@ -20,7 +24,7 @@ function throwValidationFailure(
   issues: readonly StandardSchemaIssue[],
 ): never {
   const formatted = formatStandardIssues(issues, target);
-  const err = new ValidationError(formatted, 'Validation failed', 400);
+  const err = new ValidationError(formatted, undefined, 400);
   (err as { details?: Record<string, unknown> }).details = {
     target,
     issues: formatted,
@@ -55,25 +59,42 @@ export function isInlineRouteContract(value: unknown): value is InlineRouteContr
   }
 }
 
-type SchemaOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly issues: readonly StandardSchemaIssue[] };
+const MALFORMED_RESULT_ISSUES: readonly StandardSchemaIssue[] = [
+  { message: 'Schema validator returned a malformed result' },
+];
 
-function runContractSchema(
-  schema: StandardSchemaV1,
+function unwrapSchemaResult(target: string, result: unknown): unknown {
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    throwValidationFailure(target, MALFORMED_RESULT_ISSUES);
+  }
+  const issues = (result as { issues?: unknown }).issues;
+  if (issues !== undefined) {
+    throwValidationFailure(
+      target,
+      Array.isArray(issues) ? (issues as readonly StandardSchemaIssue[]) : MALFORMED_RESULT_ISSUES,
+    );
+  }
+  return (result as { value: unknown }).value;
+}
+
+function callCompiledValidator(
+  snap: StandardSchemaSnapshot | undefined,
+  target: string,
   value: unknown,
-): SchemaOutcome | Promise<SchemaOutcome> {
-  return runStandardSchemaSyncOrAsync(
-    schema,
-    value,
-    (coerced): SchemaOutcome => ({ ok: true, value: coerced }),
-    (issues): SchemaOutcome => ({ ok: false, issues }),
-  ) as SchemaOutcome | Promise<SchemaOutcome>;
+): unknown {
+  if (snap === undefined) {
+    throwValidationFailure(target, MALFORMED_RESULT_ISSUES);
+  }
+  return snap.validate.call(snap.std, value);
 }
 
 function createContractValidationStage(contract: InlineRouteContract): Middleware {
   const { params: paramsSchema, query: querySchema, headers: headersSchema, body: bodySchema, statusCode } =
     contract;
+  const paramsSnap = paramsSchema !== undefined ? readStandardSchema(paramsSchema) : undefined;
+  const querySnap = querySchema !== undefined ? readStandardSchema(querySchema) : undefined;
+  const headersSnap = headersSchema !== undefined ? readStandardSchema(headersSchema) : undefined;
+  const bodySnap = bodySchema !== undefined ? readStandardSchema(bodySchema) : undefined;
   const hasSchema =
     paramsSchema !== undefined ||
     querySchema !== undefined ||
@@ -82,30 +103,27 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
 
   const validateFn: Middleware = async (ctx: Context, next: () => Promise<void>): Promise<void> => {
     if (paramsSchema !== undefined) {
-      const r = runContractSchema(paramsSchema, ctx.params);
-      const res = isThenable(r) ? await r : r;
-      if (!res.ok) {
-        throwValidationFailure('params', res.issues);
-      }
-      ctx.params = res.value as Record<string, string>;
+      const raw = callCompiledValidator(paramsSnap, 'params', ctx.params);
+      ctx.params = unwrapSchemaResult('params', isThenable(raw) ? await raw : raw) as Record<
+        string,
+        string
+      >;
     }
 
     if (querySchema !== undefined) {
-      const r = runContractSchema(querySchema, ctx.query);
-      const res = isThenable(r) ? await r : r;
-      if (!res.ok) {
-        throwValidationFailure('query', res.issues);
-      }
-      (ctx as { query: unknown }).query = res.value;
+      const raw = callCompiledValidator(querySnap, 'query', ctx.query);
+      (ctx as { query: unknown }).query = unwrapSchemaResult(
+        'query',
+        isThenable(raw) ? await raw : raw,
+      );
     }
 
     if (headersSchema !== undefined) {
-      const r = runContractSchema(headersSchema, ctx.headers);
-      const res = isThenable(r) ? await r : r;
-      if (!res.ok) {
-        throwValidationFailure('headers', res.issues);
-      }
-      (ctx as { headers: unknown }).headers = res.value;
+      const raw = callCompiledValidator(headersSnap, 'headers', ctx.headers);
+      (ctx as { headers: unknown }).headers = unwrapSchemaResult(
+        'headers',
+        isThenable(raw) ? await raw : raw,
+      );
     }
 
     if (bodySchema !== undefined) {
@@ -119,12 +137,8 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
           rawBody = await ctx.readBody();
         }
       }
-      const r = runContractSchema(bodySchema, rawBody);
-      const res = isThenable(r) ? await r : r;
-      if (!res.ok) {
-        throwValidationFailure('body', res.issues);
-      }
-      ctx.body = res.value;
+      const raw = callCompiledValidator(bodySnap, 'body', rawBody);
+      ctx.body = unwrapSchemaResult('body', isThenable(raw) ? await raw : raw);
     }
 
     if (statusCode !== undefined && ctx.status === 200) {

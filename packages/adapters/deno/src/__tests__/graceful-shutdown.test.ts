@@ -1,4 +1,5 @@
 import { createApp } from '@nextrush/core';
+import { createRestartableApp } from '@nextrush/core/restartable';
 import { createServer, type Server as NodeHttpServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { serve, type ServerInstance } from '../adapter';
@@ -143,7 +144,7 @@ describe('F-06: Deno serve() — gracefulShutdown option', () => {
   it('removes the handler once close() completes, so repeated cycles do not accumulate listeners', async () => {
     stub = installDenoServeStub();
     const before = listenerCount('SIGTERM');
-    const app = createApp();
+    const app = createRestartableApp();
     app.use((ctx) => ctx.json({ ok: true }));
 
     const first = await serve(app, { port: 0, gracefulShutdown: true });

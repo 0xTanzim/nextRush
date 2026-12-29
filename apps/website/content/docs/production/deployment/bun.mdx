@@ -27,7 +27,7 @@ keywords: [bun, deployment, nextrush, production]
 
 <CheckListCard tone="warn" pill="Meta package note">
   <CheckItem tone="warn" icon="alert">
-    The `nextrush` meta package re-exports `@nextrush/adapter-node`. For Bun, import `createApp` from `@nextrush/core` and call `serve()` from `@nextrush/adapter-bun`.
+    The `nextrush/serve` (and `nextrush/node`) subpath re-exports `@nextrush/adapter-node`. For Bun, import `createApp` from `@nextrush/core` and call `serve()` from `@nextrush/adapter-bun`.
   </CheckItem>
 </CheckListCard>
 
@@ -147,9 +147,9 @@ CMD ["bun", "run", "src/index.ts"]
 <MistakeList>
   <Mistake
     severity="warn"
-    title="Calling listen() from nextrush on Bun"
+    title="Calling listen() from nextrush/serve on Bun"
     symptom="Your Bun server runs on the Node.js compatibility HTTP server instead of Bun.serve()."
-    cause="`nextrush` re-exports `@nextrush/adapter-node` by default."
+    cause="`nextrush/serve` re-exports `@nextrush/adapter-node`."
     fix="Import `createApp` from `@nextrush/core` and `serve` from `@nextrush/adapter-bun`."
   />
   <Mistake

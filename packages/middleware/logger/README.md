@@ -84,7 +84,8 @@ pnpm add @nextrush/logger
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { logger } from '@nextrush/logger';
 
 const app = createApp();

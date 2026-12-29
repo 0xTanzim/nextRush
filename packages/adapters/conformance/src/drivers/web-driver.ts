@@ -4,7 +4,7 @@ import { createHandler as createBunHandler } from '@nextrush/adapter-bun';
 import { createHandler as createDenoHandler } from '@nextrush/adapter-deno';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { type Application, createApp } from '@nextrush/core';
-import { capabilitiesFor } from '@nextrush/runtime';
+import { capabilitiesFor } from '@nextrush/runtime/core';
 import type { PlatformId } from '@nextrush/types';
 import { buildConformanceApp } from './app-shape';
 import { toHeaders, toResult } from './_shared';

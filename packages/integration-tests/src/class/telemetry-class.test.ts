@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { Service, type OnRequestEnd } from '@nextrush/di';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -95,11 +96,11 @@ describe('@nextrush/class telemetry decorators and 11-stage tracing', () => {
     app.use(tel.middleware());
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/orders/42'));
+    const res = await appFetch(app, new Request('http://localhost/orders/42'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
 
-    const listRes = await app.fetch(new Request('http://localhost/orders'));
+    const listRes = await appFetch(app, new Request('http://localhost/orders'));
     expect(listRes.status).toBe(200);
     expect(await listRes.json()).toEqual({ items: [1, 2] });
 
@@ -205,29 +206,29 @@ describe('@nextrush/class telemetry decorators and 11-stage tracing', () => {
     app.use(tel.middleware());
     await app.ready();
 
-    expect((await app.fetch(new Request('http://localhost/stages/guard-deny'))).status).toBe(403);
-    expect((await app.fetch(new Request('http://localhost/stages/guard-throw'))).status).toBe(500);
+    expect((await appFetch(app, new Request('http://localhost/stages/guard-deny'))).status).toBe(403);
+    expect((await appFetch(app, new Request('http://localhost/stages/guard-throw'))).status).toBe(500);
 
-    const invalidRes = await app.fetch(new Request('http://localhost/stages/validate'));
+    const invalidRes = await appFetch(app, new Request('http://localhost/stages/validate'));
     expect(invalidRes.status).toBe(400);
 
-    const validRes = await app.fetch(new Request('http://localhost/stages/validate?name=ok'));
+    const validRes = await appFetch(app, new Request('http://localhost/stages/validate?name=ok'));
     expect(validRes.status).toBe(200);
 
-    expect((await app.fetch(new Request('http://localhost/stages/validate-throw'))).status).toBe(500);
+    expect((await appFetch(app, new Request('http://localhost/stages/validate-throw'))).status).toBe(500);
 
-    const shortRes = await app.fetch(new Request('http://localhost/stages/ic-short'));
+    const shortRes = await appFetch(app, new Request('http://localhost/stages/ic-short'));
     expect(shortRes.status).toBe(200);
     expect(await shortRes.json()).toEqual({ shortCircuited: true });
 
-    expect((await app.fetch(new Request('http://localhost/stages/ic-throw-before'))).status).toBe(500);
-    expect((await app.fetch(new Request('http://localhost/stages/ic-throw-after'))).status).toBe(500);
+    expect((await appFetch(app, new Request('http://localhost/stages/ic-throw-before'))).status).toBe(500);
+    expect((await appFetch(app, new Request('http://localhost/stages/ic-throw-after'))).status).toBe(500);
 
-    const mwRes = await app.fetch(new Request('http://localhost/stages/mw-ok'));
+    const mwRes = await appFetch(app, new Request('http://localhost/stages/mw-ok'));
     expect(mwRes.status).toBe(200);
     expect(await mwRes.json()).toEqual({ mw: true });
 
-    expect((await app.fetch(new Request('http://localhost/stages/metric-throw'))).status).toBe(500);
+    expect((await appFetch(app, new Request('http://localhost/stages/metric-throw'))).status).toBe(500);
 
     const names = spans.map((s) => s.name);
     expect(names).toContain('middleware:customMw');
@@ -303,27 +304,27 @@ describe('@nextrush/class telemetry decorators and 11-stage tracing', () => {
     app.use(tel.middleware());
     await app.ready();
 
-    expect((await app.fetch(new Request('http://localhost/disposal/ok'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/disposal/ok'))).status).toBe(200);
     expect(disposeCount).toBe(1);
 
-    const caughtRes = await app.fetch(new Request('http://localhost/disposal/caught'));
+    const caughtRes = await appFetch(app, new Request('http://localhost/disposal/caught'));
     expect(caughtRes.status).toBe(422);
     expect(await caughtRes.json()).toEqual({ caught: 'handled domain error' });
     expect(disposeCount).toBe(2);
 
-    const uncaughtRes = await app.fetch(new Request('http://localhost/disposal/uncaught'));
+    const uncaughtRes = await appFetch(app, new Request('http://localhost/disposal/uncaught'));
     expect(uncaughtRes.status).toBe(500);
     expect(disposeCount).toBe(3);
 
-    const noFilterRes = await app.fetch(new Request('http://localhost/disposal/no-filter'));
+    const noFilterRes = await appFetch(app, new Request('http://localhost/disposal/no-filter'));
     expect(noFilterRes.status).toBe(500);
     expect(disposeCount).toBe(4);
 
     throwInDispose = true;
-    const disposeErrOnOk = await app.fetch(new Request('http://localhost/disposal/ok'));
+    const disposeErrOnOk = await appFetch(app, new Request('http://localhost/disposal/ok'));
     expect(disposeErrOnOk.status).toBe(500);
 
-    const disposeErrOnFail = await app.fetch(new Request('http://localhost/disposal/no-filter'));
+    const disposeErrOnFail = await appFetch(app, new Request('http://localhost/disposal/no-filter'));
     expect(disposeErrOnFail.status).toBe(500);
 
     const names = spans.map((s) => s.name);
@@ -360,12 +361,12 @@ describe('@nextrush/class telemetry decorators and 11-stage tracing', () => {
     await app.ready();
 
     spans.length = 0;
-    const classRes = await app.fetch(new Request('http://localhost/parity/item'));
+    const classRes = await appFetch(app, new Request('http://localhost/parity/item'));
     expect(classRes.status).toBe(200);
     expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(1);
 
     spans.length = 0;
-    const plainRes = await app.fetch(new Request('http://localhost/plain'));
+    const plainRes = await appFetch(app, new Request('http://localhost/plain'));
     expect(plainRes.status).toBe(200);
     expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(1);
 

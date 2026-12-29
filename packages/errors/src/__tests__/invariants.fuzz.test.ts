@@ -2,7 +2,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { NextRushError } from '../base';
 import { getErrorStatus, toError, unwrapErrorChain } from '../coerce';
-import { toErrorEnvelope, toOperatorErrorRecord } from '../envelope';
+import { toErrorEnvelope } from '../envelope';
+import { toOperatorErrorRecord } from '../operator';
 
 function oracleTopFrame(stack: string): string {
   const frame = stack.split('\n').find((line) => line.trimStart().startsWith('at '));

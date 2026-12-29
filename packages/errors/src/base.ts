@@ -1,6 +1,9 @@
 import { NEXTRUSH_ERROR_BRAND } from './structured';
 import { codeForStatus } from './codes';
 import { describeThrown, unwrapErrorChain } from './coerce';
+import { HTTP_STATUS_MESSAGES, getHttpStatusMessage } from './status';
+
+export { HTTP_STATUS_MESSAGES, getHttpStatusMessage };
 
 export type ErrorSeverity = 'fatal' | 'error' | 'warn' | 'info';
 
@@ -103,23 +106,31 @@ export class NextRushError extends Error {
     const status = _status ?? options.status ?? 500;
     const expose = options.expose ?? status < 500;
     const skipStack = expose && status < 500;
-    if (skipStack) {
-      const prevLimit = Error.stackTraceLimit;
-      Error.stackTraceLimit = 0;
+    const cause = options.cause;
+    const causeInit = cause !== undefined ? { cause } : undefined;
+    const hasCapture = typeof V8Error.captureStackTrace === 'function';
+    let muted = false;
+    let prevLimit = 0;
+    if (skipStack || hasCapture) {
       try {
-        super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
-      } finally {
-        Error.stackTraceLimit = prevLimit;
+        prevLimit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 0;
+        muted = true;
+      } catch {
+        muted = false;
       }
-    } else {
-      super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    }
+    try {
+      super(message, causeInit);
+    } finally {
+      if (muted) Error.stackTraceLimit = prevLimit;
     }
     this.name = this.constructor.name;
     this.status = status;
     this.code = _code ?? options.code ?? 'INTERNAL_ERROR';
     this.expose = expose;
     this.details = options.details ? Object.freeze({ ...options.details }) : undefined;
-    this.cause = options.cause;
+    this.cause = cause;
     this.requestId = options.requestId;
     this.traceId = options.traceId;
     this.timestamp = options.timestamp;
@@ -130,9 +141,9 @@ export class NextRushError extends Error {
     this.docs = options.docs;
 
     if (skipStack) {
-      this.stack ??= `${this.name}: ${message}`;
-    } else if (typeof V8Error.captureStackTrace === 'function') {
-      V8Error.captureStackTrace(this, this.constructor);
+      this.stack = `${this.name}: ${message}`;
+    } else if (hasCapture) {
+      V8Error.captureStackTrace!(this, this.constructor);
     }
   }
 
@@ -239,52 +250,6 @@ export class NextRushError extends Error {
 }
 
 Object.defineProperty(NextRushError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
-
-const HTTP_STATUS_MESSAGES: Record<number, string> = {
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  402: 'Payment Required',
-  403: 'Forbidden',
-  404: 'Not Found',
-  405: 'Method Not Allowed',
-  406: 'Not Acceptable',
-  407: 'Proxy Authentication Required',
-  408: 'Request Timeout',
-  409: 'Conflict',
-  410: 'Gone',
-  411: 'Length Required',
-  412: 'Precondition Failed',
-  413: 'Payload Too Large',
-  414: 'URI Too Long',
-  415: 'Unsupported Media Type',
-  416: 'Range Not Satisfiable',
-  417: 'Expectation Failed',
-  418: "I'm a Teapot",
-  422: 'Unprocessable Entity',
-  423: 'Locked',
-  424: 'Failed Dependency',
-  425: 'Too Early',
-  426: 'Upgrade Required',
-  428: 'Precondition Required',
-  429: 'Too Many Requests',
-  431: 'Request Header Fields Too Large',
-  451: 'Unavailable For Legal Reasons',
-  500: 'Internal Server Error',
-  501: 'Not Implemented',
-  502: 'Bad Gateway',
-  503: 'Service Unavailable',
-  504: 'Gateway Timeout',
-  505: 'HTTP Version Not Supported',
-  506: 'Variant Also Negotiates',
-  507: 'Insufficient Storage',
-  508: 'Loop Detected',
-  510: 'Not Extended',
-  511: 'Network Authentication Required',
-};
-
-export function getHttpStatusMessage(status: number): string {
-  return HTTP_STATUS_MESSAGES[status] ?? `HTTP Error ${String(status)}`;
-}
 
 export class HttpError extends NextRushError {
   constructor(

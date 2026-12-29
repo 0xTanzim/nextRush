@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import type { CorrelatedLogRecord, SpanExportRecord } from '@nextrush/telemetry';
@@ -106,10 +107,10 @@ describe('multi-app observe() isolation and defaultHandle opt-out', () => {
     await Promise.all([appA.ready(), appB.ready()]);
 
     const responses = await Promise.all([
-      appA.fetch(new Request('http://localhost/work/1')),
-      appB.fetch(new Request('http://localhost/work/1')),
-      appA.fetch(new Request('http://localhost/work/2')),
-      appB.fetch(new Request('http://localhost/work/2')),
+      appFetch(appA, new Request('http://localhost/work/1')),
+      appFetch(appB, new Request('http://localhost/work/1')),
+      appFetch(appA, new Request('http://localhost/work/2')),
+      appFetch(appB, new Request('http://localhost/work/2')),
     ]);
     expect(await Promise.all(responses.map((r) => r.text()))).toEqual(['a:1', 'b:1', 'a:2', 'b:2']);
 
@@ -137,7 +138,7 @@ describe('multi-app observe() isolation and defaultHandle opt-out', () => {
     await appB.close();
     await obsB.shutdown();
 
-    const afterRes = await appA.fetch(new Request('http://localhost/work/3'));
+    const afterRes = await appFetch(appA, new Request('http://localhost/work/3'));
     expect(await afterRes.text()).toBe('a:3');
     expect(logsA.map((l) => l.body).filter((m) => m === 'msg-a-3')).toEqual(['msg-a-3']);
 

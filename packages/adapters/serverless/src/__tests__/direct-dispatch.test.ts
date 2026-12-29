@@ -189,17 +189,18 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     consoleError.mockRestore();
   });
 
-  it('rejects malformed GCF events with SERVERLESS_INVALID_EVENT matching Azure parity', async () => {
+  it('returns structured 400 JSON for malformed GCF events while Azure rejects SERVERLESS_INVALID_EVENT', async () => {
     const app = createApp().use((ctx) => ctx.json({ ok: true }));
     const gcfHandler = createGoogleHandler(app);
     const azureHandler = createAzureHandler(app);
     const rec = newRecorder();
 
-    await expect(gcfHandler({ headers: {} } as GcfHttpRequest, gcfRes(rec))).rejects.toMatchObject({
+    await expect(gcfHandler({ headers: {} } as GcfHttpRequest, gcfRes(rec))).resolves.toBeUndefined();
+    expect(rec.statuses).toEqual([400]);
+    expect(JSON.parse(new TextDecoder().decode(rec.body!))).toMatchObject({
       code: 'SERVERLESS_INVALID_EVENT',
       status: 400,
     });
-    expect(rec.statuses).toEqual([]);
 
     await expect(
       azureHandler({
@@ -401,8 +402,12 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     const rejectedRec = newRecorder();
     await expect(
       createGoogleHandler(app)({ method: 'GET', path: 'users', headers: {} }, gcfRes(rejectedRec))
-    ).rejects.toMatchObject({ code: 'SERVERLESS_INVALID_EVENT', status: 400 });
-    expect(rejectedRec.statuses).toEqual([]);
+    ).resolves.toBeUndefined();
+    expect(rejectedRec.statuses).toEqual([400]);
+    expect(JSON.parse(new TextDecoder().decode(rejectedRec.body!))).toMatchObject({
+      code: 'SERVERLESS_INVALID_EVENT',
+      status: 400,
+    });
 
     const rec = newRecorder();
     await createGoogleHandler(app)({ method: 'GET', path: '/users', headers: {} }, gcfRes(rec));
@@ -485,9 +490,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
   });
 
   it('forwards onError and waitUntilTimeout options on Azure and GCF direct handlers', async () => {
-    const failingApp = createApp({
-      fetch: { onError: () => new Response('app-default', { status: 500 }) },
-    });
+    const failingApp = createApp();
     failingApp.use(() => {
       throw new Error('handler boom');
     });

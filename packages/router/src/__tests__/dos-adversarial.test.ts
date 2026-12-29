@@ -91,6 +91,19 @@ describe('Adversarial Router: high params, DOD fanout, pathological paths & Unic
     expect(performance.now() - t0).toBeLessThan(30);
   });
 
+  it('compiles a 6000-segment route without stack overflow', () => {
+    const router = createRouter();
+    const deep = '/' + Array.from({ length: 6000 }, (_, i) => `s${i}`).join('/');
+    router.get(deep, (ctx) => {
+      ctx.body = 'deep';
+    });
+    const compiled = router.compileRoutes();
+    const getRoute = compiled.find((r) => r.method === 'GET');
+    expect(getRoute).toBeDefined();
+    expect(getRoute?.pattern).toBe(deep);
+    expect(getRoute?.staticSegments).toHaveLength(6000);
+  });
+
   it('handles emoji, Bengali, and malformed percent escapes safely without throwing', async () => {
     const router = createRouter();
     router.get('/users/🚀/বাংলা/:id', (ctx) => {

@@ -1,5 +1,5 @@
 import { NextRushError, toError } from '@nextrush/errors';
-import { parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
+import { isValidCidrOrIp } from '@nextrush/http-codec/net';
 import type { Extension, Logger, ProxyTrust, TeardownContext } from '@nextrush/types';
 
 const noop = (): void => undefined;
@@ -15,7 +15,8 @@ export const FLAG_RUNNING = 1;
 export const FLAG_READY = 2;
 export const FLAG_ROUTER_MOUNTED = 4;
 export const FLAG_DRAINING = 8;
-export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY | FLAG_DRAINING;
+export const FLAG_CLOSED = 16;
+export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY | FLAG_DRAINING | FLAG_CLOSED;
 
 export function validateExtensionNeedsExist(
   extensions: readonly Extension<unknown>[],
@@ -45,27 +46,8 @@ export function validateMaxBodySize(maxBodySize: number | undefined): number | u
   return maxBodySize;
 }
 
-function isValidProxyEntry(entry: unknown): entry is string {
-  if (typeof entry !== 'string') return false;
-  const trimmed = entry.trim();
-  if (trimmed.length === 0 || trimmed.includes('%')) return false;
-  const slash = trimmed.indexOf('/');
-  if (slash === -1) {
-    return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined;
-  }
-  const ipPart = trimmed.slice(0, slash);
-  const prefixPart = trimmed.slice(slash + 1);
-  if (prefixPart.length === 0 || !/^\d{1,3}$/.test(prefixPart)) return false;
-  if (prefixPart.length > 1 && prefixPart.charCodeAt(0) === 48) return false;
-  const prefix = Number(prefixPart);
-  if (parseIpv4Int(ipPart) !== undefined) {
-    return prefix >= 0 && prefix <= 32;
-  }
-  if (parseIpv6Groups(ipPart) !== undefined) {
-    return prefix >= 0 && prefix <= 128;
-  }
-  return false;
-}
+const PROXY_TRUST_HINT =
+  'use proxy: false, a positive safe integer hop count, or a non-empty array of valid IP/CIDR entries';
 
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if (proxy === false) return false;
@@ -82,22 +64,21 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
       const message =
         proxy === 0
           ? 'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count'
-          : `createApp({ proxy: ${String(proxy)} }) is invalid: use proxy: false, a positive safe integer hop count, or a non-empty array of valid IP/CIDR entries`;
+          : `createApp({ proxy: ${String(proxy)} }) is invalid: ${PROXY_TRUST_HINT}`;
       throw new NextRushError(message, { code: 'INVALID_PROXY_TRUST' });
     }
     return proxy;
   }
   if (Array.isArray(proxy)) {
     if (proxy.length === 0) {
-      throw new NextRushError(
-        "createApp({ proxy: [] }) is invalid: use proxy: false or a non-empty array of valid IP/CIDR entries",
-        { code: 'INVALID_PROXY_TRUST' }
-      );
+      throw new NextRushError(`createApp({ proxy: [] }) is invalid: ${PROXY_TRUST_HINT}`, {
+        code: 'INVALID_PROXY_TRUST',
+      });
     }
     const snapshot: string[] = [];
     for (let i = 0; i < proxy.length; i++) {
       const entry = proxy[i];
-      if (!isValidProxyEntry(entry)) {
+      if (!isValidCidrOrIp(entry)) {
         throw new NextRushError(
           `createApp({ proxy[${String(i)}]: ${String(entry)} }) is invalid: every entry must be a valid IPv4/IPv6 address or CIDR range without zone suffix`,
           { code: 'INVALID_PROXY_TRUST' }
@@ -108,7 +89,7 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
     return Object.freeze(snapshot) as string[];
   }
   throw new NextRushError(
-    `createApp({ proxy: ${String(proxy)} }) is invalid: use proxy: false, a positive safe integer hop count, or a non-empty array of valid IP/CIDR entries`,
+    `createApp({ proxy: ${String(proxy)} }) is invalid: ${PROXY_TRUST_HINT}`,
     { code: 'INVALID_PROXY_TRUST' }
   );
 }
@@ -241,90 +222,75 @@ export interface CompiledTeardownGraph {
   readonly cyclicNodeIndices?: ReadonlySet<number>;
 }
 
-function findCyclicNodeIndices(
+function findKahnCycleIndices(
   n: number,
   targets: readonly (readonly number[])[]
-): Set<number> {
-  let nextIndex = 0;
-  const index = new Int32Array(n).fill(-1);
-  const lowlink = new Int32Array(n);
-  const onStack = new Uint8Array(n);
-  const stack: number[] = [];
-  const cyclic = new Set<number>();
-
-  const strongConnect = (v: number): void => {
-    index[v] = nextIndex;
-    lowlink[v] = nextIndex;
-    nextIndex++;
-    stack.push(v);
-    onStack[v] = 1;
-
-    for (const w of targets[v]!) {
-      if (index[w] === -1) {
-        strongConnect(w);
-        lowlink[v] = Math.min(lowlink[v] ?? 0, lowlink[w] ?? 0);
-      } else if (onStack[w] === 1) {
-        lowlink[v] = Math.min(lowlink[v] ?? 0, index[w] ?? 0);
+): Set<number> | undefined {
+  if (n === 0) return undefined;
+  const inDegree = new Int32Array(n);
+  for (let u = 0; u < n; u++) {
+    for (const v of targets[u]!) {
+      if (v !== u) {
+        inDegree[v] = (inDegree[v] ?? 0) + 1;
       }
     }
-
-    if (lowlink[v] === index[v]) {
-      const scc: number[] = [];
-      let w = -1;
-      do {
-        w = stack.pop()!;
-        onStack[w] = 0;
-        scc.push(w);
-      } while (w !== v);
-      if (scc.length > 1 || targets[v]!.includes(v)) {
-        for (const id of scc) cyclic.add(id);
-      }
-    }
-  };
-
+  }
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
   for (let i = 0; i < n; i++) {
-    if (index[i] === -1) strongConnect(i);
+    if (inDegree[i] === 0) queue[tail++] = i;
   }
-  return cyclic;
-}
-
-function findExtensionCycle(
-  extEntries: readonly Extract<TeardownRegistration, { readonly kind: 'extension' }>[]
-): readonly string[] | undefined {
-  const count = extEntries.length;
-  if (count === 0) return undefined;
-  const indexByName = new Map<string, number>();
-  for (let i = 0; i < count; i++) {
-    indexByName.set(extEntries[i]!.name, i);
-  }
-  const color = new Uint8Array(count);
-  const stack: number[] = [];
-  const cycleSet = new Set<string>();
-
-  const dfs = (u: number): void => {
-    color[u] = 1;
-    stack.push(u);
-    for (const depName of extEntries[u]!.needs) {
-      const v = indexByName.get(depName);
-      if (v === undefined) continue;
-      if (color[v] === 1) {
-        for (let k = stack.length - 1; k >= 0; k--) {
-          const idx = stack[k]!;
-          cycleSet.add(extEntries[idx]!.name);
-          if (idx === v) break;
-        }
-      } else if (color[v] === 0) {
-        dfs(v);
-      }
+  while (head < tail) {
+    const u = queue[head++]!;
+    for (const v of targets[u]!) {
+      if (v === u) continue;
+      const next = (inDegree[v] ?? 0) - 1;
+      inDegree[v] = next;
+      if (next === 0) queue[tail++] = v;
     }
-    stack.pop();
-    color[u] = 2;
-  };
-
-  for (let i = 0; i < count; i++) {
-    if (color[i] === 0) dfs(i);
   }
-  return cycleSet.size > 0 ? Array.from(cycleSet) : undefined;
+  if (tail === n) return undefined;
+
+  const remaining = new Uint8Array(n);
+  const outDegree = new Int32Array(n);
+  const revTargets: number[][] = Array.from({ length: n }, () => []);
+  for (let u = 0; u < n; u++) {
+    if ((inDegree[u] ?? 0) > 0) remaining[u] = 1;
+  }
+  for (let u = 0; u < n; u++) {
+    if (remaining[u] === 0) continue;
+    for (const v of targets[u]!) {
+      if (remaining[v] === 0) continue;
+      if (u === v) {
+        outDegree[u] = (outDegree[u] ?? 0) + 1;
+        continue;
+      }
+      outDegree[u] = (outDegree[u] ?? 0) + 1;
+      revTargets[v]!.push(u);
+    }
+  }
+  head = 0;
+  tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (remaining[i] === 1 && outDegree[i] === 0) queue[tail++] = i;
+  }
+  while (head < tail) {
+    const v = queue[head++]!;
+    remaining[v] = 0;
+    for (const u of revTargets[v]!) {
+      if (remaining[u] === 0) continue;
+      const next = (outDegree[u] ?? 0) - 1;
+      outDegree[u] = next;
+      if (next === 0) queue[tail++] = u;
+    }
+  }
+
+  const cyclic = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    if (remaining[i] === 1) cyclic.add(i);
+  }
+  return cyclic.size > 0 ? cyclic : undefined;
 }
 
 export function compileTeardownGraph(
@@ -359,7 +325,25 @@ export function compileTeardownGraph(
     }
   }
 
-  const extCycleNodes = findExtensionCycle(extEntries);
+  let extCycleNodes: string[] | undefined;
+  if (extEntries.length > 0) {
+    const extIdxByName = new Map<string, number>();
+    for (let i = 0; i < extEntries.length; i++) {
+      extIdxByName.set(extEntries[i]!.name, i);
+    }
+    const extTargets: number[][] = Array.from({ length: extEntries.length }, () => []);
+    for (let i = 0; i < extEntries.length; i++) {
+      for (const depName of extEntries[i]!.needs) {
+        const depIdx = extIdxByName.get(depName);
+        if (depIdx !== undefined) extTargets[i]!.push(depIdx);
+      }
+    }
+    const extCyclic = findKahnCycleIndices(extEntries.length, extTargets);
+    if (extCyclic !== undefined) {
+      extCycleNodes = [];
+      for (const idx of extCyclic) extCycleNodes.push(extEntries[idx]!.name);
+    }
+  }
   const n = nodes.length;
   const targets: number[][] = Array.from({ length: n }, () => []);
   const preds: number[][] = Array.from({ length: n }, () => []);
@@ -427,7 +411,7 @@ export function compileTeardownGraph(
     }
   }
 
-  const cyclicNodeIndices = findCyclicNodeIndices(n, targets);
+  const cyclicNodeIndices = findKahnCycleIndices(n, targets) ?? new Set<number>();
   const cycleNames = new Set<string>(extCycleNodes);
   if (extCycleNodes !== undefined) {
     for (let i = 0; i < n; i++) {

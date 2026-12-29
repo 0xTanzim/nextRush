@@ -1,19 +1,24 @@
-import { HttpError, toError as coerceError } from '@nextrush/errors';
+import { toError as coerceError } from '@nextrush/errors';
 import {
+  AbstractContextBase,
   applyStatusOrOptions,
   assertHeaderSafe,
   BodyConsumedError,
   BodyTooLargeError,
+  ContextCold,
   createNullProtoBag,
+  CTX_BODY_CONSUMED,
+  CTX_BODYLESS_METHOD,
+  CTX_HAS_QUERY,
+  CTX_SETTLED_SYNC,
+  CTX_TIMED_OUT,
   EMPTY_QUERY,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
-  NULL_PROTO,
   OutgoingResponse,
   parseQueryRange,
   parseTargetInto,
-  readContextBody,
   RequestAbortedError,
   resolveBodyLimit,
   resolveClientIp,
@@ -22,9 +27,7 @@ import {
   specialHeaderMask,
   TARGET_SLOT,
   unansweredErrorBody,
-  UNINITIALIZED_COOKIES,
-  type WebStreamRunners,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/core';
 import { hdrBit } from '@nextrush/http-codec/http';
 import {
   GET_RESPONSE_HEADER_KEY,
@@ -32,56 +35,31 @@ import {
   REMOVE_RESPONSE_HEADER_KEY,
   SET_TRUSTED_HEADERS,
 } from '@nextrush/http-codec/symbols';
-import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { utf8ByteLength } from '@nextrush/http-codec/text';
 import {
-  DISPATCH_SETTLED_SYNC,
-  INGRESS_TIME_KEY,
   RAW_ABORTED_KEY,
   RAW_CLOSE_TARGET_KEY,
   RAW_SIGNAL_KEY,
-  STREAM_OBSERVER_KEY,
-  TELEMETRY_CARRIER_KEY,
-  TIMED_OUT_KEY,
+  STREAM_SINK_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/stage-meta';
-import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
-import type { AdapterContext, BaseStreamWriter, BodySource, ContextState, CookieCapability, IncomingHeaders, HttpMethod, NDJSONStreamWriter, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, RouteParams, Runtime, SSEStreamOptions, SSEStreamWriter, StreamOptions, StreamRun, TextStreamWriter, WebStreamLike } from '@nextrush/types';
+import type { AdapterContext, BodySource, IncomingHeaders, HttpMethod, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, Runtime, WebStreamLike } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
 import { createNodeStreamSink, pumpWebStreamToRes, recordStreamProgress, type NodeStreamSink } from './stream-pump';
 
-let cachedNodeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
-  if (cachedNodeStreams !== undefined) return cachedNodeStreams;
-  const current = import('@nextrush/stream').then(
-    (m) => {
-      const runners = m as unknown as WebStreamRunners;
-      if (cachedNodeStreams === current) cachedNodeStreams = runners;
-      return runners;
-    },
-    (err: unknown) => {
-      if (cachedNodeStreams === current) cachedNodeStreams = undefined;
-      throw err;
-    }
-  );
-  cachedNodeStreams = current;
-  return current;
-};
-
 export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
-
-const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
-const RESOLVED_NEXT: Promise<void> = RESOLVED_PROMISE;
 
 interface FastBodyReadState<T = unknown> {
   readonly resolve: (value: T | PromiseLike<T>) => void;
   readonly reject: (reason?: unknown) => void;
-  readonly transform: (text: string) => T | PromiseLike<T>;
-  readonly onReadError: (err: unknown) => never;
+  readonly transform: ((text: string) => T | PromiseLike<T>) | undefined;
+  readonly onReadError: ((err: unknown) => never) | undefined;
   readonly res: ServerResponse;
   readonly limit: number;
+  readonly expectedLength: number;
   firstChunk: Buffer | undefined;
   extraChunks: Buffer[] | undefined;
   totalLength: number;
@@ -99,11 +77,15 @@ function cleanupFastRead(req: IncomingWithFastState, state: FastBodyReadState): 
   req.off('data', onFastBodyData);
   req.off('end', onFastBodyEnd);
   req.off('error', onFastBodyAbort);
-  req.off('close', onFastBodyAbort);
+  if (req.httpVersionMajor >= 2) req.off('close', onFastBodyAbort);
   return true;
 }
 
 function failFastRead(state: FastBodyReadState, err: unknown): void {
+  if (state.onReadError === undefined) {
+    state.reject(err);
+    return;
+  }
   try {
     state.onReadError(err);
   } catch (mapped: unknown) {
@@ -157,22 +139,37 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   if (state.extraChunks !== undefined) state.extraChunks.push(chunk);
   else if (state.firstChunk === undefined) state.firstChunk = chunk;
   else state.extraChunks = [state.firstChunk, chunk];
+  if (state.totalLength === state.expectedLength && cleanupFastRead(this, state)) {
+    resolveFastBody(state);
+  }
 }
 
-function onFastBodyEnd(this: IncomingWithFastState): void {
-  const state = this[FAST_BODY_STATE];
-  if (state === undefined || !cleanupFastRead(this, state)) return;
+function resolveFastBody(state: FastBodyReadState): void {
   const text =
     state.extraChunks !== undefined
       ? Buffer.concat(state.extraChunks).toString('utf8')
       : state.firstChunk !== undefined
         ? state.firstChunk.toString('utf8')
         : '';
+  if (state.transform === undefined) {
+    state.resolve(text);
+    return;
+  }
   try {
     state.resolve(state.transform(text));
   } catch (err: unknown) {
     failFastRead(state, err);
   }
+}
+
+function onFastBodyEnd(this: IncomingWithFastState): void {
+  const state = this[FAST_BODY_STATE];
+  if (state === undefined || !cleanupFastRead(this, state)) return;
+  if (state.totalLength !== state.expectedLength) {
+    failFastRead(state, new RequestAbortedError());
+    return;
+  }
+  resolveFastBody(state);
 }
 
 function toBodyReadError(err: unknown): Error {
@@ -218,8 +215,8 @@ export interface NodeContextOptions {
   maxBodySize?: number;
 }
 
-const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
-export const DRAIN_STATE_KEY = Symbol.for('nextrush.drainState');
+const NEXTRUSH_DRAIN_WH = Symbol('nextrush.drainWriteHead');
+export const DRAIN_STATE_KEY = Symbol('nextrush.drainState');
 
 export interface DrainStateRef {
   draining: boolean;
@@ -244,24 +241,22 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
 
-const NODE_RES_COMMITTED = 1 << 0;
-const NODE_RES_FLUSHED = 1 << 1;
-const NODE_RES_BODYLESS_METHOD = 1 << 2;
-const NODE_RES_SETTLED_SYNC = 1 << 3;
-const NODE_RES_HAS_QUERY = 1 << 4;
-const NODE_RES_KIND_JSON = 1 << 5;
-const NODE_RES_KIND_TEXT = 2 << 5;
-const NODE_RES_KIND_HTML = 3 << 5;
-const NODE_RES_KIND_MASK = 3 << 5;
-const NODE_RES_ROUTE_MISS_404 = 1 << 7;
-const NODE_RES_HEADERS_OVERRIDE = 1 << 8;
-const NODE_RES_BODY_CONSUMED = 1 << 9;
+const NODE_RES_BODYLESS_METHOD = CTX_BODYLESS_METHOD;
+const NODE_RES_SETTLED_SYNC = CTX_SETTLED_SYNC;
+const NODE_RES_HAS_QUERY = CTX_HAS_QUERY;
+const NODE_RES_BODY_CONSUMED = CTX_BODY_CONSUMED;
+const NODE_RES_TIMED_OUT = CTX_TIMED_OUT;
+const NODE_RES_COMMITTED = 1 << 8;
+const NODE_RES_FLUSHED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
-const NODE_RES_SETTLE_DONE = 1 << 11;
-const NODE_RES_ERROR_SETTLING = 1 << 12;
-const NODE_RES_HAS_TELEMETRY = 1 << 14;
-const NODE_RES_TIMED_OUT = 1 << 16;
-const NODE_RES_QSTART_SHIFT = 18;
+const NODE_RES_KIND_JSON = 1 << 11;
+const NODE_RES_KIND_TEXT = 2 << 11;
+const NODE_RES_KIND_HTML = 3 << 11;
+const NODE_RES_KIND_MASK = 3 << 11;
+const NODE_RES_HEADERS_OVERRIDE = 1 << 13;
+const NODE_RES_SETTLE_DONE = 1 << 14;
+const NODE_RES_ERROR_SETTLING = 1 << 15;
+const NODE_RES_QSTART_SHIFT = 16;
 const NODE_RES_QSTART_MASK = 0xfff << NODE_RES_QSTART_SHIFT;
 
 const JSON_CONTENT_TYPE = 'application/json';
@@ -284,15 +279,6 @@ function contentLengthHeader(len: number): string {
   return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
 }
 
-function utf8ByteLength(str: string): number {
-  const len = str.length;
-  if (len > 18) return Buffer.byteLength(str);
-  for (let i = 0; i < len; i++) {
-    if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str);
-  }
-  return len;
-}
-
 function isNativeWriteHead(res: ServerResponse): boolean {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const wh = res.writeHead as unknown;
@@ -311,43 +297,20 @@ function kindContentType(flags: number): string {
       : JSON_CONTENT_TYPE;
 }
 
-class NodeContextCold {
-  bodySource: BodySource | undefined = undefined;
-  cachedIp: string | undefined = undefined;
-  cookies: CookieCapability | undefined = undefined;
-  state: ContextState | undefined = undefined;
+class NodeContextCold extends ContextCold {
   abortCtrl: AbortController | undefined = undefined;
-  raw: NodeRawHttp | undefined = undefined;
-  originalPath: string | undefined = undefined;
   headersOverride: IncomingHeaders | undefined = undefined;
-  canonicalValuePath: string | undefined = undefined;
-  canonicalForPath: string | undefined = undefined;
-  guardCache: unknown = undefined;
-  telCarrier: unknown = undefined;
-  telStreamObs: unknown = undefined;
-  ingressMs = -1;
 }
 
-export class NodeContext implements AdapterContext {
-  declare private _resFlags: number;
+export class NodeContext extends AbstractContextBase<NodeContextCold> implements AdapterContext {
   declare private readonly _req: IncomingMessage;
   declare private readonly _res: ServerResponse;
-  declare private readonly _method: HttpMethod;
-  declare path: string;
-  declare status: number;
-  declare params: RouteParams;
   declare private _resBody: string | null;
-  declare body: unknown;
-  declare private _next: (() => Promise<void>) | null;
   declare private _record: OutgoingResponse | undefined;
   declare private _fastHeaders: string[] | undefined;
   declare private _fastHdrMask: number;
   declare private readonly _drain: DrainStateRef | undefined;
-  declare private _contentLength: number;
-  declare private _cold: NodeContextCold | undefined;
   declare private _query: QueryParams | undefined;
-  /** @internal */
-  declare _publishedCanonicalPath: string | undefined;
   declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
@@ -371,26 +334,17 @@ export class NodeContext implements AdapterContext {
       if (qStart > 0 && qStart < 4096) flags |= qStart << NODE_RES_QSTART_SHIFT;
     }
 
-    this._resFlags = flags;
+    super(method, hasKnown ? knownPath : TARGET_SLOT.path, flags, isBodyless ? 0 : -2);
     this._req = req;
     this._res = res;
-    this._method = method;
-    this.path = hasKnown ? knownPath : TARGET_SLOT.path;
-    this.status = 200;
-    this.params = EMPTY_PARAMS;
     this._resBody = null;
-    this.body = undefined;
-    this._next = null;
     this._record = undefined;
     this._fastHeaders = undefined;
     this._fastHdrMask = 0;
     this._drain = options
       ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
       : undefined;
-    this._contentLength = isBodyless ? 0 : -2;
-    this._cold = undefined;
     this._query = undefined;
-    this._publishedCanonicalPath = undefined;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
 
@@ -400,52 +354,8 @@ export class NodeContext implements AdapterContext {
     }
   }
 
-  private _ensureCold(): NodeContextCold {
-    return (this._cold ??= new NodeContextCold());
-  }
-
-  /** @internal */
-  get _routeMiss404(): boolean {
-    return (this._resFlags & NODE_RES_ROUTE_MISS_404) !== 0;
-  }
-
-  set _routeMiss404(value: boolean) {
-    if (value) this._resFlags |= NODE_RES_ROUTE_MISS_404;
-    else this._resFlags &= ~NODE_RES_ROUTE_MISS_404;
-  }
-
-  /** @internal */
-  get _canonicalValuePath(): string | undefined {
-    return this._cold?.canonicalValuePath;
-  }
-
-  set _canonicalValuePath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold().canonicalValuePath = value;
-    else if (this._cold !== undefined) this._cold.canonicalValuePath = undefined;
-  }
-
-  /** @internal */
-  get _canonicalForPath(): string | undefined {
-    return this._cold?.canonicalForPath;
-  }
-
-  set _canonicalForPath(value: string | undefined) {
-    if (value !== undefined) this._ensureCold().canonicalForPath = value;
-    else if (this._cold !== undefined) this._cold.canonicalForPath = undefined;
-  }
-
-  /** @internal */
-  get _guardCache(): unknown {
-    return this._cold?.guardCache;
-  }
-
-  set _guardCache(value: unknown) {
-    if (value !== undefined) this._ensureCold().guardCache = value;
-    else if (this._cold !== undefined) this._cold.guardCache = undefined;
-  }
-
-  get method(): HttpMethod {
-    return this._method;
+  protected _createCold(): NodeContextCold {
+    return new NodeContextCold();
   }
 
   get runtime(): Runtime {
@@ -471,14 +381,6 @@ export class NodeContext implements AdapterContext {
     return this._req.url ?? '/';
   }
 
-  get originalPath(): string {
-    return this._cold?.originalPath ?? this.path;
-  }
-
-  set originalPath(value: string) {
-    this._ensureCold().originalPath = value;
-  }
-
   get query(): QueryParams {
     const cached = this._query;
     if (cached !== undefined) return cached;
@@ -499,26 +401,6 @@ export class NodeContext implements AdapterContext {
   get ip(): string {
     const cold = this._ensureCold();
     return cold.cachedIp ?? (cold.cachedIp = this._req.socket.remoteAddress ?? '');
-  }
-
-  get cookies(): CookieCapability {
-    return this._cold?.cookies ?? UNINITIALIZED_COOKIES;
-  }
-
-  set cookies(value: CookieCapability) {
-    this._ensureCold().cookies = value;
-  }
-
-  get state(): ContextState {
-    return (this._ensureCold().state ??= {});
-  }
-
-  set state(value: ContextState) {
-    this._ensureCold().state = value;
-  }
-
-  _peekState(): ContextState | undefined {
-    return this._cold?.state;
   }
 
   get bodyLength(): number | undefined {
@@ -561,81 +443,6 @@ export class NodeContext implements AdapterContext {
     return (cold.bodySource = src);
   }
 
-  /** @internal */
-  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
-    return (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0 ? true : undefined;
-  }
-
-  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
-    if (value) this._resFlags |= NODE_RES_SETTLED_SYNC;
-    else this._resFlags &= ~NODE_RES_SETTLED_SYNC;
-  }
-
-  /** @internal */
-  get _telActive(): boolean {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0;
-  }
-
-  get [TELEMETRY_CARRIER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telCarrier : undefined;
-  }
-
-  set [TELEMETRY_CARRIER_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().telCarrier = value;
-  }
-
-  get [STREAM_OBSERVER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telStreamObs : undefined;
-  }
-
-  set [STREAM_OBSERVER_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().telStreamObs = value;
-  }
-
-  get [INGRESS_TIME_KEY](): number | undefined {
-    if ((this._resFlags & NODE_RES_HAS_TELEMETRY) === 0) return undefined;
-    const ms = this._cold?.ingressMs ?? -1;
-    return ms >= 0 ? ms : undefined;
-  }
-
-  set [INGRESS_TIME_KEY](value: number | undefined) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ensureCold().ingressMs = value ?? -1;
-  }
-
-  /** @internal */
-  get [TIMED_OUT_KEY](): boolean | undefined {
-    return (this._resFlags & NODE_RES_TIMED_OUT) !== 0 ? true : undefined;
-  }
-
-  set [TIMED_OUT_KEY](value: boolean | undefined) {
-    if (value) this._resFlags |= NODE_RES_TIMED_OUT;
-    else this._resFlags &= ~NODE_RES_TIMED_OUT;
-  }
-
-  /** @internal */
-  setNext(fn: () => Promise<void>): void {
-    this._next = fn;
-  }
-
-  next(): Promise<void> {
-    return this._next ? this._next() : RESOLVED_NEXT;
-  }
-
-  throw(status: number, message?: string): never {
-    throw new HttpError(status, message);
-  }
-
-  assert(condition: unknown, status: number, message?: string): asserts condition {
-    if (!condition) this.throw(status, message);
-  }
-
-  readBody<T = unknown>(): Promise<T> {
-    return readContextBody<T>(this);
-  }
-
   get responded(): boolean {
     const rec = this._record;
     return rec !== undefined ? rec.committed : (this._resFlags & NODE_RES_COMMITTED) !== 0;
@@ -660,25 +467,8 @@ export class NodeContext implements AdapterContext {
     );
   }
 
-  _readTextFastWithin<T>(
-    limit: number,
-    transform: (text: string) => T | PromiseLike<T>,
-    onReadError: (err: unknown) => never
-  ): Promise<T> | undefined {
-    if (this._cold?.bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
-      return undefined;
-    }
-    if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
-      try {
-        onReadError(new BodyConsumedError());
-      } catch (mapped: unknown) {
-        return Promise.reject(toBodyReadError(mapped));
-      }
-    }
-    const maxBodySize = this._maxBodySize;
-    const effectiveLimit = resolveBodyLimit(maxBodySize, limit);
-    const req = this._req;
-    const rawCl = req.headers['content-length'];
+  private _parseFastContentLength(): number | undefined {
+    const rawCl = this._req.headers['content-length'];
     if (typeof rawCl !== 'string' || rawCl.length === 0) return undefined;
     let cl = 0;
     for (let i = 0; i < rawCl.length; i++) {
@@ -686,43 +476,55 @@ export class NodeContext implements AdapterContext {
       if (code < 0x30 || code > 0x39) return undefined;
       cl = cl * 10 + (code - 0x30);
     }
-    if (cl > effectiveLimit) {
-      try {
-        onReadError(new BodyTooLargeError(effectiveLimit, cl));
-      } catch (mapped: unknown) {
-        return Promise.reject(toBodyReadError(mapped));
-      }
+    return cl;
+  }
+
+  /** @internal */
+  _abortFastBodyRead(): boolean {
+    const reqWithState = this._req as IncomingWithFastState;
+    const state = reqWithState[FAST_BODY_STATE];
+    if (state === undefined) return false;
+    return cleanupFastRead(reqWithState, state);
+  }
+
+  _readTextCallbackWithin(
+    limit: number,
+    onText: (text: string) => void,
+    onError: (err: unknown) => void
+  ): boolean {
+    if (this._cold?.bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
+      return false;
     }
+    if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
+      onError(new BodyConsumedError());
+      return true;
+    }
+    const cl = this._parseFastContentLength();
+    if (cl === undefined) return false;
+    const effectiveLimit = resolveBodyLimit(this._maxBodySize, limit);
+    if (cl > effectiveLimit) {
+      onError(new BodyTooLargeError(effectiveLimit, cl));
+      return true;
+    }
+    const req = this._req;
     if (req.readableAborted || req.destroyed) {
-      try {
-        onReadError(new RequestAbortedError());
-      } catch (mapped: unknown) {
-        return Promise.reject(toBodyReadError(mapped));
-      }
+      onError(new RequestAbortedError());
+      return true;
     }
     this._resFlags |= NODE_RES_BODY_CONSUMED;
     if (req.readableEnded) {
-      try {
-        return Promise.resolve(transform(''));
-      } catch (err: unknown) {
-        try {
-          onReadError(err);
-        } catch (mapped: unknown) {
-          return Promise.reject(toBodyReadError(mapped));
-        }
-      }
+      onText('');
+      return true;
     }
-
-    const res = this._res;
-    const { promise, resolve, reject } = Promise.withResolvers<T>();
     const reqWithState = req as IncomingWithFastState;
     reqWithState[FAST_BODY_STATE] = {
-      resolve: resolve as (value: unknown) => void,
-      reject,
-      transform,
-      onReadError,
-      res,
+      resolve: onText as (value: unknown) => void,
+      reject: onError,
+      transform: undefined,
+      onReadError: undefined,
+      res: this._res,
       limit: effectiveLimit,
+      expectedLength: cl,
       firstChunk: undefined,
       extraChunks: undefined,
       totalLength: 0,
@@ -731,8 +533,55 @@ export class NodeContext implements AdapterContext {
     reqWithState.on('data', onFastBodyData);
     reqWithState.on('end', onFastBodyEnd);
     reqWithState.on('error', onFastBodyAbort);
-    reqWithState.on('close', onFastBodyAbort);
-    return promise;
+    if (req.httpVersionMajor >= 2) reqWithState.on('close', onFastBodyAbort);
+    return true;
+  }
+
+  _readTextFastWithin<T>(
+    limit: number,
+    transform: (text: string) => T | PromiseLike<T>,
+    onReadError: (err: unknown) => never
+  ): Promise<T> | undefined {
+    if (
+      this._cold?.bodySource !== undefined ||
+      (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0 ||
+      ((this._resFlags & NODE_RES_BODY_CONSUMED) === 0 &&
+        this._parseFastContentLength() === undefined)
+    ) {
+      return undefined;
+    }
+    let resolve!: (value: T | PromiseLike<T>) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    const started = this._readTextCallbackWithin(
+      limit,
+      (text) => {
+        try {
+          resolve(transform(text));
+        } catch (err: unknown) {
+          try {
+            onReadError(err);
+          } catch (mapped: unknown) {
+            reject(toBodyReadError(mapped));
+            return;
+          }
+          reject(toBodyReadError(err));
+        }
+      },
+      (err) => {
+        try {
+          onReadError(err);
+        } catch (mapped: unknown) {
+          reject(toBodyReadError(mapped));
+          return;
+        }
+        reject(toBodyReadError(err));
+      }
+    );
+    return started ? promise : undefined;
   }
 
   _adoptWebResponse(response: Response): boolean {
@@ -792,12 +641,13 @@ export class NodeContext implements AdapterContext {
 
   get raw(): NodeRawHttp {
     const cold = this._ensureCold();
-    let pair = cold.raw;
+    let pair = cold.raw as NodeRawHttp | undefined;
     if (pair === undefined) {
       if (this._drain !== undefined && !(this._req.httpVersionMajor >= 2)) {
         attachDrainWriteHead(this._res, this._drain);
       }
-      pair = cold.raw = { req: this._req, res: this._res };
+      pair = { req: this._req, res: this._res };
+      cold.raw = pair;
     }
     return pair;
   }
@@ -814,7 +664,7 @@ export class NodeContext implements AdapterContext {
       }
     }
     const flags = this._resFlags;
-    if ((flags & NODE_RES_COMMITTED) !== 0 && (flags & NODE_RES_FLUSHED) === 0) {
+    if ((flags & NODE_RES_COMMITTED) !== 0) {
       record.status = this.status;
       record.setBody(this._resBody, kindContentType(flags));
     }
@@ -930,42 +780,6 @@ export class NodeContext implements AdapterContext {
     rec.setBody(`Redirecting to ${url}`, TEXT_CONTENT_TYPE);
   }
 
-  private _stream<W extends BaseStreamWriter>(
-    key: keyof WebStreamRunners,
-    run: StreamRun<W>,
-    options?: StreamOptions
-  ): Promise<void> {
-    const resolved = NODE_STREAMS();
-    if (typeof (resolved as Promise<WebStreamRunners>).then !== 'function') {
-      const fn = (resolved as WebStreamRunners)[key] as unknown as (
-        c: NodeContext,
-        r: StreamRun<W>,
-        o?: StreamOptions
-      ) => Promise<void>;
-      return options === undefined ? fn(this, run) : fn(this, run, options);
-    }
-    return (resolved as Promise<WebStreamRunners>).then((m) => {
-      const fn = m[key] as unknown as (
-        c: NodeContext,
-        r: StreamRun<W>,
-        o?: StreamOptions
-      ) => Promise<void>;
-      return options === undefined ? fn(this, run) : fn(this, run, options);
-    });
-  }
-
-  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void> {
-    return this._stream('runTextStream', run, options);
-  }
-
-  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void> {
-    return this._stream('runSSEStream', run, options);
-  }
-
-  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void> {
-    return this._stream('runNDJSONStream', run, options);
-  }
-
   /** @internal */
   private commitDefaultUnanswered(record: OutgoingResponse): void {
     record.status = this.status;
@@ -1008,10 +822,20 @@ export class NodeContext implements AdapterContext {
       const arr = this._fastHeaders;
       let head: OutgoingHttpHeaders | undefined;
       if (arr !== undefined) {
+        if (draining) {
+          let hasConn = false;
+          for (let i = 0; i < arr.length; i += 2) {
+            const name = arr[i]!;
+            if (name.length === 10 && sameHeaderName(name, 'connection')) {
+              hasConn = true;
+              break;
+            }
+          }
+          if (!hasConn) arr.push('Connection', 'close');
+        }
         if (!statusBodyless) {
           arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
         }
-        if (draining) arr.push('Connection', 'close');
         if (isNativeWriteHead(res)) {
           head = arr as unknown as OutgoingHttpHeaders;
         } else {
@@ -1144,6 +968,8 @@ export class NodeContext implements AdapterContext {
     }
 
     const extraCount = record.extraHeaderCount();
+    const hasComputedLength = !noBodyStatus && body !== null;
+    let hasConnection = false;
     if (extraCount > 0) {
       const names = record.extraHeaderNames();
       const values = record.extraHeaderValues();
@@ -1153,21 +979,31 @@ export class NodeContext implements AdapterContext {
         const name = names[i];
         const value = values[i];
         if (name === undefined || value === undefined) continue;
+        if (hasComputedLength && name.length === 14 && sameHeaderName(name, 'content-length')) {
+          continue;
+        }
+        if (name.length === 10 && sameHeaderName(name, 'connection')) {
+          hasConnection = true;
+        }
         if (simple || !Object.hasOwn(headers, name)) {
           headers[name] = value;
           continue;
         }
         const existing = headers[name];
-        headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
+        if (Array.isArray(existing)) {
+          existing.push(value);
+        } else {
+          headers[name] = [String(existing), value];
+        }
       }
     }
 
-    if (!noBodyStatus && body !== null) {
+    if (hasComputedLength) {
       headers['Content-Length'] = String(
         typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
       );
     }
-    if (draining && !(this._req.httpVersionMajor >= 2) && headers.Connection === undefined) {
+    if (draining && !(this._req.httpVersionMajor >= 2) && !hasConnection) {
       headers.Connection = 'close';
     }
 
@@ -1449,15 +1285,20 @@ export class NodeContext implements AdapterContext {
     if (rec !== undefined) {
       const val = rec.getHeader(field);
       if (val !== undefined) return val;
-    } else if (this._fastHdrMask !== 0) {
-      const bit = hdrBit(field);
-      if ((this._fastHdrMask & bit) !== 0) {
-        const arr = this._fastHeaders;
-        if (arr !== undefined) {
-          for (let i = 0; i < arr.length; i += 2) {
-            if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+    } else {
+      if (this._fastHdrMask !== 0) {
+        const bit = hdrBit(field);
+        if ((this._fastHdrMask & bit) !== 0) {
+          const arr = this._fastHeaders;
+          if (arr !== undefined) {
+            for (let i = 0; i < arr.length; i += 2) {
+              if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+            }
           }
         }
+      }
+      if ((this._resFlags & NODE_RES_COMMITTED) !== 0 && sameHeaderName(field, 'content-type')) {
+        return kindContentType(this._resFlags);
       }
     }
     return this._res.getHeader(field);

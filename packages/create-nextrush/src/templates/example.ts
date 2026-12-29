@@ -45,6 +45,7 @@ secureRouter.get('/', (ctx) => {
 function generateSecureRouteTest(): string {
   return `import { describe, expect, it } from 'vitest';
 import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
 import { secureRouter } from '../secure.routes.js';
 
 describe('secureRouter (secure-api example)', () => {
@@ -52,8 +53,9 @@ describe('secureRouter (secure-api example)', () => {
     const app = createApp();
     app.route('/secure', secureRouter);
     await app.ready();
+    const fetch = toFetchHandler(app);
     try {
-      const unauthorized = await app.fetch(new Request('http://localhost/secure'));
+      const unauthorized = await fetch(new Request('http://localhost/secure'));
       expect(unauthorized.status).toBe(401);
       expect(await unauthorized.json()).toMatchObject({
         schema: 'nextrush.error.v1',
@@ -61,7 +63,7 @@ describe('secureRouter (secure-api example)', () => {
         status: 401,
       });
 
-      const authorized = await app.fetch(
+      const authorized = await fetch(
         new Request('http://localhost/secure', {
           headers: { authorization: 'Bearer demo-token' },
         })

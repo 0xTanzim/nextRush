@@ -5,8 +5,9 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler, serve } from '@nextrush/adapter-bun';
 import { bodyParser } from '@nextrush/body-parser';
+import { stream } from '@nextrush/stream';
 import type { ServerInstance } from '@nextrush/adapter-bun';
-import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
+import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime/core';
 import {
   EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   buildConformanceApp,
@@ -328,7 +329,7 @@ describe('bun direct-stream pull-through', () => {
     const app = createApp({ router: createRouter() });
     const chunks = 72;
     app.get('/big', (ctx) =>
-      ctx.stream(async (writer) => {
+      stream(ctx, async (writer) => {
         for (let i = 0; i < chunks; i++) {
           await writer.write(CHUNK);
         }
@@ -349,7 +350,7 @@ describe('bun direct-stream pull-through', () => {
   test('a producer error before the first write still answers 500', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/early-error', (ctx) =>
-      ctx.stream(async () => {
+      stream(ctx, async () => {
         throw new Error('boom-before-write');
       })
     );
@@ -369,7 +370,7 @@ describe('bun direct-stream pull-through', () => {
     const app = createApp({ router: createRouter() });
     let cleaned = false;
     app.head('/big-head', (ctx) =>
-      ctx.stream(async (writer) => {
+      stream(ctx, async (writer) => {
         try {
           await writer.write(new Uint8Array(1024 * 1024 + 1).fill(120));
         } catch (err) {
@@ -397,7 +398,7 @@ describe('bun direct-stream pull-through', () => {
   test('a producer error after the first write errors the stream instead of ending it cleanly', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/fail-after-write', (ctx) =>
-      ctx.stream(async (writer) => {
+      stream(ctx, async (writer) => {
         await writer.write(new TextEncoder().encode('CHUNK1'));
         throw new Error('producer-boom');
       })
@@ -422,7 +423,7 @@ describe('bun direct-stream pull-through', () => {
     const app = createApp({ router: createRouter() });
     let producerAborted = false;
     app.get('/slow', (ctx) =>
-      ctx.stream(async (writer) => {
+      stream(ctx, async (writer) => {
         try {
           for (let i = 0; i < 10000; i++) {
             await writer.write(CHUNK);

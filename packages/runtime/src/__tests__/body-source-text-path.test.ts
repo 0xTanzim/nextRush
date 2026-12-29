@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WebBodySource } from '../body-source';
+import { WebBodySource } from '../web-body-transport';
 
 const JSON_TYPE = 'application/json';
 

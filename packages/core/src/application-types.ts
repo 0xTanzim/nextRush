@@ -1,4 +1,3 @@
-import type { UniversalFetchOptions } from '@nextrush/runtime';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
@@ -63,12 +62,6 @@ export interface ApplicationOptions {
    * `nextrush/class`; omitted for functional, DI-free apps.
    */
   container?: Container;
-
-  /**
-   * Options for universal fetch dispatches (`app.fetch`).
-   * Configures timeout and unhandled error handling across Web Platform runtimes.
-   */
-  fetch?: UniversalFetchOptions;
 
   maxBodySize?: number;
 

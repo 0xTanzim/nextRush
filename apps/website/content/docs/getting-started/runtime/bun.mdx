@@ -120,9 +120,9 @@ For zero-adapter startup, replace `listen(app, 8080)` with `export default app;`
 <MistakeList>
   <Mistake
     severity="warn"
-    title="Importing listen() from nextrush on Bun"
+    title="Importing listen() from nextrush/serve on Bun"
     symptom="Server starts without error, but ctx.runtime is 'node' instead of 'bun'."
-    cause="Bun resolves nextrush's bundled Node adapter through its Node compatibility layer instead of calling Bun.serve()."
+    cause="Bun resolves nextrush/serve's Node adapter through its Node compatibility layer instead of calling Bun.serve()."
     fix="Import { listen } from '@nextrush/adapter-bun', or export default app to use app.fetch directly."
   />
   <Mistake

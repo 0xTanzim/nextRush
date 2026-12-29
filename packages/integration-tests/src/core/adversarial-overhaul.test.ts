@@ -2,6 +2,7 @@ import { INSPECT_PROVIDER, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, SECURITY_AUDIT 
 import type { Middleware, SecurityAuditCheck } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
+import { createRestartableApp } from '@nextrush/core/restartable';
 import { buildApplicationModel } from '@nextrush/ax';
 import type { CompiledMatcher, HttpMethod, Router } from '@nextrush/types';
 
@@ -120,7 +121,7 @@ describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)'
   });
 
   it('AO-08b: destroys extensions booted by an interrupted ready() even if close() + immediate reboot ran concurrently', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     let resolveExt1!: () => void;
     const ext1Started = new Promise<void>((r) => {
       resolveExt1 = r;

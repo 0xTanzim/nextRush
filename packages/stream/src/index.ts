@@ -3,9 +3,12 @@ export { StreamAbortedError } from './errors';
 export { formatSSE, formatSSEComment } from './sse-format';
 export { StreamController } from './stream-controller';
 export {
+  ndjson,
   runNDJSONStream,
   runSSEStream,
   runTextStream,
+  sse,
+  stream,
   type StreamCapableContext,
 } from './run';
 export { NDJSONWriter, SSEWriter, TextWriter } from './writers';

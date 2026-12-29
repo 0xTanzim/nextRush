@@ -287,7 +287,8 @@ export class UserService {
 ```
 
 ```typescript title="src/index.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createContainer, registerControllers } from 'nextrush/class';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';

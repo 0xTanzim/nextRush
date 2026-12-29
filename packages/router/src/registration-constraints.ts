@@ -7,15 +7,16 @@ import type {
   RouteMetadata,
 } from '@nextrush/types';
 import {
+  ACCEPT_QUERY_FACTORY,
   ACCEPT_QUERY_GUARD,
   ACCEPT_QUERY_OPTIONS,
-  createAcceptQueryGuard,
+  type AcceptQueryGuardFactory,
   type AcceptQueryOptions,
-} from './accept-query';
+} from './accept-query-symbols';
+import { EMPTY_HANDLERS, type HandlerEntry, type TrieNode } from './compiled-trie';
 import { RouterError } from './errors';
 import { allocRouteId, type RouteIdTable } from './route-id';
 import { mergeContributions, readContribution } from './route-metadata';
-import type { HandlerEntry, TrieNode } from './segment-trie';
 
 export interface CollectedRouteHandlers {
   readonly combinedMiddleware: Middleware[];
@@ -28,7 +29,7 @@ export function collectRouteHandlers(
   normalized: string,
   middleware: readonly Middleware[],
   entries: readonly RouteEntry[],
-  emptyMiddleware: Middleware[],
+  emptyMiddleware: Middleware[]
 ): CollectedRouteHandlers {
   const contributions: MetadataContribution[] = [];
   const baseMiddleware: Middleware[] = [];
@@ -36,6 +37,7 @@ export function collectRouteHandlers(
   let acceptQueryAllowEmptyBody = false;
   let firstAcceptQueryInFunctions = -1;
   let hasAcceptQueryMiddleware = false;
+  let acceptQueryFactory: AcceptQueryGuardFactory | undefined;
 
   for (const mw of middleware) {
     const carrier = mw as unknown as Partial<Record<symbol, unknown>>;
@@ -43,6 +45,9 @@ export function collectRouteHandlers(
     if (contribution) contributions.push(contribution);
     if (carrier[ACCEPT_QUERY_GUARD] === true) {
       hasAcceptQueryMiddleware = true;
+      if (acceptQueryFactory === undefined && typeof carrier[ACCEPT_QUERY_FACTORY] === 'function') {
+        acceptQueryFactory = carrier[ACCEPT_QUERY_FACTORY] as AcceptQueryGuardFactory;
+      }
       const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
       if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
       continue;
@@ -57,6 +62,9 @@ export function collectRouteHandlers(
       const carrier = routeEntry as unknown as Partial<Record<symbol, unknown>>;
       if (carrier[ACCEPT_QUERY_GUARD] === true) {
         hasAcceptQueryMiddleware = true;
+        if (acceptQueryFactory === undefined && typeof carrier[ACCEPT_QUERY_FACTORY] === 'function') {
+          acceptQueryFactory = carrier[ACCEPT_QUERY_FACTORY] as AcceptQueryGuardFactory;
+        }
         if (firstAcceptQueryInFunctions === -1) {
           firstAcceptQueryInFunctions = functions.length;
         }
@@ -81,10 +89,11 @@ export function collectRouteHandlers(
 
   if (
     hasAcceptQueryMiddleware &&
+    acceptQueryFactory !== undefined &&
     mergedMetadata?.acceptQuery !== undefined &&
     mergedMetadata.acceptQuery.length > 0
   ) {
-    const guard = createAcceptQueryGuard(mergedMetadata.acceptQuery, {
+    const guard = acceptQueryFactory(mergedMetadata.acceptQuery, {
       allowEmptyBody: acceptQueryAllowEmptyBody,
     });
     const insertAt =
@@ -108,25 +117,29 @@ export function attachDerivedHeadIfMissing(
   node: TrieNode,
   method: HttpMethod,
   normalized: string,
-  ranks: number[],
-  isWildcard: boolean,
   handlerEntry: HandlerEntry,
-  routeIds: RouteIdTable | undefined,
+  routeIds: RouteIdTable | undefined
 ): HandlerEntry | undefined {
-  if (method !== 'GET' || node.handlers.has('HEAD')) return undefined;
+  if (method !== 'GET' || node._h !== undefined || node.handlers.has('HEAD')) return undefined;
   const derivedRouteId = allocRouteId(routeIds, 'HEAD', normalized);
   const derivedHead: HandlerEntry = {
-    ...handlerEntry,
+    handler: handlerEntry.handler,
+    middleware: handlerEntry.middleware,
     autoHead: true,
     autoHeadSource: handlerEntry,
     metadata: undefined,
     routeId: derivedRouteId,
-    precedence: {
-      ranks,
-      routeId: derivedRouteId,
-      wildcard: isWildcard,
-    },
+    routePattern: handlerEntry.routePattern,
+    precedence: undefined,
+    mountPrefix: handlerEntry.mountPrefix,
+    mountOrdinal: handlerEntry.mountOrdinal,
+    params: handlerEntry.params,
+    isWildcard: handlerEntry.isWildcard,
+    origin: handlerEntry.origin,
+    groupPrefix: handlerEntry.groupPrefix,
+    isAnyMethod: handlerEntry.isAnyMethod,
   };
-  node.handlers.set('HEAD', derivedHead);
+  node._h = derivedHead;
+  if (node.handlers !== EMPTY_HANDLERS) node.handlers.set('HEAD', derivedHead);
   return derivedHead;
 }

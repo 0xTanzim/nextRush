@@ -56,7 +56,8 @@ The same endpoint in every framework.
 <Tabs items={['NextRush', 'Express', 'Fastify', 'Hono', 'Koa']}>
   <Tab value="NextRush">
     ```typescript title="src/index.ts"
-    import { createApp, createRouter, listen } from 'nextrush';
+    import { createApp, createRouter } from 'nextrush';
+    import { listen } from 'nextrush/serve';
 
     const app = createApp();
     const router = createRouter();

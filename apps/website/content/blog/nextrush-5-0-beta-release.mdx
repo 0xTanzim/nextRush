@@ -1,0 +1,206 @@
+---
+title: NextRush 5.0.0-beta.0 — runtime-free root exports, unified IR dispatch, and AX-first diagnostics
+description: >
+  NextRush v5 enters beta under the npm @beta dist-tag while latest stays on 4.4.0.
+  Here is what changed, how to migrate server imports to nextrush/serve and nextrush/node,
+  and what is still in prerelease.
+author: NextRush Team
+date: '2026-12-29'
+tags:
+  - release
+  - architecture
+  - migration
+---
+
+NextRush **`5.0.0-beta.0`** is ready for testing under the npm `@beta` dist-tag. Production
+users installing `nextrush` without a tag continue to receive **`4.4.0`** on `latest` — nothing
+breaks automatically, and you can opt into v5 on a branch whenever you are ready to verify the
+new entrypoints.
+
+```bash
+pnpm add nextrush@beta
+```
+
+This prerelease moves Node server helpers out of the root `nextrush` entrypoint, consolidates
+request execution around a single `PipelineSegment[]` intermediate representation, splits
+`@nextrush/runtime` into three targeted subpaths, and introduces six new `1.0.0-beta.0` leaf
+packages.
+
+## Breaking change: `listen`, `serve`, and `createHandler` moved off root `nextrush`
+
+In v4, importing from `'nextrush'` pulled Node HTTP server helpers into the same barrel as
+runtime-independent primitives like `createApp` and `createRouter`. That made it too easy for
+edge, Worker, and serverless bundles to depend on `@nextrush/adapter-node` by accident.
+
+In v5, the root `nextrush` entrypoint (`packages/nextrush/src/index.ts`) is strictly
+runtime-independent and DI-free. Server startup helpers now live on dedicated subpaths:
+
+| Entrypoint | Exported symbols | Purpose |
+| --- | --- | --- |
+| `nextrush` | `createApp`, `Application`, `compose`, `Router`, `createRouter`, `acceptQuery`, `endpoint`, error classes & `errorHandler`, `ContentType`, `HttpStatus`, core types | Runtime-independent functional API (no `@nextrush/adapter-node`, no `@nextrush/di`) |
+| `nextrush/serve` | `createHandler`, `listen`, `serve`, `ServeOptions`, `ServerInstance` | Canonical subpath for starting a Node server (`@nextrush/adapter-node`) |
+| `nextrush/node` | `createHandler`, `listen`, `serve`, `ServeOptions`, `ServerInstance` | Explicit Node adapter alias (identical re-exports from `@nextrush/adapter-node`) |
+| `nextrush/fetch` | `toFetchHandler`, `DEFAULT_UNIVERSAL_TIMEOUT_MS`, `UniversalFetchOptions`, `UniversalWebContext`, `UniversalFetchHandler` | Web/Edge Fetch adapter (`@nextrush/runtime/web`) |
+
+### Before (v4.4.0)
+
+```ts
+import { createApp, createRouter, listen } from 'nextrush';
+
+const app = createApp();
+const router = createRouter();
+
+router.get('/', (ctx) => ctx.json({ message: 'Hello NextRush!' }));
+app.route('/', router);
+
+listen(app, 8080);
+```
+
+### After (v5.0.0-beta.0)
+
+```ts
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
+
+const app = createApp();
+const router = createRouter();
+
+router.get('/', (ctx) => ctx.json({ message: 'Hello NextRush!' }));
+app.route('/', router);
+
+listen(app, 8080);
+```
+
+If you deploy to a Web Fetch runtime (Cloudflare Workers, Deno Deploy, or edge functions),
+swap `nextrush/serve` for `nextrush/fetch`:
+
+```ts
+import { createApp, createRouter } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
+
+const app = createApp();
+const router = createRouter();
+
+router.get('/', (ctx) => ctx.json({ message: 'Hello Edge!' }));
+app.route('/', router);
+
+export default {
+  fetch: toFetchHandler(app),
+};
+```
+
+See the [`nextrush` reference](/docs/reference/nextrush) for the full export surface across
+`nextrush`, `nextrush/class`, `nextrush/cls`, `nextrush/nextjs`, `nextrush/ax`,
+`nextrush/node`, `nextrush/serve`, and `nextrush/fetch`.
+
+## Major v5 architecture shifts
+
+### 1. Fixed core version group at `5.0.0-beta.0`
+
+Per `.changeset/config.json`, the eight core packages version together in lockstep:
+
+- `@nextrush/types`, `@nextrush/errors`, `@nextrush/core`, `@nextrush/router`
+- `@nextrush/runtime`, `@nextrush/di`, `@nextrush/adapter-node`, `nextrush`
+
+Meanwhile, `@nextrush/class`, `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, and
+`@nextrush/adapter-edge` are at **`2.0.0-beta.0`**, and the six new leaf packages below start
+at **`1.0.0-beta.0`**.
+
+### 2. Unified IR (`PipelineSegment[]`) and cold-compiler decoupling
+
+Application boot now lowers registered routes, middleware, and extensions into a typed
+`PipelineSegment[]` graph inside `CompiledAppIR`. `compileApp(app)` runs `verifyIR()` across
+twelve invariants (`IR-INV-01` through `IR-INV-12`) at pre-pass, post-transform, and final
+boundaries, failing fast at boot with `NR_IR_INVARIANT_VIOLATION`, `NR_IR_SCHEMA_MISMATCH`, or
+`NR_IR_PASS_FAILED` instead of serving a misordered middleware or security chain.
+
+In parallel, the cold compiler was evicted from `@nextrush/class`, keeping runtime dispatch
+lean and preventing compiler internals from leaking into class/DI leaf bundles. Read the full
+pipeline breakdown in [IR compiler and invariants](/docs/architecture/ir-compiler).
+
+### 3. `@nextrush/runtime` three-subpath split
+
+`@nextrush/runtime` no longer funnels every runtime utility through one barrel. It now exposes
+three explicit subpaths in `packages/runtime/package.json`:
+
+- `@nextrush/runtime/core` — runtime detection, capability profiles, query/target parsing, client IP resolution, and constants
+- `@nextrush/runtime/server` — load shedding, graceful shutdown wiring, and `ServerStartError` normalization
+- `@nextrush/runtime/web` — `SlimWebContext`, `WebContextBase`, `toFetchHandler`, `createWebRunner`, native route tables, and `waitUntil` helpers
+
+See the [runtime reference](/docs/reference/runtime) and [adapters architecture](/docs/architecture/adapters)
+for details.
+
+### 4. Six new `1.0.0-beta.0` leaf packages
+
+Rather than growing `@nextrush/core`, v5 extracts focused concerns into standalone leaf
+packages:
+
+| Package | Version | Role |
+| --- | --- | --- |
+| [`@nextrush/ax`](/docs/reference/ax) | `1.0.0-beta.0` | Agent Experience engine: application model, doctor/explain, trace/batch, and benchmarking |
+| `@nextrush/http-codec` | `1.0.0-beta.0` | Portable HTTP, wire, network, JSON, encoding, text, and prototype-safe metadata codecs |
+| [`@nextrush/observe`](/docs/reference/observe) | `1.0.0-beta.0` | Observability meta-package wrapping telemetry, OpenTelemetry (`./otel`), profiler (`./profiler`), CLS, and diagnostics |
+| `@nextrush/schema` | `1.0.0-beta.0` | Portable Standard Schema v1 runtime validation helpers |
+| [`@nextrush/stage`](/docs/reference/stage) | `1.0.0-beta.0` | Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement |
+| [`@nextrush/stage-meta`](/docs/reference/stage-meta) | `1.0.0-beta.0` | Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and `defineMiddleware` |
+
+Browse the full dependency order in the [package hierarchy](/docs/architecture/package-hierarchy)
+and the [packages reference](/docs/reference/packages).
+
+### 5. AX-first diagnostics (`nextrush.error.v1`) and security posture
+
+Errors thrown or serialized through `@nextrush/errors` emit the structured `nextrush.error.v1`
+envelope (`packages/errors/src/envelope.ts`, `packages/errors/src/base.ts`) alongside the
+machine-readable catalog (`packages/nextrush/errors.json`, 41 HTTP error entries with `code`,
+`status`, `title`, `fix`, and `docs` fields). See the [error catalog](/docs/errors) for every
+documented code.
+
+On the security side, local `pnpm security:codeql` (`javascript-security-extended`) reports
+**0 alerts** on the latest verified snapshot in `docs/engineering/journey/engineering-journey.md`.
+
+### 6. Object-literal `ExceptionFilter.catches` in `@nextrush/class` (#151)
+
+Plain object-literal exception filters now support optional `catches` scoping directly on the
+`ExceptionFilter` interface (`packages/class/src/types.ts`), matching class-based `@Catch(...)`
+behavior (commit `ba408a2e`). Omitting `catches` or passing `catches: []` creates a catch-all
+fallback that runs after typed filters:
+
+```ts
+const notFoundFilter: ExceptionFilter<EntityNotFoundError> = {
+  catches: [EntityNotFoundError],
+  catch(_error, ctx) {
+    ctx.json({ error: 'Resource not found' }, 404);
+  },
+};
+```
+
+More on filter ordering lives in [Exception filters](/docs/concepts/exception-filters).
+
+## Migration checklist: `v4.4.0` → `v5.0.0-beta.0`
+
+1. **Install the beta dist-tag** on a test branch (leave `latest` pinned to `4.4.0` in production until you finish checking):
+   ```bash
+   pnpm add nextrush@beta
+   ```
+2. **Split server imports** out of root `'nextrush'`:
+   - Move `listen`, `serve`, `createHandler`, `ServeOptions`, and `ServerInstance` to `'nextrush/serve'` (or `'nextrush/node'` if you prefer the explicit Node alias).
+   - Keep `createApp`, `createRouter`, error classes, and shared types on `'nextrush'`.
+   - For Web Fetch / Edge handlers, import `toFetchHandler` from `'nextrush/fetch'`.
+3. **Update direct `@nextrush/runtime` imports** (if your app or custom adapter imports it directly) to `@nextrush/runtime/core`, `@nextrush/runtime/server`, or `@nextrush/runtime/web`.
+4. **Update Node version floor**: `engines.node` in `packages/nextrush/package.json` is `>=24.0.0`.
+5. **Run your test suite, typecheck, and production build** across every runtime your service targets.
+
+## Beta caveats and feedback
+
+<Callout type="warn" title="Prerelease status">
+  `5.0.0-beta.0` is a prerelease published under `@beta`. APIs and internal package boundaries
+  may still adjust before `5.0.0` is promoted to `latest`.
+</Callout>
+
+- **Runtime conformance:** Recent local verification recorded in `docs/engineering/journey/engineering-journey.md` passed conformance on Node (`v26.15.1`), Bun (`1.5.0`), and Deno (`2.9.9`). Cloudflare **`workerd` conformance is not yet measured** on the latest local run because the `workerd` binary is not installed in that environment.
+- **No unverified throughput claims:** We are not publishing headline RPS numbers in this beta announcement. Treat performance changes as unmeasured for your workload until you benchmark on your own hardware.
+
+If you hit an import snag, an edge-runtime discrepancy, or an unclear `nextrush.error.v1`
+diagnostic while testing `nextrush@beta`, please open an issue at
+[0xTanzim/nextRush](https://github.com/0xTanzim/nextRush/issues) with your runtime version and
+minimal reproduction.

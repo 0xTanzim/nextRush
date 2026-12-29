@@ -12,7 +12,7 @@
 | **Depends on** | `@clack/prompts` (interactive prompts) — no other runtime dependency |
 | **Depended on by** | Nothing in the framework — it is an entry point, not a library other packages import |
 | **Public entry** | `bin/create-nextrush.js` (imports `dist/index.js`); `src/index.ts` is also a library-shaped export for tests |
-| **Internal modules** | 8 `src/*.ts` files + 7 `src/templates/*.ts` files, largest (`full.ts`) ~150 LOC |
+| **Internal modules** | 15 `src/*.ts` files + 11 `src/templates/*.ts` files |
 | **On the request hot path?** | No — this is a one-shot CLI, not a running server |
 | **Runtime coupling** | Node-only by design — uses `node:child_process`, `node:fs`, `node:path` directly; it scaffolds projects that target other runtimes, but the CLI itself only runs on Node |
 | **State model** | Stateless across runs; one module-level `version-store.ts` map, set once per process at startup |
@@ -114,23 +114,33 @@ generated project's own README can never claim a file that was not actually writ
 
 ```text
 src/
-├── index.ts             # main(): CLI entry — orchestrates prompts, generation, write, git, install
-├── cli.ts               # parseArgs() / printHelp() — flag parsing, no prompt logic
-├── prompts.ts           # runPrompts() — interactive @clack/prompts flow, merges with CLI flags
-├── generator.ts         # generateProject() — pure FileMap builder, dispatches to a style template
-├── types.ts             # Style / Runtime / MiddlewarePreset / ProjectOptions / FileMap types
-├── constants.ts         # STYLES/RUNTIMES/MIDDLEWARE_PRESETS, defaults, middleware import/setup tables
-├── utils.ts             # writeFiles(), package-manager/name helpers, project-name validation
-├── npm-version.ts        # resolveVersions() — per-package npm registry probe with fallback
-├── version-store.ts      # module-level version map; getPackageRange() read by every template
+├── index.ts                 # main(): CLI entry — orchestrates prompts, generation, write, git, install
+├── cli.ts                   # parseArgs() / printHelp() — flag parsing, no prompt logic
+├── prompts.ts               # runPrompts() — interactive @clack/prompts flow, merges with CLI flags
+├── plan.ts                  # resolveScaffoldPlan() — flag/prompt answers to a scaffold plan
+├── generator.ts             # generateProject() — pure FileMap builder, dispatches to a style template
+├── types.ts                 # Style / Runtime / MiddlewarePreset / ProjectOptions / FileMap types
+├── constants.ts             # STYLES/RUNTIMES/MIDDLEWARE_PRESETS, defaults, middleware import/setup tables
+├── utils.ts                 # writeFiles(), package-manager/name helpers, project-name validation
+├── errors.ts                # CliInputError payload helpers
+├── result.ts                # machine-readable scaffold result envelope
+├── installer.ts             # optional package-manager install
+├── workspace.ts             # --workspace placement under apps/<name>
+├── dependency-manifest.ts   # emitted dependency names
+├── npm-version.ts           # resolveVersions() — per-package npm registry probe with fallback
+├── version-store.ts         # module-level version map; getPackageRange() read by every template
 └── templates/
-    ├── index.ts          # barrel — re-exports every generate*() function
-    ├── shared.ts          # runtime import/port helpers, generateReadme(), .gitignore, env.d.ts
-    ├── package-json.ts    # getDependencies(), getRuntimeScripts(), getPackageMetadata()
-    ├── tsconfig.ts         # generateTsconfig()
-    ├── functional.ts       # generateFunctional() — the `functional` style's files
-    ├── class-based.ts      # generateClassBased() — the `class-based` style's files
-    └── full.ts             # generateFull() — the `full` style's files
+    ├── index.ts              # barrel — re-exports every generate*() function
+    ├── shared.ts             # runtime import/port helpers, generateReadme(), .gitignore, env.d.ts
+    ├── package-json.ts       # getDependencies(), getRuntimeScripts(), getPackageMetadata()
+    ├── tsconfig.ts           # generateTsconfig()
+    ├── functional.ts         # generateFunctional() — the `functional` style's files
+    ├── class-based.ts        # generateClassBased() — the `class-based` style's files
+    ├── full.ts               # generateFull() — the `full` style's files
+    ├── example.ts            # --example secure-api files
+    ├── preset.ts             # --preset production files
+    ├── agents.ts             # generated AGENTS.md
+    └── entry.ts              # src/index.ts listen entry
 ```
 
 ### Module responsibilities
@@ -248,6 +258,7 @@ export interface ProjectOptions {
 
 ```text
 src/
+├── app.ts
 ├── index.ts
 ├── config/
 │   └── index.ts
@@ -283,6 +294,7 @@ backed by a pure, unit-testable in-memory repository.
 
 ```text
 src/
+├── app.ts
 ├── index.ts
 ├── app.module.ts
 └── modules/
@@ -361,11 +373,12 @@ User input (CLI flags, prompt answers, target directory) ──▶ validateProje
 ```
 
 Flag values are validated against fixed allow-lists (`STYLES`, `RUNTIMES`,
-`MIDDLEWARE_PRESETS`, `PACKAGE_NAME_REGEX`) before they reach any template — an invalid style
-or runtime flag is silently ignored rather than passed through, and an invalid project name
-cancels the run with an explicit error. Shell commands (`git`, the package manager) are run
-via `execFileSync` with an argv array, never a concatenated shell string, so a project
-directory or name cannot inject additional shell arguments.
+`MIDDLEWARE_PRESETS`, `PACKAGE_NAME_REGEX`) before they reach any template. An invalid style
+or runtime flag throws `CliInputError` with code `INVALID_STYLE` or `INVALID_RUNTIME` and
+cancels the run; an invalid project name also cancels the run with an explicit error. Shell
+commands (`git`, the package manager) are run via `execFileSync` with an argv array, never a
+concatenated shell string, so a project directory or name cannot inject additional shell
+arguments.
 
 ## Extension points
 
@@ -440,8 +453,7 @@ only project to skip the class-based path entirely for anyone who wanted it.
 
 ## Evolution strategy
 
-- **Stable (semver-guarded):** the CLI flag surface (`--style`, `--runtime`, `--middleware`,
-  `--pm`, `--install`/`--no-install`, `--git`/`--no-git`, `--yes`)
+- **Stable (semver-guarded):** the CLI flag surface (`--style`, `--runtime`, `--middleware`, `--pm`, `--install`/`--no-install`, `--git`/`--no-git`, `--yes`, `--preset`, `--example`, `--workspace`, `--dry-run`, `--json`, `--overwrite`, `--offline`, `--skip-runtime-check`)
 - **May change without notice:** the internal module layout under `src/templates/`, the exact
   generated file content within a style (as long as it keeps compiling and passing its
   generated test)

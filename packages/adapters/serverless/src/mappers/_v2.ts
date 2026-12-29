@@ -1,7 +1,6 @@
 import { NextRushError } from '@nextrush/errors';
-import { isValidClientIp } from '@nextrush/runtime';
+import { isValidClientIp } from '@nextrush/runtime/core';
 import {
-  TEXT_CONTENT_TYPE,
   base64ToBytes,
   buildServerlessRequest,
   bytesToBase64,
@@ -10,7 +9,6 @@ import {
 } from './_shared';
 
 export {
-  TEXT_CONTENT_TYPE,
   base64ToBytes,
   buildServerlessRequest,
   bytesToBase64,

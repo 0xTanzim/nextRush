@@ -1,3 +1,4 @@
+import { setBoundedLru } from '@nextrush/http-codec/text';
 import type { StatsLike } from './static.types';
 import { generateETag, getMimeType } from './utils';
 
@@ -43,16 +44,10 @@ export function getCachedFileMetadata(absolutePath: string, stat: StatsLike): Ca
     mtimeMs,
   };
 
-  cache.set(absolutePath, entry);
-  if (cache.size > MAX_ENTRIES) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) {
-      cache.delete(oldestKey);
-      if (oldestKey === lastKey) {
-        lastKey = undefined;
-        lastEntry = undefined;
-      }
-    }
+  setBoundedLru(cache, absolutePath, entry, MAX_ENTRIES);
+  if (lastKey !== undefined && !cache.has(lastKey)) {
+    lastKey = undefined;
+    lastEntry = undefined;
   }
   lastKey = absolutePath;
   lastEntry = entry;

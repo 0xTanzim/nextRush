@@ -42,6 +42,39 @@ describe('DeadlineScheduler disposal', () => {
     expect(idleDisposeSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('invokes retire(onDrained) once for idle, drained, and manually disposed schedulers', () => {
+    vi.useFakeTimers();
+
+    const idle = new DeadlineScheduler();
+    const idleDrained = vi.fn();
+    expect(idle.retire(idleDrained)).toBe(true);
+    expect(idleDrained).toHaveBeenCalledTimes(1);
+    idle.dispose();
+    expect(idleDrained).toHaveBeenCalledTimes(1);
+
+    const active = new DeadlineScheduler();
+    const activeDrained = vi.fn();
+    const reg = active.register(100, () => {});
+    expect(active.activeCount).toBe(1);
+    expect(active.retire(activeDrained)).toBe(false);
+    expect(activeDrained).not.toHaveBeenCalled();
+
+    reg.cancel();
+    expect(active.activeCount).toBe(0);
+    expect(activeDrained).toHaveBeenCalledTimes(1);
+    active.dispose();
+    expect(activeDrained).toHaveBeenCalledTimes(1);
+
+    const forced = new DeadlineScheduler();
+    const forcedDrained = vi.fn();
+    forced.register(100, () => {});
+    expect(forced.retire(forcedDrained)).toBe(false);
+    forced.dispose();
+    expect(forcedDrained).toHaveBeenCalledTimes(1);
+    forced.dispose();
+    expect(forcedDrained).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes disposal for a route table that owns its scheduler', () => {
     const handler = () => Promise.resolve();
     const route: CompiledRouteIR = {

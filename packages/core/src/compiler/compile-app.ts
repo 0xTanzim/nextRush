@@ -1,4 +1,10 @@
-import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import {
+  CURRENT_IR_SCHEMA_VERSION,
+  LoweringFlags,
+  ROUTE_PATH_RESTORE_KEY,
+  RouteCaps,
+  StageKind,
+} from '@nextrush/stage-meta';
 import type {
   CompiledApp,
   CompiledAppIR,
@@ -11,8 +17,7 @@ import type {
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { methodToId } from '@nextrush/http-codec/http';
-import { DEFAULT_PLAN_OBSERVERS } from './telemetry-plan-observer';
-import { runPlanObservers, type PlanObserver } from './plan-builder';
+import type { PlanObserver } from './plan-builder';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
@@ -27,11 +32,12 @@ import {
   type PipelineSegment,
 } from './pipeline-segments';
 import { assertCompiledMatcher, assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './router-options';
+import { verifyCompiledAppFast } from './ir-verify-fast';
 import {
-  createTelemetryEnvelope,
-  finalizeTelemetryCarrier,
-  readTelemetryCarrier,
-} from './telemetry-envelope';
+  getCompilerPlugin,
+  requireCompilerPlugin,
+  type ColdCompilerPlugin,
+} from './compiler-registry';
 
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
@@ -170,42 +176,64 @@ export function compileApp(
     strict: routerOpts?.strict === true,
     caseSensitive: routerOpts?.caseSensitive === true,
   };
-  const stackStagesInput: GlobalStackStages = {
-    guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
-    rootPreStages: stackModel.rootPreStages,
-    postStages: stackModel.postStages,
-    fallbackStages: stackModel.fallbackStages,
-  };
   const registeredObservers = app._planObservers;
   const extraObservers = options?.extraObservers;
-  const observers =
-    (registeredObservers !== undefined && registeredObservers.length > 0) ||
-    (extraObservers !== undefined && extraObservers.length > 0)
-      ? [...DEFAULT_PLAN_OBSERVERS, ...(registeredObservers ?? []), ...(extraObservers ?? [])]
-      : DEFAULT_PLAN_OBSERVERS;
-  const sealedPlan = runPlanObservers(rawIr, observers, {
-    app,
-    stackStages: stackStagesInput,
-    stackModel,
-    hasGlobalFallback: stackModel.hasGlobalFallback,
-  });
-  const ir: CompiledAppIR = sealedPlan.ir;
-  const effectiveHasTelemetry = ir.hasTelemetry;
-  const envelopeHooks: TelemetryEnvelopeHooks | undefined = sealedPlan.envelopeHooks;
-  const stackStagesChanged = sealedPlan.stackStages !== stackStagesInput;
-  if (stackStagesChanged) {
-    const wrapped = sealedPlan.stackStages;
-    stackModel = {
-      ...stackModel,
-      guardSegments: stackModel.guardSegments.map((seg, i) => ({
-        ...seg,
-        preStages: [...(wrapped.guardPreStages[i] ?? seg.preStages)],
-      })),
-      rootPreStages: [...wrapped.rootPreStages],
-      postStages: [...wrapped.postStages],
-      fallbackStages: [...wrapped.fallbackStages],
-      hasGlobalFallback: wrapped.fallbackStages.length > 0,
+  const hasObservers = hasTelemetry
+    ? (registeredObservers !== undefined && registeredObservers.length > 0) ||
+      (extraObservers !== undefined && extraObservers.length > 0)
+    : Boolean(registeredObservers?.some((o) => o.requiresTelemetry !== true)) ||
+      Boolean(extraObservers?.some((o) => o.requiresTelemetry !== true));
+  let ir: CompiledAppIR;
+  let effectiveHasTelemetry: boolean;
+  let envelopeHooks: TelemetryEnvelopeHooks | undefined;
+  let diagnostics: readonly import('@nextrush/types').IrDiagnostic[] | undefined;
+  let coldPlugin: ColdCompilerPlugin | undefined;
+
+  if (!hasObservers && !hasTelemetry) {
+    verifyCompiledAppFast(compiledRoutes, fallbackStages, stackModel, {
+      caseSensitive: rawIr.caseSensitive,
+      strict: rawIr.strict,
+    });
+    ir = Object.freeze(rawIr);
+    effectiveHasTelemetry = false;
+  } else {
+    coldPlugin = requireCompilerPlugin(hasTelemetry ? 'telemetry compilation' : 'plan observers');
+    const stackStagesInput: GlobalStackStages = {
+      guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
+      rootPreStages: stackModel.rootPreStages,
+      postStages: stackModel.postStages,
+      fallbackStages: stackModel.fallbackStages,
     };
+    const observers = hasObservers
+      ? [...coldPlugin.defaultPlanObservers, ...(registeredObservers ?? []), ...(extraObservers ?? [])]
+      : coldPlugin.defaultPlanObservers;
+    const sealedPlan = coldPlugin.runPlanObservers(rawIr, observers, {
+      app,
+      stackStages: stackStagesInput,
+      stackModel,
+      hasGlobalFallback: stackModel.hasGlobalFallback,
+    });
+    ir = sealedPlan.ir;
+    effectiveHasTelemetry = ir.hasTelemetry;
+    envelopeHooks = sealedPlan.envelopeHooks;
+    if (sealedPlan.diagnostics.length > 0) {
+      diagnostics = sealedPlan.diagnostics;
+    }
+    const stackStagesChanged = sealedPlan.stackStages !== stackStagesInput;
+    if (stackStagesChanged) {
+      const wrapped = sealedPlan.stackStages;
+      stackModel = {
+        ...stackModel,
+        guardSegments: stackModel.guardSegments.map((seg, i) => ({
+          ...seg,
+          preStages: [...(wrapped.guardPreStages[i] ?? seg.preStages)],
+        })),
+        rootPreStages: [...wrapped.rootPreStages],
+        postStages: [...wrapped.postStages],
+        fallbackStages: [...wrapped.fallbackStages],
+        hasGlobalFallback: wrapped.fallbackStages.length > 0,
+      };
+    }
   }
 
   const postHasPreStages =
@@ -258,8 +286,9 @@ export function compileApp(
       const routePattern = compiled.pattern;
       const matchedObserver = observer;
       const innerBase = baseSlotExec;
+      const readCarrier = coldPlugin?.readTelemetryCarrier;
       baseSlotExec = (ctx: Context): Promise<void> => {
-        const carrier = readTelemetryCarrier(ctx);
+        const carrier = readCarrier?.(ctx);
         if (carrier !== undefined) {
           matchedObserver.onRouteMatched?.(
             carrier.token,
@@ -308,27 +337,27 @@ export function compileApp(
       : null;
   const fallbackExec = compileStageExecutor(ir.fallbackStages, { warnDoubleResponse });
 
+  const finalizeCarrier = (ctx: Context, statusCode: number, error?: unknown): void => {
+    (coldPlugin ?? getCompilerPlugin())?.finalizeTelemetryCarrier(ctx, statusCode, error);
+  };
+
   const attachError = (
     pending: Promise<void>,
     ctx: Context,
-    finalizeOnBypass = true
   ): Promise<void> => {
     if (pending === RESOLVED_PROMISE) return pending;
-    if (app.options.fetch?.onError && app._errorHandler === null) {
-      if (!finalizeOnBypass) return pending;
-      return pending.then(undefined, (err: unknown) => {
-        finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
-        throw err;
-      });
-    }
     return pending.then(undefined, (err: unknown) => {
       (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY]?.();
       return handleApplicationError(app, err, ctx).then(
         () => {
-          finalizeTelemetryCarrier(ctx, ctx.status || 500, err);
+          if (effectiveHasTelemetry) {
+            finalizeCarrier(ctx, ctx.status || 500, err);
+          }
         },
         (fatal: unknown) => {
-          finalizeTelemetryCarrier(ctx, ctx.status || 500, fatal);
+          if (effectiveHasTelemetry) {
+            finalizeCarrier(ctx, ctx.status || 500, fatal);
+          }
           throw fatal;
         }
       );
@@ -346,8 +375,8 @@ export function compileApp(
   });
 
   const wrapEnvelope =
-    effectiveHasTelemetry && observer !== undefined
-      ? createTelemetryEnvelope({
+    effectiveHasTelemetry && observer !== undefined && coldPlugin !== undefined
+      ? coldPlugin.createTelemetryEnvelope({
           observer,
           hooks: envelopeHooks,
           runnerManagedErrors: true,
@@ -365,14 +394,42 @@ export function compileApp(
         ? rawExecute
         : trackedDispatch;
 
+  let loweringFlags: number = LoweringFlags.NONE;
+  if (
+    effectiveRouter !== undefined &&
+    !stackModel.hasUnbakedMounts &&
+    stackModel.postStages.length === 0
+  ) {
+    loweringFlags |= LoweringFlags.SAFE_ROUTE_FIRST;
+    if (!effectiveHasTelemetry) {
+      loweringFlags |= LoweringFlags.INLINE_JSON_BODY;
+    }
+  }
+
+  let staticHeaders: (readonly [string, string])[] | undefined;
+  for (const stage of stackModel.rootPreStages) {
+    const raw = stage.metadata?.staticHeaders;
+    if (!Array.isArray(raw)) continue;
+    for (const entry of raw) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string') {
+        (staticHeaders ??= []).push(Object.freeze([entry[0], entry[1]] as const));
+      }
+    }
+  }
+  if (staticHeaders !== undefined) Object.freeze(staticHeaders);
+
   const compiledApp: CompiledApp = {
     ir,
     matcher,
     syncDispatchSafe,
     hasGlobalFallback: stackModel.hasGlobalFallback,
     hasTelemetry: effectiveHasTelemetry,
+    loweringFlags,
+    ...(staticHeaders !== undefined ? { staticHeaders } : {}),
     slotsById: dispatchPlan.slotsById,
     directStaticGet: !effectiveHasTelemetry ? dispatchPlan.directStaticGet : undefined,
+    directStaticPost: !effectiveHasTelemetry ? dispatchPlan.directStaticPost : undefined,
+    ...(wrapEnvelope !== undefined ? { wrapTelemetry: wrapEnvelope } : {}),
     dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {
@@ -385,10 +442,10 @@ export function compileApp(
         const pending = exec(ctx);
         return runnerManagedErrors || pending === RESOLVED_PROMISE
           ? pending
-          : attachError(pending, ctx, false);
+          : attachError(pending, ctx);
       } catch (err: unknown) {
         const rejected = rejectSyncError(err);
-        return runnerManagedErrors ? rejected : attachError(rejected, ctx, false);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
       }
     },
     executeFallback(ctx: Context): Promise<void> {
@@ -396,20 +453,18 @@ export function compileApp(
         const pending = fallbackExec(ctx);
         return runnerManagedErrors || pending === RESOLVED_PROMISE
           ? pending
-          : attachError(pending, ctx, false);
+          : attachError(pending, ctx);
       } catch (err: unknown) {
         const rejected = rejectSyncError(err);
-        return runnerManagedErrors ? rejected : attachError(rejected, ctx, false);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
       }
     },
     handleError(error: unknown, ctx: Context): Promise<void> {
       return handleApplicationError(app, error, ctx);
     },
     finalizeTelemetry(ctx: Context, statusCode: number, error?: unknown): void {
-      finalizeTelemetryCarrier(ctx, statusCode, error);
+      finalizeCarrier(ctx, statusCode, error);
     },
   };
-  return sealedPlan.diagnostics.length > 0
-    ? { ...compiledApp, diagnostics: sealedPlan.diagnostics }
-    : compiledApp;
+  return diagnostics !== undefined ? { ...compiledApp, diagnostics } : compiledApp;
 }

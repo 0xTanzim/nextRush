@@ -106,7 +106,8 @@ toolkit provides. `pnpm create nextrush` adds both steps for you.
 ## Quick start
 
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();
@@ -189,7 +190,8 @@ the one and only place that stack gets loaded - and only if you've installed its
 ### Build a functional app
 
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const users = createRouter();
@@ -229,7 +231,8 @@ pnpm add @nextrush/cors @nextrush/body-parser
 ```
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';
 
@@ -286,7 +289,8 @@ pnpm add nextrush @nextrush/class
 ```
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()
@@ -396,7 +400,7 @@ specific to the meta package itself: it adds one behavior (a default router inje
 
 | Usage path | Entry point | Install | Runtime dependencies |
 | ---------- | ----------- | ------- | --------------------- |
-| Functional core | `createApp`, `createRouter`, `listen` from `nextrush` | `pnpm add nextrush` | `@nextrush/core`, `@nextrush/router`, `@nextrush/adapter-node`, `@nextrush/errors`, `@nextrush/types` (all hard `dependencies`) |
+| Functional core | `createApp`, `createRouter` from `nextrush`; `listen` from `nextrush/serve` | `pnpm add nextrush` | `@nextrush/core`, `@nextrush/router`, `@nextrush/adapter-node`, `@nextrush/errors`, `@nextrush/types` (all hard `dependencies`) |
 | Class-based / DI | `nextrush/class` | `pnpm add nextrush @nextrush/class @nextrush/di` | Adds zero-dependency `@nextrush/class` and `@nextrush/di` (no `tsyringe` or `reflect-metadata`) |
 
 `@nextrush/class` and `@nextrush/di` are declared as **optional

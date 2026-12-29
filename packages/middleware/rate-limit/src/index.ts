@@ -1,3 +1,4 @@
+import { setBoundedLru } from '@nextrush/http-codec/text';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { NextRushError, TooManyRequestsError, toErrorEnvelope } from '@nextrush/errors';
 import {
@@ -286,13 +287,8 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
   function recordReducedLimit(key: string, limit: number): void {
     if (limit === config.max) return;
-    if (reducedLimits === undefined) {
-      reducedLimits = new Map<string, number>();
-    } else if (reducedLimits.size >= IP_CACHE_MAX && !reducedLimits.has(key)) {
-      const oldest = reducedLimits.keys().next().value;
-      if (oldest !== undefined) reducedLimits.delete(oldest);
-    }
-    reducedLimits.set(key, limit);
+    reducedLimits ??= new Map<string, number>();
+    setBoundedLru(reducedLimits, key, limit, IP_CACHE_MAX);
   }
 
   function resolveIpMeta(rawIp: string): CachedIpMeta {

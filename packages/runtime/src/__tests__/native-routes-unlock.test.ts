@@ -2,12 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind } from '@nextrush/stage-meta';
 import type { CompiledApp, CompiledRouteIR, Context } from '@nextrush/types';
-import { buildNativeRouteTable, isNativeRouteEligible } from '../native-routes';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import {
+  buildNativeRouteTable,
+  createNativeRouteHandler,
+  isNativeRouteEligible,
+} from '../native-routes';
+import { WebContextBase } from '../web-context-base';
 
 class NativeTestContext extends WebContextBase {
-  constructor(request: Request) {
-    super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+  constructor(request: Request, knownMethod?: Context['method'], knownPath?: string) {
+    super(request, '', 'bun', undefined, undefined, knownMethod, knownPath);
   }
 }
 
@@ -40,7 +44,7 @@ function routeGet(table: Record<string, unknown> | undefined, path: string, meth
 }
 
 describe('Unlock A — native-routes multi-stage and unconstrained param eligibility + fallback safety', () => {
-  it('accepts multi-stage and camelCase unconstrained params, and rejects constrained/non-ASCII/uppercase-static/onion routes', () => {
+  it('accepts multi-stage, Unicode static, and camelCase unconstrained params, and rejects constrained/uppercase-static/non-ASCII-param/wildcard routes', () => {
     expect(isNativeRouteEligible(makeRoute())).toBe(true);
     expect(
       isNativeRouteEligible(
@@ -62,9 +66,135 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       )
     ).toBe(false);
     expect(isNativeRouteEligible(makeRoute({ pattern: '/API/users/:id' }))).toBe(false);
-    expect(isNativeRouteEligible(makeRoute({ pattern: '/users/🚀/বাংলা/:id' }))).toBe(false);
+    expect(isNativeRouteEligible(makeRoute({ pattern: '/users/🚀/বাংলা/:id' }))).toBe(true);
+    expect(isNativeRouteEligible(makeRoute({ pattern: '/users/:🚀' }))).toBe(false);
     expect(isNativeRouteEligible(makeRoute({ caps: RouteCaps.HAS_ONION_WRAPPER }))).toBe(true);
     expect(isNativeRouteEligible(makeRoute({ isWildcard: true }))).toBe(false);
+  });
+
+  it('lowers non-ASCII static Unicode routes as percent-encoded keys and rejects encoded traversal/slash params', async () => {
+    const unicodeRoute = makeRoute({
+      pattern: '/users/🚀/বাংলা/:id',
+      params: [{ name: 'id', segmentIndex: 3 }],
+    });
+    const table = buildNativeRouteTable(
+      {
+        ir: {
+          irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+          routes: [unicodeRoute],
+          fallbackStages: [],
+          hasTelemetry: false,
+          isProduction: false,
+          strict: false,
+          caseSensitive: false,
+        },
+        matcher: null,
+        syncDispatchSafe: true,
+        hasGlobalFallback: false,
+        hasTelemetry: false,
+        executeRoute: (_r, ctx) => {
+          ctx.json({ id: ctx.params.id, path: ctx.path });
+          return RESOLVED_PROMISE;
+        },
+        executeFallback: () => RESOLVED_PROMISE,
+        dispatch: () => RESOLVED_PROMISE,
+        execute: () => RESOLVED_PROMISE,
+        handleError: () => RESOLVED_PROMISE,
+      },
+      {
+        makeContext: (req, _srv, knownMethod, knownPath) =>
+          new NativeTestContext(req, knownMethod, knownPath),
+        onError: async () => new Response('err', { status: 500 }),
+        fallbackFetch: () => new Response('fallback', { status: 200 }),
+      }
+    );
+    const encodedKey = '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/:id';
+    const methodTable = table?.[encodedKey] as Record<string, (req: Request) => Response | Promise<Response>>;
+    expect(methodTable.GET).toBeDefined();
+
+    const okReq = new Request(
+      'http://127.0.0.1/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/user_%F0%9F%94%A5_99'
+    ) as Request & { params?: Record<string, string> };
+    okReq.params = { id: 'user_🔥_99' };
+    const okRes = await methodTable.GET!(okReq);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({
+      id: 'user_🔥_99',
+      path: '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/user_%F0%9F%94%A5_99',
+    });
+
+    const badSlashReq = new Request(
+      'http://127.0.0.1/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/..%2Fadmin'
+    ) as Request & { params?: Record<string, string> };
+    badSlashReq.params = { id: '../admin' };
+    const badRes = await methodTable.GET!(badSlashReq);
+    expect(await badRes.text()).toBe('fallback');
+  });
+
+  it('returns synchronously on sync handleErrorSync throws and safely reports async/sync formatter throws', async () => {
+    let formatterErrors = 0;
+    let mode: 'sync' | 'sync-throw' | 'async' | 'async-throw' = 'sync';
+    const boomRoute = makeRoute({
+      pattern: '/boom',
+      params: [],
+      handler: () => {
+        throw new Error('route-boom');
+      },
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'boom',
+          fn: () => {
+            throw new Error('route-boom');
+          },
+        },
+      ],
+    });
+    const directHandler = createNativeRouteHandler(boomRoute, {
+      makeContext: (req) => new NativeTestContext(req),
+      onError: async () => new Response('unused', { status: 500 }),
+      handleErrorSync: (_err, ctx) => {
+        if (mode === 'sync') {
+          ctx.status = 500;
+          ctx.json({ error: 'sync-handled' });
+          return RESOLVED_PROMISE;
+        }
+        if (mode === 'sync-throw') {
+          throw new Error('formatter-sync-boom');
+        }
+        if (mode === 'async') {
+          return Promise.resolve().then(() => {
+            ctx.status = 502;
+            ctx.json({ error: 'async-handled' });
+          });
+        }
+        return Promise.reject(new Error('formatter-async-boom'));
+      },
+      onFormatterError: () => {
+        formatterErrors += 1;
+      },
+    });
+
+    mode = 'sync';
+    const rSync = directHandler(new Request('http://127.0.0.1/boom'));
+    expect(rSync).toBeInstanceOf(Response);
+    expect((rSync as Response).status).toBe(500);
+    expect(await (rSync as Response).json()).toEqual({ error: 'sync-handled' });
+
+    mode = 'sync-throw';
+    const rSyncThrow = directHandler(new Request('http://127.0.0.1/boom'));
+    expect(rSyncThrow).toBeInstanceOf(Response);
+    expect((rSyncThrow as Response).status).toBe(500);
+
+    mode = 'async';
+    const rAsync = await directHandler(new Request('http://127.0.0.1/boom'));
+    expect(rAsync.status).toBe(502);
+    expect(await rAsync.json()).toEqual({ error: 'async-handled' });
+
+    mode = 'async-throw';
+    const rAsyncThrow = await directHandler(new Request('http://127.0.0.1/boom'));
+    expect(rAsyncThrow.status).toBe(500);
+    expect(formatterErrors).toBe(2);
   });
 
   it('delegates encoded/dot-segment param requests to fallbackFetch, strips/restores mountPrefix, and reuses executeRoute', async () => {
@@ -120,7 +250,8 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
 
     expect(
       buildNativeRouteTable(compiled, {
-        makeContext: (req) => new NativeTestContext(req),
+        makeContext: (req, _srv, knownMethod, knownPath) =>
+          new NativeTestContext(req, knownMethod, knownPath),
         onError: async () => new Response('err', { status: 500 }),
       })
     ).toBeUndefined();

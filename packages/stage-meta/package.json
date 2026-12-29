@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/stage-meta",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.0",
   "description": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,6 +11,11 @@
       "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./ext": {
+      "nextrush-source": "./src/ext.ts",
+      "types": "./dist/ext.d.ts",
+      "import": "./dist/ext.js"
     }
   },
   "files": [

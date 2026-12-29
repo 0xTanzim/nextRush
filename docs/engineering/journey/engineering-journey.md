@@ -952,4 +952,31 @@ NextRush `Application` registration, boot, and compilation now use a single type
 - `pnpm security:codeql` (`javascript-security-extended`): `0` alerts.
 - **Known pre-existing failure, not introduced here:** the `apps/benchmark` `node --test` suite reports `21` failing of `1029` tests on this branch and on its base `6ff91e74` with an identical failing set (publishable-evidence and sampling-gate tests). It is excluded from the workspace test gate above and remains open.
 
+---
+
+## 18 — Wave 0–1 Hardening, 8-Family SSOT Consolidation & Core/Compiler Slimming (`Option 1`)
+
+**Branch:** `feat/architecture-refoundation-wave2` (`v5-wave0-1-hardening-ssot-and-core-slimming`)
+**Runtimes Verified:** Node `v26.15.1` (`819/819` conformance) · Bun `1.5.0` (`105/105` conformance) · Deno `2.9.9` (`97/97` conformance) · `workerd` (`UNMEASURED`, binary not installed locally)
+
+### 1. What shipped
+
+1. **Locked `Option 1` Package Topology:** Kept all 47 public npm packages (`ADR-0046`) and left `.changeset/config.json` `"fixed"` at its 8-package Core Fixed Train so the other 39 packages stay strictly independent.
+2. **8-Family Monorepo SSOT Consolidation (`-5,464` lines deleted across core/foundation):** Consolidated lazy ALS, prototype-key guards, `TextDecoder` + bounded LRU, header guards, IP/CIDR validation, path decoding/joining, 2xx–5xx `HTTP_STATUS_MESSAGES`, and single-pass `scanJsonDepthAndEscape()` into `@nextrush/http-codec` and `@nextrush/errors`, locked by `DUPLICATE_HELPER_NAMES` in `scripts/validate-architecture-boundaries.ts`. Deleted dead `pass-manager.ts`, `verify-ir.ts`, and legacy `observer.irPass` / `optionsClosedIrPass`.
+3. **Runtime, Adapter, Serverless & Quadratic Cold-Start Hardening:**
+   - Hardened `WebBodySource` (per-call limit enforcement across cached buffers, concurrent `buffer()`/`text()`/`json()` coalescing with `_inFlightLimit` isolation, `_cachedText` memoization, `415` on decoded non-`identity` `Content-Encoding` while keeping raw `buffer()` bytes, strict `trustedContentLength <= effectiveLimit` gating for `req.text()`).
+   - Fixed Bun native lowered routes (`O(R)` table freezing dropping `N=1000` cold build from `102.4 ms` → `7.01 ms` / `2.94 ms` warm on Bun and `78.2 ms` → `5.47 ms` / `3.66 ms` warm on Node; truthful auto-`HEAD` `ctx.method`; WS `excludePaths` opt-out; `SEC-001` dot-segment `400` preservation through `fallbackFetch` with `#fragment` boundary fix).
+   - Added default `1 MiB` `stream-bounded` limit on `@nextrush/adapter-deno`, removed `deferMicrotasks(SETTLE_TURNS + 1)` on `@nextrush/adapter-node`, added `duplex: 'half'` in `@nextrush/testing`, hardened Azure/GCF/Vercel peer IP & bounded stream reading, and fixed SSE abort stream closing in `@nextrush/observe`.
+   - Added O(1) `router.matchingOptions`, `router.childRouters`, and `MountDelta`, dropping `M=50` `compileRoutes()` calls from `253` → `0` (`route`/`ready`) / `1` (`compile`, `2.87 ms` median).
+4. **Core Safety Floor, `HostInspectionPort` & Leaf Slimming:**
+   - Added compile-time `HostInspectionPort` (`@nextrush/types`) + `HOST_INSPECTION_PORT`/`ROUTER_LEDGER` (`@nextrush/http-codec/symbols`), removing private `_segments`/`_compiledApp`/`_telemetryObserver` casts across `@nextrush/class`, `@nextrush/ax`, `@nextrush/telemetry`, and `@nextrush/openapi`.
+   - Exposed `@nextrush/core/compiler`, skipped `PlanBuilder` at runtime for 0-observer/0-telemetry apps while running shared always-on `verifyCompiledAppFast()` with full 17/17 seal parity, enabled bodyless-aware `directStaticGet` (including non-canonical `GET /ping/`), and slimmed `@nextrush/errors` (`./http`, `./operator`, `./validation`), `@nextrush/stage` (unified `CursorDispatch` + `./policy`), `@nextrush/stage-meta` (`./ext`), and `@nextrush/router` (`./ax` + decoupled `accept-query.ts`).
+
+### 2. Measured evidence
+
+- **Cold-start & in-process JSON:** `N=1000` `buildNativeRouteTable()` `5.47 ms` cold / `3.66 ms` warm (Node `v26.15.1`, `21×`), `7.01 ms` cold / `2.94 ms` warm (Bun `1.5.0`, `35×`); `M=50` mounts `compileRoutes()` `253 → 1` (`2.87 ms` median); `inproc POST JSON` (`bodyParser()`) `38,171 req/s` Node / `107,227 req/s` Bun (`0` errors, `directStaticGet: true`).
+- **Bundle sizes (`validate:bundle-size`):** `router-leaf` `64.6 kB` (`-3.9 kB`), `cookies-leaf` `21.5 kB` (`-4.0 kB`), `di-leaf` `42.4 kB`, `edge-core-router` `239.6 kB / 79.1 kB gz`, `node-root` `264.2 kB / 86.7 kB gz`, `edge-adapter` `243.7 kB / 80.7 kB gz`, `class-di` `346.8 kB / 112.4 kB gz` (`0` leaked AX markers).
+- **Conformance & gates:** Node `819/819`, Bun `105/105`, Deno `97/97`; `pnpm build` (`50/50`), `pnpm typecheck` (`51/51`), `pnpm lint`, `pnpm test:scripts`, `pnpm artifacts:ax:check`, `pnpm security:codeql` (`0` alerts), and all repository `validate:*` gates green.
+
+
 

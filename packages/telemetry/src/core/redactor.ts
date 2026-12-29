@@ -1,3 +1,4 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import type { RedactionOptions } from './types';
 
 export const DEFAULT_DENIED_HEADERS: readonly string[] = [
@@ -605,11 +606,11 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
       const out: Record<string, string> = Object.create(null) as Record<string, string>;
       for (const key in headers) {
         if (!Object.hasOwn(headers, key)) continue;
-        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+        if (isForbiddenProtoKey(key)) continue;
         const val = headers[key];
         if (val === undefined) continue;
         const lower = key.toLowerCase();
-        if (lower === '__proto__' || lower === 'constructor' || lower === 'prototype') continue;
+        if (isForbiddenProtoKey(lower)) continue;
         if (deniedSet.has(lower)) {
           out[lower] = REDACTED_VALUE;
           continue;

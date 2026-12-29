@@ -1,4 +1,10 @@
-export { HttpError, NextRushError, getHttpStatusMessage, type ErrorSeverity } from './base';
+export {
+  HTTP_STATUS_MESSAGES,
+  HttpError,
+  NextRushError,
+  getHttpStatusMessage,
+  type ErrorSeverity,
+} from './base';
 
 export {
   CAUGHT_ERROR_KEY,
@@ -16,12 +22,17 @@ export { describeThrown, toError, unwrapErrorChain, type ErrorChainEntry } from 
 export {
   isNextRushError,
   toErrorEnvelope,
-  toOperatorErrorRecord,
   type ErrorEnvelopeOptions,
-  type OperatorErrorContext,
 } from './envelope';
 
-export { readActiveTraceId } from './trace-context';
+export { toOperatorErrorRecord, type OperatorErrorContext } from './operator';
+
+export {
+  MAX_CORRELATION_ID_LENGTH,
+  isSafeCorrelationId,
+  readActiveRequestId,
+  readActiveTraceId,
+} from './trace-context';
 
 export { CapabilityNotInitializedError } from './capability';
 
@@ -90,6 +101,7 @@ export {
   RequiredFieldError,
   TypeMismatchError,
   ValidationError,
+  formatValidationIssues,
   type ValidationIssue,
 } from './validation';
 
@@ -112,4 +124,9 @@ export {
   unprocessableEntity,
 } from './factory';
 
-export { errorHandler, notFoundHandler, type ErrorHandlerOptions } from './middleware';
+export {
+  errorHandler,
+  notFoundHandler,
+  type ErrorHandlerOptions,
+  type NotFoundHandlerOptions,
+} from './middleware';

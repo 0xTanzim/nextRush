@@ -97,7 +97,7 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
   </DecisionCard>
   <DecisionCard verdict="alt" pillLabel="Choose Node >= 24 when">
     <CheckItem tone="info">Your organization standardizes on Node.js containers, APM agents, or native addons.</CheckItem>
-    <CheckItem tone="info">You want zero extra adapter packages: `serve()` is bundled inside `nextrush`.</CheckItem>
+    <CheckItem tone="info">You want zero extra adapter packages: `serve()` is re-exported from `nextrush/serve`.</CheckItem>
   </DecisionCard>
   <DecisionCard verdict="avoid" pillLabel="Avoid Edge Workers when">
     <CheckItem tone="warn" icon="alert">Your service writes multipart uploads to local disk, relies on `node:async_hooks` without `@nextrush/cls/edge`, or holds long-lived TCP database pools.</CheckItem>
@@ -126,7 +126,7 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
     title="Using @nextrush/adapter-bun inside a Node >= 24 service"
     symptom="Server fails to start outside Bun."
     cause="Each adapter binds its host runtime's server APIs."
-    fix="Import serve from 'nextrush' (which re-exports @nextrush/adapter-node) on Node >= 24."
+    fix="Import serve from 'nextrush/serve' (which re-exports @nextrush/adapter-node) on Node >= 24."
   />
 </MistakeList>
 

@@ -598,28 +598,31 @@ Replacing boot-time mount-guard splicing with typed pipeline segments and deleti
 - **WHEN** `classifyStageEffects()` and `toStageIR()` inspect each middleware
 - **THEN** `csrf().protect` and every `cors` middleware/preset report `StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP`, whereas `csrf().tokenProvider` and `helmet()` report `StageEffects.HARDENS_HTTP` only
 
-### Requirement: `PassManager` isolates structural snapshots against in-place metadata and array mutations without mutating `prevIr`
-Before each transform pass, `runIrPasses()` SHALL run pre-pass `verifyIR()` on the input IR and snapshot `prevIr` by cloning `route.metadata` (cycle-safe, skipping `~standard` schemas), `route.params` (and `constraint`), `route.staticSegments`, `stages`, and `fallbackStages`, freezing only the snapshot. Any in-place downgrade of `route.metadata.authPolicy` MUST still be caught as `IR-INV-08`, and cyclic metadata MUST NOT overflow the stack before `IR-INV-11` fires.
-
-#### Scenario: Transform pass mutating `route.metadata.authPolicy` in place cannot bypass `IR-INV-08`
-- **GIVEN** a compiled route with `metadata: { authPolicy: 'authenticated' }` passed into `runIrPasses()` with a transform pass that mutates `route.metadata.authPolicy = 'public'` in place and returns the route
-- **WHEN** `runIrPasses()` executes the pass and validates post-transform invariants
-- **THEN** `verifyIR()` throws `NextRushError` (`code: 'NR_IR_INVARIANT_VIOLATION'`, `details.invariant === 'IR-INV-08'`) rather than accepting the downgraded policy
-
-#### Scenario: Cyclic metadata and shared `params`/`staticSegments` survive snapshot safely
-- **GIVEN** a transform pass that attaches a self-referential object inside `route.metadata`, and a benign pass inspecting `Object.isFrozen(prevIr.routes[0].params)` and `Object.isFrozen(prevIr.routes[0].staticSegments)`
-- **WHEN** `runIrPasses()` snapshots and verifies the IR
-- **THEN** `prevIr`'s live `params` and `staticSegments` arrays are NOT frozen by snapshotting, and the cyclic metadata triggers `IR-INV-11` cleanly without a `RangeError` stack overflow
-
 ### Requirement: Stage tagging and IR verification fail closed on invalid bitmasks, float stage kinds, invalid tiers, and illegal `fallbackStages`
-`@nextrush/stage-meta` and `@nextrush/stage/exec` SHALL validate stage masks, route caps, and stage kinds using 31-bit non-negative mask checks (`(v & MASK) === v`) and validate `ExecutionTier` via a separate string allowlist. `tagStage()` and `tagStageEffects()` MUST throw `RangeError` on invalid inputs, `classifyStageKind()` MUST reject non-integer floats, and `verifyIR()` MUST enforce context-aware stage grammars for both `route.stages` (exact 1 `HANDLER`) and `ir.fallbackStages` (0 `HANDLER`, 0 `FILTER`).
+`@nextrush/stage-meta`, `@nextrush/stage/exec`, and `@nextrush/core` SHALL validate masks via 31-bit checks and tiers via allowlist. `tagStage()` and `tagStageEffects()` MUST throw `RangeError` on invalid inputs, `classifyStageKind()` MUST reject floats, and `compileApp()` / `PlanBuilder` MUST enforce route and fallback stage grammars even with zero observers.
 
 #### Scenario: Float stage kinds, `2**32` wraparound masks, and invalid execution tiers fail closed
-- **GIVEN** callers invoke `tagStage(fn, 2.5)`, `tagStageEffects(fn, 2 ** 32)`, `tagStageEffects(fn, Number.NaN)`, or pass `verifyIR()` routes with `caps: 2 ** 32`, `effects: 2 ** 32`, or `executionTier: 'bogus-tier'`
-- **WHEN** tagging and verification run
-- **THEN** `tagStage()` and `tagStageEffects()` throw `RangeError` without mutating the target function, `classifyStageKind()` returns `StageKind.ONION` for an untrusted raw `2.5` symbol value, and `verifyIR()` throws `NR_IR_INVARIANT_VIOLATION` for every invalid cap, effect, kind, or execution tier
+- **GIVEN** callers invoke `tagStage(fn, 2.5)`, `tagStageEffects(fn, 2 ** 32)`, `tagStageEffects(fn, Number.NaN)`, or compile routes with `caps: 2 ** 32`, `effects: 2 ** 32`, or `executionTier: 'bogus-tier'`
+- **WHEN** tagging and compilation run (both with zero observers and with `PlanBuilder` observers attached)
+- **THEN** `tagStage()` and `tagStageEffects()` throw `RangeError` without mutating the target function, `classifyStageKind()` returns `StageKind.ONION` for an untrusted raw `2.5` symbol value, and compilation throws `NR_IR_INVARIANT_VIOLATION` for every invalid cap, effect, kind, or execution tier
 
 #### Scenario: `fallbackStages` forbids `HANDLER` and `FILTER` while preserving route-stage rules
-- **GIVEN** an IR whose `fallbackStages` contains a `StageKind.HANDLER` stage, a `StageKind.FILTER` stage, or an invalid `stage.effects` mask, alongside a valid route whose `StageKind.HANDLER` carries fused `StageEffects.ENFORCES_AUTHN`
-- **WHEN** `verifyIR()` validates the IR
-- **THEN** every illegal fallback stage throws `NR_IR_INVARIANT_VIOLATION`, while the valid route with fused `StageEffects.ENFORCES_AUTHN` on `StageKind.HANDLER` passes verification
+- **GIVEN** an application whose fallback pipeline contains a `StageKind.HANDLER` or `StageKind.FILTER` stage or an invalid `stage.effects` mask, alongside a valid route whose `StageKind.HANDLER` carries fused `StageEffects.ENFORCES_AUTHN`
+- **WHEN** `compileApp()` validates the pipeline (with or without plan observers)
+- **THEN** every illegal fallback stage throws `NR_IR_INVARIANT_VIOLATION`, while the valid route with fused `StageEffects.ENFORCES_AUTHN` on `StageKind.HANDLER` compiles cleanly
+
+### Requirement: Core security invariants (`IR-INV-01/07/08/09`) remain always-on when `PlanBuilder` is skipped
+Even when zero plan observers, telemetry, or inline contracts are registered, `compileApp()` SHALL fail closed on invalid route/stage identity or ordering (`IR-INV-01`), dual guard ownership (`IR-INV-07`), authz-before-authn or post-handler security effects (`IR-INV-08`), and mount prefix misalignment (`IR-INV-09`).
+
+#### Scenario: Plain app with zero observers still rejects `authz`-before-`authn` and post-handler security effects
+- **GIVEN** an application with zero telemetry and zero registered plan observers that registers a route placing an `ENFORCES_AUTHZ` middleware before an `ENFORCES_AUTHN` middleware (or placing an `ENFORCES_AUTHN` stage after the terminal `HANDLER`)
+- **WHEN** `app.compile()` executes on the fast path without invoking cold `PlanBuilder`
+- **THEN** compilation fails closed with `NextRushError` (`code: 'NR_IR_INVARIANT_VIOLATION'`, `details.invariant === 'IR-INV-08'`)
+
+### Requirement: Shared security and codec helper families have one canonical owner enforced by CI
+The 8 shared helper families (lazy ALS, prototype-key guards, `TextDecoder`/bounded LRU caches, RFC 9110 header guards, IP/CIDR validation, safe path decoding, HTTP status reason phrases, and single-pass JSON depth/escape scanning) MUST live in their single canonical owner (`@nextrush/http-codec` or `@nextrush/errors`), enforced by `validate:architecture-boundaries`.
+
+#### Scenario: Reintroducing a duplicate prototype-key, ALS, or decoder helper in another package fails CI
+- **GIVEN** a developer adds a local `isForbiddenProtoKey`, `ensureBootSetupAls`, `ensureObserveAls`, `getDecoder`, `STATUS_TEXT`, or `safeDecodeSegmentAlias` copy outside its canonical owner
+- **WHEN** `pnpm validate:architecture-boundaries` runs
+- **THEN** the validator fails with a non-zero exit code naming the offending file and canonical owner

@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { trace } from '@nextrush/ax';
 import type { Context, RouteHandler } from '@nextrush/types';
@@ -167,7 +168,7 @@ describe('nested baked mount prefix composition — property oracle', () => {
 
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/api/v1/items/42'));
+    const res = await appFetch(app, new Request('http://localhost/api/v1/items/42'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       path: '/items/42',
@@ -175,7 +176,7 @@ describe('nested baked mount prefix composition — property oracle', () => {
       id: '42',
     });
 
-    const headRes = await app.fetch(new Request('http://localhost/api/v1/items/42', { method: 'HEAD' }));
+    const headRes = await appFetch(app, new Request('http://localhost/api/v1/items/42', { method: 'HEAD' }));
     expect(headRes.status).toBe(200);
 
     const traced = await trace(app, '/api/v1/items/42');

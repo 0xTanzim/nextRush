@@ -8,11 +8,48 @@ export interface ValidationIssue {
   received?: unknown;
 }
 
+const MAX_MESSAGE_ISSUES = 5;
+const MAX_MESSAGE_LENGTH = 512;
+
+function stripControlChars(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? ' ' : input[i]!;
+  }
+  return out;
+}
+
+export function formatValidationIssues(issues: readonly ValidationIssue[]): string {
+  if (issues.length === 0) return 'Validation failed';
+  const parts: string[] = [];
+  const limit = Math.min(issues.length, MAX_MESSAGE_ISSUES);
+  for (let i = 0; i < limit; i++) {
+    const issue = issues[i]!;
+    const rawIssue = issue as { readonly message?: unknown; readonly path?: unknown };
+    const rawMsg = typeof rawIssue.message === 'string' ? rawIssue.message : 'Invalid input';
+    const rawPath = typeof rawIssue.path === 'string' ? rawIssue.path : '';
+    const msg = stripControlChars(rawMsg);
+    const path = stripControlChars(rawPath);
+    parts.push(path.length > 0 ? `${path}: ${msg}` : msg);
+  }
+  const remaining = issues.length - limit;
+  const suffix = remaining > 0 ? ` (+${String(remaining)} more)` : '';
+  const body = parts.join('; ');
+  if (body.length + suffix.length <= MAX_MESSAGE_LENGTH) {
+    return `${body}${suffix}`;
+  }
+  const fallbackSuffix = remaining > 0 ? `... (+${String(remaining)} more)` : '...';
+  const budget = Math.max(0, MAX_MESSAGE_LENGTH - fallbackSuffix.length);
+  return `${body.slice(0, budget)}${fallbackSuffix}`;
+}
+
 export class ValidationError extends NextRushError {
   readonly issues: ValidationIssue[];
 
-  constructor(issues: ValidationIssue[], message = 'Validation failed', status = 400) {
-    super(message, {
+  constructor(issues: ValidationIssue[], message?: string, status = 400) {
+    const resolvedMessage = message ?? formatValidationIssues(issues);
+    super(resolvedMessage, {
       status,
       code: 'VALIDATION_ERROR',
       expose: true,
@@ -21,7 +58,7 @@ export class ValidationError extends NextRushError {
   }
 
   static fromField(path: string, message: string, rule?: string, status = 400): ValidationError {
-    return new ValidationError([{ path, message, rule }], 'Validation failed', status);
+    return new ValidationError([{ path, message, rule }], undefined, status);
   }
 
   static fromFields(errors: Record<string, string>, status = 400): ValidationError {
@@ -29,7 +66,11 @@ export class ValidationError extends NextRushError {
       path,
       message,
     }));
-    return new ValidationError(issues, 'Validation failed', status);
+    return new ValidationError(issues, undefined, status);
+  }
+
+  formatIssues(): string {
+    return formatValidationIssues(this.issues);
   }
 
   hasErrorFor(path: string): boolean {

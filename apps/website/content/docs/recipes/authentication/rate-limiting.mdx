@@ -40,7 +40,8 @@ keywords: [authentication, limiting, nextrush, per-user, rate, recipes]
 <InstallPill pkg="@nextrush/rate-limit" />
 
 ```ts title="src/index.ts"
-import { createApp, listen, errorHandler } from 'nextrush';
+import { createApp, errorHandler } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { rateLimit } from '@nextrush/rate-limit';
 import { requireAuth } from './middleware/require-auth';
 

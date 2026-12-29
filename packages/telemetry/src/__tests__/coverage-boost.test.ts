@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
 import type { Context, TelemetryObserver } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -377,6 +378,8 @@ describe('telemetry IR pass and stream ownership coverage', () => {
     };
 
     const { createApp } = await import('@nextrush/core');
+    const { registerCompiler } = await import('@nextrush/core/compiler');
+    registerCompiler();
     const { createRouter } = await import('@nextrush/router');
     const app = createApp({ router: createRouter() });
     app.setTelemetryObserver(observer);
@@ -404,13 +407,13 @@ describe('telemetry IR pass and stream ownership coverage', () => {
     expect(pass.tracedRouteCount).toBeGreaterThan(0);
     expect(pass.ir.hasTelemetry).toBe(true);
 
-    const ok = await app.fetch(new Request('http://localhost/ok'));
+    const ok = await appFetch(app, new Request('http://localhost/ok'));
     expect(ok.status).toBe(204);
     expect(events.some((e) => e.startsWith('reqStart:'))).toBe(true);
     expect(events.some((e) => e.startsWith('reqEnd:204:'))).toBe(true);
 
     const endsBeforeOwned = events.filter((e) => e.startsWith('reqEnd:')).length;
-    const owned = await app.fetch(new Request('http://localhost/owned'));
+    const owned = await appFetch(app, new Request('http://localhost/owned'));
     expect(owned.status).toBe(204);
     expect(events.filter((e) => e.startsWith('reqEnd:')).length).toBe(endsBeforeOwned);
 

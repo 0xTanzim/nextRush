@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { CompiledRouteIR } from '@nextrush/types';
@@ -7,7 +8,10 @@ import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { compileApp } from '../compiler/compile-app';
+import { registerCompiler } from '../compiler/index';
 import { createPlanBuilder } from '../compiler/plan-builder';
+
+registerCompiler();
 
 function handler(): Promise<void> {
   return RESOLVED_PROMISE;
@@ -152,7 +156,7 @@ describe('compileApp verifies the compiled IR always, before building the dispat
       },
     });
 
-    const res = await app.fetch(new Request('http://localhost/ping'));
+    const res = await appFetch(app, new Request('http://localhost/ping'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(trace).toEqual(['INJECTED', 'HANDLER']);
@@ -232,5 +236,78 @@ describe('compileApp verifies the compiled IR always, before building the dispat
     });
 
     expect(() => compileApp(app)).toThrow(/IR-INV-08/);
+  });
+
+  it('stamps current irSchemaVersion on CompiledAppIR, omits eager modelHash, and compiles deterministically', () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(async (_ctx, next) => next());
+    app.get('/health', (ctx) => {
+      ctx.json({ ok: true });
+    });
+    app.get('/users/:id<int>', (ctx) => {
+      ctx.json({ id: ctx.params.id });
+    });
+
+    const first = compileApp(app);
+    const second = compileApp(app);
+
+    expect(first.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
+    expect('modelHash' in first.ir).toBe(false);
+    expect(second.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
+    expect(
+      first.ir.routes.map((r) => ({
+        id: r.id,
+        method: r.method,
+        pattern: r.pattern,
+        caps: r.caps,
+        tier: r.executionTier,
+      }))
+    ).toEqual(
+      second.ir.routes.map((r) => ({
+        id: r.id,
+        method: r.method,
+        pattern: r.pattern,
+        caps: r.caps,
+        tier: r.executionTier,
+      }))
+    );
+  });
+
+  it('registers custom plan observers via app.addPlanObserver and rejects duplicate observer names', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.get('/hello', (ctx) => ctx.json({ ok: true }));
+
+    const order: string[] = [];
+    app.addPlanObserver({
+      name: 'test:second',
+      order: 20,
+      observe() {
+        order.push('second');
+      },
+    });
+    app.addPlanObserver({
+      name: 'test:first',
+      order: 10,
+      observe() {
+        order.push('first');
+      },
+    });
+
+    let dupErr: unknown;
+    try {
+      app.addPlanObserver({
+        name: 'test:first',
+        order: 30,
+        observe: () => undefined,
+      });
+    } catch (err) {
+      dupErr = err;
+    }
+    expect(dupErr).toBeInstanceOf(NextRushError);
+    expect((dupErr as NextRushError).code).toBe('NR_IR_PASS_FAILED');
+
+    await app.ready();
+    app.compile();
+    expect(order).toEqual(['first', 'second']);
   });
 });

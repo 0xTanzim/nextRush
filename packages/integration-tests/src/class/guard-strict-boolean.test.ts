@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createTelemetry } from '@nextrush/telemetry';
@@ -59,7 +60,7 @@ describe('class guards require strict boolean true', () => {
       const app = createApp({ router: createRouter() });
       registerControllers(app, [SingleController]);
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/single/test'));
+      const res = await appFetch(app, new Request('http://localhost/single/test'));
       expect(res.status, label).toBe(403);
     }
 
@@ -74,7 +75,7 @@ describe('class guards require strict boolean true', () => {
     const okApp = createApp({ router: createRouter() });
     registerControllers(okApp, [OkController]);
     await okApp.ready();
-    const okRes = await okApp.fetch(new Request('http://localhost/single-ok/test'));
+    const okRes = await appFetch(okApp, new Request('http://localhost/single-ok/test'));
     expect(okRes.status).toBe(200);
   });
 
@@ -92,7 +93,7 @@ describe('class guards require strict boolean true', () => {
       const app = createApp({ router: createRouter() });
       registerControllers(app, [MultiController]);
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/multi/test'));
+      const res = await appFetch(app, new Request('http://localhost/multi/test'));
       expect(res.status, label).toBe(403);
     }
   });
@@ -113,7 +114,7 @@ describe('class guards require strict boolean true', () => {
       registerControllers(app, [ObsController]);
       app.use(tel.middleware());
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/obs/test'));
+      const res = await appFetch(app, new Request('http://localhost/obs/test'));
       expect(res.status, label).toBe(403);
     }
   });

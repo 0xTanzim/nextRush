@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
@@ -335,7 +336,7 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
       ctx.json({ customErrorHandler: true, code: typed.code, message: typed.message });
     });
     errorApp.query('/err-search', acceptQuery(['application/json']), (ctx) => ctx.json({ ok: true }));
-    const appRes = await errorApp.fetch(
+    const appRes = await appFetch(errorApp, 
       new Request('http://localhost/err-search', {
         method: 'QUERY',
         headers: { 'content-type': 'text/plain' },

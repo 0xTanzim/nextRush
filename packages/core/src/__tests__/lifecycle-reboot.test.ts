@@ -1,8 +1,10 @@
+import { appFetch } from './_shared/test-fetch';
 import { NextRushError } from '@nextrush/errors';
 import { CLASS_REBIND_KEY, OBSERVE_HANDLE_KEY, ROUTES_OWNER_KEY, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import type { Extension, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
+import { createRestartableApp } from '../restartable';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -24,7 +26,7 @@ function countingExtension(name: string, counter: { runs: number }): Extension {
 
 describe('reboot: close() then ready() must not accumulate middleware', () => {
   it('extension middleware runs exactly once per request across 4 reboot cycles', async () => {
-    const app = createApp({ router: fakeRouter() });
+    const app = createRestartableApp({ router: fakeRouter() });
     const baseline = app.middlewareCount;
     for (let cycle = 1; cycle <= 4; cycle++) {
       const counter = { runs: 0 };
@@ -40,7 +42,7 @@ describe('reboot: close() then ready() must not accumulate middleware', () => {
 
   it('keeps user-registered middleware in order and drops only boot-added entries', async () => {
     const order: string[] = [];
-    const app = createApp({ router: fakeRouter() });
+    const app = createRestartableApp({ router: fakeRouter() });
     app.use(async (_c, next) => {
       order.push('user-a');
       await next();
@@ -72,7 +74,7 @@ describe('reboot: close() then ready() must not accumulate middleware', () => {
   });
 
   it('handles a router-less app whose extension adds middleware (no router pop to hide the leak)', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     const counter = { runs: 0 };
     for (let cycle = 0; cycle < 3; cycle++) {
       app.extend(countingExtension('counter', counter));
@@ -91,12 +93,12 @@ describe('reboot: close() then ready() must not accumulate middleware', () => {
   });
 
   it('serves through app.fetch after reboot with a stable middleware count', async () => {
-    const app = createApp({ router: fakeRouter() });
+    const app = createRestartableApp({ router: fakeRouter() });
     const counter = { runs: 0 };
     app.get('/', (ctx) => ctx.json({ ok: true }));
     for (let cycle = 1; cycle <= 3; cycle++) {
       app.extend(countingExtension('counter', counter));
-      const res = await app.fetch(new Request('http://localhost/'));
+      const res = await appFetch(app, new Request('http://localhost/'));
       expect(res.status).toBe(200);
       expect(counter.runs).toBe(cycle);
       await app.close();
@@ -188,9 +190,9 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     await expect(app.ready()).rejects.toThrow('boot-boom');
     await app.ready();
 
-    const unauth = await app.fetch(new Request('http://localhost/admin/secret'));
+    const unauth = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(unauth.status).toBe(401);
-    const authed = await app.fetch(
+    const authed = await appFetch(app, 
       new Request('http://localhost/admin/secret', { headers: { authorization: 'Bearer ok' } })
     );
     expect(authed.status).toBe(200);
@@ -229,7 +231,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     await expect(app.ready()).rejects.toThrow('boot-boom');
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/admin/secret'));
+    const res = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(res.status).toBe(404);
     await app.close();
   });
@@ -348,7 +350,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
   it('poisons reboot after close() when the previous boot registered extension routes', async () => {
     const child = createCompilableTestRouter();
     child.get('/secret', (ctx) => ctx.json({ secret: true }));
-    const app = createApp({ router: createCompilableTestRouter() });
+    const app = createRestartableApp({ router: createCompilableTestRouter() });
     let registered = false;
     app.extend({
       name: 'auth-and-baked-mount-reboot',
@@ -368,7 +370,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     });
 
     await app.ready();
-    const before = await app.fetch(new Request('http://localhost/admin/secret'));
+    const before = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(before.status).toBe(401);
 
     await app.close();
@@ -387,7 +389,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     const gate = new Promise<void>((resolve) => {
       releaseGate = resolve;
     });
-    const app = createApp({ router: createCompilableTestRouter() });
+    const app = createRestartableApp({ router: createCompilableTestRouter() });
     app.extend({
       name: 'late-route-after-close',
       setup: async ({ app: host }) => {
@@ -534,7 +536,7 @@ describe('setTelemetryObserver lifecycle guard', () => {
   });
 
   it('clears telemetryObserver and capabilities on close() so reboot and re-attach start cleanly', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     const handle1 = { id: 'handle-1' };
     const obs1 = {
       onRequestStart: () => ({}),
@@ -622,7 +624,7 @@ describe('mounted child router sealing from pipeline segments', () => {
   });
 
   it('rejects extension registration while close() is draining before ready() so retirement never silently drops registrations', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     let releaseClose!: () => void;
     const closeGate = new Promise<void>((resolve) => {
       releaseClose = resolve;
@@ -658,7 +660,7 @@ describe('mounted child router sealing from pipeline segments', () => {
   });
 
   it('settles an in-flight request while close() drains concurrently and permits clean reboot afterward', async () => {
-    const app = createApp({ router: fakeRouter() });
+    const app = createRestartableApp({ router: fakeRouter() });
     let releaseHandler!: () => void;
     const handlerGate = new Promise<void>((resolve) => {
       releaseHandler = resolve;
@@ -669,7 +671,7 @@ describe('mounted child router sealing from pipeline segments', () => {
     });
     await app.ready();
 
-    const inFlight = app.fetch(new Request('http://localhost/slow'));
+    const inFlight = appFetch(app, new Request('http://localhost/slow'));
     const closing = app.close();
     releaseHandler();
 
@@ -679,7 +681,7 @@ describe('mounted child router sealing from pipeline segments', () => {
     expect(closeErrors).toEqual([]);
 
     await app.ready();
-    const afterReboot = await app.fetch(new Request('http://localhost/slow'));
+    const afterReboot = await appFetch(app, new Request('http://localhost/slow'));
     expect(afterReboot.status).toBe(200);
     await app.close();
   });
@@ -689,7 +691,7 @@ describe('mounted child router sealing from pipeline segments', () => {
     const gate = new Promise<void>((resolve) => {
       releaseGate = resolve;
     });
-    const app = createApp({ router: createCompilableTestRouter() });
+    const app = createRestartableApp({ router: createCompilableTestRouter() });
     app.extend({
       name: 'late-route-poison',
       setup: async ({ app: host }) => {
@@ -738,7 +740,7 @@ describe('mounted child router sealing from pipeline segments', () => {
       releaseGate = resolve;
     });
     const router = createCompilableTestRouter();
-    const app = createApp({ router });
+    const app = createRestartableApp({ router });
     app.extend({
       name: 'late-route-poison-fetch',
       setup: async ({ app: host }) => {
@@ -760,7 +762,7 @@ describe('mounted child router sealing from pipeline segments', () => {
       throw new Error('corrupt router compile should not mask poison error');
     };
     try {
-      expect(() => app.fetch(new Request('http://localhost/secret'))).toThrow(
+      expect(() => appFetch(app, new Request('http://localhost/secret'))).toThrow(
         expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
       );
     } finally {
@@ -803,7 +805,7 @@ describe('mounted child router sealing from pipeline segments', () => {
   });
 
   it('runs destroy() when the same extension is re-registered after close() and closed before ready()', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     let destroyCount = 0;
     const ext = {
       name: 'reusable-ext',

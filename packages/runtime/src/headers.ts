@@ -7,12 +7,11 @@ import {
   resolveByPeerList,
 } from './proxy-trust';
 
+import { PROXY_HEADERS_SYM, PROXY_MAT_SYM } from './symbols';
+
 type BunHeadersWithJson = Headers & {
   toJSON?: () => Record<string, string | string[]>;
 };
-
-const PROXY_HEADERS_SYM = Symbol('nr.proxyHeaders');
-const PROXY_MAT_SYM = Symbol('nr.proxyMat');
 
 interface LazyHeadersTarget {
   [PROXY_HEADERS_SYM]?: Headers & { toJSON: () => Record<string, string | string[]> };

@@ -254,7 +254,7 @@ export function findSecurityHygieneViolations(root: string): SecurityHygieneViol
   walkSourceFiles(root, 'scripts', files);
 
   const violations: SecurityHygieneViolation[] = [];
-  const unixWhichRe = /\b(?:spawnSync|execFileSync|spawn|execFile|execSync|exec)\(\s*['"`]which(?:\s|['"`])/g;
+  const unixWhichRe = /\b(?:spawnSync|execFileSync|spawn|execFile|execSync|exec)\(\s*['"`](?:\/usr\/bin\/|\/bin\/)?which(?:\s|['"`])/g;
   const mkdirCallRe = /\bmkdir(?:Sync)?\s*\(/g;
   const tmpdirValueAliasRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:os\.)?tmpdir\s*\(\s*\)/g;
   const tmpdirFnAliasRe =
@@ -346,20 +346,23 @@ export function findSecurityHygieneViolations(root: string): SecurityHygieneViol
 
       if (
         relFile.startsWith('packages/runtime/src/') ||
-        /^packages\/adapters\/(?:node|bun|deno|edge|nextjs)\/src\//.test(relFile)
+        /^packages\/adapters\/(?:node|bun|deno|edge|cloudflare|nextjs)\/src\//.test(relFile)
       ) {
-        for (const match of code.matchAll(/\b(?:req|request|this\.request|this\._request)\s*\.\s*arrayBuffer\s*\(/g)) {
+        for (const match of code.matchAll(
+          /\b(?:req|request|this\.request|this\._request|this\._req|self\._req)\s*(?:\.\s*(?:arrayBuffer|bytes)\s*\(|\[\s*['"`](?:arrayBuffer|bytes)['"`]\s*\]\s*\()/g
+        )) {
           const lineNo = lineAt(starts, match.index);
-          const snippet = codeLines.slice(Math.max(0, lineNo - 5), Math.min(codeLines.length, lineNo + 4)).join('\n');
+          const snippet = codeLines.slice(Math.max(0, lineNo - 8), Math.min(codeLines.length, lineNo + 5)).join('\n');
           const isBoundedFallback =
-            /\breadStreamBounded\b/.test(snippet) && /\bbyteLength\s*>\s*limit\b/.test(snippet);
+            (/\breadStreamBounded\b/.test(snippet) || /\b_trustedContentLength\b/.test(snippet)) &&
+            /\bbyteLength\s*>\s*limit\b/.test(snippet);
           if (!isBoundedFallback) {
             violations.push({
               rule: 'no-unbounded-request-arraybuffer',
               file: relFile,
               line: lineNo,
               detail:
-                'Never bypass streaming body limits via request.arrayBuffer(); use readStreamBounded() from packages/runtime/src/body-source.ts.',
+                'Never bypass streaming body limits via request.arrayBuffer()/bytes(); use readStreamBounded() or pre-middleware trusted Content-Length.',
             });
           }
         }

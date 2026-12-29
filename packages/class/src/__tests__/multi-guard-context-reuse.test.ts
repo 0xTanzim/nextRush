@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
 import { tagStageEffects } from '@nextrush/stage-meta';
@@ -65,8 +66,8 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     expect(guardEffects & StageEffects.ENFORCES_AUTHN).toBe(StageEffects.ENFORCES_AUTHN);
     expect(guardEffects & StageEffects.ENFORCES_AUTHZ).toBe(StageEffects.ENFORCES_AUTHZ);
 
-    const res1 = await app.fetch(new Request('http://localhost/multi-guard/sync'));
-    const res2 = await app.fetch(new Request('http://localhost/multi-guard/sync'));
+    const res1 = await appFetch(app, new Request('http://localhost/multi-guard/sync'));
+    const res2 = await appFetch(app, new Request('http://localhost/multi-guard/sync'));
     expect(res1.status).toBe(200);
     expect(res2.status).toBe(200);
 
@@ -115,7 +116,7 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     registerControllers(app, [AsyncMultiGuardController]);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/multi-guard/async'));
+    const res = await appFetch(app, new Request('http://localhost/multi-guard/async'));
     expect(res.status).toBe(200);
     expect(seen).toHaveLength(3);
     expect(seen[0]).toBe(seen[1]);
@@ -155,7 +156,7 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     registerControllers(app, [DenyMultiGuardController]);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/multi-guard/deny'));
+    const res = await appFetch(app, new Request('http://localhost/multi-guard/deny'));
     expect(res.status).toBe(403);
     expect(calls).toEqual(['g1', 'g2']);
     expect(handlerCalled).toBe(false);
@@ -196,7 +197,7 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     registerControllers(app, [AsyncDenyController]);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/multi-guard/async-deny'));
+    const res = await appFetch(app, new Request('http://localhost/multi-guard/async-deny'));
     expect(res.status).toBe(403);
     expect(calls).toEqual(['g1', 'g2']);
     expect(handlerCalled).toBe(false);
@@ -256,11 +257,11 @@ describe('multi-guard routes reuse a single LazyGuardContext per request', () =>
     registerControllers(app, [ThrowMultiGuardController]);
     await app.ready();
 
-    const syncRes = await app.fetch(new Request('http://localhost/multi-guard/throw-sync'));
+    const syncRes = await appFetch(app, new Request('http://localhost/multi-guard/throw-sync'));
     expect(syncRes.status).toBe(500);
     expect(syncCalls).toEqual(['g1', 'g2']);
 
-    const asyncRes = await app.fetch(new Request('http://localhost/multi-guard/throw-async'));
+    const asyncRes = await appFetch(app, new Request('http://localhost/multi-guard/throw-async'));
     expect(asyncRes.status).toBe(500);
     expect(asyncCalls).toEqual(['g1', 'g2']);
     expect(handlerCalled).toBe(false);

@@ -26,23 +26,47 @@ function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
   }
 }
 
-let lastEntryThrew = false;
-
 export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
   if (ctx.setNext !== undefined) {
     ctx.setNext(nextFn);
   }
   try {
     const result = mw(ctx, nextFn);
-    lastEntryThrew = false;
     return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
   } catch (err: unknown) {
-    lastEntryThrew = true;
     if (ctx.setNext !== undefined) {
       ctx.setNext(rejectMultipleNext);
     }
     return rejectSyncError(err);
   }
+}
+
+function invokeEntryAndSettle(
+  mw: Middleware,
+  ctx: Context,
+  nextFn: Next,
+  isComplete: () => boolean,
+  markSettled: () => void
+): Promise<void> {
+  if (ctx.setNext !== undefined) {
+    ctx.setNext(nextFn);
+  }
+  let res: Promise<void>;
+  try {
+    const result = mw(ctx, nextFn);
+    if (result === RESOLVED || result === undefined) {
+      markSettled();
+      return RESOLVED;
+    }
+    res = Promise.resolve(result);
+  } catch (err: unknown) {
+    markSettled();
+    if (ctx.setNext !== undefined) {
+      ctx.setNext(rejectMultipleNext);
+    }
+    return rejectSyncError(err);
+  }
+  return isComplete() ? res : settleEntryPromise(res, markSettled);
 }
 
 function settleEntryPromise(pending: Promise<void>, markSettled: () => void): Promise<void> {
@@ -149,280 +173,19 @@ export function createSingleMiddlewareRunner(
       return finishUnrolledChain(ctx, next);
     };
 
-    const res = invokeEntryStep(only, ctx, nextFn);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 1
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
+    return invokeEntryAndSettle(
+      only,
+      ctx,
+      nextFn,
+      () => calledMask === 1,
+      () => {
+        calledMask |= SETTLED_BIT;
+      }
+    );
   };
   if (!terminalLast) return runSingle;
   return function composedSingleTerminal(ctx: Context, next?: Next): Promise<void> {
     return next === undefined ? invokeTerminalStep(only, ctx) : runSingle(ctx, next);
-  };
-}
-
-export function createTwoMiddlewareRunner(
-  first: Middleware,
-  second: Middleware,
-  warnDoubleResponse: boolean,
-  terminalLast = false
-): ComposedMiddleware {
-  if (terminalLast) {
-    return function composedTwoTerminal(ctx: Context): Promise<void> {
-      let calledMask = 0;
-
-      const next0 = (): Promise<void> => {
-        if (calledMask !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 1;
-        checkDoubleResponse(warnDoubleResponse, ctx, 0);
-        return invokeTerminalStep(second, ctx);
-      };
-
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 1
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
-    };
-  }
-
-  return function composedTwo(ctx: Context, next?: Next): Promise<void> {
-    let calledMask = 0;
-
-    const next0 = (): Promise<void> => {
-      if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
-        return rejectMultipleNext();
-      }
-      calledMask |= 1;
-      checkDoubleResponse(warnDoubleResponse, ctx, 0);
-      const next1 = (): Promise<void> => {
-        if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 2;
-        checkDoubleResponse(warnDoubleResponse, ctx, 1);
-        return finishUnrolledChain(ctx, next);
-      };
-      return invokeUnrolledStep(second, ctx, next1, true);
-    };
-
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 3
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
-  };
-}
-
-export function createThreeMiddlewareRunner(
-  first: Middleware,
-  second: Middleware,
-  third: Middleware,
-  warnDoubleResponse: boolean,
-  terminalLast = false
-): ComposedMiddleware {
-  if (terminalLast) {
-    return function composedThreeTerminal(ctx: Context): Promise<void> {
-      let calledMask = 0;
-
-      const next0 = (): Promise<void> => {
-        if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 1;
-        checkDoubleResponse(warnDoubleResponse, ctx, 0);
-
-        const next1 = (): Promise<void> => {
-          if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
-            return rejectMultipleNext();
-          }
-          calledMask |= 2;
-          checkDoubleResponse(warnDoubleResponse, ctx, 1);
-          return invokeTerminalStep(third, ctx);
-        };
-
-        return invokeUnrolledStep(second, ctx, next1, true);
-      };
-
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 3
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
-    };
-  }
-
-  return function composedThree(ctx: Context, next?: Next): Promise<void> {
-    let calledMask = 0;
-
-    const next0 = (): Promise<void> => {
-      if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
-        return rejectMultipleNext();
-      }
-      calledMask |= 1;
-      checkDoubleResponse(warnDoubleResponse, ctx, 0);
-
-      const next1 = (): Promise<void> => {
-        if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 2;
-        checkDoubleResponse(warnDoubleResponse, ctx, 1);
-
-        const next2 = (): Promise<void> => {
-          if ((calledMask & (4 | SETTLED_BIT)) !== 0) {
-            return rejectMultipleNext();
-          }
-          calledMask |= 4;
-          checkDoubleResponse(warnDoubleResponse, ctx, 2);
-          return finishUnrolledChain(ctx, next);
-        };
-        return invokeUnrolledStep(third, ctx, next2, true);
-      };
-
-      return invokeUnrolledStep(second, ctx, next1, true);
-    };
-
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 7
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
-  };
-}
-
-export function createFourMiddlewareRunner(
-  first: Middleware,
-  second: Middleware,
-  third: Middleware,
-  fourth: Middleware,
-  warnDoubleResponse: boolean,
-  terminalLast = false
-): ComposedMiddleware {
-  if (terminalLast) {
-    return function composedFourTerminal(ctx: Context): Promise<void> {
-      let calledMask = 0;
-
-      const next0 = (): Promise<void> => {
-        if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 1;
-        checkDoubleResponse(warnDoubleResponse, ctx, 0);
-
-        const next1 = (): Promise<void> => {
-          if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
-            return rejectMultipleNext();
-          }
-          calledMask |= 2;
-          checkDoubleResponse(warnDoubleResponse, ctx, 1);
-
-          const next2 = (): Promise<void> => {
-            if ((calledMask & (4 | SETTLED_BIT)) !== 0) {
-              return rejectMultipleNext();
-            }
-            calledMask |= 4;
-            checkDoubleResponse(warnDoubleResponse, ctx, 2);
-            return invokeTerminalStep(fourth, ctx);
-          };
-
-          return invokeUnrolledStep(third, ctx, next2, true);
-        };
-
-        return invokeUnrolledStep(second, ctx, next1, true);
-      };
-
-      const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED || lastEntryThrew) {
-        calledMask |= SETTLED_BIT;
-        return res;
-      }
-      return calledMask === 7
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
-    };
-  }
-
-  return function composedFour(ctx: Context, next?: Next): Promise<void> {
-    let calledMask = 0;
-
-    const next0 = (): Promise<void> => {
-      if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
-        return rejectMultipleNext();
-      }
-      calledMask |= 1;
-      checkDoubleResponse(warnDoubleResponse, ctx, 0);
-
-      const next1 = (): Promise<void> => {
-        if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 2;
-        checkDoubleResponse(warnDoubleResponse, ctx, 1);
-
-        const next2 = (): Promise<void> => {
-          if ((calledMask & (4 | SETTLED_BIT)) !== 0) {
-            return rejectMultipleNext();
-          }
-          calledMask |= 4;
-          checkDoubleResponse(warnDoubleResponse, ctx, 2);
-
-          const next3 = (): Promise<void> => {
-            if ((calledMask & (8 | SETTLED_BIT)) !== 0) {
-              return rejectMultipleNext();
-            }
-            calledMask |= 8;
-            checkDoubleResponse(warnDoubleResponse, ctx, 3);
-            return finishUnrolledChain(ctx, next);
-          };
-          return invokeUnrolledStep(fourth, ctx, next3, true);
-        };
-
-        return invokeUnrolledStep(third, ctx, next2, true);
-      };
-
-      return invokeUnrolledStep(second, ctx, next1, true);
-    };
-
-    const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED || lastEntryThrew) {
-      calledMask |= SETTLED_BIT;
-      return res;
-    }
-    return calledMask === 15
-      ? res
-      : settleEntryPromise(res, () => {
-          calledMask |= SETTLED_BIT;
-        });
   };
 }
 
@@ -491,20 +254,19 @@ class CursorDispatch {
       }
       return RESOLVED;
     }
-    const res = invokeUnrolledStep(fn, this.ctx, () => this.advance(i), i !== 0);
-    if (i !== 0) {
-      return res;
-    }
-    if (res === RESOLVED) {
-      this.calledMask |= SETTLED_BIT;
-      return RESOLVED;
-    }
-    const expectedNexts = cfg.terminalLast && outer === undefined ? len - 1 : len;
-    return outer === undefined && this.calledCount === expectedNexts
-      ? res
-      : settleEntryPromise(res, () => {
+    if (i === 0) {
+      const expectedNexts = cfg.terminalLast && outer === undefined ? len - 1 : len;
+      return invokeEntryAndSettle(
+        fn,
+        this.ctx,
+        () => this.advance(0),
+        () => outer === undefined && this.calledCount === expectedNexts,
+        () => {
           this.calledMask |= SETTLED_BIT;
-        });
+        }
+      );
+    }
+    return invokeUnrolledStep(fn, this.ctx, () => this.advance(i), true);
   }
 }
 

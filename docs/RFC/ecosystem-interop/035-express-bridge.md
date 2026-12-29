@@ -927,7 +927,8 @@ stateDiagram-v2
 **Golden path — native (always show this first):**
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { helmet } from '@nextrush/helmet';
 import { cookies } from '@nextrush/cookies';
@@ -943,7 +944,8 @@ const { port } = await listen(app, 3000);
 **Bridge path — packages NextRush does not own:**
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { compat } from '@nextrush/express-bridge';
 import morgan from 'morgan';
 import passport from 'passport';

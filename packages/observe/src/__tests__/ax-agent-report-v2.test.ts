@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -28,7 +29,7 @@ describe('Task 4.2a: TelemetryConfigError brand & enriched AgentReportErrorGroup
       });
     });
 
-    const res = await app.fetch(new Request('http://localhost/orders', { method: 'POST' }));
+    const res = await appFetch(app, new Request('http://localhost/orders', { method: 'POST' }));
     expect(res.status).toBe(500);
 
     const report = obs.toAgentReport();
@@ -77,10 +78,10 @@ describe('Task 4.2a: TelemetryConfigError brand & enriched AgentReportErrorGroup
       });
     });
 
-    const badRes = await app.fetch(new Request('http://localhost/bad-input'));
+    const badRes = await appFetch(app, new Request('http://localhost/bad-input'));
     expect(badRes.status).toBe(400);
 
-    const crashRes = await app.fetch(new Request('http://localhost/crash'));
+    const crashRes = await appFetch(app, new Request('http://localhost/crash'));
     expect(crashRes.status).toBe(500);
     const crashBody = (await crashRes.json()) as { message: string; code: string };
     expect(crashBody.message).toBe('Internal Server Error');

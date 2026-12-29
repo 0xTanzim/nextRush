@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MIDDLEWARE_META } from '@nextrush/stage-meta';
@@ -177,7 +178,7 @@ describe('AX Trace IR Pass production parity, AppIntrospection, and pure compute
     await app2.close();
   });
 
-  it('matches production app.fetch() status and JSON body across seeded random routes and HTTP methods (property)', async () => {
+  it('matches production appFetch(app, ) status and JSON body across seeded random routes and HTTP methods (property)', async () => {
     await fc.assert(
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{2,8}$/), { minLength: 1, maxLength: 5 }),
@@ -202,13 +203,13 @@ describe('AX Trace IR Pass production parity, AppIntrospection, and pure compute
           await app.ready();
           try {
             const targetPath = `/${segments[0]!}`;
-            const prodRes = await app.fetch(new Request(`http://localhost${targetPath}`, { method }));
+            const prodRes = await appFetch(app, new Request(`http://localhost${targetPath}`, { method }));
             const prodBody = await prodRes.json();
             const traced = await trace(app, targetPath, { method });
             expect(traced.status).toBe(prodRes.status);
             expect(traced.body).toEqual(prodBody);
 
-            const missProd = await app.fetch(new Request('http://localhost/__definitely_missing__', { method }));
+            const missProd = await appFetch(app, new Request('http://localhost/__definitely_missing__', { method }));
             const missTraced = await trace(app, '/__definitely_missing__', { method });
             expect(missTraced.status).toBe(missProd.status);
           } finally {

@@ -70,7 +70,7 @@ third-party runtime dependencies**, while optional capabilities stay off disk un
 
 | Path | How you import it | Third-party runtime deps | What you install |
 | ---- | ----------------- | ------------------------ | ---------------- |
-| **Functional core** | `createApp`, `createRouter`, `listen` from `nextrush` | **None** | `pnpm add nextrush` |
+| **Functional core** | `createApp`, `createRouter` from `nextrush`; `listen` from `nextrush/serve` | **None** | `pnpm add nextrush` |
 | **Class / DI** | `@Controller`, `@Service`, guards… from `nextrush/class` | **None** | `pnpm add nextrush @nextrush/class` (or a class/full scaffold) |
 
 ```bash
@@ -116,12 +116,12 @@ Run `pnpm --filter nextrush-benchmark describe` for the current harness contract
 
 | Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI |
 | ---- | --------- | ------- | ------------------- | ------ |
-| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000–1.000 |
-| 🥈 | Fastify | `5.11.2` | **0.921** | 0.917–0.926 |
-| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890–0.897 |
-| 4 | Hono | `4.13.0` | **0.837** | 0.833–0.840 |
-| 5 | Koa | `3.2.1` | **0.666** | 0.663–0.669 |
-| 6 | Express | `5.2.1` | **0.584** | 0.582–0.586 |
+| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000-1.000 |
+| 🥈 | Fastify | `5.11.2` | **0.921** | 0.917-0.926 |
+| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890-0.897 |
+| 4 | Hono | `4.13.0` | **0.837** | 0.833-0.840 |
+| 5 | Koa | `3.2.1` | **0.666** | 0.663-0.669 |
+| 6 | Express | `5.2.1` | **0.584** | 0.582-0.586 |
 
 ### Throughput @ 512 connections (req/s)
 
@@ -242,7 +242,8 @@ pnpm add nextrush
 ```
 
 ```typescript
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 
@@ -333,7 +334,8 @@ graph in one call — it reuses the same pipeline as `registerControllers` (rout
 building, DI validation, lifecycle hooks, request scope).
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
 
 @Service()
@@ -504,7 +506,8 @@ pnpm add @nextrush/cors @nextrush/body-parser @nextrush/helmet
 ```
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';
 import { helmet } from '@nextrush/helmet';

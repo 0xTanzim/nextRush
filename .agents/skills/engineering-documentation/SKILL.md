@@ -1,152 +1,166 @@
 ---
 name: engineering-documentation
-description: Create, rewrite, review, and improve world-class engineering documentation for frameworks, SDKs, APIs, libraries, developer tools, and technical systems — the standard set by React, Next.js, and Stripe. Covers documentation philosophy, voice, information architecture, the Diátaxis page types, advanced MDX/interactive components, accessibility, SEO, visuals, and code examples. Use proactively whenever the task involves writing or improving docs, tutorials, concept pages, guides, architecture pages, API references, landing pages, recipes, migration guides, README files, or technical articles — even when the user does not say "documentation" but is clearly explaining a feature, writing a guide, or documenting how something works.
+description: Write, rewrite, and review NextRush MDX documentation using Design System v7.0 visuals, source-verified APIs, track isolation, and strict prose gates.
 ---
 
-# Engineering Documentation Skill
+# NextRush documentation skill
 
-Great documentation teaches engineering judgment, not just API surface. A reader should leave understanding the problem, the design decision behind the solution, how it works, and the honest trade-offs — not merely *which method to call*. This skill is the system that produces that standard consistently: a philosophy, a set of writing standards (the **EDS** — Engineering Documentation Standards), MDX-ready templates, workflows, and quality gates.
+Write docs that explain the problem, show live mechanics, and give runnable code backed by real source files. Keep every page tight, scannable, and honest about trade-offs.
 
-The rules live in separate files so this router stays short and you load only what the task needs (progressive disclosure). **This page decides the mode and page type, then tells you which files to open.** Do not work from this page alone, and do not read all the files up front.
+Load companion references when authoring or auditing pages:
 
-> This file also models the prose it demands (EDS-004): varied sentence length, tight paragraphs, no one-fragment-per-line padding. If your output reads choppier than this router, it fails its own standard.
+- [references/v7-components.md](references/v7-components.md): source-verified Design System v7.0 MDX primitives, prop tables, `axFallback` rules, and deprecated legacy tags.
+- [references/page-archetypes.md](references/page-archetypes.md): four page structures (Concept, Getting Started / Guide, Reference, Architecture) aligned to `context.mdx`, `routing.mdx`, `errors.mdx`, and `middleware.mdx`.
+- [references/subagent-brief.md](references/subagent-brief.md): mandatory copy-paste brief template for any docs subagent.
 
----
+## Four-part cognitive-load contract
 
-## First principles (the whole skill in six lines)
+Every teaching page follows this exact four-part progression:
 
-- **Teach the *why* before the *how*.** Motivation before mechanics, every time.
-- **Start from the reader's problem**, not your API.
-- **One page, one purpose, one mental model.** Never mix page types.
-- **Reference is not education.** Lookup material and teaching material are different jobs.
-- **Be honest about trade-offs.** Trust is worth more than polish.
-- **Show, don't decorate.** Every diagram, component, and code block must earn its place by improving understanding.
-- **Diagrams must be precise and modern — never basic-by-default.** When a page needs a diagram, use the *most accurate* Mermaid type for the subject: **C4 / architecture-beta** for system topology, **sequence** for the request lifecycle, **state** for lifecycles, **ER / class** for data, **block / packet** for structure, **sankey / xychart / radar** for flow & metrics. A generic `flowchart` standing in for a system it doesn't truly model is a **quality-gate failure** (EDS-012). Load the `mermaid` skill (`~/.kiro/skills/mermaid/SKILL.md`) and read `references/<type>.md` before authoring — never guess syntax.
+1. **Orient:** compact `<DocHero>` with 2 short paragraphs plus 3 to 4 `<DocHeroPill>`s. Add zero duplicate read-time badges, because the header `ReadingProgress` component owns read time. Follow with `<CheckListCard tone="ok">` listing what the reader learns.
+2. **Visualize:** one live v7.0 visualizer (such as `<SegmentTrieVisualizer />` or `<MiddlewareOnionVisualizer />`) or a strict OKLCH `<DiagramFrame mode="mermaid" axFallback={...} />`. Pair with `<StepFlow>` when summarizing discrete stages.
+3. **Prove and run:** Bun-first runnable TypeScript code inside `<TrackCodeTabs>` / `<TrackPanel>`, an obsidian `<TerminalRun>` with copyable command and expandable sample output, and `<PatternCompare>` for avoid-vs-use proof.
+4. **Verify and lock:** close with `<CheckListCard>`, `<TradeoffGrid>`, `<DecisionCards>`, `<MistakeList>`, and `<ApiTable>` as appropriate, plus `<Cards>` linking to real existing pages.
 
----
+Target `140-260` lines per MDX page. Cut padding, never substance. Split a page when it combines two jobs (for example, deep internals inside a quick-start guide), and cross-link instead of duplicating facts.
 
-## The reader's journey (the order understanding is built)
+## Design System v7.0 surface rules
 
-Every teaching page answers these in this order. Reversing it — leading with the API — is the most common documentation failure.
+All custom components and MDX additions must use Design System v7.0 tokens and surfaces:
+
+- Use strict `var(--ds-*)` OKLCH tokens everywhere, including Mermaid theme configs.
+- Zero raw hex codes and zero `bg-white` or `text-white` utility classes.
+- Code blocks use crisp `--ds-card` editor panes, separated `border-r` line-number gutters, and `TS` / `HTTP` / `JSON` micro-badges.
+- CLI commands and sample outputs use obsidian `--ds-term-*` `<TerminalRun>` shells.
+- Use `divide-y` lists instead of nested box-in-box cards.
+- Keep interactive marks aligned with `-mx-1`.
+- Never use deprecated legacy tags listed in [references/v7-components.md](references/v7-components.md).
+
+## Information architecture (4-tab IA)
+
+Place every page inside the four-tab IA:
+
+- **Docs:** `Fundamentals`, `Capabilities`, `Examples`, `Build & Ship`
+- **Reference:** API tables, package contracts, and `Error Explorer` (`<ErrorExplorer />`)
+- **Architecture:** internal boundaries, runtime adapters, L1/L2 separation, and invariants
+- **Support:** troubleshooting, migration, compatibility, and FAQs
+
+Verify internal links resolve to real files under `apps/website/content/docs/`.
+
+## Prose voice (`unslop-pstack` + `humanX` + `humanizer-zh`)
+
+Write like a senior systems engineer explaining code at a whiteboard. Combine three rule sets:
+
+### `unslop-pstack` (rules 3, 7-19, 23-33)
+
+- **Rule 3:** No trailing `-ing` phrases that add no fact (`highlighting...`, `ensuring...`).
+- **Rule 7:** No AI vocabulary: `additionally`, `crucial`, `delve`, `enhance`, `foster`, `landscape`, `pivotal`, `showcase`, `testament`, `underscore`, `vibrant`, `leverage`, `robust`, `seamless`.
+- **Rule 8:** Say `is` or `has`, not `serves as`, `stands as`, `boasts`, or `features`.
+- **Rule 9:** No `not just X, but Y` contrast clichés. State the point directly.
+- **Rule 10:** Do not force ideas into threes.
+- **Rule 11:** One name per thing. Repeat it instead of cycling synonyms.
+- **Rule 12:** No `from X to Y` unless X and Y sit on a real scale.
+- **Rule 13:** No em dashes, en dashes, or hyphens used as dashes. Use a period or a comma.
+- **Rule 14:** Put a colon before a list or example, never mid-sentence as a connector.
+- **Rule 15:** Do not bold every proper noun or acronym.
+- **Rule 16:** No redundant bold label and colon restating its line.
+- **Rule 17:** Sentence-case headings that state intent (avoid generic `Overview`, `Details`, or `Notes`).
+- **Rule 18:** No decorative emojis.
+- **Rule 19:** Straight quotes (`'`, `"`) and ASCII punctuation.
+- **Rule 23:** Cut filler (`in order to` becomes `to`; delete `it is important to note that`).
+- **Rule 24:** One hedge at most: `may`.
+- **Rule 25:** No generic conclusions. State concrete facts or next steps.
+- **Rule 26:** No abstract metaphor nouns: `substrate`, `wedge`, `vector`, `nexus`, `primitive`, `harness`, `surface`, `scaffolding`, `paradigm`, `ratchet`, `north star`, `flywheel`. Use the concrete word.
+- **Rule 27:** Name the mechanism or number. Cut sentences that could appear unchanged in another project's docs.
+- **Rule 28:** One idea per sentence. Split sentences a reader has to reread.
+- **Rule 29:** Active voice. Name the actor unless it is unknown or irrelevant.
+- **Rule 30:** Cut adverbs or use a stronger verb. Give the number.
+- **Rule 31:** Plain words: `use`, not `utilize` or `leverage`.
+- **Rule 32:** No metaphor, aphorism, personified code, or figurative verbs where a literal phrase exists.
+- **Rule 33:** Write whole sentences with articles and verbs. Spell out arrows and abbreviations in prose.
+
+### `humanX`
+
+- **Burstiness:** vary sentence length. Pair a short, blunt sentence with a longer multi-clause explanation.
+- **Concrete grounding:** include at least one concrete detail per paragraph (a status code, header name, default limit, file path, or CLI command).
+- **Strong stances:** state real trade-offs directly instead of hiding behind neutral hedging.
+- **Hard preservation boundary:** never alter code fences, inline code, URLs, CLI flags, symbols, error codes, or measured metrics when rewriting prose.
+
+### `humanizer-zh` (Chinese and multilingual docs)
+
+- Write natural target-language rhythm without English-to-Chinese translationese or dropped particles.
+- Keep technical terms, code identifiers, error codes, URLs, and CLI flags verbatim.
+- Preserve core technical meaning and structure across translations.
+
+Also enforce `apps/website/scripts/verify/lint-check.ts` (`FORBIDDEN_WORDS`).
+
+## Runtime priority and track isolation
+
+**Runtime order:** list examples and support notes in this exact order unless a feature is runtime-specific:
 
 ```text
-Why does this exist?  →  What is it?  →  When do I use it (and when not)?
-      →  How do I use it?  →  What are the trade-offs?  →  How does it work inside? (optional)
+Bun -> Node >= 24 -> Edge -> Lambda -> Deno
 ```
 
-This produces the **documentation pyramid**: problem and concept at the top, API reference near the *bottom*. People adopt software to solve problems, not to memorize signatures — so the signature comes after the understanding that makes it meaningful.
+Default runnable snippets, `<InstallPill>`, and `<TerminalRun>` usage to Bun first. State runtime gaps explicitly (for example, disk uploads require Bun or Node, not Edge).
 
----
+**Track isolation:** keep Functional and Class-Based APIs separated with `<TrackCodeTabs>` / `<TrackPanel>` or dedicated pages:
 
-## The four content layers (where a page belongs)
+| Track | Badge / prop | Import entrypoint | Never mix in |
+|---|---|---|---|
+| Functional | `track="fn"` (`ƒ Functional`) | `nextrush` | Decorators, `@Controller`, `nextrush/class` |
+| Class-Based | `track="cls"` (`@ Class-Based`) | `nextrush/class` | Unexplained functional-only routing patterns |
+| Shared core | `track="shared"` | Either track | Deprecated `@nextrush/decorators` or `@nextrush/controllers` |
 
-Organize the doc set by what the reader is trying to do, never by package name. Full model in `philosophy/EDS-002-Documentation-Architecture.md`.
+## Source-verified NextRush API rules
 
-| Layer | Reader's goal | Page types |
-|---|---|---|
-| **Learn** | Understand the system | Concept, Architecture, Landing/Overview |
-| **Build** | Accomplish a task | Tutorial, Guide, Recipe |
-| **Reference** | Look something up fast | Reference |
-| **Evolve** | Upgrade / operate / go deep | Migration, Production, Architecture, Decision Guide |
+Never copy signatures or decorators from old docs or memory. Verify against `packages/*/src/` before writing a line. Enforce these non-negotiable API facts:
 
----
+- `ctx.json()` returns `void`. Never write `return ctx.json(...)`.
+- Class decorators are singular: `@UseGuard`, `@UseInterceptor`, `@UseFilter`, `@UseMiddleware`.
+- Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`) require `experimentalDecorators: true`. Otherwise use `defineController()`.
+- Real DI lifecycle hooks are `onInit`, `onShutdown`, and `onRequestEnd`. Never write `onDispose`.
+- SSE writes use `SSEStreamWriter.write({ id, event, data })`. Never write `stream.send()`.
+- Runtime priority is `Bun -> Node >= 24 -> Edge -> Lambda -> Deno`.
 
-## Page types (Diátaxis + engineering extensions)
+## Inline declarative props
 
-Every page is **exactly one** type. The five core types are the [Diátaxis](https://diataxis.fr) model; the rest are extensions this skill adds for real framework docs. Load both the template (structure) and the standard (rules) for the chosen type.
+Keep interactive visualizer and diagram props explicit and inline inside MDX files. Never hide `title`, `rows`, `chart`, `axFallback`, `avoid`, or `use` behind imported constants or helper wrappers.
 
-| Page type | Diátaxis role | Answers | Template | Standard |
-|---|---|---|---|---|
-| **Concept** | Explanation | "Why does this exist, how should I think about it?" | `templates/concept.md` | `standards/EDS-007-Concept-Pages.md` |
-| **Tutorial** | Tutorial | "Teach me by building something real." | `templates/tutorial.md` | `standards/EDS-008-Tutorial-Pages.md` |
-| **Guide** | How-to | "Help me accomplish one specific task." | `templates/guide.md` | `standards/EDS-009-Guide-Pages.md` |
-| **Architecture** | Explanation (deep) | "How does it work inside, and why built this way?" | `templates/architecture.md` | `standards/EDS-010-Architecture-Pages.md` |
-| **Reference** | Reference | "Give me exact, complete, scannable facts." | `templates/reference.md` | `standards/EDS-011-Reference-Pages.md` |
-| **Landing / Overview** | — | "What is this and where do I start?" | `templates/landing.md` | `standards/EDS-018-Landing-Pages.md` |
-| **Recipe / Cookbook** | How-to (complete) | "Give me a full, runnable end-to-end solution." | `templates/recipe.md` | `standards/EDS-019-Recipe-Pages.md` |
-| **Migration / Versioning** | — | "How do I upgrade or move from X?" | `templates/migration.md` | `standards/EDS-020-Migration-Pages.md` |
-| **Production / Operations** | — | "How do I run this safely in production?" | `templates/production.md` | `standards/EDS-022-Production-Pages.md` |
+Why:
 
-Never merge a reference table into a concept page, or a tutorial into an architecture page. When two purposes appear on one page, split them and cross-link.
+- `extractDiagramFallbacks()` in `apps/website/src/lib/source.ts` parses `<DiagramFrame>` with a static regex. It captures only inline `axFallback="..."` or ``axFallback={`...`}`` literals (and inline `title="..."`) for `/llms-*.txt`.
+- Passing a variable to `axFallback` silently drops the diagram summary from LLM artifacts.
+- Inline props keep diffs reviewable and pages self-contained.
 
----
+## Source verification before writing
 
-## Execution modes
+1. Check exported symbols and types in `packages/*/src/`.
+2. Confirm runtime constraints, defaults, and error `.code` values in implementation and tests.
+3. Verify MDX component names and props in `apps/website/src/mdx-components.tsx` and `apps/website/src/components/visuals/`.
+4. Verify internal links resolve to real files under `apps/website/content/docs/`.
+5. Mark unmeasured runtime behavior as unverified instead of guessing.
+6. For Mermaid inside `<DiagramFrame mode="mermaid" chart={`...`} />`, pick the matching diagram type (`sequenceDiagram`, `stateDiagram-v2`, `flowchart`, `classDiagram`, `erDiagram`), use OKLCH token styles (no raw hex), escape JSX-sensitive characters, and always include an inline `axFallback`.
 
-Decide the mode first, then follow its workflow file.
+## Verification gates
 
-| Mode | Meaning | Workflow |
-|---|---|---|
-| **Create** | New page from scratch | `workflows/create-page.md` |
-| **Rewrite** | Improve structure/clarity, preserve technical meaning | `workflows/rewrite-page.md` |
-| **Review** | Score and give actionable feedback, no rewrite | `workflows/review-page.md` |
-| **Improve** | Iterate until it clears the quality bar | `workflows/improve-page.md` |
+Run these checks (from `apps/website` for `bun run` scripts, or repo root for `pnpm artifacts:ax:check`) before reporting any doc change as done:
 
----
-
-## Resource map — what to read and when
-
-Paths are relative to this skill's root. Read a file at the moment its row applies, not before.
-
-| When you are… | Read |
-|---|---|
-| Starting **any** task (internalize the mindset) | `philosophy/EDS-001-Documentation-Philosophy.md`, `philosophy/EDS-003-Engineering-Documentation-Principles.md` |
-| Placing a page in the larger doc set / designing navigation | `philosophy/EDS-002-Documentation-Architecture.md` |
-| Writing or editing **any** prose (always) | `standards/EDS-004-Voice-And-Tone.md`, `standards/EDS-005-Engineering-Storytelling.md` |
-| Laying out a page's section flow (always) | `standards/EDS-006-Page-Template.md` |
-| Adding a diagram | `standards/EDS-012-Visual-Standards.md` — then **load the `mermaid` skill** (`~/.kiro/skills/mermaid/SKILL.md`) and read `references/<type>.md` for the chosen type. Prefer precise, modern types (C4/architecture/sequence/state/ER/block/packet/sankey) over generic flowcharts. |
-| Adding a code example | `standards/EDS-013-Code-Example-Standards.md` |
-| Using MDX components (Tabs, Steps, Callouts, Cards, CodeGroup, TypeTable, …) | `standards/EDS-016-MDX-And-Interactive-Components.md` |
-| Setting front-matter, headings, alt text, titles/descriptions (always for a shipped page) | `standards/EDS-017-Accessibility-SEO-Metadata.md` |
-| Writing a "which should I use?" / trade-off section that teaches judgment | `standards/EDS-021-Decision-Guides.md` |
-| Choosing the page-type standard + template | the page-types table above |
-| Reviewing before returning a page | `checklists/EDS-014-Documentation-Review-Checklist.md` |
-| Final pre-publish pass | `checklists/EDS-015-Documentation-Publish-Checklist.md` |
-
-> **Repo seam.** This skill is tool-agnostic — it teaches the craft. Which MDX components actually exist in *this* repo's docs site (Fumadocs), where content lives, and the package tiers are in `.kiro/steering/documentation.instructions.md`. Read that too when writing for `apps/website`.
-
----
-
-## The workflow
-
-```text
-Understand → Identify the reader → Determine the page type → Load its standard + template
-   → Load always-apply standards → Plan the outline → Write → Self-review (rubric) → Improve → Return
+```bash
+bun run lint
+bun run typecheck
+bun run docs:verify
+bun run docs:verify-registry
+bun run build
+pnpm artifacts:ax:check
 ```
 
-1. **Understand.** Nail the topic, the engineering problem it solves, and what the reader should be able to do afterward. If a required fact is missing, ask — never invent it.
-2. **Identify the reader.** Beginner, working engineer, or contributor; framework user, SDK consumer, or API consumer. Depth, vocabulary, and assumed knowledge follow from this (EDS-004).
-3. **Determine the page type.** Exactly one, from the table above. Load its standard and template.
-4. **Load the always-apply standards.** Philosophy (001, 003), voice (004), storytelling (005), page flow (006), plus visuals (012), code (013), MDX (016), and metadata/a11y (017) as the page needs them.
-5. **Plan the outline.** Primary learning objective, the problem, the one mental model, the visuals and code the page needs, trade-offs, and the next-step links — before writing a sentence.
-6. **Write.** Follow the page flow in EDS-006 and the reader's-journey order above. *Why* before *how*, always.
-7. **Self-review, then improve.** Score against the rubric below and the review checklist (EDS-014). Iterate until it clears the bar. Run the publish checklist (EDS-015) before it ships.
+What each gate proves:
 
----
-
-## Quality bar — definition of done
-
-A page is done when it is **technically accurate, genuinely useful, and a pleasure to read** — and when a reader finishes thinking *"I understand the engineering behind this,"* not merely *"I saw the API."* Concretely, it must:
-
-- start from the reader's problem and build one clear mental model;
-- teach *why* before *how*, with honest trade-offs;
-- carry accurate, runnable code and diagrams/components that earn their place;
-- be scannable, correctly structured for its type, and accessible (headings, alt text, contrast);
-- link forward to the next logical page; and
-- pass the review (EDS-014) and publish (EDS-015) checklists.
-
-**Scoring rubric (used by the Review mode, −10 … +10 per axis).** Accuracy · Clarity & learning flow · Engineering depth (why + trade-offs) · Visual & code craft · Structure & navigation · Accessibility & metadata. A page ships at an average of **+7 or higher with no axis below +4**. The rubric detail lives in `workflows/review-page.md`.
-
----
-
-## Guardrails (non-negotiable, every mode)
-
-Accuracy always beats readability. Never:
-
-- invent APIs, behavior, benchmarks, or internals — state an assumption explicitly instead of guessing;
-- exaggerate a feature or hide a real trade-off;
-- cut a necessary technical detail to make prose flow;
-- teach an insecure or poor engineering practice, even in a toy example;
-- ship a diagram, component, or code block that decorates without teaching.
-
-When uncertain, write the uncertainty down. A visible assumption is a feature; a confident fabrication is a defect.
+- `bun run lint`: runs `oxlint` over website source and scripts.
+- `bun run typecheck`: runs `next typegen && bun check --no-script` over website components and scripts.
+- `bun run docs:verify`: runs `bun scripts/verify/index.ts` (internal links, code compilation, `FORBIDDEN_WORDS`, heading intent, deprecated imports, reference checks, translation freshness, design tokens).
+- `bun run docs:verify-registry`: runs `bun scripts/verify-registry-parity.ts` to verify registered MDX components match the catalog.
+- `bun run build`: runs `next build && bun ../../scripts/docs/postbuild.ts`.
+- `pnpm artifacts:ax:check`: verifies generated AX manifests, error docs, `llms.txt`, and `AGENTS.md` stay in sync.
+- **Live browser QA:** open the rendered page locally in both Light and Dark themes to inspect interactive visualizers, Mermaid rendering, contrast, keyboard focus, and mobile width. Source inspection alone does not verify rendered output.

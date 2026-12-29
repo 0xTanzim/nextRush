@@ -1,0 +1,34 @@
+{
+  "minLines": 10,
+  "minTokens": 80,
+  "mode": "mild",
+  "format": [
+    "typescript",
+    "javascript"
+  ],
+  "path": [
+    "packages"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/__tests__/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*.config.*",
+    "**/fixtures/**",
+    "**/generated/**",
+    "**/coverage/**",
+    "**/.next/**",
+    "**/.turbo/**",
+    "**/results/**",
+    "**/.playbook-work/**",
+    "packages/create-nextrush/src/templates/**",
+    "packages/adapters/conformance/deploy-verification/**"
+  ],
+  "reporters": [
+    "console"
+  ],
+  "absolute": false,
+  "gitignore": true
+}

@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -29,10 +30,11 @@ describe('Single-owner TelemetryObserver and TELEMETRY_CARRIER_KEY contract', ()
     expect(stageMetaExports.TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
   });
 
-  it('exposes typed irPass, shutdown, flush, and mountEndpoints hooks directly on TelemetryObserver', () => {
+  it('exposes typed observePlan, shutdown, flush, and mountEndpoints hooks directly on TelemetryObserver without legacy irPass', () => {
     const tel = createTelemetry({ serviceName: 'typed-hooks' });
     const observer = tel.observer as unknown as Record<string, unknown>;
-    expect(typeof observer.irPass).toBe('function');
+    expect(typeof observer.observePlan).toBe('function');
+    expect('irPass' in observer).toBe(false);
     expect(typeof observer.shutdown).toBe('function');
     expect(typeof observer.flush).toBe('function');
     expect(typeof observer.mountEndpoints).toBe('function');
@@ -368,7 +370,7 @@ describe('applyTelemetryPlanObserver shared global self-middleware elision', () 
     expect(ir.fallbackStages.some((s) => s.fn === selfMw)).toBe(false);
     expect(preStages[0]?.fn).toBe(ir.fallbackStages[0]?.fn);
 
-    const res = await app.fetch(new Request('http://localhost/health'));
+    const res = await appFetch(app, new Request('http://localhost/health'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     await app.close();

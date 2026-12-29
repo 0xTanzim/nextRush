@@ -1,0 +1,130 @@
+import type { OperatorErrorRecord } from '@nextrush/types';
+import { resolveErrorCode } from './codes';
+import { getErrorStatus, toError, unwrapErrorChain, type ErrorChainEntry } from './coerce';
+import { isNextRushError } from './envelope';
+
+const SCHEMA = 'nextrush.error.v1' as const;
+const MAX_OPERATOR_MESSAGE_LENGTH = 512;
+const FNV_OFFSET_BASIS = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+
+export interface OperatorErrorContext {
+  readonly stage?: string;
+  readonly method?: string;
+  readonly routePattern?: string;
+  readonly traceId?: string;
+}
+
+type MutableOperatorRecord = { -readonly [K in keyof OperatorErrorRecord]: OperatorErrorRecord[K] };
+
+function operatorCauseChainOf(error: Error): readonly ErrorChainEntry[] {
+  const cause = (error as { cause?: unknown }).cause;
+  return cause === undefined ? [] : unwrapErrorChain(cause);
+}
+
+function truncateMessage(message: string): string {
+  if (message.length <= MAX_OPERATOR_MESSAGE_LENGTH) return message;
+  return `${message.slice(0, MAX_OPERATOR_MESSAGE_LENGTH - 3)}...`;
+}
+
+function fnv1a32Parts(parts: readonly string[]): string {
+  let hash = FNV_OFFSET_BASIS;
+  for (let p = 0; p < parts.length; p++) {
+    if (p > 0) {
+      hash ^= 0x7c;
+      hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    }
+    const part = parts[p]!;
+    for (let i = 0; i < part.length; i++) {
+      hash ^= part.charCodeAt(i);
+      hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    }
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function topFrameOf(error: Error): string {
+  const stack = error.stack ?? '';
+  let start = 0;
+  while (start <= stack.length) {
+    const nl = stack.indexOf('\n', start);
+    const line = nl === -1 ? stack.slice(start) : stack.slice(start, nl);
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith('at ')) {
+      let out = '';
+      let segStart = 0;
+      let i = trimmed.indexOf(':');
+      while (i !== -1) {
+        const next = trimmed[i + 1];
+        if (next !== undefined && next >= '0' && next <= '9') {
+          out += trimmed.slice(segStart, i);
+          i++;
+          let digit = trimmed[i];
+          while (digit !== undefined && digit >= '0' && digit <= '9') {
+            i++;
+            digit = trimmed[i];
+          }
+          segStart = i;
+        } else {
+          i++;
+        }
+        i = trimmed.indexOf(':', i);
+      }
+      if (segStart > 0) out += trimmed.slice(segStart);
+      else out = trimmed;
+      return out.trim();
+    }
+    if (nl === -1) break;
+    start = nl + 1;
+  }
+  return '';
+}
+
+function fingerprintOf(
+  error: Error,
+  code: string,
+  status: number,
+  context: OperatorErrorContext
+): string {
+  return fnv1a32Parts([
+    error.name,
+    code,
+    String(status),
+    context.stage ?? '',
+    context.routePattern ?? '',
+    topFrameOf(error),
+  ]);
+}
+
+export function toOperatorErrorRecord(
+  error: unknown,
+  context: OperatorErrorContext = {}
+): OperatorErrorRecord {
+  const source = toError(error);
+  const nextRush = isNextRushError(source) ? source : undefined;
+  const status = nextRush !== undefined ? nextRush.status : getErrorStatus(source);
+  const code = nextRush !== undefined ? nextRush.code : resolveErrorCode(source, status);
+  const causeChain = operatorCauseChainOf(source);
+  const out: MutableOperatorRecord = {
+    schema: SCHEMA,
+    error: source.name,
+    code,
+    message: truncateMessage(source.message),
+    status,
+    fingerprint: fingerprintOf(source, code, status, context),
+  };
+  if (nextRush?.fix !== undefined) out.fix = nextRush.fix;
+  if (nextRush?.hint !== undefined) out.hint = nextRush.hint;
+  if (nextRush?.docs !== undefined) out.docs = nextRush.docs;
+  if (nextRush?.severity !== undefined) out.severity = nextRush.severity;
+  if (nextRush?.retryable !== undefined) out.retryable = nextRush.retryable;
+  if (nextRush?.requestId !== undefined) out.requestId = nextRush.requestId;
+  const traceId = nextRush?.traceId ?? context.traceId;
+  if (traceId !== undefined) out.traceId = traceId;
+  if (nextRush?.timestamp !== undefined) out.timestamp = nextRush.timestamp;
+  if (causeChain.length > 0) out.causeChain = causeChain;
+  if (context.stage !== undefined) out.stage = context.stage;
+  if (context.method !== undefined) out.method = context.method;
+  if (context.routePattern !== undefined) out.routePattern = context.routePattern;
+  return out;
+}

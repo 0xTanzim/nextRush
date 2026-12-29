@@ -9,7 +9,7 @@ import {
   joinPath,
   resolvePath,
 } from '../runtime/index.js';
-import { toErrorEnvelope } from '../output/cli-output.js';
+import { toCliErrorEnvelope } from '../output/cli-output.js';
 import { findEntry, validateDecoratorConfig } from '../utils/config.js';
 import { banner, error, formatDuration, info, log, newline, success, warn } from '../utils/logger.js';
 import {
@@ -205,7 +205,7 @@ export async function buildCli(args: string[]): Promise<void> {
   try {
     await build(entry, options);
   } catch (err: unknown) {
-    const message = toErrorEnvelope(err).message;
+    const message = toCliErrorEnvelope(err).message;
     error(`Build failed: ${message}`);
     exitProcess(1);
   }

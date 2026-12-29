@@ -105,7 +105,8 @@ adminRouter.group('/admin', [requireAdmin], (admin) => {
 ```
 
 ```typescript title="src/server.ts"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { adminRouter } from './routes/admin';
 import { usersRouter } from './routes/users';
 

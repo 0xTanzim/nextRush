@@ -1,11 +1,10 @@
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  INSPECT_PROVIDER,
   ROUTER_SEAL_CONTROL_KEY,
   ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
 } from '@nextrush/stage-meta';
 import type {
-  AXFragment,
   CompiledMatcher,
   CompiledRouteIR,
   HttpMethod,
@@ -15,14 +14,23 @@ import type {
   RouterOptions,
   SourceOrigin,
 } from '@nextrush/types';
-import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
+import {
+  buildCompiledRoutes,
+  clearNode,
+  createCompiledMatcher,
+  createNode,
+  createRouterState,
+  EMPTY_MIDDLEWARE,
+  resolveMatch,
+  resolveRouterOptions,
+  type MatchState,
+  type StaticRouteMap,
+  type TrieNode,
+} from './compiled-trie';
 import { createRouterTypeError, RouterError } from './errors';
-import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
 import { type RedirectStatus } from './redirect';
 import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
-import { resolveMatch, type MatchState } from './match-route';
-import { createWalkPool } from './walk-pool';
-import { composeMountPrefix, copyRoutes } from './composition';
+import { composeMountPrefix, copyRoutes, type MountDelta } from './composition';
 import {
   addRoute as addRouteImpl,
   normalizeRegistrationPath,
@@ -30,37 +38,17 @@ import {
   type RegistrationState,
 } from './registration';
 import { createAllowedMethodsMiddleware, createCompiledRoutesMiddleware } from './dispatch';
-import { createRouterState, resolveRouterOptions } from './state';
 import {
   createPrefixMountMemo,
   resolveRouterMountPrefix,
   type PrefixMountMemo,
 } from './mount-prefix';
 import { resetRouteIdTable } from './route-id';
-
-function countTrieRoutes(node: TrieNode): number {
-  let total = node.handlers.size;
-  if (node.children.size > 0) {
-    const visited = new Set<TrieNode>();
-    for (const child of node.children.values()) {
-      if (visited.has(child)) continue;
-      visited.add(child);
-      total += countTrieRoutes(child);
-    }
-  }
-  if (node.constrainedParamChildren !== undefined) {
-    for (const child of node.constrainedParamChildren) {
-      total += countTrieRoutes(child);
-    }
-  }
-  if (node.paramChild !== undefined) {
-    total += countTrieRoutes(node.paramChild);
-  }
-  if (node.wildcardChild !== undefined) {
-    total += countTrieRoutes(node.wildcardChild);
-  }
-  return total;
-}
+import {
+  ROUTER_LEDGER,
+  routerOriginHook,
+  type RouterInternalLedger,
+} from './router-internals';
 
 export interface RouterMountRecord {
   readonly prefix: string;
@@ -86,38 +74,44 @@ export interface RouterLedgerSnapshot {
   readonly routes: readonly CompiledRouteIR[];
 }
 
-function captureSourceOrigin(): SourceOrigin | undefined {
-  const stack = new Error().stack;
-  if (!stack) return undefined;
-  const lines = stack.split('\n');
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (
-      !line ||
-      line.includes('packages/router/src/') ||
-      line.includes('packages/router/dist/') ||
-      line.includes('@nextrush/router')
-    ) {
-      continue;
-    }
-    const match = /\(([^()]+):(\d+):(\d+)\)\s*$/.exec(line) ?? /at\s+([^()\s]+):(\d+):(\d+)\s*$/.exec(line);
-    if (match?.[1] && match[2] && match[3]) {
-      return {
-        file: match[1],
-        line: Number(match[2]),
-        column: Number(match[3]),
-      };
-    }
-  }
-  return undefined;
+export { endpoint } from './route-metadata';
+
+function isMountDelta(value: unknown): value is MountDelta {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Array.isArray((value as { patterns?: unknown }).patterns)
+  );
 }
 
-export { endpoint } from './route-metadata';
+function trackMiddlewareOwners(target: Set<Router>, candidate: unknown): void {
+  if (candidate === null || (typeof candidate !== 'function' && typeof candidate !== 'object')) {
+    return;
+  }
+  const rec = candidate as Record<symbol, unknown>;
+  const owner = rec[ROUTES_OWNER_KEY];
+  if (owner instanceof Router) target.add(owner);
+  const owners = rec[ROUTES_OWNERS_KEY];
+  if (Array.isArray(owners)) {
+    for (const item of owners) {
+      if (item instanceof Router) target.add(item);
+    }
+  }
+}
 
 export class Router extends RoutableBase {
   private readonly root: TrieNode;
   private readonly opts: Required<RouterOptions>;
+  private readonly _matchingOptions: {
+    readonly prefix: string;
+    readonly caseSensitive: boolean;
+    readonly strict: boolean;
+    readonly decode: boolean;
+  };
   private readonly routerMiddleware: Middleware[] = [];
+  private readonly _childRouters = new Set<Router>();
+  private _activeMountDelta: MountDelta | undefined;
+  private _activeMountDeltaHasOrdinal = false;
 
   private readonly staticRoutes: StaticRouteMap = new Map();
 
@@ -153,12 +147,31 @@ export class Router extends RoutableBase {
     super();
     this.root = createNode('');
     this.opts = resolveRouterOptions(options);
+    this._matchingOptions = Object.freeze({
+      prefix: this.opts.prefix,
+      caseSensitive: this.opts.caseSensitive,
+      strict: this.opts.strict,
+      decode: this.opts.decode,
+    });
     this.state = createRouterState(
       this.root,
       this.opts,
       this.staticRoutes,
       this.routerMiddleware
     );
+  }
+
+  get matchingOptions(): {
+    readonly prefix: string;
+    readonly caseSensitive: boolean;
+    readonly strict: boolean;
+    readonly decode: boolean;
+  } {
+    return this._matchingOptions;
+  }
+
+  get childRouters(): ReadonlySet<Router> {
+    return this._childRouters;
   }
 
   private hasMountSeal(): boolean {
@@ -221,11 +234,18 @@ export class Router extends RoutableBase {
     method: HttpMethod,
     path: string,
     entries: RouteEntry[],
-    middleware: Middleware[] = [],
+    middleware: Middleware[] = EMPTY_MIDDLEWARE,
     isAnyMethod = false,
     innerMountPrefix?: string
   ): void {
-    this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
+    if (
+      this._sealedExplicit ||
+      this._sealMountPrefix !== undefined ||
+      this._mountOwners !== undefined ||
+      this._sealOwners !== undefined
+    ) {
+      this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
+    }
     const rawPath: unknown = path;
     if (typeof rawPath !== 'string') {
       throw createRouterTypeError(
@@ -237,10 +257,28 @@ export class Router extends RoutableBase {
         }
       );
     }
-    const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
+    const normalized =
+      this.opts.prefix.length === 0 &&
+      path.length > 1 &&
+      path.charCodeAt(0) === 0x2f &&
+      (this.opts.strict || path.charCodeAt(path.length - 1) !== 0x2f) &&
+      !path.includes('//')
+        ? path
+        : normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
     const effectiveMountPrefix = composeMountPrefix(this.activeMountPrefix, innerMountPrefix);
-    const depthBefore = this.state.maxDepth;
-    const origin = this.opts.captureOrigins ? captureSourceOrigin() : undefined;
+    const origin = this.opts.captureOrigins ? routerOriginHook.capture?.() : undefined;
+    const activeDelta = this._activeMountDelta;
+    const recordAdded =
+      activeDelta !== undefined
+        ? (m: HttpMethod, pattern: string, hasDerivedHead: boolean): void => {
+            activeDelta.patterns.push(`${m} ${pattern}`);
+            if (hasDerivedHead) activeDelta.patterns.push(`HEAD ${pattern}`);
+            if (this.activeMountOrdinal !== undefined && !this._activeMountDeltaHasOrdinal) {
+              this._activeMountDeltaHasOrdinal = true;
+              (activeDelta.ordinals ??= []).push(this.activeMountOrdinal);
+            }
+          }
+        : undefined;
     if (
       addRouteImpl(
         method,
@@ -256,14 +294,28 @@ export class Router extends RoutableBase {
               ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
               ...(isAnyMethod ? { isAnyMethod: true } : {}),
             }
-          : undefined
+          : undefined,
+        recordAdded
       )
     ) {
       this.hasParamRoutes = true;
       this.state.hasParamRoutes = true;
     }
-    if (this.state.maxDepth > depthBefore) {
-      this.state.walkPool = createWalkPool(this.state.maxDepth);
+    if (middleware.length > 0) {
+      for (const mw of middleware) trackMiddlewareOwners(this._childRouters, mw);
+    }
+    if (entries.length === 1) {
+      const e0 = entries[0];
+      if (typeof e0 === 'function') {
+        const rec = e0 as unknown as Record<symbol, unknown>;
+        if (rec[ROUTES_OWNER_KEY] !== undefined || rec[ROUTES_OWNERS_KEY] !== undefined) {
+          trackMiddlewareOwners(this._childRouters, e0);
+        }
+      } else {
+        trackMiddlewareOwners(this._childRouters, e0);
+      }
+    } else {
+      for (const entry of entries) trackMiddlewareOwners(this._childRouters, entry);
     }
   }
 
@@ -297,6 +349,7 @@ export class Router extends RoutableBase {
     this.assertMutable('router.use()');
     if (typeof pathOrMiddleware === 'function') {
       this.routerMiddleware.push(pathOrMiddleware);
+      trackMiddlewareOwners(this._childRouters, pathOrMiddleware);
       this.state.version++;
     } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
       if (!(routerOrUndefined instanceof Router)) {
@@ -320,7 +373,7 @@ export class Router extends RoutableBase {
     return this;
   }
 
-  mount(path: string | readonly string[], router: Router): this {
+  mount(path: string | readonly string[], router: Router, delta?: MountDelta): this {
     this.assertMutable('router.mount()');
     if (!(router instanceof Router)) {
       throw createRouterTypeError('router.mount() requires a Router instance', {
@@ -328,43 +381,50 @@ export class Router extends RoutableBase {
         fix: 'Pass a Router instance created via createRouter() as the second argument to router.mount().',
       });
     }
-    const mountNorm = (p: unknown, nonStr: string): void => {
-      if (typeof p !== 'string') {
-        throw createRouterTypeError(`${nonStr}, received ${p === null ? 'null' : typeof p}`, {
-          code: 'NR_RTR_INVALID_MOUNT_PREFIX',
-          fix: 'Provide a non-empty string or string[] prefix to router.mount().',
-        });
-      }
-      if (p.length === 0) {
-        throw createRouterTypeError('Route path prefix must be a non-empty string', {
-          code: 'NR_RTR_INVALID_MOUNT_PREFIX',
-          fix: 'Use "/" for root mount or a non-empty prefix like "/api".',
-        });
-      }
-    };
-    const mountOne = (normalized: string): void => {
-      this.mountRouter(normalized === '/' ? '' : normalized, router);
-    };
+    const prevDelta = this._activeMountDelta;
+    const nextDelta = isMountDelta(delta) ? delta : undefined;
+    if (nextDelta !== undefined) this._activeMountDelta = nextDelta;
+    try {
+      const mountNorm = (p: unknown, nonStr: string): void => {
+        if (typeof p !== 'string') {
+          throw createRouterTypeError(`${nonStr}, received ${p === null ? 'null' : typeof p}`, {
+            code: 'NR_RTR_INVALID_MOUNT_PREFIX',
+            fix: 'Provide a non-empty string or string[] prefix to router.mount().',
+          });
+        }
+        if (p.length === 0) {
+          throw createRouterTypeError('Route path prefix must be a non-empty string', {
+            code: 'NR_RTR_INVALID_MOUNT_PREFIX',
+            fix: 'Use "/" for root mount or a non-empty prefix like "/api".',
+          });
+        }
+      };
+      const mountOne = (normalized: string): void => {
+        this.mountRouter(normalized === '/' ? '' : normalized, router);
+      };
 
-    if (Array.isArray(path)) {
-      if (path.length === 0) {
-        throw new RouterError('router.mount() requires at least one path prefix when an array is provided', {
-          code: 'NR_RTR_EMPTY_MOUNT_PREFIXES',
-          fix: 'Pass at least one prefix string inside the path array, e.g. router.mount(["/v1"], subRouter).',
-        });
+      if (Array.isArray(path)) {
+        if (path.length === 0) {
+          throw new RouterError('router.mount() requires at least one path prefix when an array is provided', {
+            code: 'NR_RTR_EMPTY_MOUNT_PREFIXES',
+            fix: 'Pass at least one prefix string inside the path array, e.g. router.mount(["/v1"], subRouter).',
+          });
+        }
+        const prefixes = new Set<string>();
+        for (const p of path as readonly unknown[]) {
+          mountNorm(p, 'Route path prefix must be a string');
+          prefixes.add(normalizeRegistrationPath(p as string, '', false));
+        }
+        for (const normalized of prefixes) mountOne(normalized);
+        return this;
       }
-      const prefixes = new Set<string>();
-      for (const p of path as readonly unknown[]) {
-        mountNorm(p, 'Route path prefix must be a string');
-        prefixes.add(normalizeRegistrationPath(p as string, '', false));
-      }
-      for (const normalized of prefixes) mountOne(normalized);
+
+      mountNorm(path, 'Route path prefix must be a string or array of strings');
+      mountOne(normalizeRegistrationPath(path as string, '', false));
       return this;
+    } finally {
+      if (nextDelta !== undefined) this._activeMountDelta = prevDelta;
     }
-
-    mountNorm(path, 'Route path prefix must be a string or array of strings');
-    mountOne(normalizeRegistrationPath(path as string, '', false));
-    return this;
   }
 
   private mountRouter(prefix: string, router: Router): void {
@@ -385,31 +445,42 @@ export class Router extends RoutableBase {
     const displayPrefix = prefix === '' ? '/' : prefix;
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
+    const prevDeltaHasOrdinal = this._activeMountDeltaHasOrdinal;
     const prevSealMountPrefix = router._sealMountPrefix;
+    const hadChild = this._childRouters.has(router);
     if (this._appMountOwner === undefined || !router._mountOwners?.has(this._appMountOwner)) {
       router.claimForMount(displayPrefix);
     }
     let pushedMount = false;
     let copiedCount = 0;
     try {
-      const childrenCount = countTrieRoutes(router.root);
-      this.mounts.push({
+      const mountRecord: {
+        readonly prefix: string;
+        readonly middlewareCount: number;
+        childrenCount: number;
+        readonly origin?: SourceOrigin;
+      } = {
         prefix: displayPrefix,
         middlewareCount: router.routerMiddleware.length,
-        childrenCount,
-        ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
-      });
+        childrenCount: 0,
+        ...(this.opts.captureOrigins ? { origin: routerOriginHook.capture?.() } : {}),
+      };
+      this.mounts.push(mountRecord);
       pushedMount = true;
+      this._childRouters.add(router);
       this.activeMountPrefix = displayPrefix;
       this.activeMountOrdinal = this.mountOrdinalCounter++;
+      this._activeMountDeltaHasOrdinal = false;
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
         copiedCount++;
       });
+      mountRecord.childrenCount = copiedCount;
       this.state.version++;
     } catch (err) {
       if (copiedCount === 0) {
         if (pushedMount) this.mounts.pop();
+        if (!hadChild) this._childRouters.delete(router);
         router._sealMountPrefix = prevSealMountPrefix;
       } else {
         this.state.version++;
@@ -418,6 +489,7 @@ export class Router extends RoutableBase {
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;
+      this._activeMountDeltaHasOrdinal = prevDeltaHasOrdinal;
     }
   }
 
@@ -464,7 +536,7 @@ export class Router extends RoutableBase {
     this.groups.push({
       prefix: normalizedPrefix,
       middlewareCount: mwCount,
-      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+      ...(this.opts.captureOrigins ? { origin: routerOriginHook.capture?.() } : {}),
     });
     const prevGroupPrefix = this.activeGroupPrefix;
     this.activeGroupPrefix = normalizedPrefix;
@@ -550,38 +622,26 @@ export class Router extends RoutableBase {
     clearNode(this.root);
     this.staticRoutes.clear();
     this.state.staticGet?.clear();
+    this.state.staticHead?.clear();
     this.state.staticPost?.clear();
     this.routerMiddleware.length = 0;
+    this._childRouters.clear();
     this.hasParamRoutes = false;
     this.state.hasParamRoutes = false;
     this.state.hasUnsafeStaticKey = false;
     this.mounts.length = 0;
     this.groups.length = 0;
     this.state.maxDepth = 0;
-    this.state.walkPool = undefined;
-    this.state.dodTable = undefined;
     this.state.version++;
     this.state.compiledRoutesCache = undefined;
     resetRouteIdTable(this.state.routeIds);
   }
 
-  [INSPECT_PROVIDER](): AXFragment {
-    const snapshot: RouterLedgerSnapshot = {
-      prefix: this.opts.prefix,
-      caseSensitive: this.opts.caseSensitive,
-      strict: this.opts.strict,
-      decode: this.opts.decode,
+  [ROUTER_LEDGER](): RouterInternalLedger {
+    return {
       routerMiddleware: this.routerMiddleware.slice(),
       mounts: this.mounts.slice(),
       groups: this.groups.slice(),
-      routes: this.compileRoutes(),
-    };
-    return {
-      providerId: 'nextrush.router',
-      pkg: '@nextrush/router',
-      version: '5.0.0',
-      state: 'declared',
-      data: snapshot,
     };
   }
 

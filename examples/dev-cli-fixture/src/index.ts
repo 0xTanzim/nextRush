@@ -11,7 +11,8 @@
  * non-trivial type signature to assert against — a fixture with zero exported types would
  * make declaration-emission tests pass on an empty file, catching nothing.
  */
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 export interface HealthStatus {
   ok: boolean;

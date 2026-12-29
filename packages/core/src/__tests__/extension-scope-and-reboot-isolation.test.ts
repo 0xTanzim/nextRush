@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import * as fc from 'fast-check';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
@@ -27,6 +28,7 @@ import type {
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
+import { createRestartableApp } from '../restartable';
 import { createPlanBuilder } from '../compiler/plan-builder';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
@@ -744,7 +746,7 @@ describe('extension setup scope isolates onClose ownership and rollback', () => 
 
   it('allows normal user onClose registration after a completed close() when no boot is suspended', async () => {
     const events: string[] = [];
-    const app = createApp();
+    const app = createRestartableApp();
     app.extend({
       name: 'healthy-ext',
       setup: () => undefined,
@@ -776,7 +778,7 @@ describe('extension setup scope isolates onClose ownership and rollback', () => 
     let lateOnCloseError: unknown;
     const executedHooks: string[] = [];
 
-    const app = createApp();
+    const app = createRestartableApp();
     app.extend({
       name: 'concurrent-reboot-ext',
       setup: async ({ app: host }) => {
@@ -927,7 +929,7 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     const subRouter = createReplayableTestRouter();
     subRouter.get('/ping', (ctx) => ctx.json({ sub: 'pong' }));
 
-    const app = createApp({ router: rootRouter });
+    const app = createRestartableApp({ router: rootRouter });
 
     app.get(
       '/users/:id<int>',
@@ -960,12 +962,12 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/users/42'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/users/not-an-int'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/api/any', { method: 'PUT' }))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/v2/info'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/ping'))).status).toBe(200);
-    const extFirst = await app.fetch(new Request('http://localhost/api/ext'));
+    expect((await appFetch(app, new Request('http://localhost/api/users/42'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/users/not-an-int'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/api/any', { method: 'PUT' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/v2/info'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/ping'))).status).toBe(200);
+    const extFirst = await appFetch(app, new Request('http://localhost/api/ext'));
     expect(extFirst.status).toBe(200);
     expect(await extFirst.json()).toEqual({ ext: 1 });
 
@@ -975,12 +977,12 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     registerExtRoute = false;
     await app.ready();
 
-    expect((await app.fetch(new Request('http://localhost/api/ext'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/api/users/7'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/users/abc'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/api/any', { method: 'PATCH' }))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/v2/info'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/ping'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/ext'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/api/users/7'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/users/abc'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/api/any', { method: 'PATCH' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/v2/info'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/ping'))).status).toBe(200);
 
     const routesAfter = rootRouter.compileRoutes();
     const userRoute = routesAfter.find((r) => r.method === 'GET' && r.pattern === '/api/users/:id<int>');
@@ -1001,7 +1003,7 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     const rootRouter = createReplayableTestRouter();
     const subRouter = createReplayableTestRouter();
     subRouter.get('/health', (ctx) => ctx.json({ ok: true }));
-    const app = createApp({ router: rootRouter });
+    const app = createRestartableApp({ router: rootRouter });
 
     app.get('/users/:id<int>', (ctx) => ctx.json({ id: ctx.params.id }));
     app.all('/any', (ctx) => ctx.json({ method: ctx.method }));
@@ -1017,17 +1019,17 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/ext'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/ext'))).status).toBe(200);
     await app.close();
 
     registerExt = false;
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/users/99'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/users/bad'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/any', { method: 'DELETE' }))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/ext'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/users/99'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/users/bad'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/any', { method: 'DELETE' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/ext'))).status).toBe(404);
     await app.close();
   });
 
@@ -1035,7 +1037,7 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     const rootRouter = createReplayableTestRouter();
     const subRouter = createReplayableTestRouter();
     subRouter.get('/health', (ctx) => ctx.json({ ok: true }));
-    const app = createApp({ router: rootRouter });
+    const app = createRestartableApp({ router: rootRouter });
 
     app.get(
       '/users/:id<int>',
@@ -1053,19 +1055,19 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(200);
     await app.close();
 
     registerMount = false;
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/users/99'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/users/99'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(404);
     await app.close();
   });
 
   it('does not poison healthy close when constrained, metadata, all, and prefixed routes have zero boot delta', async () => {
     const rootRouter = createReplayableTestRouter({ prefix: '/api' });
-    const app = createApp({ router: rootRouter });
+    const app = createRestartableApp({ router: rootRouter });
     app.get(
       '/users/:id<int>',
       { [ROUTE_METADATA]: { summary: 'Get user' } } as RouteEntry,
@@ -1074,12 +1076,12 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     app.all('/ping', (ctx) => ctx.json({ ok: true }));
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/users/12'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/users/12'))).status).toBe(200);
     await app.close();
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/users/12'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/ping', { method: 'POST' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/users/12'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/ping', { method: 'POST' }))).status).toBe(200);
     await app.close();
   });
 
@@ -1107,7 +1109,7 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
           : r
       );
 
-    const app = createApp({ router: rootRouter });
+    const app = createRestartableApp({ router: rootRouter });
     app.all(
       '/meta-all',
       { [ROUTE_METADATA]: { summary: 'All meta', tags: ['v1'] } } as RouteEntry,
@@ -1121,13 +1123,13 @@ describe('healthy close and reboot preserve constrained, metadata, all, group, p
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/meta-all'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/ext'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/meta-all'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/ext'))).status).toBe(200);
     await app.close();
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/meta-all', { method: 'POST' }))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/ext'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/meta-all', { method: 'POST' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/ext'))).status).toBe(404);
     await app.close();
   });
 

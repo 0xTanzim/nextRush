@@ -1,5 +1,5 @@
 import { COMMON_PUBLIC_SUFFIXES, CRLF_CHARS } from './constants.js';
-import type { ValidationResult } from './validation.js';
+import type { ValidationResult } from './validation-shared.js';
 
 export interface PublicSuffixOptions {
   publicSuffixList?: Iterable<string>;

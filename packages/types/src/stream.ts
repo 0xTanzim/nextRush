@@ -50,4 +50,4 @@ export interface NDJSONStreamWriter extends BaseStreamWriter {
   consume(source: StreamSource<unknown>): Promise<void>;
 }
 
-export type StreamRun<W extends BaseStreamWriter> = (writer: W) => Promise<void>;
+export type StreamRun<W extends BaseStreamWriter> = (writer: W) => void | Promise<void>;

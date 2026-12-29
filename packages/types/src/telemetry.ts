@@ -1,8 +1,3 @@
-import type {
-  CompiledAppIR,
-  GlobalStackStages,
-  TelemetryIRPassResult,
-} from './app-ir';
 import type { Context } from './context';
 
 export interface RouteTelemetryMeta {
@@ -50,11 +45,6 @@ export interface TelemetryObserver {
   ): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
   onStreamTokens?(token: unknown, count: number): void;
-  irPass?(
-    ir: CompiledAppIR,
-    observer: TelemetryObserver,
-    stackStages?: GlobalStackStages
-  ): TelemetryIRPassResult;
   shutdown?(): Promise<void>;
   flush?(): Promise<void>;
   mountEndpoints?(app: unknown): void;

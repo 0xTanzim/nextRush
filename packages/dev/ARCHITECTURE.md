@@ -9,7 +9,7 @@
 | --- | --- |
 | **Package** | `@nextrush/dev` |
 | **Layer** | `tooling` — a standalone CLI, not part of the request hot path |
-| **Depends on** | `@swc/core`, `@swc-node/register` (runtime dependencies — the only Tier-3 tooling package with them; see Constraints) |
+| **Depends on** | `@swc/core` (runtime dependency — the only Tier-3 tooling package with it; see Constraints) |
 | **Depended on by** | Application `package.json` `devDependencies`; not depended on by any other `@nextrush/*` package |
 | **Public entry** | `src/index.ts` (barrel — exports only) + `bin/nextrush.js` (CLI entry) |
 | **Internal modules** | ~30 files across `cli.ts`, `commands/`, `commands/build/`, `runtime/`, `generators/`, `codemods/`, `utils/` |
@@ -94,7 +94,7 @@ block-beta
 > package below it.
 
 **Dependency rules:**
-- **Allowed:** `@nextrush/dev → @swc/core`, `@swc-node/register` (its only runtime deps)
+- **Allowed:** `@nextrush/dev → @swc/core` (its only runtime dep)
 - **Forbidden:** any `@nextrush/*` package importing `@nextrush/dev` — it is a leaf, dev-time-only tool
 
 ---
@@ -349,8 +349,8 @@ The following are part of the package architecture. They do not change without a
 
 | Decision | Chosen | Trade-off accepted | Reference |
 | -------- | ------ | ------------------- | --------- |
-| Toolchain for decorator metadata | SWC (`@swc/core`, `@swc-node/register`) over `esbuild`/`tsup`/`tsx` | The package carries two runtime dependencies (the only Tier-3 tooling package that does) | `package.json` dependencies |
-| Node dev-time TypeScript loader | `@swc-node/register` via `--import`, not `tsx`/`--experimental-strip-types` | Slightly slower dev-server startup than a bare type-strip loader | `commands/dev.ts`, `runtime/spawn.ts` |
+| Toolchain for decorator metadata | SWC (`@swc/core`) over `esbuild`/`tsup`/`tsx` | The package carries one runtime dependency (the only Tier-3 tooling package that does) | `package.json` dependencies |
+| Node dev-time TypeScript loader | package `swc-loader.mjs` via `--import`, not `tsx`/`--experimental-strip-types` | Slightly slower dev-server startup than a bare type-strip loader | `commands/dev.ts`, `runtime/spawn.ts` |
 | Default watch mode (no explicit `--watch <path>`) | Bare `--watch` (watch imported files) over `--watch-path` | Less precise than path-scoped watching, in exchange for portability — Node documents `--watch-path` as macOS/Windows-only | `commands/dev.ts` |
 | Build cache fingerprint | A pure-JS cyrb53-derived hash, not `node:crypto` | Not cryptographically strong, but collision-resistance for a project's file count doesn't need to be; keeps the bundle free of a static `node:*` import that would block Deno loading | `commands/build/cache.ts` |
 | Deno permission extension model | Additive-only merge, validated before spawn | A project cannot narrow the sandbox below the CLI's defaults through config — must run `deno` directly for that | `utils/config.ts`, `runtime/spawn.ts` |

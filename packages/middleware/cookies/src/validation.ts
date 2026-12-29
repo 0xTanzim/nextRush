@@ -20,7 +20,10 @@ import {
 import { validateDomain } from './domain-validation.js';
 import { validatePath } from './path-validation.js';
 import { validatePrefixes } from './prefix-validation.js';
+import { isSameSiteNone, SecurityError, type ValidationResult } from './validation-shared.js';
 import type { CookieOptions } from './types.js';
+
+export { isSameSiteNone, SecurityError, type ValidationResult };
 
 export { isPublicSuffix, isValidDomain, resetUnrecognizedSuffixWarning, validateDomain } from './domain-validation.js';
 export type { PublicSuffixOptions } from './domain-validation.js';
@@ -32,23 +35,6 @@ export {
   validateSecurePrefix,
 } from './prefix-validation.js';
 export { validateCookieOptions } from './options-validation.js';
-
-/** Validation result with optional errors. */
-export interface ValidationResult {
-  valid: boolean;
-  errors: string[];
-}
-
-/** Error thrown for security-related cookie issues. */
-export class SecurityError extends Error {
-  readonly code: string;
-
-  constructor(message: string, code: string) {
-    super(message);
-    this.name = 'SecurityError';
-    this.code = code;
-  }
-}
 
 /**
  * Validate cookie name according to RFC 6265.
@@ -117,18 +103,6 @@ export function validateCookieValue(value: string): ValidationResult {
 /** Check if cookie value is valid (simple boolean check). */
 export function isValidCookieValue(value: string): boolean {
   return validateCookieValue(value).valid;
-}
-
-/**
- * Validate SameSite and Secure combination.
- *
- * @security SameSite=None requires the Secure attribute to be genuinely
- * resolved to `true` — an unresolved `secure: 'auto'` does not satisfy
- * this, since it may still resolve to `false` for the actual request
- * (SEC-08). See {@link resolveSecureOption} in `secure-resolution.ts`.
- */
-export function isSameSiteNone(sameSite: CookieOptions['sameSite']): boolean {
-  return sameSite === false || (typeof sameSite === 'string' && sameSite.toLowerCase() === 'none');
 }
 
 export function validateSameSiteSecure(options: CookieOptions): ValidationResult {

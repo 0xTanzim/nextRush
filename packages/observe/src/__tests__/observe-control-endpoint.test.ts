@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -10,7 +11,7 @@ describe('observe /_nextrush/control', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
 
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -37,7 +38,7 @@ describe('observe /_nextrush/control', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -69,7 +70,7 @@ describe('observe /_nextrush/control', () => {
       originalConfigure(patch);
     };
 
-    const applied = await app.fetch(
+    const applied = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

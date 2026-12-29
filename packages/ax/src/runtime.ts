@@ -1,6 +1,7 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
-import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
-import type { Context, SecurityProfile } from '@nextrush/types';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
+import { toFetchHandler } from '@nextrush/runtime/web';
+import type { Context, HostInspectionPort, SecurityProfile } from '@nextrush/types';
 import type {
   BatchRunReport,
   BatchStep,
@@ -12,12 +13,8 @@ import type {
   VerificationReceipt,
 } from './types';
 import { AX_OVERRIDES_USED_KEY } from './symbols';
-import {
-  compileApp,
-  type Application,
-  type ApplicationPipelineState,
-  type CompilableApplication,
-} from '@nextrush/core';
+import type { Application } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { createAxTracePass, isSensitiveHeader, redactHeaders } from './trace-pass';
 import { buildApplicationModel, buildApplicationModelInternal } from './model';
 import { CookieJar } from './cookie-jar';
@@ -139,23 +136,12 @@ function parseBody(raw: string, contentType: string | null): unknown {
   return raw;
 }
 
-let cachedStreamRunners: Promise<WebStreamRunners> | undefined;
-
-function loadTraceStreams(): Promise<WebStreamRunners> {
-  if (cachedStreamRunners !== undefined) return cachedStreamRunners;
-  const current = import('@nextrush/stream').then(
-    (m) => ({
-      runTextStream: m.runTextStream,
-      runSSEStream: m.runSSEStream,
-      runNDJSONStream: m.runNDJSONStream,
-    }),
-    (err: unknown) => {
-      if (cachedStreamRunners === current) cachedStreamRunners = undefined;
-      throw err;
-    }
-  );
-  cachedStreamRunners = current;
-  return current;
+function buildWebRequest(pathOrUrl: string, init?: RequestInit): Request {
+  const url =
+    pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
+      ? pathOrUrl
+      : new URL(pathOrUrl, 'http://localhost').href;
+  return new Request(url, init);
 }
 
 async function readBoundedBody(
@@ -216,43 +202,46 @@ async function executeTracedRequest(
   hops: TraceHop[],
   showSecrets: boolean,
 ): Promise<Response> {
-  const appInternal = app as unknown as Partial<CompilableApplication> & {
+  const appInternal = app as unknown as {
     ready?: () => Promise<unknown>;
   };
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  if (!Array.isArray(appInternal._segments)) {
-    return await app.request(pathOrUrl, init);
+  const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
+  if (typeof portFn !== 'function') {
+    const fallbackHandler = toFetchHandler(app);
+    return await fallbackHandler(buildWebRequest(pathOrUrl, init));
   }
+  const port = (portFn as () => HostInspectionPort).call(app);
+  registerCompiler();
 
-  const url =
-    pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
-      ? pathOrUrl
-      : new URL(pathOrUrl, 'http://localhost').href;
-  const req = new Request(url, init);
+  const req = buildWebRequest(pathOrUrl, init);
 
   const entrySlots = new Map<number, number>();
   const orderedHops: (TraceHop | undefined)[] = [];
-  const compiled = compileApp(appInternal as CompilableApplication, {
-    runnerManagedErrors: true,
-    extraObservers: [
-      createAxTracePass({
-        onStageStart(index) {
-          entrySlots.set(index, orderedHops.length);
-          orderedHops.push(undefined);
+  const compiled = port.compileWithObservers(
+    [
+      createAxTracePass(
+        {
+          onStageStart(index) {
+            entrySlots.set(index, orderedHops.length);
+            orderedHops.push(undefined);
+          },
+          onStageEnd(hop) {
+            const slot = entrySlots.get(hop.index);
+            if (slot !== undefined) {
+              orderedHops[slot] = hop;
+            } else {
+              orderedHops.push(hop);
+            }
+          },
         },
-        onStageEnd(hop) {
-          const slot = entrySlots.get(hop.index);
-          if (slot !== undefined) {
-            orderedHops[slot] = hop;
-          } else {
-            orderedHops.push(hop);
-          }
-        },
-      }, { showSecrets }),
+        { showSecrets }
+      ),
     ],
-  });
+    { runnerManagedErrors: true }
+  );
 
   const overrideState = getOverrideState(app);
   const overrideDi = getOverrideDi(app);
@@ -273,13 +262,7 @@ async function executeTracedRequest(
     compile: { value: () => compiled, configurable: true },
     ready: { value: () => Promise.resolve(app), configurable: true },
   }) as unknown;
-  const fetchOptions = (appInternal as ApplicationPipelineState).options.fetch;
-  const handler = createUniversalFetchHandler(
-    target as never,
-    fetchOptions?.streamRunners !== undefined
-      ? fetchOptions
-      : { ...fetchOptions, streamRunners: loadTraceStreams },
-  );
+  const handler = toFetchHandler(target as never);
   const res = await handler(req);
   for (const hop of orderedHops) {
     if (hop !== undefined) hops.push(hop);
@@ -802,9 +785,10 @@ export async function snapshot(app: Application, opts: SnapshotOptions = {}): Pr
     .filter((r) => r.method === 'GET' && !r.path.includes(':') && !r.path.includes('*'))
     .slice(0, maxProbes);
   const probes: { path: string; status: number }[] = [];
+  const probeFetch = toFetchHandler(app);
   for (const r of staticGets) {
     try {
-      const res = await app.request(r.path, { method: 'GET' });
+      const res = await probeFetch(buildWebRequest(r.path, { method: 'GET' }));
       probes.push({ path: r.path, status: res.status });
     } catch {
       probes.push({ path: r.path, status: 500 });

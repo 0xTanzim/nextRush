@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
@@ -62,7 +63,7 @@ async function run(
     }
   });
   await app.ready();
-  const res = await app.fetch(new Request('http://localhost/'));
+  const res = await appFetch(app, new Request('http://localhost/'));
   return { status: res.status, second, handlerRuns, routeMwRuns };
 }
 
@@ -119,7 +120,7 @@ describe('async short-circuit cannot be bypassed by an upstream double ctx.next(
         });
       }
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/admin'));
+      const res = await appFetch(app, new Request('http://localhost/admin'));
       expect(res.status).toBe(401);
       expect(second).toBe(MULTIPLE_NEXT);
       expect(protectedRuns).toBe(0);
@@ -150,7 +151,7 @@ describe('ctx.next() inside a route handler or route middleware stays a safe no-
         });
       }
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/'));
+      const res = await appFetch(app, new Request('http://localhost/'));
       expect(res.status).toBe(200);
       expect(reached).toBe(true);
     });
@@ -182,7 +183,7 @@ describe('upstream double next() after a route miss', () => {
           }
         });
         await app.ready();
-        const res = await app.fetch(new Request('http://localhost/missing'));
+        const res = await appFetch(app, new Request('http://localhost/missing'));
         expect(res.status).toBe(404);
         expect(second).toBe(MULTIPLE_NEXT);
       });
@@ -198,7 +199,7 @@ describe('handlers that throw hostile non-Error values still answer the client',
     });
     const app = createApp({ router, env: 'production' });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/'));
+    const res = await appFetch(app, new Request('http://localhost/'));
     expect(res.status).toBe(500);
   });
 });

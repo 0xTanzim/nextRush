@@ -102,7 +102,8 @@ The class API is exposed through the `nextrush/class` subpath, so installing `ne
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, Post, Param, Body, Service, registerControllers } from 'nextrush/class';
 
 @Service() // singleton by default — @Controller injects it automatically
@@ -306,10 +307,22 @@ class ItemController {
 }
 ```
 
+For plain object-literal filters, declare `catches` to scope them (omitting `catches` or passing `catches: []` creates a catch-all fallback, which runs after typed filters):
+
+```ts
+const notFoundFilter: ExceptionFilter<EntityNotFoundError> = {
+  catches: [EntityNotFoundError],
+  catch(_error, ctx) {
+    ctx.json({ error: 'Resource not found' }, 404);
+  },
+};
+```
+
 ### Group features with a module
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Module, registerModule } from 'nextrush/class';
 
 @Module({ controllers: [UserController], providers: [UserService] })

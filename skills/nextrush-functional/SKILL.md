@@ -98,8 +98,8 @@ await serve(app, { port: 8080 });
 | Target | Entrypoint (`src/index.ts` or `route.ts`) |
 |---|---|
 | **Bun** (default) | `import { serve } from '@nextrush/adapter-bun'; await serve(app, { port: 8080 });` |
-| **Node >= 24** | `import { serve } from 'nextrush'; await serve(app, { port: 8080 });` |
-| **Universal Fetch** | `export default app;` |
+| **Node >= 24** | `import { serve } from 'nextrush/serve'; await serve(app, { port: 8080 });` |
+| **Universal Fetch** | `export default app;` (or `import { toFetchHandler } from 'nextrush/fetch'; export default toFetchHandler(app);`) |
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
 | **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |
@@ -107,9 +107,38 @@ await serve(app, { port: 8080 });
 
 Create `app` and adapter handlers at module scope for serverless cold-start reuse. Check `ctx.platform` on edge/serverless hosts instead of `ctx.runtime`.
 
-## Errors
+## Errors, Validation Status & Reusable Guards
 
-NextRush returns structured `nextrush.error.v1` JSON errors by default via `errorHandler()`. If an external client requires RFC 9457 `application/problem+json`, see [error-contracts-rfc9457.md](https://nextrush.dev/.well-known/agent-skills/nextrush/references/error-contracts-rfc9457.md) or [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors). Never return `{ error }` with status `200`.
+NextRush returns structured `nextrush.error.v1` JSON errors by default via `errorHandler()` and `notFoundHandler()`. If an external client requires RFC 9457 `application/problem+json`, see [error-contracts-rfc9457.md](https://nextrush.dev/.well-known/agent-skills/nextrush/references/error-contracts-rfc9457.md) or [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors). Never return `{ error }` with status `200`.
+
+```typescript
+import { createApp, errorHandler, notFoundHandler, ValidationError } from 'nextrush';
+import { createValidate } from '@nextrush/validation';
+import { requestId } from '@nextrush/request-id';
+import { logger } from '@nextrush/logger';
+
+const validate422 = createValidate({ errorStatus: 422 });
+
+const createGuard = (check: (ctx: Context) => void | Promise<void>) =>
+  async (ctx: Context, next: () => Promise<void>) => {
+    await check(ctx);
+    return next();
+  };
+
+const app = createApp();
+app.use(requestId());
+app.use(logger()); // automatically reuses ctx.state.requestId (state -> header -> mint)
+app.use(errorHandler({
+  validationErrorStatus: 422,
+  mapError: (err) =>
+    err.name === 'DomainRuleError'
+      ? new ValidationError([{ path: 'rule', message: err.message }], err.message, 422)
+      : undefined,
+}));
+app.use(notFoundHandler({ render: (ctx) => ({ ok: false, error: 'Not found', path: ctx.path }) }));
+```
+
+For request timing headers, use `responseTime()` / `serverTiming()` from `@nextrush/telemetry` or `@nextrush/observe` (replaces removed `@nextrush/timer`).
 
 ## Real-Pipeline Tests (`src/app.test.ts`)
 

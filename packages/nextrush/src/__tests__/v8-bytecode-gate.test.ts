@@ -11,7 +11,7 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
       import { createRouter } from ${JSON.stringify(resolve(repoRoot, 'packages/router/dist/index.js'))};
       import { createApp } from ${JSON.stringify(resolve(repoRoot, 'packages/core/dist/index.js'))};
       import { createNodeContext, createHandler } from ${JSON.stringify(resolve(repoRoot, 'packages/adapters/node/dist/index.js'))};
-      import { assertHeaderSafe } from ${JSON.stringify(resolve(repoRoot, 'packages/runtime/dist/index.js'))};
+      import { assertHeaderSafe } from ${JSON.stringify(resolve(repoRoot, 'packages/runtime/dist/core.js'))};
       import { EventEmitter } from 'node:events';
 
       const r = createRouter();
@@ -78,6 +78,7 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
     const script = `
       import { createRouter } from ${JSON.stringify(resolve(repoRoot, 'packages/router/dist/index.js'))};
       import { createApp } from ${JSON.stringify(resolve(repoRoot, 'packages/core/dist/index.js'))};
+      import { toFetchHandler } from ${JSON.stringify(resolve(repoRoot, 'packages/runtime/dist/web.js'))};
       import { registerControllers, defineController, Service } from ${JSON.stringify(resolve(repoRoot, 'packages/class/dist/index.js'))};
       import { bodyParser } from ${JSON.stringify(resolve(repoRoot, 'packages/middleware/body-parser/dist/index.js'))};
 
@@ -118,16 +119,17 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
       const app = createApp({ router: createRouter() });
       app.use(bodyParser({ lazy: true }));
       registerControllers(app, [Wired], { providers: [EchoRepo] });
+      const fetchHandler = toFetchHandler(app);
 
-      await app.fetch(new Request('http://localhost/api/hello'));
-      await app.fetch(new Request('http://localhost/api/intercepted'));
-      await app.fetch(new Request('http://localhost/api/created'));
-      await app.fetch(new Request('http://localhost/api/echo', {
+      await fetchHandler(new Request('http://localhost/api/hello'));
+      await fetchHandler(new Request('http://localhost/api/intercepted'));
+      await fetchHandler(new Request('http://localhost/api/created'));
+      await fetchHandler(new Request('http://localhost/api/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: 'ok' }),
       }));
-      await app.fetch(new Request('http://localhost/api/async', {
+      await fetchHandler(new Request('http://localhost/api/async', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: 'lazy' }),

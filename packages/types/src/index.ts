@@ -114,6 +114,7 @@ export type {
   CompiledRouteMatch,
   CompiledSlot,
   DirectStaticGetTable,
+  DirectStaticPostTable,
   ExecutionTier,
   GlobalStackStages,
   InlineRouteContract,
@@ -122,6 +123,7 @@ export type {
   IrPassAnalysisResult,
   IrPassContext,
   IrPassResult,
+  LoweringFlagsMask,
   ParamConstraintIR,
   ParamConstraintKind,
   ParamDescriptorIR,
@@ -134,6 +136,11 @@ export type {
   TelemetryIRPassResult,
   TransformIrPass,
 } from './app-ir';
+
+export type {
+  HostInspectionPort,
+  HostInspectionRouterOptions,
+} from './host-inspection';
 
 export type {
   Route,

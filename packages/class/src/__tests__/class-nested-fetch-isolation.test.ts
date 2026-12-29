@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { CONTAINER, Service, type Container } from '@nextrush/di';
 import { createApp } from '@nextrush/core';
@@ -23,7 +24,7 @@ describe('@nextrush/class — nested app.fetch resolution isolation', () => {
       constructor(readonly ctr: Container) {
         if (!nestedStarted) {
           nestedStarted = true;
-          nestedResponse = Promise.resolve(app.fetch(new Request('http://localhost/nested-fetch/inner')));
+          nestedResponse = Promise.resolve(appFetch(app, new Request('http://localhost/nested-fetch/inner')));
         }
       }
 
@@ -44,7 +45,7 @@ describe('@nextrush/class — nested app.fetch resolution isolation', () => {
 
     registerModule(app, AppModule);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/nested-fetch/outer'));
+    const res = await appFetch(app, new Request('http://localhost/nested-fetch/outer'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 200, body: { ok: true } });
     await app.close();

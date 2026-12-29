@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import * as fc from 'fast-check';
@@ -155,10 +156,10 @@ describe('telemetry settlement property fuzz', () => {
 
           const target = expectedPath(cfg);
           const adminProbe = cfg.guardBlocksAdmin
-            ? await app.fetch(new Request('http://localhost/admin/secret'))
+            ? await appFetch(app, new Request('http://localhost/admin/secret'))
             : undefined;
 
-          const res = await app.fetch(
+          const res = await appFetch(app, 
             new Request(`http://localhost${target.path}`, { method: target.method })
           );
 
@@ -217,7 +218,6 @@ describe('telemetry settlement property fuzz', () => {
             const app = createApp({
               router: createRouter(),
               telemetry: tel,
-              fetch: { timeout: 20 },
             });
             app.get('/hang', async (ctx) => {
               await new Promise<void>((resolve) => setTimeout(resolve, 80));
@@ -225,7 +225,7 @@ describe('telemetry settlement property fuzz', () => {
               ctx.body = 'late';
             });
             await app.ready();
-            const res = await app.fetch(new Request('http://localhost/hang'));
+            const res = await fetchFor(app, { timeout: 20 })(new Request('http://localhost/hang'));
             expect(res.status).toBe(504);
             expect(ends).toEqual([504]);
             await app.close();
@@ -241,7 +241,7 @@ describe('telemetry settlement property fuzz', () => {
           );
           await app.ready();
           const ac = new AbortController();
-          const pending = app.fetch(new Request('http://localhost/hang', { signal: ac.signal }));
+          const pending = appFetch(app, new Request('http://localhost/hang', { signal: ac.signal }));
           ac.abort();
           release();
           let status = 499;

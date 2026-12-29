@@ -217,7 +217,7 @@ export function getServeEntrypointImports(runtime: Runtime): string[] {
 
   /* eslint-disable nextrush/no-runtime-identity-capability -- scaffolder emits runtime-specific template snippets for the GENERATED project; not a capability decision in this CLI's own request path */
   if (runtime === 'node') {
-    imports.push("import { serve } from 'nextrush';");
+    imports.push("import { serve } from 'nextrush/node';");
     return imports;
   }
 

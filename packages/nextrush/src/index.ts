@@ -30,15 +30,10 @@ export { Application, compose };
 export type {
   ApplicationOptions,
   ComposedMiddleware,
-  UniversalFetchOptions,
-  UniversalWebContext,
 } from '@nextrush/core';
 
 export { Router, acceptQuery, createRouter, endpoint } from '@nextrush/router';
 export type { RouterOptions } from '@nextrush/router';
-
-export { createHandler, listen, serve } from '@nextrush/adapter-node';
-export type { ServeOptions, ServerInstance } from '@nextrush/adapter-node';
 
 export {
     BadGatewayError,
@@ -72,7 +67,6 @@ export type {
     RouteHandler,
     RouteMetadata,
     Runtime,
-    UniversalFetchHandler
 } from '@nextrush/types';
 
 export { ContentType, HttpStatus } from '@nextrush/core';

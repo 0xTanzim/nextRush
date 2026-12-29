@@ -56,6 +56,7 @@ const mwHandlers = MIDDLEWARE_HEADERS.map((header) => (ctx) => {
   return ctx.next();
 });
 router.get('/middleware', ...mwHandlers, (ctx) => ctx.json(MIDDLEWARE_BODY));
+router.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (ctx) => ctx.json(ctx.params));
 router.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
@@ -68,8 +69,8 @@ app.setErrorHandler((_err, ctx) => {
 
 const server = await serve(app, {
   port: PORT,
-  hostname: LISTEN_HOST,
-  maxRequestBodySize: MAX_BODY_BYTES,
+  host: LISTEN_HOST,
+  maxBodySize: MAX_BODY_BYTES,
 });
 
 Deno.addSignalListener('SIGTERM', async () => {

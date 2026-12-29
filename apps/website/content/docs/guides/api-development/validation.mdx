@@ -54,7 +54,8 @@ Use `@nextrush/validation` for any Standard Schema library (Zod, Valibot, ArkTyp
   <TrackPanel track="fn">
 
 ```typescript title="src/routes/users.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { json } from '@nextrush/body-parser';
 import { validate, validated, createValidate } from '@nextrush/validation';
 import { z } from 'zod';

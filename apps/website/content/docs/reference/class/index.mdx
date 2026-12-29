@@ -67,7 +67,8 @@ Building structured APIs with classes often pulls in `reflect-metadata`, fragile
 This server wires a `@Service()` into a `@Controller()` using `static readonly inject` so it runs on Bun, Node >= 24, Edge, Lambda, and Deno with no `reflect-metadata`.
 
 ```ts title="server.ts"
-import { createApp, serve } from 'nextrush';
+import { createApp } from 'nextrush';
+import { serve } from 'nextrush/serve';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()

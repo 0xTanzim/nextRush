@@ -86,7 +86,6 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
         ...(typeof innerObservePlan === 'function'
           ? { observePlan: innerObservePlan.bind(inner) }
           : {}),
-        ...(inner.irPass ? { irPass: inner.irPass.bind(inner) } : {}),
         ...(inner.shutdown ? { shutdown: inner.shutdown.bind(inner) } : {}),
         ...(inner.flush ? { flush: inner.flush.bind(inner) } : {}),
         ...(inner.mountEndpoints ? { mountEndpoints: inner.mountEndpoints.bind(inner) } : {}),

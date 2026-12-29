@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
@@ -23,7 +24,7 @@ describe('mounted prefix strip against the request representation', () => {
     const app = createApp({ router: createRouter() });
     app.route('/a b', child);
 
-    const res = await app.fetch(new Request('http://localhost/a%20b/secret'));
+    const res = await appFetch(app, new Request('http://localhost/a%20b/secret'));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ seen: '/secret' });
@@ -40,7 +41,7 @@ describe('mounted prefix strip against the request representation', () => {
     const app = createApp({ router: createRouter() });
     app.route('/café', child);
 
-    const res = await app.fetch(new Request('http://localhost/caf%C3%A9/secret'));
+    const res = await appFetch(app, new Request('http://localhost/caf%C3%A9/secret'));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ seen: '/secret' });
@@ -64,7 +65,7 @@ describe('mounted prefix strip against the request representation', () => {
     const app = createApp({ router: createRouter() });
     app.route('/a b', child);
 
-    const res = await app.fetch(new Request('http://localhost/a%20b/admin/secret'));
+    const res = await appFetch(app, new Request('http://localhost/a%20b/admin/secret'));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
@@ -84,7 +85,7 @@ describe('mounted prefix strip against the request representation', () => {
     const app = createApp({ router: createRouter({ caseSensitive: true }) });
     app.route('/Api b', child);
 
-    const res = await app.fetch(new Request('http://localhost/Api%20b/Secret/Path'));
+    const res = await appFetch(app, new Request('http://localhost/Api%20b/Secret/Path'));
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ seen: '/Secret/Path' });
@@ -104,7 +105,7 @@ describe('mounted prefix strip against the request representation', () => {
     }) as Middleware);
     app.route('/api', child);
 
-    await app.fetch(new Request('http://localhost/API/secret'));
+    await appFetch(app, new Request('http://localhost/API/secret'));
 
     expect(seen).toBe('/API/secret');
   });
@@ -124,7 +125,7 @@ describe('mounted prefix strip against the request representation', () => {
     }) as Middleware);
     app.route('/a b', child);
 
-    const res = await app.fetch(new Request('http://localhost/a%20b/secret'));
+    const res = await appFetch(app, new Request('http://localhost/a%20b/secret'));
 
     expect(res.status).toBe(200);
     expect(beforeNext).toBe('/a%20b/secret');

@@ -24,7 +24,8 @@ keywords: [database, endpoint, list, nextrush, paginate, pagination, recipes]
 ## Pagination helper and route
 
 ```ts title="src/routes/users.ts"
-import { createApp, listen, BadRequestError } from 'nextrush';
+import { createApp, BadRequestError } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 interface User {
   id: number;

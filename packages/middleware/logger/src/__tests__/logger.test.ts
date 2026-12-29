@@ -1,6 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { MIDDLEWARE_META } from '@nextrush/stage-meta';
+import { testRequest } from '@nextrush/testing';
 import type { Context } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as loggerApi from '../index';
@@ -1073,7 +1074,7 @@ describe('real app.fetch concurrency scenario', () => {
       const pending: (Promise<Response> | Response)[] = [];
       for (let i = 0; i < 60; i++) {
         pending.push(
-          app.fetch(
+          testRequest(app,
             new Request(`http://localhost/${kinds[i % 3]}/${i}`, {
               headers: { 'x-request-id': `req-${i}` },
             })
@@ -1083,7 +1084,7 @@ describe('real app.fetch concurrency scenario', () => {
       const controllers = [0, 1, 2].map((j) => {
         const ac = new AbortController();
         pending.push(
-          app.fetch(
+          testRequest(app,
             new Request(`http://localhost/hang/${j}`, {
               headers: { 'x-request-id': `req-hang-${j}` },
               signal: ac.signal,

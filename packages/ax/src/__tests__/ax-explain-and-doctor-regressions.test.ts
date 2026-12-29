@@ -1,3 +1,4 @@
+import { sse as streamSse } from '@nextrush/stream';
 import { describe, expect, it } from 'vitest';
 import { errorHandler } from '@nextrush/errors';
 import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
@@ -176,7 +177,7 @@ describe('@nextrush/ax explain() and doctor() regressions', () => {
     let timer: ReturnType<typeof setInterval> | undefined;
     app.use(async (ctx) => {
       if (ctx.path === '/infinite-sse') {
-        await ctx.sse(async (w) => {
+        await streamSse(ctx, async (w) => {
           await w.write({ data: 'chunk-1' });
           await new Promise<void>((resolve) => {
             let n = 2;

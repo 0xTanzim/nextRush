@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -154,7 +155,7 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
     await app.ready();
 
     const ac = new AbortController();
-    const pending = app.fetch(new Request('http://localhost/hang', { signal: ac.signal }));
+    const pending = appFetch(app, new Request('http://localhost/hang', { signal: ac.signal }));
     ac.abort();
     release();
     try {
@@ -186,7 +187,7 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
     const ac = new AbortController();
     const closeListenersBefore = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
     const req = new Request('http://localhost/traced', { signal: ac.signal });
-    const pendingRes = app.fetch(req);
+    const pendingRes = appFetch(app, req);
     ac.abort();
     await pendingRes;
     const closeListenersAfter = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
@@ -213,7 +214,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
       ctx.json({ ok: true });
     });
     await app.ready();
-    await app.fetch(
+    await appFetch(app, 
       new Request('http://localhost/who', {
         headers: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' },
       }),
@@ -236,7 +237,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
       ctx.json({ ok: true });
     });
     await app2.ready();
-    await app2.fetch(new Request('http://localhost/who'));
+    await appFetch(app2, new Request('http://localhost/who'));
     const root = spansDev.find((s) => s.attributes?.['http.route'] === '/who');
     expect(root?.attributes?.['enduser.id']).toMatch(/^usr_[0-9a-f]{16}$/);
     expect(root?.attributes?.['enduser.id']).not.toBe('alice-secret-id');
@@ -255,7 +256,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
     const app = createApp({ router: createRouter(), telemetry: tel });
     app.get('/leaf', (ctx) => ctx.json({ ok: true }));
     await app.ready();
-    await app.fetch(new Request('http://localhost/leaf'));
+    await appFetch(app, new Request('http://localhost/leaf'));
     expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(0);
     expect(spans.some((s) => s.name === '/leaf' && s.kind === 'SERVER')).toBe(true);
     await app.close();

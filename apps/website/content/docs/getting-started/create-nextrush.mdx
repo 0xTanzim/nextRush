@@ -292,7 +292,7 @@ app.route('/todos', todosRouter);
 
 `src/index.ts` imports `app` from `./app.js` and starts the server with `serve`.
 
-Health answers at `GET /health`. On Node, import `listen` from `nextrush`; on Deno, import `listen` from `@nextrush/adapter-deno` and read `Deno.env.get('PORT')` in `src/config/index.ts`. Services throw `NotFoundError` or `BadRequestError` directly so route handlers stay free of `try/catch`.
+Health answers at `GET /health`. On Node, import `listen` from `nextrush/serve`; on Deno, import `listen` from `@nextrush/adapter-deno` and read `Deno.env.get('PORT')` in `src/config/index.ts`. Services throw `NotFoundError` or `BadRequestError` directly so route handlers stay free of `try/catch`.
 
   </Tab>
   <Tab value="Class-based">

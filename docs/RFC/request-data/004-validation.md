@@ -336,3 +336,11 @@ Coverage per `v3-testing.instructions.md`: 90% lines/functions/statements, 85% b
 | Framework change in v1 | None — pure middleware package. |
 
 **v5 amendments are additive and shipped.** The only tracked-but-separate item remains the §9 type-threading spike, which does not block v1.
+
+### v5 dogfooding amendments
+
+- `ValidationError` now derives a bounded summary `message` from `issues` (`5` issues / `512` chars, control-char-stripped, excluding `received`) when no explicit message is supplied, and exposes `formatIssues()`.
+- `toRejectedValidation()` in `@nextrush/validation` preserves `err.message` when remapping `errorStatus`, and multi-target failures in both `@nextrush/validation` and `@nextrush/core` inline route contracts delegate default message formatting to `ValidationError`.
+- `@nextrush/class` `ValidationError` delegates formatting to `CoreValidationError` with `formatStandardIssues(issues, target)` and emits canonical `toErrorEnvelope(...)` (`nextrush.error.v1`) in short-circuit mode.
+- `@nextrush/schema` exposes `runStandardSchemaSnapshot()` so pre-resolved route snapshots execute without re-walking descriptors per request.
+- Real `arktype@3.0.11` conformance runs in `@nextrush/validation` `devDependencies` with zero `as unknown as` casts (runtime `dependencies` and `peerDependencies` remain vendor-free).

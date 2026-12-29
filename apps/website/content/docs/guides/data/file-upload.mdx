@@ -34,7 +34,8 @@ Use `@nextrush/form-data/disk` (L2, Bun and Node >= 24 only) for `DiskStorage`. 
 `formData()` enforces `maxFileSize`, `maxFiles`, and `allowedTypes` before route handlers run. Any request exceeding those limits throws a typed `FormDataError` and never reaches `/upload`.
 
 ```typescript title="src/upload.ts"
-import { createApp, createRouter, listen, BadRequestError } from 'nextrush';
+import { createApp, createRouter, BadRequestError } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { formData, type UploadedFile } from '@nextrush/form-data';
 import { DiskStorage } from '@nextrush/form-data/disk';
 import { mkdir, readdir, stat } from 'node:fs/promises';

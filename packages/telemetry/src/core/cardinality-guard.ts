@@ -1,13 +1,13 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { isProductionEnvironment } from './errors';
 import type { MetricLabels } from './types';
+
+export { isForbiddenProtoKey };
 
 export const DEFAULT_MAX_SERIES = 1000;
 export const OVERFLOW_SERIES_KEY = '__overflow__';
 
-const FORBIDDEN_PROTO_KEYS = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
+const FORBIDDEN_OBJECT_KEYS = new Set([
   'toString',
   'valueOf',
   'hasOwnProperty',
@@ -56,8 +56,8 @@ export interface SanitizedSeries {
   readonly overflowed: boolean;
 }
 
-export function isForbiddenProtoKey(key: string): boolean {
-  return FORBIDDEN_PROTO_KEYS.has(key);
+function isForbiddenMetricKey(key: string): boolean {
+  return isForbiddenProtoKey(key) || FORBIDDEN_OBJECT_KEYS.has(key);
 }
 
 export function isSuspectHighCardinalityKey(key: string): boolean {
@@ -97,7 +97,7 @@ export class CardinalityGuard {
   }
 
   resolve(metricName: string, labels?: MetricLabels): SanitizedSeries {
-    const safeMetric = isForbiddenProtoKey(metricName) ? '__invalid_metric__' : metricName;
+    const safeMetric = isForbiddenMetricKey(metricName) ? '__invalid_metric__' : metricName;
 
     if (labels !== undefined) {
       const byMetric = this.refCache.get(labels);
@@ -132,7 +132,7 @@ export class CardinalityGuard {
         if (!sorted) keys.sort();
       }
       for (const rawKey of keys) {
-        if (isForbiddenProtoKey(rawKey)) {
+        if (isForbiddenMetricKey(rawKey)) {
           continue;
         }
         if (this.warnHighCardinalityKeys && !this.isProd && isSuspectHighCardinalityKey(rawKey)) {

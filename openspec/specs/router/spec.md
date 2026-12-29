@@ -1003,3 +1003,24 @@ Route registration SHALL NOT eagerly compile a route executor closure during rou
 - **GIVEN** a router where `router.compileMatcher()` and `router.match('GET', '/ping')` have been called
 - **WHEN** the caller registers `router.use(authGuard)` and later calls `router.reset()`
 - **THEN** `router.routes()` executes `authGuard` before the handler, and after `reset()` `router.match('GET', '/ping')` returns `null`
+
+### Requirement: Router exposes O(1) matching options, child-router tracking, and `MountDelta` without invoking `compileRoutes()`
+`Router` SHALL expose O(1) `matchingOptions` (preserving HTTP `router.options(path, ...)` verb method) and `childRouters` without invoking `compileRoutes()`, return `MountDelta` from `copyRoutes()`/`mount()`, move `[INSPECT_PROVIDER]` and `captureSourceOrigin()` to `@nextrush/router/ax` without altering matching semantics, and decouple `accept-query.ts` from default route registration.
+
+#### Scenario: Mounting 50 child routers executes zero `compileRoutes()` calls during `app.route()` and preserves exact `caseSensitive`/`strict`/`decode` semantics
+- **GIVEN** a root `Application` with `caseSensitive: true, strict: true` and 50 child routers (10 routes each), including one child router with differing options (`strict: false`)
+- **WHEN** all 50 child routers are mounted via `app.route(...)` and `app.ready()` / `app.compile()` completes
+- **THEN** `app.route()` executes `0` `compileRoutes()` calls (using `Router.matchingOptions` and `MountDelta`), `app.ready()` seals child routers via `childRouters` without invoking `compileRoutes()` per child, `compileApp()` compiles routes at most once, and both matching-option and differing-option (`unbaked-mount`) routers behave identically to prior routing semantics
+
+#### Scenario: Plain `GET /` application does not pull `acceptQuery` or `Router[INSPECT_PROVIDER]` into its default bundle while `@nextrush/router/ax` preserves full introspection
+- **GIVEN** a plain application using `createRouter()` without `acceptQuery()` and an AX consumer importing `@nextrush/router/ax`
+- **WHEN** the plain app is bundled and the AX consumer inspects the router
+- **THEN** `accept-query.ts` and `captureSourceOrigin()` are absent from the plain bundle, while `@nextrush/router/ax` still reports complete route, mount, and group inspection data
+
+### Requirement: `@nextrush/router` uses one production compiled trie preserving all invariants within the measured `router-leaf` budget
+`@nextrush/router` SHALL consolidate its overlapping lookup/dispatch stack (`dod-table`, `walk-pool`, `find-node`, `match-route`, `dispatch`) into one iterative production compiled trie (`compiled-trie.ts`) preserving 100% route precedence, parameter constraint, wildcard, auto-HEAD, deep-route safety, and dot-segment rejection invariants within the enforced `router-leaf` budget (`<= 66.6 kB` minified / `<= 22.5 kB` gzip; measured post-Wave-4 `64.8 kB` min / `21.9 kB` gzip, reflecting the `~31–35 kB` non-matcher contract floor).
+
+#### Scenario: Consolidated single-trie router passes all existing fuzz, DoS, precedence, constraint, and auto-HEAD suites within budget
+- **GIVEN** the consolidated single-trie router compiled with `esbuild --bundle --minify`
+- **WHEN** the full `@nextrush/router` test suite, seeded differential precedence tests, deep-route compilation (`12,000` segments), and `N=1000` cold-build benchmark execute
+- **THEN** `router-leaf` stays `<= 66.6 kB` minified (excluding cold `./ax` and `accept-query`), 100% of existing router and conformance tests pass, 2-param/wildcard throughput stays within `<= 1.05×` of the prior `dod-table` baseline, and `N=1000` route-table cold build stays `<= 12 ms` on Node and Bun

@@ -17,15 +17,16 @@ import {
   toErrorEnvelope,
 } from '../../packages/errors/src/index.ts';
 import { createApp } from '../../packages/core/src/application.ts';
+import { registerCompiler } from '../../packages/core/src/compiler/index.ts';
 import { writeDefaultErrorResponse } from '../../packages/core/src/error-handler.ts';
 import { createRouter } from '../../packages/router/src/index.ts';
 import { UnsupportedQueryMediaTypeError } from '../../packages/router/src/accept-query.ts';
+import { unansweredErrorBody } from '../../packages/runtime/src/core.ts';
 import {
   SERVICE_UNAVAILABLE_JSON,
   createServiceUnavailableResponse,
-  jsonErrorResponse,
-  unansweredErrorBody,
-} from '../../packages/runtime/src/index.ts';
+} from '../../packages/runtime/src/server.ts';
+import { jsonErrorResponse, toFetchHandler } from '../../packages/runtime/src/web.ts';
 import { DEFAULT_FORBIDDEN_BODY, GuardForbiddenError } from '../../packages/class/src/pipeline-stages.ts';
 import { rateLimit, tieredRateLimit } from '../../packages/middleware/rate-limit/src/index.ts';
 import { RateLimitConfigError } from '../../packages/middleware/rate-limit/src/errors.ts';
@@ -59,7 +60,10 @@ interface ParsedErrorSchema {
   readonly properties?: Readonly<Record<string, JsonSchemaProperty>>;
 }
 
+const appFetch = (a: ReturnType<typeof createApp>, req: Request) => toFetchHandler(a as never)(req);
+
 async function loadParsedOpenApiErrorSchema(): Promise<ParsedErrorSchema> {
+  registerCompiler();
   const oracleApp = createApp({ router: createRouter(), logger: SILENT_LOGGER });
   oracleApp.get(
     '/oracle',
@@ -179,19 +183,19 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     );
     app.get('/not-found-mw', notFoundHandler('Custom Not Found'));
 
-    const res400 = await app.fetch(new Request('http://localhost/bad-request'));
+    const res400 = await appFetch(app, new Request('http://localhost/bad-request'));
     expect(res400.status).toBe(400);
     expect(validateAgainstOpenApiErrorSchema(schema, await res400.json(), 400)).toEqual([]);
 
-    const res500 = await app.fetch(new Request('http://localhost/boom'));
+    const res500 = await appFetch(app, new Request('http://localhost/boom'));
     expect(res500.status).toBe(500);
     expect(validateAgainstOpenApiErrorSchema(schema, await res500.json(), 500)).toEqual([]);
 
-    const resContract = await app.fetch(new Request('http://localhost/contract'));
+    const resContract = await appFetch(app, new Request('http://localhost/contract'));
     expect(resContract.status).toBe(400);
     expect(validateAgainstOpenApiErrorSchema(schema, await resContract.json(), 400)).toEqual([]);
 
-    const res404 = await app.fetch(new Request('http://localhost/definitely-missing'));
+    const res404 = await appFetch(app, new Request('http://localhost/definitely-missing'));
     expect(res404.status).toBe(404);
     expect(validateAgainstOpenApiErrorSchema(schema, await res404.json(), 404)).toEqual([]);
 
@@ -205,7 +209,7 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
         expose: true,
       });
     });
-    const prodRes = await prodApp.fetch(new Request('http://localhost/secret-crash'));
+    const prodRes = await appFetch(prodApp, new Request('http://localhost/secret-crash'));
     expect(prodRes.status).toBe(500);
     const prodBody = (await prodRes.json()) as Record<string, unknown>;
     expect(validateAgainstOpenApiErrorSchema(schema, prodBody, 500)).toEqual([]);
@@ -262,8 +266,8 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     const rlApp = createApp({ router: createRouter(), logger: SILENT_LOGGER });
     rlApp.use(rateLimit({ max: 1, window: '1m' }));
     rlApp.get('/ping', (ctx) => ctx.json({ ok: true }));
-    expect((await rlApp.fetch(new Request('http://localhost/ping'))).status).toBe(200);
-    const rl429 = await rlApp.fetch(new Request('http://localhost/ping'));
+    expect((await appFetch(rlApp, new Request('http://localhost/ping'))).status).toBe(200);
+    const rl429 = await appFetch(rlApp, new Request('http://localhost/ping'));
     expect(rl429.status).toBe(429);
     expect(validateAgainstOpenApiErrorSchema(schema, await rl429.json(), 429)).toEqual([]);
 
@@ -276,8 +280,8 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
       }),
     );
     trlApp.get('/ping', (ctx) => ctx.json({ ok: true }));
-    expect((await trlApp.fetch(new Request('http://localhost/ping'))).status).toBe(200);
-    const trl429 = await trlApp.fetch(new Request('http://localhost/ping'));
+    expect((await appFetch(trlApp, new Request('http://localhost/ping'))).status).toBe(200);
+    const trl429 = await appFetch(trlApp, new Request('http://localhost/ping'));
     expect(trl429.status).toBe(429);
     expect(validateAgainstOpenApiErrorSchema(schema, await trl429.json(), 429)).toEqual([]);
 
@@ -290,21 +294,21 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     });
     csrfApp.use(protection);
     csrfApp.post('/submit', (ctx) => ctx.json({ ok: true }));
-    const csrf403 = await csrfApp.fetch(new Request('http://localhost/submit', { method: 'POST' }));
+    const csrf403 = await appFetch(csrfApp, new Request('http://localhost/submit', { method: 'POST' }));
     expect(csrf403.status).toBe(403);
     expect(validateAgainstOpenApiErrorSchema(schema, await csrf403.json(), 403)).toEqual([]);
 
     // 4. static 404 (fallthrough: false)
     const staticApp = createApp({ router: createRouter(), logger: SILENT_LOGGER });
     staticApp.use(staticFiles({ root: join(REPO_ROOT, 'packages/errors/src'), fallthrough: false }));
-    const static404 = await staticApp.fetch(new Request('http://localhost/nonexistent-asset.txt'));
+    const static404 = await appFetch(staticApp, new Request('http://localhost/nonexistent-asset.txt'));
     expect(static404.status).toBe(404);
     expect(validateAgainstOpenApiErrorSchema(schema, await static404.json(), 404)).toEqual([]);
 
     // 5. health 405
     const healthApp = createApp({ router: createRouter(), logger: SILENT_LOGGER });
     healthApp.use(health().middleware);
-    const health405 = await healthApp.fetch(new Request('http://localhost/livez', { method: 'POST' }));
+    const health405 = await appFetch(healthApp, new Request('http://localhost/livez', { method: 'POST' }));
     expect(health405.status).toBe(405);
     expect(validateAgainstOpenApiErrorSchema(schema, await health405.json(), 405)).toEqual([]);
   });
@@ -316,11 +320,11 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     telApp.get('/_nextrush/metrics', tel.metricsHandler({ authorize: () => false }));
     telApp.get('/_nextrush/traces/stream', tel.traceStreamHandler({ authorize: () => false }));
 
-    const m403 = await telApp.fetch(new Request('http://localhost/_nextrush/metrics'));
+    const m403 = await appFetch(telApp, new Request('http://localhost/_nextrush/metrics'));
     expect(m403.status).toBe(403);
     expect(validateAgainstOpenApiErrorSchema(schema, await m403.json(), 403)).toEqual([]);
 
-    const ts403 = await telApp.fetch(new Request('http://localhost/_nextrush/traces/stream'));
+    const ts403 = await appFetch(telApp, new Request('http://localhost/_nextrush/traces/stream'));
     expect(ts403.status).toBe(403);
     expect(validateAgainstOpenApiErrorSchema(schema, await ts403.json(), 403)).toEqual([]);
 
@@ -337,11 +341,11 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     const obsApp = createApp({ router: createRouter(), logger: SILENT_LOGGER, telemetry: obs.telemetry });
     await obsApp.ready();
 
-    const obs403 = await obsApp.fetch(new Request('http://localhost/_nextrush/capabilities'));
+    const obs403 = await appFetch(obsApp, new Request('http://localhost/_nextrush/capabilities'));
     expect(obs403.status).toBe(403);
     expect(validateAgainstOpenApiErrorSchema(schema, await obs403.json(), 403)).toEqual([]);
 
-    const obs400 = await obsApp.fetch(
+    const obs400 = await appFetch(obsApp, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'x-allow': '1', 'content-type': 'application/json' },
@@ -351,14 +355,14 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     expect(obs400.status).toBe(400);
     expect(validateAgainstOpenApiErrorSchema(schema, await obs400.json(), 400)).toEqual([]);
 
-    const obs405 = await obsApp.fetch(new Request('http://localhost/_nextrush/profile', { headers: { 'x-allow': '1' } }));
+    const obs405 = await appFetch(obsApp, new Request('http://localhost/_nextrush/profile', { headers: { 'x-allow': '1' } }));
     expect(obs405.status).toBe(405);
     expect(validateAgainstOpenApiErrorSchema(schema, await obs405.json(), 405)).toEqual([]);
 
     // Profiler 403
     const profApp = createApp({ router: createRouter(), logger: SILENT_LOGGER });
     profApp.post('/_nextrush/profile', createProfileHandler(prof, { authorize: () => false }));
-    const prof403 = await profApp.fetch(new Request('http://localhost/_nextrush/profile', { method: 'POST' }));
+    const prof403 = await appFetch(profApp, new Request('http://localhost/_nextrush/profile', { method: 'POST' }));
     expect(prof403.status).toBe(403);
     expect(validateAgainstOpenApiErrorSchema(schema, await prof403.json(), 403)).toEqual([]);
 

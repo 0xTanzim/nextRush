@@ -61,7 +61,8 @@ Common classes (`NotFoundError`, `BadRequestError`, `ValidationError`, `errorHan
 Place `errorHandler()` first so it wraps every downstream middleware, and `notFoundHandler()` last so it fires only when `!ctx.responded && ctx.status === 404`:
 
 ```typescript title="src/index.ts"
-import { createApp, listen, errorHandler, notFoundHandler, NotFoundError } from 'nextrush';
+import { createApp, errorHandler, notFoundHandler, NotFoundError } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 

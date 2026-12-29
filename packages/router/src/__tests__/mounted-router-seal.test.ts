@@ -1,5 +1,6 @@
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
+import { inspectRouter } from '../ax';
 import { createRouter } from '../router';
 
 function guard(): Middleware {
@@ -165,8 +166,7 @@ describe('router.mount() claims the child router it copies', () => {
     expect(() => child.use(guard())).not.toThrow();
   });
 
-  it('does not retain an orphaned mount record when mounting an explicitly sealed child fails', async () => {
-    const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
+  it('does not retain an orphaned mount record when mounting an explicitly sealed child fails', () => {
     const root = createRouter();
     const child = createRouter();
     child.get('/ok', vi.fn<RouteHandler>());
@@ -175,19 +175,10 @@ describe('router.mount() claims the child router it copies', () => {
     expect(() => root.mount('/api', child)).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
-    const inspect = (
-      root as unknown as Record<
-        typeof INSPECT_PROVIDER,
-        (() => { data: { mounts: readonly unknown[] } }) | undefined
-      >
-    )[INSPECT_PROVIDER];
-    if (inspect === undefined) throw new Error('missing INSPECT_PROVIDER');
-    const snapshot = inspect.call(root).data;
-    expect(snapshot.mounts).toHaveLength(0);
+    expect(inspectRouter(root).mounts).toHaveLength(0);
   });
 
-  it('leaves the child router unsealed and unmounted when copying the first route throws and avoids compileRoutes()', async () => {
-    const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
+  it('leaves the child router unsealed and unmounted when copying the first route throws and avoids compileRoutes()', () => {
     const root = createRouter();
     root.get('/api/ok', vi.fn<RouteHandler>());
     const child = createRouter();
@@ -198,15 +189,7 @@ describe('router.mount() claims the child router it copies', () => {
     expect(compileSpy).not.toHaveBeenCalled();
 
     expect(child.isSealed).toBe(false);
-    const inspect = (
-      root as unknown as Record<
-        typeof INSPECT_PROVIDER,
-        (() => { data: { mounts: readonly unknown[] } }) | undefined
-      >
-    )[INSPECT_PROVIDER];
-    if (inspect === undefined) throw new Error('missing INSPECT_PROVIDER');
-    const snapshot = inspect.call(root).data;
-    expect(snapshot.mounts).toHaveLength(0);
+    expect(inspectRouter(root).mounts).toHaveLength(0);
     expect(() => child.use(guard())).not.toThrow();
     expect(() => root.mount('/v2', child)).not.toThrow();
     expect(compileSpy).not.toHaveBeenCalled();

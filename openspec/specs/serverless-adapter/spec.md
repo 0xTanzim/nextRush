@@ -211,4 +211,22 @@ When API Gateway events do not supply an explicit `x-forwarded-for` header, the 
 - **WHEN** `npx nextrush-serverless-prep dist` is executed following a `tsc` compilation
 - **THEN** the target directory is prepared for cloud serverless deployment with zero external runtime dependencies
 
+### Requirement: Serverless adapters enforce bounded Azure body reads, safe GCF translation, and truthful client peer IP resolution
+`@nextrush/adapter-serverless` SHALL stream-bound Azure Functions v4 body reads instead of calling unbounded `request.arrayBuffer()`, MUST translate GCF requests inside its error boundary, and MUST propagate real platform peer IP on Vercel Node-mode and Azure Functions v4 so IP-keyed rate limiting does not collapse callers to `""`.
+
+#### Scenario: Oversized Azure Functions v4 request is rejected without unbounded `arrayBuffer()` buffering
+- **GIVEN** an Azure Functions v4 handler created with `@nextrush/adapter-serverless` and `maxBodySize: 1024`
+- **WHEN** an incoming Azure `HttpRequest` streams a `65,536`-byte payload
+- **THEN** the adapter aborts reading once the `1024`-byte ceiling is exceeded and returns a `413` error response rather than buffering all `65,536` bytes via `req.arrayBuffer()`
+
+#### Scenario: Malformed GCF request returns a structured `400` response instead of rejecting the handler promise
+- **GIVEN** a Google Cloud Functions handler created with `@nextrush/adapter-serverless`
+- **WHEN** a request arrives with a malformed URL or disallowed control characters in headers
+- **THEN** the handler catches translation failure inside its error boundary and writes a structured `400` JSON error response without emitting an unhandled rejection
+
+#### Scenario: Distinct clients on Vercel Node-mode and Azure Functions v4 receive distinct `ctx.ip` values under trusted proxy configuration
+- **GIVEN** a NextRush application using `rateLimit()` keyed by `ctx.ip` deployed on Vercel Node-mode or Azure Functions v4 with valid platform connection metadata (`req.socket.remoteAddress` / platform headers)
+- **WHEN** two requests arrive from distinct client IP addresses `203.0.113.10` and `203.0.113.11`
+- **THEN** `ctx.ip` resolves truthfully for each client rather than collapsing both callers to `""`, and rate-limit buckets remain isolated per client
+
 

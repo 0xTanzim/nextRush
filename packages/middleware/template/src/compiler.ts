@@ -1,3 +1,4 @@
+import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { escapeHtml } from '@nextrush/http-codec/text';
 import { TemplateError } from './errors';
 import { createHelperRegistry } from './helpers';
@@ -701,7 +702,7 @@ function renderPartial(node: PartialNode, ctx: RenderContext): string {
   if (hashEntries.length > 0) {
     const cloned = { ...partialData };
     for (const [key, arg] of hashEntries) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      if (isForbiddenProtoKey(key)) continue;
       cloned[key] = resolveArg(arg, ctx.data, ctx.root);
     }
     partialData = cloned;
@@ -742,7 +743,7 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
   if (hashEntries.length > 0) {
     const cloned = { ...partialData };
     for (const [key, arg] of hashEntries) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      if (isForbiddenProtoKey(key)) continue;
       cloned[key] = resolveArg(arg, ctx.data, ctx.root);
     }
     partialData = cloned;

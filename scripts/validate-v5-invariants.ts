@@ -17,7 +17,9 @@ export interface V5Violation {
     | 'workflow-test-name'
     | 'no-dynamic-delete-hotpath'
     | 'no-hasown-legacy'
-    | 'audit-checklist-math';
+    | 'audit-checklist-math'
+    | 'rfc-index-count'
+    | 'public-package-count';
   readonly file: string;
   readonly detail: string;
 }
@@ -2468,9 +2470,16 @@ function validateGapChecklistMath(repoRoot: string): V5Violation[] {
     }
   }
 
-  if (phases.size === 0) return [];
+  const completedIds = new Set<string>();
+  for (const line of lines) {
+    const doneMatch = /^###\s+☑\s+(T\d+)\b/.exec(line);
+    if (doneMatch?.[1]) completedIds.add(doneMatch[1]);
+  }
+
+  if (phases.size === 0 && completedIds.size === 0) return [];
 
   const violations: V5Violation[] = [];
+  if (phases.size > 0) {
   let sumTotal = 0;
   let sumOpen = 0;
   let sumProg = 0;
@@ -2545,7 +2554,232 @@ function validateGapChecklistMath(repoRoot: string): V5Violation[] {
       }
     }
   }
+  }
 
+  for (const line of lines) {
+    const openRe = /still open/gi;
+    let openMatch = openRe.exec(line);
+    while (openMatch) {
+      const before = line.slice(0, openMatch.index);
+      const mentioned = before.match(/\bT\d{3}\b/g) ?? [];
+      const nearest = mentioned.at(-1);
+      if (nearest !== undefined && completedIds.has(nearest)) {
+        violations.push({
+          rule: 'audit-checklist-math',
+          file: relFile,
+          detail: `Narrative still calls completed ${nearest} open: ${line.trim()}`,
+        });
+      }
+      openMatch = openRe.exec(line);
+    }
+  }
+
+  return violations;
+}
+
+function headingToRfcGroup(heading: string): string | null {
+  const key = heading.trim().toLowerCase();
+  const map: Record<string, string> = {
+    'release process': 'release-process',
+    'request data': 'request-data',
+    'class runtime': 'class-runtime',
+    'runtime adapters': 'runtime-adapters',
+    'developer tooling': 'dev-tooling',
+    'framework composition': 'framework-composition',
+    scaffolding: 'scaffolding',
+    documentation: 'documentation',
+    'ecosystem interoperability': 'ecosystem-interop',
+    'repository tooling': 'repo-tooling',
+  };
+  return map[key] ?? null;
+}
+
+function validateRfcIndexCounts(repoRoot: string): V5Violation[] {
+  const relFile = 'docs/RFC/INDEX.md';
+  const absFile = path.join(repoRoot, relFile);
+  if (!existsSync(absFile)) return [];
+  const md = readFileSync(absFile, 'utf8');
+  const lines = md.split('\n');
+
+  const glance = new Map<string, number>();
+  for (const line of lines) {
+    const glanceMatch = /^\|\s*\[`([^`]+)\/`\]\([^)]+\)\s*\|[^|]+\|\s*(\d+)\s*\|/.exec(line);
+    if (glanceMatch?.[1] && glanceMatch[2]) {
+      glance.set(glanceMatch[1], Number(glanceMatch[2]));
+    }
+  }
+  if (glance.size === 0) return [];
+
+  const listed = new Map<string, number>();
+  let inCatalogue = false;
+  let currentGroup: string | null = null;
+  let inTable = false;
+  for (const line of lines) {
+    if (line.startsWith('## RFC catalogue')) {
+      inCatalogue = true;
+      continue;
+    }
+    if (!inCatalogue) continue;
+    if (line.startsWith('## ') && !line.startsWith('## RFC catalogue')) break;
+    if (line.startsWith('### ')) {
+      currentGroup = headingToRfcGroup(line.slice(4));
+      inTable = false;
+      continue;
+    }
+    if (currentGroup === null) continue;
+    if (/^\|\s*#\s*\|/.test(line)) {
+      inTable = true;
+      continue;
+    }
+    if (inTable && /^\|\s*---/.test(line)) continue;
+    if (inTable && line.startsWith('|')) {
+      listed.set(currentGroup, (listed.get(currentGroup) ?? 0) + 1);
+      continue;
+    }
+    if (inTable && line.trim() === '') inTable = false;
+  }
+
+  const violations: V5Violation[] = [];
+  for (const [group, expected] of glance) {
+    const actual = listed.get(group) ?? 0;
+    if (actual !== expected) {
+      violations.push({
+        rule: 'rfc-index-count',
+        file: relFile,
+        detail: `Glance count for ${group} is ${String(expected)}, but the catalogue lists ${String(actual)} rows. Update the glance table to match the listed RFC entries.`,
+      });
+    }
+  }
+  return violations;
+}
+
+const PACKAGE_COUNT_SCAN_ROOTS: readonly string[] = [
+  'apps/website/content/docs',
+  'docs/engineering/release-handbook.mdx',
+];
+
+const PUBLIC_PACKAGE_COUNT_PATTERNS: readonly { readonly re: RegExp; readonly kind: 'public' | 'independent' }[] =
+  [
+    { re: /(?<!\d)(?<!other )(\d+)\s+public packages/gi, kind: 'public' },
+    { re: /(?<!\d)(\d+)\s+publishable packages/gi, kind: 'public' },
+    { re: /browse all (?<!\d)(\d+) packages/gi, kind: 'public' },
+    { re: /ships (?<!\d)(\d+) packages/gi, kind: 'public' },
+    { re: /Dual-publishing (?<!\d)(\d+) packages/gi, kind: 'public' },
+    { re: /DocHeroPill>(\d+) packages/gi, kind: 'public' },
+    { re: />(\d+) packages</gi, kind: 'public' },
+    { re: /Independently-versioned packages:\s*(\d+)/gi, kind: 'independent' },
+    { re: /The other (\d+) public packages/gi, kind: 'independent' },
+    { re: /(?<!\d)(\d+) independent/gi, kind: 'independent' },
+  ];
+
+function collectPackageJsonFiles(dir: string, out: string[]): void {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.turbo') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectPackageJsonFiles(full, out);
+    } else if (entry.name === 'package.json') {
+      out.push(full);
+    }
+  }
+}
+
+function countPublishablePackages(repoRoot: string): number {
+  const files: string[] = [];
+  collectPackageJsonFiles(path.join(repoRoot, 'packages'), files);
+  let count = 0;
+  for (const file of files) {
+    try {
+      const pkg = JSON.parse(readFileSync(file, 'utf8')) as {
+        name?: string;
+        version?: string;
+        private?: boolean;
+      };
+      if (pkg.private) continue;
+      if (!pkg.name || !pkg.version) continue;
+      count += 1;
+    } catch {
+      continue;
+    }
+  }
+  return count;
+}
+
+function countFixedGroupPackages(repoRoot: string): number {
+  const configPath = path.join(repoRoot, '.changeset/config.json');
+  if (!existsSync(configPath)) return 0;
+  try {
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      fixed?: readonly (readonly string[])[];
+    };
+    return config.fixed?.[0]?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function collectDocScanFiles(repoRoot: string): string[] {
+  const files: string[] = [];
+  for (const rel of PACKAGE_COUNT_SCAN_ROOTS) {
+    const abs = path.join(repoRoot, rel);
+    if (!existsSync(abs)) continue;
+    if (rel.endsWith('.mdx') || rel.endsWith('.md')) {
+      files.push(abs);
+      continue;
+    }
+    const statEntries: string[] = [];
+    try {
+      collectMdxAndMdFiles(abs, statEntries);
+    } catch {
+      continue;
+    }
+    files.push(...statEntries);
+  }
+  return files;
+}
+
+function collectMdxAndMdFiles(absPath: string, out: string[]): void {
+  const entries = readdirSync(absPath, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(absPath, entry.name);
+    if (entry.isDirectory()) {
+      collectMdxAndMdFiles(full, out);
+    } else if (entry.name.endsWith('.mdx') || entry.name.endsWith('.md')) {
+      out.push(full);
+    }
+  }
+}
+
+function validatePublicPackageCounts(repoRoot: string): V5Violation[] {
+  const publicCount = countPublishablePackages(repoRoot);
+  if (publicCount === 0) return [];
+  const independentCount = Math.max(publicCount - countFixedGroupPackages(repoRoot), 0);
+  const violations: V5Violation[] = [];
+
+  for (const abs of collectDocScanFiles(repoRoot)) {
+    const rel = path.relative(repoRoot, abs).replaceAll('\\', '/');
+    let source: string;
+    try {
+      source = readFileSync(abs, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const { re, kind } of PUBLIC_PACKAGE_COUNT_PATTERNS) {
+      re.lastIndex = 0;
+      for (const match of source.matchAll(re)) {
+        const claimed = Number(match[1]);
+        const expected = kind === 'public' ? publicCount : independentCount;
+        if (claimed !== expected) {
+          violations.push({
+            rule: 'public-package-count',
+            file: rel,
+            detail: `Documented ${kind} package count ${String(claimed)} disagrees with manifests (${String(expected)}). Update the count from packages/**/package.json.`,
+          });
+        }
+      }
+    }
+  }
   return violations;
 }
 
@@ -2577,6 +2811,8 @@ export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
   violations.push(...scanDistForNodeImports(repoRoot));
   violations.push(...findDuplicateSymbolForKeys(symbolScanEntries));
   violations.push(...validateGapChecklistMath(repoRoot));
+  violations.push(...validateRfcIndexCounts(repoRoot));
+  violations.push(...validatePublicPackageCounts(repoRoot));
   return violations;
 }
 

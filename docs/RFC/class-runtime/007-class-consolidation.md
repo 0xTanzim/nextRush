@@ -237,7 +237,8 @@ criterion). Enabled via option or env for tooling.
 
 ```ts
 // Functional
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 // Class-based — ONE source
 import {

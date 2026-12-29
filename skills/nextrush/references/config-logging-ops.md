@@ -119,13 +119,13 @@ Register health routes before authentication, and restrict `/livez` and `/readyz
 
 ## 4. Graceful `SIGTERM` / `SIGINT` shutdown
 
-Both `@nextrush/adapter-bun` and `@nextrush/adapter-node` (re-exported by `nextrush`) accept `gracefulShutdown: true` (handles `SIGTERM` and `SIGINT`) or `{ signals, timeout }`. On signal, the adapter drains active HTTP requests and calls `app.close({ timeout })`, which runs every hook registered via `app.onClose(...)` in reverse registration order under one deadline.
+Both `@nextrush/adapter-bun` and `@nextrush/adapter-node` (re-exported by `nextrush/serve` and `nextrush/node`) accept `gracefulShutdown: true` (handles `SIGTERM` and `SIGINT`) or `{ signals, timeout }`. On signal, the adapter drains active HTTP requests and calls `app.close({ timeout })`, which runs every hook registered via `app.onClose(...)` in reverse registration order under one deadline.
 
 Register resource cleanup with `app.onClose()` inside `src/app.ts` or your entrypoint:
 
 ```typescript
 import { serve } from '@nextrush/adapter-bun';
-// Or on Node >= 24: import { serve } from 'nextrush';
+// Or on Node >= 24: import { serve } from 'nextrush/serve';
 import { loadConfig } from './config/env.js';
 import { createDbPool } from './db/pool.js';
 import { buildApp } from './app.js';

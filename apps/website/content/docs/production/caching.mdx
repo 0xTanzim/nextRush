@@ -51,7 +51,8 @@ A generic cache guesses wrong about how long a record stays valid, what mutates 
 The cheapest cache is a browser or CDN hit that never reaches your server. Set `Cache-Control` with `ctx.set()` (`packages/adapters/node/src/context.ts`) on responses that are safe to cache.
 
 ```typescript
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();

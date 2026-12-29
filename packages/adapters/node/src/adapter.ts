@@ -5,26 +5,35 @@ import { monotonicNowMs } from '@nextrush/http-codec/time';
 import {
   assertValidMaxBodySize,
   createBootGate,
-  createLoadShedder,
   DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
   DeadlineScheduler,
   DEFAULT_BODY_LIMIT,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  deferMicrotasks,
   getActiveAxCapture,
-  normalizeStartupError,
   parseTargetInto,
-  SETTLE_TURNS,
+  settleDispatch,
   TARGET_SLOT,
+  type DispatchSink,
+} from '@nextrush/runtime/core';
+import {
+  createLoadShedder,
+  normalizeStartupError,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/server';
 import { settleHandlerReturn } from '@nextrush/stage/exec';
-import { INGRESS_TIME_KEY } from '@nextrush/stage-meta';
-import type { AdapterContextFactory, HandlerOptions, ServerAdapter } from '@nextrush/types';
+import { INGRESS_TIME_KEY, JSON_FAST_STAGE_KEY, StageKind } from '@nextrush/stage-meta';
+import type {
+  AdapterContextFactory,
+  CompiledSlot,
+  DirectStaticPostTable,
+  HandlerOptions,
+  RouteHandler,
+  ServerAdapter,
+} from '@nextrush/types';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 import {
@@ -32,7 +41,6 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
 import { closeHttp2AfterResponseFinish, createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
@@ -163,7 +171,6 @@ function finishNodeFormatted(
 }
 
 function failNodeFormatted(
-  app: Application,
   logger: Logger,
   ctx: NodeContext,
   error: unknown,
@@ -173,7 +180,7 @@ function failNodeFormatted(
 ): void {
   if (!claimSettle(ctx)) return;
   logger.error('Request error:', error);
-  if (fmtErr !== error && (error instanceof Error || !app.options.fetch?.onError)) {
+  if (fmtErr !== error) {
     logger.error('Error handler threw:', fmtErr);
   }
   const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
@@ -188,59 +195,6 @@ function failNodeFormatted(
   }
   finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
   answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
-}
-
-function registerNodeDeadlineOrShed(
-  deadlines: DeadlineScheduler,
-  logger: Logger,
-  ctx: NodeContext,
-  res: ServerResponse,
-  timeout: number,
-  onNodeTimeout: (ctx: NodeContext) => void,
-  claimSettle: (ctx: NodeContext) => boolean,
-  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
-): void {
-  const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
-  if (id === -1) {
-    if (claimSettle(ctx)) {
-      logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
-      finalizeTelemetry(ctx, 503);
-      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
-        res.setHeader('Retry-After', '1');
-      }
-      answerNodeFallback(ctx, res, 503, 'Service Unavailable');
-    }
-    return;
-  }
-  ctx._settleDeadlineId = id;
-}
-
-function handleNodeAsyncError(
-  app: Application,
-  logger: Logger,
-  ctx: NodeContext,
-  error: unknown,
-  claimSettle: (ctx: NodeContext) => boolean,
-  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
-): void {
-  if (!ctx._beginNodeErrorSettle()) return;
-  try {
-    const pending = app.formatDispatchError(error, ctx);
-    if (pending === RESOLVED_PROMISE) {
-      finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
-    } else {
-      pending.then(
-        () => {
-          finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
-        },
-        (fmtErr: unknown) => {
-          failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
-        }
-      );
-    }
-  } catch (fmtErr: unknown) {
-    failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
-  }
 }
 
 function createNodeSettler(
@@ -264,120 +218,197 @@ function createNodeSettler(
     return true;
   };
 
-  const onNodeTimeout = (ctx: NodeContext): void => {
-    const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
-    if (res.headersSent) {
-      if (!res.writableEnded && !res.destroyed && timeoutMs > 0) {
+  const nodeSink: DispatchSink<NodeContext> = {
+    flush: (ctx) => {
+      if (claimSettle(ctx)) {
+        finalizeTelemetry(ctx, ctx.status || 200);
+        ctx.flushResponse();
+      }
+    },
+    onError: (error, ctx): void | Promise<void> => {
+      if (!ctx._beginNodeErrorSettle()) return undefined;
+      try {
+        const pending = app.formatDispatchError(error, ctx);
+        if (pending === RESOLVED_PROMISE) {
+          finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+          return undefined;
+        }
+        return pending.then(
+          () => {
+            finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+          },
+          (fmtErr: unknown) => {
+            failNodeFormatted(logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+          }
+        );
+      } catch (fmtErr: unknown) {
+        failNodeFormatted(logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+        return undefined;
+      }
+    },
+    extendTimeout: (ctx) => {
+      const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+      if (res.headersSent && !res.writableEnded && !res.destroyed && timeoutMs > 0) {
         const lastWrite = getStreamProgressMs(res);
         if (lastWrite > 0) {
           const elapsed = monotonicNowMs() - lastWrite;
-          if (elapsed < timeoutMs) {
-            const nextId = deadlines.tryRegisterArg(timeoutMs - elapsed, onNodeTimeout, ctx);
-            if (nextId > 0) {
-              ctx._settleDeadlineId = nextId;
-              return;
-            }
-          }
+          if (elapsed < timeoutMs) return timeoutMs - elapsed;
         }
       }
-      const timeoutError = new HttpError(504, 'Gateway Timeout', { expose: true });
-      // Settle adapter-owned telemetry before aborting ctx.signal so close listeners do not preempt status with 499.
-      if (claimSettle(ctx)) {
-        finalizeTelemetry(ctx, res.statusCode || 504, timeoutError);
-      } else {
-        ctx._settleDeadlineId = 0;
-      }
-      if (!res.writableEnded && !res.destroyed) {
-        ctx.triggerTimeout(timeoutError);
-        const stream = (
-          res as unknown as {
-            stream?: { closed?: boolean; destroyed?: boolean; close?: (code?: number) => void };
-          }
-        ).stream;
-        if (
-          stream !== undefined &&
-          stream.closed !== true &&
-          stream.destroyed !== true &&
-          typeof stream.close === 'function'
-        ) {
-          // NGHTTP2_CANCEL resets only the timed-out stream without tearing down the session.
-          stream.close(8);
+      return 0;
+    },
+    onTimeout: (ctx) => {
+      const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+      if (res.headersSent) {
+        const timeoutError = new HttpError(504, 'Gateway Timeout', { expose: true });
+        // Settle adapter-owned telemetry before aborting ctx.signal so close listeners do not preempt status with 499.
+        if (claimSettle(ctx)) {
+          finalizeTelemetry(ctx, res.statusCode || 504, timeoutError);
         } else {
-          res.destroy();
+          ctx._settleDeadlineId = 0;
         }
+        if (!res.writableEnded && !res.destroyed) {
+          ctx.triggerTimeout(timeoutError);
+          const stream = (
+            res as unknown as {
+              stream?: { closed?: boolean; destroyed?: boolean; close?: (code?: number) => void };
+            }
+          ).stream;
+          if (
+            stream !== undefined &&
+            stream.closed !== true &&
+            stream.destroyed !== true &&
+            typeof stream.close === 'function'
+          ) {
+            // NGHTTP2_CANCEL resets only the timed-out stream without tearing down the session.
+            stream.close(8);
+          } else {
+            res.destroy();
+          }
+        }
+        return;
       }
-      return;
-    }
-    ctx.triggerTimeout();
-    if (res.writableEnded || res.destroyed) {
-      if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
-      return;
-    }
-    if (!claimSettle(ctx)) return;
-    const isSlowBody = !ctx.responded && ctx._isAwaitingClientBody();
-    const status = isSlowBody ? 408 : 504;
-    const message = isSlowBody ? 'Request Timeout' : 'Gateway Timeout';
-    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || status) : status);
-    if (isSlowBody) {
-      ctx._markSlowBodyClose();
-    }
-    answerNodeFallback(ctx, res, status, message);
+      ctx.triggerTimeout();
+      if (res.writableEnded || res.destroyed) {
+        if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
+        return;
+      }
+      if (!claimSettle(ctx)) return;
+      const isSlowBody = !ctx.responded && ctx._isAwaitingClientBody();
+      const status = isSlowBody ? 408 : 504;
+      const message = isSlowBody ? 'Request Timeout' : 'Gateway Timeout';
+      finalizeTelemetry(ctx, ctx.responded ? (ctx.status || status) : status);
+      if (isSlowBody) {
+        ctx._markSlowBodyClose();
+      }
+      answerNodeFallback(ctx, res, status, message);
+    },
+    onCapacityExceeded: (ctx) => {
+      const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+      if (claimSettle(ctx)) {
+        logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
+        finalizeTelemetry(ctx, 503);
+        if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+          res.setHeader('Retry-After', '1');
+        }
+        answerNodeFallback(ctx, res, 503, 'Service Unavailable');
+      }
+    },
   };
 
   return (
     ctx: NodeContext,
-    res: ServerResponse,
+    _res: ServerResponse,
     handlerPromise: Promise<void>,
     timeout: number,
     disableHandlerTimeoutRace: boolean
   ): void => {
-    if (timeout > 0 && !disableHandlerTimeoutRace) {
-      if (ctx._canFlushSync() || res.headersSent) {
-        deferMicrotasks(
-          SETTLE_TURNS + 1,
-          () => ctx._resSettleDone || res.writableEnded || res.destroyed,
-          () => {
-            registerNodeDeadlineOrShed(
-              deadlines,
-              logger,
-              ctx,
-              res,
-              timeout,
-              onNodeTimeout,
-              claimSettle,
-              finalizeTelemetry
-            );
-          }
-        );
-      } else {
-        registerNodeDeadlineOrShed(
-          deadlines,
-          logger,
-          ctx,
-          res,
-          timeout,
-          onNodeTimeout,
-          claimSettle,
-          finalizeTelemetry
-        );
-      }
-    }
-
-    handlerPromise.then(
-      () => {
-        if (claimSettle(ctx)) {
-          finalizeTelemetry(ctx, ctx.status || 200);
-          ctx.flushResponse();
-        }
-      },
-      (error: unknown) => {
-        handleNodeAsyncError(app, logger, ctx, error, claimSettle, finalizeTelemetry);
-      }
-    );
+    void settleDispatch(ctx, handlerPromise, nodeSink, {
+      scheduler: deadlines,
+      timeoutMs: disableHandlerTimeoutRace ? 0 : timeout,
+      deferTriggerTimeout: true,
+    });
   };
 }
 
 
+
+interface NodeJsonFastSpec {
+  readonly limitBytes: number;
+  readonly isMatch: (contentType: string | undefined) => boolean;
+  readonly parse: (text: string) => unknown;
+  readonly mapError: (err: unknown) => Error;
+  readonly unsupportedEncoding: (raw: string) => Error;
+}
+
+interface DirectJsonPostEntry {
+  readonly spec: NodeJsonFastSpec;
+  readonly handler: RouteHandler;
+  readonly slot: CompiledSlot;
+}
+
+function buildDirectJsonPost(
+  table: DirectStaticPostTable | undefined
+): ReadonlyMap<string, DirectJsonPostEntry> | undefined {
+  if (table === undefined) return undefined;
+  let map: Map<string, DirectJsonPostEntry> | undefined;
+  for (const [path, slot] of table.slots) {
+    const route = slot.route;
+    if (route.method !== 'POST') continue;
+    if (route.mountPrefix !== undefined && route.mountPrefix !== '/') continue;
+    if (route.stages.length !== 2) continue;
+    const handlerStage = route.stages[1]!;
+    if (handlerStage.kind !== StageKind.HANDLER) continue;
+    const spec = (route.stages[0]!.fn as unknown as Record<symbol, NodeJsonFastSpec | undefined>)[
+      JSON_FAST_STAGE_KEY
+    ];
+    if (spec === undefined) continue;
+    (map ??= new Map()).set(path, { spec, handler: handlerStage.fn, slot });
+  }
+  return map;
+}
+
+interface FastJsonDeadline {
+  done: boolean;
+  id: number;
+  readonly ctx: NodeContext;
+  readonly res: ServerResponse;
+  readonly deadlines: DeadlineScheduler;
+}
+
+function cancelFastJsonDeadline(state: FastJsonDeadline): void {
+  const id = state.id;
+  if (id > 0) {
+    state.id = 0;
+    state.deadlines.cancelId(id);
+  }
+}
+
+function expireFastJson(
+  ctx: NodeContext,
+  res: ServerResponse,
+  isSlowBody: boolean
+): void {
+  if (ctx._claimNodeSettle() < 0) return;
+  ctx._abortFastBodyRead();
+  ctx.triggerTimeout();
+  if (res.writableEnded || res.destroyed) return;
+  if (isSlowBody) ctx._markSlowBodyClose();
+  answerNodeFallback(
+    ctx,
+    res,
+    isSlowBody ? 408 : 504,
+    isSlowBody ? 'Request Timeout' : 'Gateway Timeout'
+  );
+}
+
+function onFastJsonTimeout(state: FastJsonDeadline): void {
+  if (state.done) return;
+  state.done = true;
+  state.id = 0;
+  const isSlowBody = !state.ctx.responded && state.ctx._isAwaitingClientBody();
+  expireFastJson(state.ctx, state.res, isSlowBody);
+}
 
 type DisposableNodeHandler = ((req: IncomingMessage, res: ServerResponse) => void) & {
   dispose(): void;
@@ -389,8 +420,10 @@ function createNodeHandler(
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean },
   drainState?: DrainState,
-  deadlines: DeadlineScheduler = new DeadlineScheduler()
+  externalDeadlines?: DeadlineScheduler
 ): DisposableNodeHandler {
+  const ownsDeadlines = externalDeadlines === undefined;
+  const deadlines = externalDeadlines ?? new DeadlineScheduler();
   const boot = createBootGate(app, { label: 'node', runnerManagedErrors: true });
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
@@ -399,6 +432,21 @@ function createNodeHandler(
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const settleAsync = createNodeSettler(app, deadlines, logger, timeout);
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
+  const trackDeadline = timeout > 0 && !disableHandlerTimeoutRace;
+
+  let boundCloseEpoch: number | undefined = undefined;
+  const bindCloseDisposal = (): void => {
+    if (!ownsDeadlines) return;
+    const epoch = app.lifecycleEpoch;
+    if (boundCloseEpoch === epoch) return;
+    boundCloseEpoch = epoch;
+    app.onClose(() => {
+      deadlines.dispose();
+    });
+  };
+  if (app.isReady) {
+    bindCloseDisposal();
+  }
 
   const contextOptions: NodeContextOptions = Object.freeze(
     maxBodySize === undefined
@@ -416,12 +464,214 @@ function createNodeHandler(
   let syncDispatchSafe = compiled?.syncDispatchSafe ?? false;
   let hasTelemetry = app.telemetryObserver !== undefined;
   let directStaticGet = hasTelemetry ? undefined : compiled?.directStaticGet;
+  let directStaticPost = hasTelemetry ? undefined : compiled?.directStaticPost;
+  let directJsonPost = buildDirectJsonPost(directStaticPost);
+
+  const dispatchDirectJson = (
+    ctx: NodeContext,
+    res: ServerResponse,
+    entry: DirectJsonPostEntry
+  ): boolean => {
+    const startMs = trackDeadline ? monotonicNowMs() : 0;
+    const state: FastJsonDeadline = {
+      done: false,
+      id: 0,
+      ctx,
+      res,
+      deadlines,
+    };
+    const started = ctx._readTextCallbackWithin(
+      entry.spec.limitBytes,
+      (text: string): void => {
+        if (state.done) return;
+        state.done = true;
+        cancelFastJsonDeadline(state);
+        const remaining = trackDeadline ? timeout - (monotonicNowMs() - startMs) : timeout;
+        if (trackDeadline && remaining <= 0) {
+          expireFastJson(ctx, res, false);
+          return;
+        }
+        let out: unknown;
+        try {
+          ctx.body = entry.spec.parse(text);
+          out = entry.handler(ctx, NOOP_NEXT);
+        } catch (err: unknown) {
+          settleAsync(ctx, res, Promise.reject(toError(err)), remaining, disableHandlerTimeoutRace);
+          return;
+        }
+        if (out === undefined || out === RESOLVED_PROMISE) {
+          ctx.flushResponse();
+          return;
+        }
+        if (
+          (typeof out === 'object' || typeof out === 'function') &&
+          out !== null &&
+          typeof (out as PromiseLike<unknown>).then === 'function'
+        ) {
+          settleAsync(
+            ctx,
+            res,
+            Promise.resolve(out).then((val) => settleHandlerReturn(ctx, val)),
+            remaining,
+            disableHandlerTimeoutRace
+          );
+          return;
+        }
+        if (!ctx.responded) {
+          const settled = settleHandlerReturn(ctx, out);
+          if (settled !== undefined) {
+            settleAsync(ctx, res, settled, remaining, disableHandlerTimeoutRace);
+            return;
+          }
+        }
+        ctx.flushResponse();
+      },
+      (err: unknown): void => {
+        if (state.done) return;
+        state.done = true;
+        cancelFastJsonDeadline(state);
+        const remaining = trackDeadline
+          ? Math.max(1, timeout - (monotonicNowMs() - startMs))
+          : timeout;
+        settleAsync(
+          ctx,
+          res,
+          Promise.reject(entry.spec.mapError(err)),
+          remaining,
+          disableHandlerTimeoutRace
+        );
+      }
+    );
+    if (!started) return false;
+    if (!state.done && trackDeadline) {
+      const id = deadlines.tryRegisterArg(timeout, onFastJsonTimeout, state);
+      if (id === -1) {
+        state.done = true;
+        ctx._abortFastBodyRead();
+        logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
+        if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+          res.setHeader('Retry-After', '1');
+        }
+        answerNodeFallback(ctx, res, 503, 'Service Unavailable');
+        return true;
+      }
+      state.id = id;
+    }
+    return true;
+  };
+
+  const invokeDirectStatic = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    method: 'GET' | 'POST',
+    path: string,
+    qStart: number,
+    directHandler: RouteHandler
+  ): void => {
+    const ctx = createNodeContext(req, res, contextOptions, method, path, qStart);
+    let pending: Promise<void>;
+    try {
+      const ret = directHandler(ctx, NOOP_NEXT) as unknown;
+      if (ret === undefined || ret === RESOLVED_PROMISE) {
+        ctx.flushResponse();
+        return;
+      }
+      const isAsync =
+        (typeof ret === 'object' || typeof ret === 'function') &&
+        ret !== null &&
+        typeof (ret as PromiseLike<unknown>).then === 'function';
+      pending = isAsync
+        ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
+        : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
+    } catch (err: unknown) {
+      settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+      return;
+    }
+    if (pending === RESOLVED_PROMISE) {
+      ctx.flushResponse();
+      return;
+    }
+    settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
+  };
+
+  const execPostSlot = (ctx: NodeContext, res: ServerResponse, slot: CompiledSlot): void => {
+    let handlerPromise: Promise<void>;
+    try {
+      handlerPromise = slot.exec(ctx);
+    } catch (err: unknown) {
+      settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+      return;
+    }
+    if (handlerPromise === RESOLVED_PROMISE && (syncDispatchSafe || ctx._canFlushSync())) {
+      ctx.flushResponse();
+      return;
+    }
+    settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
+  };
 
   const dispatchReady = (
     activeHandler: NonNullable<typeof handler>,
     req: IncomingMessage,
     res: ServerResponse
   ): void => {
+    if (
+      !hasTelemetry &&
+      req.method === 'POST' &&
+      (directJsonPost !== undefined || directStaticPost !== undefined)
+    ) {
+      const qStart = parseTargetInto(req.url ?? '/');
+      const path = TARGET_SLOT.path;
+      if (directJsonPost !== undefined) {
+        const entry = directJsonPost.get(path);
+        if (entry !== undefined) {
+          const ct = req.headers['content-type'];
+          const isJson =
+            ct === 'application/json' ||
+            ct === 'application/json; charset=utf-8' ||
+            (typeof ct === 'string' && entry.spec.isMatch(ct));
+          if (isJson) {
+            const ctx = createNodeContext(req, res, contextOptions, 'POST', path, qStart);
+            const ce = req.headers['content-encoding'];
+            if (ce !== undefined && ce !== '' && ce !== 'identity') {
+              const rawCe = Array.isArray(ce) ? ce.join(', ') : ce;
+              const trimmed = rawCe.trim().toLowerCase();
+              if (trimmed !== '' && trimmed !== 'identity') {
+                settleAsync(
+                  ctx,
+                  res,
+                  Promise.reject(entry.spec.unsupportedEncoding(rawCe)),
+                  timeout,
+                  disableHandlerTimeoutRace
+                );
+                return;
+              }
+            }
+            if (dispatchDirectJson(ctx, res, entry)) return;
+            execPostSlot(ctx, res, entry.slot);
+            return;
+          }
+        }
+      }
+      if (directStaticPost !== undefined) {
+        const len = path.length;
+        if (len <= directStaticPost.maxLen && ((directStaticPost.lenMask >>> (len & 31)) & 1) !== 0) {
+          const directHandler = directStaticPost.handlers?.get(path);
+          if (directHandler !== undefined) {
+            invokeDirectStatic(req, res, 'POST', path, qStart, directHandler);
+            return;
+          }
+          const directSlot = directStaticPost.slots.get(path);
+          if (directSlot !== undefined) {
+            execPostSlot(
+              createNodeContext(req, res, contextOptions, 'POST', path, qStart),
+              res,
+              directSlot
+            );
+            return;
+          }
+        }
+      }
+    }
     if (!hasTelemetry && directStaticGet !== undefined && req.method === 'GET') {
       const qStart = parseTargetInto(req.url ?? '/');
       const path = TARGET_SLOT.path;
@@ -429,30 +679,7 @@ function createNodeHandler(
       if (len <= directStaticGet.maxLen && ((directStaticGet.lenMask >>> (len & 31)) & 1) !== 0) {
         const directHandler = directStaticGet.handlers.get(path);
         if (directHandler !== undefined) {
-          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
-          let pending: Promise<void>;
-          try {
-            const ret = directHandler(ctx, NOOP_NEXT) as unknown;
-            if (ret === undefined || ret === RESOLVED_PROMISE) {
-              ctx.flushResponse();
-              return;
-            }
-            const isAsync =
-              (typeof ret === 'object' || typeof ret === 'function') &&
-              ret !== null &&
-              typeof (ret as PromiseLike<unknown>).then === 'function';
-            pending = isAsync
-              ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
-              : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
-          } catch (err: unknown) {
-            settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
-            return;
-          }
-          if (pending === RESOLVED_PROMISE) {
-            ctx.flushResponse();
-            return;
-          }
-          settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
+          invokeDirectStatic(req, res, 'GET', path, qStart, directHandler);
           return;
         }
       }
@@ -519,6 +746,9 @@ function createNodeHandler(
         syncDispatchSafe = nextCompiled.syncDispatchSafe;
         hasTelemetry = nextHasTelemetry;
         directStaticGet = nextHasTelemetry ? undefined : nextCompiled.directStaticGet;
+        directStaticPost = nextHasTelemetry ? undefined : nextCompiled.directStaticPost;
+        directJsonPost = buildDirectJsonPost(directStaticPost);
+        bindCloseDisposal();
         dispatchReady(booted, req, res);
       })
       .catch((error: unknown) => {
@@ -533,16 +763,18 @@ function createNodeHandler(
       bootedEpoch = undefined;
       compiled = undefined;
       directStaticGet = undefined;
+      directStaticPost = undefined;
+      directJsonPost = undefined;
       bootAndDispatch(req, res);
       return;
     }
     dispatchReady(handler, req, res);
   }) as DisposableNodeHandler;
   listener.dispose = (): void => {
-    deadlines.dispose();
+    if (ownsDeadlines) deadlines.dispose();
   };
   listener.retire = (): boolean => {
-    return deadlines.retire();
+    return ownsDeadlines ? deadlines.retire() : true;
   };
 
   return listener;
@@ -626,6 +858,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
   await app.ready();
 
+  const totalMemBytes = options.loadShedding ? (await import('node:os')).totalmem() : undefined;
   const drainState: DrainState = { draining: false };
   const deadlines = new DeadlineScheduler();
   const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState, deadlines);
@@ -724,7 +957,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
                 },
               }
             : shedOpts;
-        shedder = createLoadShedder(effectiveShedOpts, totalmem());
+        shedder = createLoadShedder(effectiveShedOpts, totalMemBytes);
       }
 
       const addr = server.address();

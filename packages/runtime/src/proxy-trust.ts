@@ -1,14 +1,6 @@
-import { parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
+import { isValidClientIp, parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
 
-export { parseIpv4Int, parseIpv6Groups };
-
-export function isValidClientIp(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed || trimmed.includes('%')) return undefined;
-  return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined
-    ? trimmed
-    : undefined;
-}
+export { isValidClientIp, parseIpv4Int, parseIpv6Groups };
 
 const MAX_XFF_HOPS = 128;
 

@@ -1,4 +1,5 @@
 import { describeThrown } from '@nextrush/errors';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
@@ -17,6 +18,7 @@ import type {
   CompiledApp,
   CompiledRouteIR,
   DoctorCheck,
+  HostInspectionPort,
   HttpMethod,
   KnowledgeState,
   MiddlewareIdentity,
@@ -24,7 +26,8 @@ import type {
   SourceOrigin,
 } from '@nextrush/types';
 import type { ApplicationModel, ModelHashes } from './types';
-import { compileApp, type Application, type ApplicationMountRecord, type CompilableApplication } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
+import type { Application, ApplicationMountRecord } from '@nextrush/core';
 import {
   canonicalJson,
   effectBitNames,
@@ -43,25 +46,24 @@ import { sha256Hex } from './sha256';
 const SECURITY_EFFECT_MASK = SECURITY_OBSERVED_EFFECTS_MASK;
 
 export function tryCompileApplication(app: Application): CompiledApp | undefined {
-  const internal = app as unknown as Partial<CompilableApplication> & {
-    readonly _compiledApp?: CompiledApp;
-    readonly isReady?: boolean;
-    compile?: () => CompiledApp;
-  };
-  if (internal._compiledApp !== undefined) return internal._compiledApp;
+  const router = (
+    app as { readonly router?: { readonly compileRoutes?: unknown; readonly compileMatcher?: unknown } }
+  ).router;
   if (
-    internal.router !== undefined &&
-    (typeof internal.router.compileRoutes !== 'function' ||
-      typeof internal.router.compileMatcher !== 'function')
+    router !== undefined &&
+    (typeof router.compileRoutes !== 'function' || typeof router.compileMatcher !== 'function')
   ) {
     return undefined;
   }
+  const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
   try {
-    if (Array.isArray(internal._segments)) {
-      return compileApp(internal as CompilableApplication);
+    if (typeof portFn === 'function') {
+      registerCompiler();
+      return (portFn as () => HostInspectionPort).call(app).compileWithObservers();
     }
-    if (typeof internal.compile === 'function') {
-      return internal.compile();
+    const candidate = app as unknown as { compile?: () => CompiledApp };
+    if (typeof candidate.compile === 'function') {
+      return candidate.compile();
     }
     return undefined;
   } catch (err) {

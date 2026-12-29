@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
+import { cliError, toCliErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
 import { ensureSafePrivateDir, readRegularFileBounded } from '../utils/regular-file.js';
 
 const MAX_MANIFEST_BYTES = 1_048_576;
@@ -332,7 +332,7 @@ function gitRun(cwd: string, args: readonly string[]): { readonly ok: true; read
         ? stderr.trim()
         : Buffer.isBuffer(stderr) && stderr.length > 0
           ? stderr.toString('utf8').trim()
-          : toErrorEnvelope(err).message;
+          : toCliErrorEnvelope(err).message;
     return { ok: false, message: msg };
   }
 }
@@ -486,7 +486,7 @@ function removeWorktreeDirectory(
   } catch (err) {
     return cliError(
       'NR_WORKTREE_CLEANUP_FAILED',
-      `Failed to remove worktree metadata directory ${entryDir}: ${toErrorEnvelope(err).message}`,
+      `Failed to remove worktree metadata directory ${entryDir}: ${toCliErrorEnvelope(err).message}`,
       {
         status: 500,
         fix: `Run manually: rm -rf "${entryDir}" && git worktree prune`,
@@ -538,7 +538,7 @@ export function sweepStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpt
             cleaned.push(name);
           } catch (err) {
             errors.push(
-              cliError('NR_WORKTREE_CLEANUP_FAILED', `Failed to remove quarantined directory ${entryDir}: ${toErrorEnvelope(err).message}`, {
+              cliError('NR_WORKTREE_CLEANUP_FAILED', `Failed to remove quarantined directory ${entryDir}: ${toCliErrorEnvelope(err).message}`, {
                 status: 500,
                 fix: `Remove ${entryDir} manually.`,
               }),

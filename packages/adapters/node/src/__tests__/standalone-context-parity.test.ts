@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_QUERY, WebContextBase } from '@nextrush/runtime';
+import { AbstractContextBase, EMPTY_QUERY } from '@nextrush/runtime/core';
+import { WebContextBase } from '@nextrush/runtime/web';
 import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
 import { DISPATCH_SETTLED_SYNC, STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
 import { NodeContext } from '../context';
@@ -17,6 +18,7 @@ describe('WS-2 standalone NodeContext parity across 19-slot contract table', () 
       res
     );
 
+    expect(ctx instanceof AbstractContextBase).toBe(true);
     expect(ctx instanceof WebContextBase).toBe(false);
     expect(ctx.platform).toBeUndefined();
     expect(ctx.url).toBe('/items?a=1&b=2');

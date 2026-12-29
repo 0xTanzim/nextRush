@@ -137,7 +137,7 @@ Runtime priority in these docs follows one fixed order: **Bun -> Node >= 24 -> E
 
 <RuntimeDiffStrip />
 
-The top-level `nextrush` package re-exports `serve`, `listen`, and `createHandler` from `@nextrush/adapter-node` for Node >= 24 (`node:http`). On Bun, import `serve` or `listen` from `@nextrush/adapter-bun` so NextRush runs on native `Bun.serve()` with graceful shutdown, load shedding, and native route acceleration. On Edge and Lambda, import the matching adapter package so bundlers drop unused platform code.
+The `nextrush/serve` (and `nextrush/node`) subpath re-exports `serve`, `listen`, and `createHandler` from `@nextrush/adapter-node` for Node >= 24 (`node:http`). On Bun, import `serve` or `listen` from `@nextrush/adapter-bun` so NextRush runs on native `Bun.serve()` with graceful shutdown, load shedding, and native route acceleration. On Edge and Lambda, import the matching adapter package so bundlers drop unused platform code.
 
 ## Opt-in packages around the core
 

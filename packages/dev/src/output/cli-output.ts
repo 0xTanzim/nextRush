@@ -97,7 +97,7 @@ export function cliError(
   };
 }
 
-export function toErrorEnvelope(err: unknown): CliErrorEnvelope {
+export function toCliErrorEnvelope(err: unknown): CliErrorEnvelope {
   if (err instanceof Error) {
     return cliError(CLI_FAILURE_CODE, err.message, { status: 500 });
   }

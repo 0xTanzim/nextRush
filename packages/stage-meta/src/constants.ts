@@ -11,6 +11,12 @@ export const RouteCaps = {
 
 export const ROUTE_CAPS_ALL_MASK = 0x07 as const;
 
+export const LoweringFlags = {
+  NONE: 0,
+  SAFE_ROUTE_FIRST: 1 << 0,
+  INLINE_JSON_BODY: 1 << 1,
+} as const;
+
 export const StageKind = {
   ONION: 0,
   BEFORE: 1,

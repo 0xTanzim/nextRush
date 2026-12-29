@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "nextrush",
-  "version": "4.4.0",
+  "version": "5.0.0-beta.0",
   "description": "Minimal, modular, blazing fast Node.js framework",
   "source": "packages/nextrush",
   "entrypoints": [
@@ -9,13 +9,17 @@
     "./ax",
     "./class",
     "./cls",
-    "./nextjs"
+    "./fetch",
+    "./nextjs",
+    "./node",
+    "./serve"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {

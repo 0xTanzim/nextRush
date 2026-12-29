@@ -300,3 +300,16 @@ Strict mode, `maxDepth`, parse errors, and `next()` ordering SHALL be identical 
 
 - **WHEN** a JSON body is parsed successfully through the text path
 - **THEN** `next()` is awaited once, after `ctx.body` is assigned, exactly as on the buffer path
+
+### Requirement: JSON body parsing enforces true nesting depth and escaped prototype-key safety in a single pass
+`@nextrush/body-parser` SHALL track actual JSON nesting depth (rather than counting total `{`/`[` brackets), share one canonical prototype-key and Unicode-escape safety guard with `@nextrush/runtime`, and deliver parsed bodies to `next()` without allocating a per-request transform closure.
+
+#### Scenario: Flat JSON array with 100 sibling objects passes `maxDepth: 32` (and default `64`) without triggering a fallback rescan
+- **GIVEN** a `POST /items` route protected by `bodyParser({ json: { maxDepth: 32 } })` (or default `DEFAULT_JSON_MAX_DEPTH = 64`)
+- **WHEN** a client sends a valid JSON array of 100 flat objects (`[{"id":0}, ..., {"id":99}]`, actual nesting depth `2`, total brackets `101`)
+- **THEN** the parser accepts the payload in a single depth+escape scan without false-positiving on total bracket count and populates `ctx.body` with all 100 items
+
+#### Scenario: Deeply nested payload exceeding `maxDepth` and Unicode-escaped `__proto__` payloads are rejected identically across `bodyParser()` and direct `bodySource.json()`
+- **GIVEN** a `maxDepth: 32` JSON parser and direct `ctx.bodySource.json()`
+- **WHEN** an attacker submits a 33-level nested object (`{"a":{"a":...}}`) OR a payload containing `{"\u005f\u005fproto__":{"admin":true}}`, `{"constructor":{"prototype":{"x":1}}}`, OR benign plain text `"5 > 3 and \\u0020 ok"`
+- **THEN** the 33-level nested payload and escaped prototype-key payloads fail closed with `400` without mutating `Object.prototype`, while benign text containing `"5 > 3"` or non-prototype Unicode escapes parses cleanly across both paths

@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -279,7 +280,7 @@ describe('noop tracer and wrap composition', () => {
        ctx.send('ok');
     });
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/w'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/w'))).status).toBe(200);
     await app.close();
 
     expect(spans.map((s) => s.name)).toEqual(['repo.find', '/w']);
@@ -405,7 +406,7 @@ describe('handle tracing, context and background work', () => {
        ctx.send('ok');
     });
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/bg'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/bg'))).status).toBe(200);
     await app.close();
 
     expect(spans.map((s) => s.name)).toEqual(['bg.sync', 'bg.async', '/bg']);
@@ -625,7 +626,7 @@ describe('toAgentReport option and truncation matrix', () => {
     }
     await app.ready();
     for (let i = 0; i < 40; i++) {
-      await app.fetch(new Request(`http://localhost/route-${String(i)}/abc`));
+      await appFetch(app, new Request(`http://localhost/route-${String(i)}/abc`));
     }
     await app.close();
 
@@ -652,20 +653,20 @@ describe('telemetry endpoint mount matrix', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     app.get('/hit', (ctx) =>{  ctx.send('ok'); });
     await app.ready();
-    await app.fetch(new Request('http://localhost/hit'));
+    await appFetch(app, new Request('http://localhost/hit'));
 
-    const caps = await app.fetch(new Request('http://localhost/_nextrush/capabilities'));
+    const caps = await appFetch(app, new Request('http://localhost/_nextrush/capabilities'));
     expect(caps.status).toBe(200);
     const capsBody = (await caps.json()) as { endpoints: string[]; clsAvailable: boolean };
     expect(capsBody).toEqual({ schema: 'nextrush.capabilities.v1', service: 'endpoints', environment: 'test', ephemeralRuntime: false, clsAvailable: true, endpoints: ['/_nextrush/metrics', '/_nextrush/traces/stream', '/_nextrush/traces/recent', '/_nextrush/traces/:traceId', '/_nextrush/capabilities', '/_nextrush/agent-report', '/_nextrush/logs/stream', '/_nextrush/control'] });
-    const metrics = await app.fetch(new Request('http://localhost/_nextrush/metrics'));
+    const metrics = await appFetch(app, new Request('http://localhost/_nextrush/metrics'));
     expect(metrics.status).toBe(200);
     expect(metrics.headers.get('content-type')).toBe('text/plain; version=0.0.4; charset=utf-8');
-    const agent = await app.fetch(new Request('http://localhost/_nextrush/agent-report?includeSpans=false'));
+    const agent = await appFetch(app, new Request('http://localhost/_nextrush/agent-report?includeSpans=false'));
     expect(agent.status).toBe(200);
     expect(((await agent.json()) as { recentTraces: unknown[] }).recentTraces).toEqual([]);
 
-    const control = await app.fetch(
+    const control = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -693,13 +694,13 @@ describe('telemetry endpoint mount matrix', () => {
       '/_nextrush/logs/stream',
       '/_nextrush/metrics',
     ]) {
-      const res = await app.fetch(new Request(`http://localhost${path}`));
+      const res = await appFetch(app, new Request(`http://localhost${path}`));
       expect(res.status).toBe(403);
       if (path !== '/_nextrush/metrics') {
         expectErrorEnvelope(await res.json(), 403, 'TELEMETRY_FORBIDDEN');
       }
     }
-    const controlRes = await app.fetch(
+    const controlRes = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', { method: 'POST' }),
     );
     expect(controlRes.status).toBe(403);
@@ -711,9 +712,9 @@ describe('telemetry endpoint mount matrix', () => {
     const obs = observe({ service: 'partial', sample: 1, endpoints: { metrics: false, traces: false } });
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/_nextrush/metrics'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/_nextrush/traces/recent'))).status).toBe(404);
-    expect((await app.fetch(new Request('http://localhost/_nextrush/capabilities'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/_nextrush/metrics'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/_nextrush/traces/recent'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/_nextrush/capabilities'))).status).toBe(200);
     await app.close();
   });
 
@@ -722,8 +723,8 @@ describe('telemetry endpoint mount matrix', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     app.get('/r', (ctx) =>{  ctx.send('ok'); });
     await app.ready();
-    await app.fetch(new Request('http://localhost/r'));
-    const recent = await app.fetch(new Request('http://localhost/_nextrush/traces/recent?limit=10'));
+    await appFetch(app, new Request('http://localhost/r'));
+    const recent = await appFetch(app, new Request('http://localhost/_nextrush/traces/recent?limit=10'));
     expect(recent.status).toBe(200);
     const recentBody = (await recent.json()) as {
       traces: { rootSpanName: string; statusCode: number; spans: { name: string }[] }[];
@@ -752,7 +753,7 @@ describe('telemetry endpoint mount matrix', () => {
     await app.ready();
 
     const post = (): Promise<Response> | Response =>
-      app.fetch(
+      appFetch(app, 
         new Request('http://localhost/_nextrush/control', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -804,7 +805,7 @@ describe('telemetry endpoint mount matrix', () => {
     const obs = observe({ service: 'ephemeral-control', sample: 1, endpoints: 'dev' });
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/_nextrush/control', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -858,12 +859,12 @@ describe('telemetry endpoint mount matrix', () => {
     });
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
-    const getProfile = await app.fetch(new Request('http://localhost/_nextrush/profile'));
+    const getProfile = await appFetch(app, new Request('http://localhost/_nextrush/profile'));
     expect(getProfile.status).toBe(405);
     expect(getProfile.headers.get('allow')).toBe('POST');
     expectErrorEnvelope(await getProfile.json(), 405, 'TELEMETRY_METHOD_NOT_ALLOWED');
     expect(
-      (await app.fetch(new Request('http://localhost/_nextrush/profile', { method: 'POST' }))).status,
+      (await appFetch(app, new Request('http://localhost/_nextrush/profile', { method: 'POST' }))).status,
     ).toBe(200);
     await app.close();
   });
@@ -879,7 +880,7 @@ describe('telemetry endpoint mount matrix', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
     const ctrl = new AbortController();
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/_nextrush/logs/stream', { signal: ctrl.signal }),
     );
     expect(res.status).toBe(200);
@@ -918,7 +919,7 @@ describe('telemetry endpoint mount matrix', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => Promise.resolve(app.fetch(new Request('http://localhost/_nextrush/logs/stream')))),
+      Array.from({ length: 5 }, () => Promise.resolve(appFetch(app, new Request('http://localhost/_nextrush/logs/stream')))),
     );
     expect(responses.slice(0, 4).map((response) => response.status)).toEqual([200, 200, 200, 200]);
     expect(responses[4]?.status).toBe(503);
@@ -938,7 +939,7 @@ describe('telemetry endpoint mount matrix', () => {
     }
 
     for (const response of responses.slice(1, 4)) await response.body?.cancel();
-    const replacement = await app.fetch(new Request('http://localhost/_nextrush/logs/stream'));
+    const replacement = await appFetch(app, new Request('http://localhost/_nextrush/logs/stream'));
     expect(replacement.status).toBe(200);
     await replacement.body?.cancel();
     await app.close();
@@ -1111,7 +1112,7 @@ describe('concurrent observe under interleaved sync/async handlers', () => {
     });
     await app.ready();
     const results = await Promise.all(
-      Array.from({ length: 20 }, (_, i) => Promise.resolve(app.fetch(new Request(`http://localhost/work/${i}`)))),
+      Array.from({ length: 20 }, (_, i) => Promise.resolve(appFetch(app, new Request(`http://localhost/work/${i}`)))),
     );
     expect(results.map((r) => r.status)).toEqual(Array.from({ length: 20 }, (_, i) => (i === 7 ? 500 : 200)));
     for (const r of results) await r.text();
@@ -1128,7 +1129,7 @@ describe('concurrent observe under interleaved sync/async handlers', () => {
       ['work.7', 500],
     ]);
     const ctrl = new AbortController();
-    const pending = app.fetch(new Request('http://localhost/work/50', { signal: ctrl.signal }));
+    const pending = appFetch(app, new Request('http://localhost/work/50', { signal: ctrl.signal }));
     await delay(5);
     ctrl.abort();
     const aborted = await pending;

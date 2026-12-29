@@ -1,5 +1,47 @@
 # @nextrush/dev
 
+## 2.0.0-beta.0
+
+### Major Changes
+
+- [#126](https://github.com/0xTanzim/nextRush/pull/126) [`6c96503`](https://github.com/0xTanzim/nextRush/commit/6c965038e0e93b06fc22b5a51efa1afcee2aeaf5) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Remove legacy v4 compatibility shims and `@deprecated` surfaces for NextRush v5:
+  
+  - **`@nextrush/di` / `@nextrush/class` / `nextrush/class`:** Removed the global singleton `container` export and legacy `reflect-metadata` `design:paramtypes` reader. Use `createContainer()` (or `app.container`) and `static readonly inject` / Stage 3 `@inject(Token)`.
+  - **`@nextrush/router` / `@nextrush/types`:** Removed `RouteMatch.executor` and `MatchState.matchExecutorCache`; use `router.routes()` or `router.compileMatcher()`. Removed `ServerAddress.hostname`; use `ServerAddress.host`.
+  - **`@nextrush/adapter-bun` & `@nextrush/adapter-deno`:** Removed `isBunRuntime` and `isDenoRuntime` aliases; use `isBun()` and `isDeno()`. Removed Deno flat `cert`/`key` TLS options; use `tls: { cert, key }`.
+  - **`@nextrush/adapter-edge`:** Removed `createHandler` alias; use `createFetchHandler`.
+  - **`@nextrush/dev`:** Removed `legacyDevCli`; use the `nextrush` CLI (`@nextrush/dev/cli`).
+  - **`@nextrush/helmet` & `@nextrush/request-id`:** Removed local `Middleware` / `HelmetMiddleware` type aliases; import `Middleware` from `@nextrush/types`.
+  - **`@nextrush/rate-limit`:** Removed `LEGACY_RATE_LIMIT_HEADERS`; use `STANDARD_RATE_LIMIT_HEADERS`.
+
+### Minor Changes
+
+- [#87](https://github.com/0xTanzim/nextRush/pull/87) [`365d2f9`](https://github.com/0xTanzim/nextRush/commit/365d2f9ecfcda86a708aea48680074de6cfc0eb6) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add AX CLI & Built-In Benchmarking v2: Web-portable `benchmark()`, `compareBenchmarks()`, `validateBenchmarkReport()`, `aggregateProcessRuns()`, and RFC-6265 `CookieJar` `batch()` in `@nextrush/core/ax` and `nextrush/ax`; PID-reuse-safe Git worktrees, atomic temp-file subprocess IPC, `nextrush benchmark` (`inproc-fresh-process`, `--wire`, `--runs`, `--quick`, `--save`/`--baseline`/`--base`), deterministic live `nextrush diff --base`, safe `nextrush snapshot --jsonl | nextrush batch -` piping, unified strict `nextrush check` receipt, multi-runtime `--runtime node|bun|deno|all` execution, structured `CliNextAction` (`next[]`), aligned `--plain` tables, and Quick Start `--help` in `@nextrush/dev`.
+
+- [#87](https://github.com/0xTanzim/nextRush/pull/87) [`8d246d7`](https://github.com/0xTanzim/nextRush/commit/8d246d799427b0e1665d2faba6f41b5bea1ac10c) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add package-native AX-first platform intelligence (`@nextrush/router/ax`, `@nextrush/di/ax`, `@nextrush/core/ax`, `nextrush/ax`), offline `agent-manifest.json` + `llms.txt`/`AGENTS.md`/`errors.json` artifacts, `nextrush.error.v1` branded error contracts across all packages, always-JSON `@nextrush/dev` CLI (`nextrush.project.v1` + `stdout`-isolated loader), `agent-report.v2` `reproStub` enrichment, split `src/app.ts`/`src/index.ts` production-safe scaffolding in `create-nextrush`, and Wave 8.9 reliability/security hardening.
+
+- [#87](https://github.com/0xTanzim/nextRush/pull/87) [`59ccaea`](https://github.com/0xTanzim/nextRush/commit/59ccaea1a9af2e72be19a4123a44780abe6263de) Thanks [@0xTanzim](https://github.com/0xTanzim)! - `RegisteredApplication` now exposes the core application it was registered on as `application`, so `nextrush` AX commands (`tree`, `routes`, `request`, and others) work on entries that export only the `registerModuleAsync()` result. Shutdown errors from module bootstrap are reported to stderr instead of being dropped.
+
+- [#148](https://github.com/0xTanzim/nextRush/pull/148) [`c6c0639`](https://github.com/0xTanzim/nextRush/commit/c6c063936c8426e5e887257eb4e94503ea043b49) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Lock the compiled IR as a platform contract and rebuild AX intelligence on deterministic semantics (RFC-060 Wave 3):
+  
+  - **IR semantics and enforcement (`@nextrush/types`, `@nextrush/core`)**: Middleware now declares the security effect it performs through a 7-bit `StageEffects` mask (`PARSES_IDENTITY`, `ENFORCES_AUTHN`, `ENFORCES_AUTHZ`, `VALIDATES_INPUT`, `RATE_LIMITS`, `HARDENS_HTTP`, `READS_BODY`) tagged with `tagStageEffects`, and routes declare `RouteAuthPolicy` (`public | authenticated | authorized | webhook-hmac`). IR passes register through `Application.addIrPass` and run in a phase-strict pipeline: `transform` passes may rewrite the IR, `analyze` passes receive a structurally frozen IR. `verifyIR` now runs always-on before the dispatch plan is built, enforcing `IR-INV-01..11` and failing closed if stage effects shrink or a route's auth policy weakens.
+  - **Semantic hashing and diagnostics (`@nextrush/ax`, `nextrush`)**: One pure `toSemanticProjection(ir)` and one `canonicalJson` replace per-consumer canonicalizers. `computeSemanticHash`, `computePlanHash` and `computeRouteSemanticHash` derive SHA-256 digests from that projection using a Web-portable, dependency-free synchronous SHA-256 (no `node:crypto`), so the same application hashes identically on Node, Bun, Deno and `workerd`. Compiled apps expose `CompiledApp.diagnostics`, and `IR_COMPILER_VERSION` is carried in the versioned `nextrush.compiler-report.v1` report. The middleware-name security heuristic is gone; `analyzeSecurityPolicy` reads declared effects under `strict-api`, `public-webhook` or `internal-service` profiles and reports unknown posture as `unknown` instead of guessing.
+  - **Snapshots (`@nextrush/dev`)**: `nextrush snapshot` now writes a SHA-256 v2 envelope and `nextrush diff` classifies each change as `breaking`, `security-weakened`, `perf-tier-regression` or `non-breaking`.
+  
+  **Migration:** snapshots written before this release use the legacy FNV-1a format and are rejected with `NR_SNAPSHOT_UNSUPPORTED_VERSION` rather than silently mixed with new semantics. Regenerate once with `nextrush snapshot <entry> > <file>`. Tag any security middleware that is not from a built-in package with `tagStageEffects(fn, StageEffects.…)`, and declare intentional opt-outs with `{ authPolicy: 'public' }` or `{ authPolicy: 'webhook-hmac' }`.
+
+### Patch Changes
+
+- [#88](https://github.com/0xTanzim/nextRush/pull/88) [`5250ca1`](https://github.com/0xTanzim/nextRush/commit/5250ca1bf31f23157322f48e3ec74c3ad3248c13) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Document the AX CLI commands (`doctor`, `tree`, `routes`, `middleware`, `explain`, `context`, `request`, `batch`, `snapshot`, `diff`, `benchmark`, `check`, `docs`, `search`, `schema`, `agent-init`) and correct the documentation link printed by `nextrush --help`.
+
+- [#91](https://github.com/0xTanzim/nextRush/pull/91) [`76e493a`](https://github.com/0xTanzim/nextRush/commit/76e493a9fd622ccaa0cf24b33799087fe97cc542) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add per-package `lint` scripts wired into turbo `verify` (task depends on dependency builds for type-aware lint). Tooling-only change: no runtime code changes in any package.
+- Updated dependencies [[`e38e974`](https://github.com/0xTanzim/nextRush/commit/e38e974cc9bde9e4563c7696e39abb2f1e62f129), [`365d2f9`](https://github.com/0xTanzim/nextRush/commit/365d2f9ecfcda86a708aea48680074de6cfc0eb6), [`8d246d7`](https://github.com/0xTanzim/nextRush/commit/8d246d799427b0e1665d2faba6f41b5bea1ac10c), `3b932d4`, [`421b8ff`](https://github.com/0xTanzim/nextRush/commit/421b8ff572db1ab6996c56006e243d86f1eae188), [`f8d6eca`](https://github.com/0xTanzim/nextRush/commit/f8d6ecab2933c62e8ff4d777aec519d0e827d3f0), [`12b39b1`](https://github.com/0xTanzim/nextRush/commit/12b39b15e6ce1f2f0f2f2198450f6d4a93ae1f49), [`f2873e8`](https://github.com/0xTanzim/nextRush/commit/f2873e89c917f421a1039a773c53e7bc1d856912), [`7ffd4c6`](https://github.com/0xTanzim/nextRush/commit/7ffd4c6ff1773804919242a35f2343057369e8b6), [`0c9d872`](https://github.com/0xTanzim/nextRush/commit/0c9d8729b36e0bfc4bbd63f92a3591aeaef4eafa), [`453fada`](https://github.com/0xTanzim/nextRush/commit/453fada7cab975780978d598a5ae7e8e5a81f278), [`76e493a`](https://github.com/0xTanzim/nextRush/commit/76e493a9fd622ccaa0cf24b33799087fe97cc542), [`88403f3`](https://github.com/0xTanzim/nextRush/commit/88403f3a20d86c0527efb534530a5615848e516d), [`0f9b7c0`](https://github.com/0xTanzim/nextRush/commit/0f9b7c056aaff361d292ceb33a02d4268645866e), [`ce3d5c1`](https://github.com/0xTanzim/nextRush/commit/ce3d5c1c8b83a505672ea46ea49552e64757e8dc), [`1813fef`](https://github.com/0xTanzim/nextRush/commit/1813fefb9a6f7f8dac6e6c05aa6a9beeee770660), [`c6c0639`](https://github.com/0xTanzim/nextRush/commit/c6c063936c8426e5e887257eb4e94503ea043b49), [`26dd69a`](https://github.com/0xTanzim/nextRush/commit/26dd69ae3cee4fdf8b8f67408383fa11bb1ba78b), [`6c96503`](https://github.com/0xTanzim/nextRush/commit/6c965038e0e93b06fc22b5a51efa1afcee2aeaf5)]:
+  - @nextrush/types@5.0.0-beta.0
+  - @nextrush/errors@5.0.0-beta.0
+  - @nextrush/runtime@5.0.0-beta.0
+  - @nextrush/http-codec@1.0.0-beta.0
+  - @nextrush/stage-meta@1.0.0-beta.0
+
 ## 1.1.5
 
 ### Patch Changes

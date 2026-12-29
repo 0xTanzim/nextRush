@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { createRestartableApp } from '../restartable';
 
 function deferred() {
   let resolve!: () => void;
@@ -106,7 +107,7 @@ describe('boot/close race: extension destroy runs exactly once per completed set
   it('ready() called while close() is in flight waits for shutdown to settle before booting', async () => {
     const destroyGate = deferred();
     const events: string[] = [];
-    const app = createApp();
+    const app = createRestartableApp();
     app.extend({
       name: 'slow-destroy',
       setup: () => {

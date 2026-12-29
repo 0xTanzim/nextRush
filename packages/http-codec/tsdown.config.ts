@@ -3,7 +3,9 @@ import { defineConfig } from 'tsdown';
 export default defineConfig({
   entry: [
     'src/index.ts',
+    'src/als.ts',
     'src/http.ts',
+    'src/json.ts',
     'src/net.ts',
     'src/encoding.ts',
     'src/time.ts',

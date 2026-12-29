@@ -1,7 +1,7 @@
 # @nextrush/adapter-conformance
 
 Cross-adapter behavioral conformance — asserts identical observable behavior across
-the Node, Bun, Deno, and Edge adapters. Not published.
+the six built-in drivers: Node, Bun, Deno, Edge, serverless, and Next.js. Not published.
 **Support tier:** Internal — cross-adapter conformance test harness (may change without a major). See [ADR-0005](../../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Two layers
@@ -22,13 +22,15 @@ silently flipping. The expectation is never an expected-value table kept in the 
 
 | Flag | `true` | `false` | Scenario |
 | ---- | ------ | ------- | -------- |
-| `handlerTimeout504` | handler-level timeout answers 504 | socket-level timeout only (Node) | #13 |
-| `teardownOnShutdown` | extension `destroy()` runs on shutdown | no server lifetime (edge, serverless) | #18 |
+| `handlerTimeout504` | handler-level timeout answers 504 | unused today: all six drivers set `true` | #13 |
+| `teardownOnShutdown` | extension `destroy()` runs on shutdown | no server lifetime (edge, serverless, Next.js) | #18 |
 | `transportAbortFiresSignal` | a transport abort reaches `ctx.signal` | fully-buffered event, timeout-driven cancellation | #15 |
 | `rawRequestTarget` | the platform hands the target over un-reshaped | it resolved the target before the framework ran | #28 |
 | `honorsCloudflareIp` | `cf-connecting-ip` leads the client-IP precedence | falls through to `x-forwarded-for`/`x-real-ip` | #19 |
 | `honorsPostHandlerHeaderWrite` | a header written after the handler still lands (record-and-flush model) | the response is already flushed (early-flush adapter) | #29 |
 | `platformEnforcedBodyLimit` | the platform rejects an over-limit body before the handler with a bare 413 (real `Bun.serve` `maxRequestBodySize`) | the framework answers the shaped `BODY_TOO_LARGE` envelope | #11 |
+| `supportsQuery` | the driver can carry HTTP QUERY requests | Next.js sets `false` and skips QUERY scenarios | QUERY |
+| `platformCountsAsProxyHop` | the platform peer counts as one trusted hop (serverless) | `proxy: 1` reads the forwarded client IP | #19 |
 
 `honorsPostHandlerHeaderWrite` makes the response-flush model visible: every built-in
 adapter records the response and flushes it after the middleware chain unwinds, so
@@ -94,23 +96,19 @@ node --test conformance.workerd.test.mjs
 
 ## CI
 
-`.github/workflows/ci.yml` runs all three as separate jobs
-(`bun-conformance`, `deno-conformance`, `workerd-conformance`) on pinned runtime
-versions, so a regression in one adapter fails only that runtime's job.
+`.github/workflows/ci.yml` runs all three real-runtime runners in the
+`runtime-parity` job on pinned runtime versions (Bun `1.5.0`, Deno `2.9.9`).
 
 ## Local reproduction with `act`
 
-Run the CI jobs locally against the same images (requires Docker + [`act`](https://github.com/nektos/act)):
+Run the CI job locally against the same images (requires Docker + [`act`](https://github.com/nektos/act)):
 
 ```bash
-act -j bun-conformance
-act -j deno-conformance
-act -j workerd-conformance
+act -j runtime-parity
 ```
 
-Pin runtime versions in the workflow (Bun `1.3.14`, Deno `v2.6.3`, miniflare
-`5.20261216.0`, compat date `2026-01-01`); bump deliberately, reproducing with `act`
-before pushing.
+Pin runtime versions in the workflow (Bun `1.5.0`, Deno `2.9.9`); bump deliberately,
+reproducing with `act` before pushing.
 
 ## Serverless target (task group 8)
 

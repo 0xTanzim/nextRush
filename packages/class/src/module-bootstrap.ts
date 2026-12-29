@@ -14,9 +14,11 @@ import {
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
+import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { StageKind } from '@nextrush/stage-meta';
 import type {
   Middleware as CoreMiddleware,
+  HostInspectionPort,
   TelemetryObserver,
 } from '@nextrush/types';
 import {
@@ -827,21 +829,12 @@ function finalizeRegistration<TApp extends AppLike>(
   };
 
   if (pendingRebinds.length > 0) {
-    const appRec = app as unknown as Record<symbol, unknown>;
-    const prevRebind = appRec[CLASS_REBIND_KEY] as (() => void) | undefined;
-    appRec[CLASS_REBIND_KEY] = () => {
-      prevRebind?.();
-      const obs = app.telemetryObserver;
-      if (obs !== undefined) {
-        ensureLateServiceTracing(obs);
-      }
-    };
-
     const passHost = app as unknown as {
       addPlanObserver?: (observer: {
         readonly name: string;
         readonly order: number;
         readonly phase?: 'observe' | 'analyze';
+        readonly requiresTelemetry?: boolean;
         observe(
           builder: {
             readonly routes: readonly {
@@ -861,15 +854,30 @@ function finalizeRegistration<TApp extends AppLike>(
         ): void;
       }) => unknown;
     };
+
+    const appRec = app as unknown as Record<symbol, unknown>;
+    const prevRebind = appRec[CLASS_REBIND_KEY] as (() => void) | undefined;
+    appRec[CLASS_REBIND_KEY] = () => {
+      prevRebind?.();
+      const obs = app.telemetryObserver;
+      if (obs !== undefined) {
+        ensureLateServiceTracing(obs);
+      }
+    };
+
     if (typeof passHost.addPlanObserver === 'function') {
       const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
       observePassCounts.set(app, nextPassId);
       passHost.addPlanObserver({
         name: `nextrush:class-observe#${String(nextPassId)}`,
         order: 50,
+        requiresTelemetry: true,
         observe(builder, context) {
-          const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
-            ._telemetryObserver;
+          const portFn = (context.app as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
+          const obs: TelemetryObserver | undefined =
+            typeof portFn === 'function'
+              ? (portFn as () => HostInspectionPort).call(context.app).telemetryObserver
+              : undefined;
           if (obs === undefined) return;
           ensureLateServiceTracing(obs);
           const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();

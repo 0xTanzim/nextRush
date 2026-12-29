@@ -14,6 +14,7 @@ import type {
 } from '@nextrush/types';
 import type { Application } from './application';
 import { compileApp, type CompilableApplication } from './compiler/compile-app';
+import { registerCompiler } from './compiler/index';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import {
   extractClosedRouteMeta,
@@ -196,6 +197,7 @@ export function projectCompiledManifest(
 }
 
 export function buildAppManifest(app: CompilableApplication | Application): AppManifest {
+  registerCompiler();
   const compiled = compileApp(app);
   return projectCompiledManifest(compiled, app._segments);
 }

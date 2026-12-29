@@ -100,7 +100,8 @@ export function createMockContext(overrides: Partial<Context> = {}): Context {
 
 ```ts title="src/__tests__/users.test.ts"
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createApp, createRouter, errorHandler, serve, NotFoundError, type ServerInstance } from 'nextrush';
+import { createApp, createRouter, errorHandler, NotFoundError } from 'nextrush';
+import { serve, type ServerInstance } from 'nextrush/serve';
 import { createMockContext } from '../test/helpers';
 
 describe('Handlers and middleware', () => {

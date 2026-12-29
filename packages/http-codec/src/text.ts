@@ -96,20 +96,36 @@ export function hasTraversalSegment(value: string): boolean {
   return false;
 }
 
+const HTML_ESCAPE_RE = /[&<>"'`]/;
+
 export function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-    .replaceAll('`', '&#96;');
+  if (!HTML_ESCAPE_RE.test(value)) return value;
+  let out = '', last = 0, i = 0;
+  for (; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    const esc =
+      c === 38 ? '&amp;' : c === 60 ? '&lt;' : c === 62 ? '&gt;' :
+      c === 34 ? '&quot;' : c === 39 ? '&#39;' : c === 96 ? '&#96;' : '';
+    if (esc) { out += value.slice(last, i) + esc; last = i + 1; }
+  }
+  return out + value.slice(last);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function isValidUuid(value: string): boolean {
-  return UUID_RE.test(value);
+  if (
+    value.length !== 36 ||
+    value.charCodeAt(8) !== 0x2d ||
+    value.charCodeAt(13) !== 0x2d ||
+    value.charCodeAt(18) !== 0x2d ||
+    value.charCodeAt(23) !== 0x2d
+  ) {
+    return false;
+  }
+  for (let i = 0; i < 36; i++) {
+    if (i === 8 || i === 13 || i === 18 || i === 23) continue;
+    if (!isHexCharCode(value.charCodeAt(i))) return false;
+  }
+  return true;
 }
 
 export function safeDecodeURIComponent(str: string): string {
@@ -119,6 +135,78 @@ export function safeDecodeURIComponent(str: string): string {
   } catch {
     return str;
   }
+}
+
+export function safeDecodeSegment(seg: string): string | undefined {
+  if (!seg.includes('%')) return undefined;
+  try {
+    const decoded = decodeURIComponent(seg);
+    return decoded === seg ||
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\')
+      ? undefined
+      : decoded;
+  } catch {
+    return undefined;
+  }
+}
+
+function trimSlashes(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === SLASH) start++;
+  while (end > start && value.charCodeAt(end - 1) === SLASH) end--;
+  return start === 0 && end === value.length ? value : value.slice(start, end);
+}
+
+export function joinNormalizedPath(base: string, sub: string): string {
+  const b = trimSlashes(base);
+  const s = trimSlashes(sub);
+  if (b.length === 0 && s.length === 0) return '/';
+  if (b.length === 0) return `/${s}`;
+  if (s.length === 0) return `/${b}`;
+  return `/${b}/${s}`;
+}
+
+const MAX_DECODER_CACHE = 16;
+let utf8Decoder: TextDecoder | undefined;
+const decoderCache = new Map<string, TextDecoder>();
+
+export function setBoundedLru<K, V>(
+  cache: Map<K, V>,
+  key: K,
+  value: V,
+  maxEntries: number,
+): void {
+  if (maxEntries <= 0) return;
+  if (cache.has(key)) {
+    cache.delete(key);
+    cache.set(key, value);
+    return;
+  }
+  while (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+export function getCachedDecoder(encoding = 'utf-8'): TextDecoder {
+  if (encoding === 'utf-8' || encoding === 'utf8') {
+    return (utf8Decoder ??= new TextDecoder('utf-8'));
+  }
+  const cached = decoderCache.get(encoding);
+  if (cached !== undefined) {
+    decoderCache.delete(encoding);
+    decoderCache.set(encoding, cached);
+    return cached;
+  }
+  const decoder = new TextDecoder(encoding);
+  setBoundedLru(decoderCache, encoding, decoder, MAX_DECODER_CACHE);
+  return decoder;
 }
 
 const SIZE_LIMIT_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
@@ -257,10 +345,6 @@ export function hasCtlChar(value: string, allowHtab = false): boolean {
     }
   }
   return false;
-}
-
-export function hasControlChar(value: string): boolean {
-  return hasCtlChar(value);
 }
 
 function safeDecodeSegments(value: string): string | undefined {

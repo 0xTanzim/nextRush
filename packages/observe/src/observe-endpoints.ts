@@ -246,14 +246,17 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
           };
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
+              const safeClose = (): void => {
+                try {
+                  controller.close();
+                } catch {
+                  return;
+                }
+              };
               const enqueue = (chunk: Uint8Array): boolean => {
                 if ((controller.desiredSize ?? 1) <= 0) {
                   removeListener();
-                  try {
-                    controller.close();
-                  } catch {
-                    return false;
-                  }
+                  safeClose();
                   return false;
                 }
                 try {
@@ -284,10 +287,12 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               const sig = ctx.signal;
               if (sig.aborted) {
                 removeListener();
+                safeClose();
               } else {
                 abortSignalRef = sig;
                 onAbortRef = (): void => {
                   removeListener();
+                  safeClose();
                 };
                 sig.addEventListener('abort', onAbortRef, { once: true });
               }

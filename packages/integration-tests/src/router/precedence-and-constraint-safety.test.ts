@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -19,7 +20,7 @@ describe('Router precedence and parameter constraint safety', () => {
 
     const app = createApp({ router: r });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/api/v1/42/profile'));
+    const res = await appFetch(app, new Request('http://localhost/api/v1/42/profile'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ hit: 'org-int-dyn', id: 'profile' });
     await app.close();
@@ -36,7 +37,7 @@ describe('Router precedence and parameter constraint safety', () => {
 
     const app = createApp({ router: r });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/v1/123/y/z'));
+    const res = await appFetch(app, new Request('http://localhost/v1/123/y/z'));
     expect(await res.json()).toEqual({ hit: 'static-yz' });
     await app.close();
   });

@@ -1,8 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as nextrushApi from '../index';
 import * as nextrushAxApi from '../ax';
-import { Application, ContentType, HttpStatus, ERROR_CODES, codeForStatus, HttpError, NextRushError, BadRequestError, BadGatewayError, ConflictError, ForbiddenError, GatewayTimeoutError, InternalServerError, MethodNotAllowedError, NotFoundError, NotImplementedError, ServiceUnavailableError, TooManyRequestsError, UnauthorizedError, UnprocessableEntityError, ValidationError, acceptQuery, createError, errorHandler, isHttpError, notFoundHandler, Router, compose, createApp, createRouter, endpoint, createHandler, listen, serve } from '../index';
-import type { ApplicationOptions, ComposedMiddleware, RouterOptions, ServeOptions, ServerInstance, ErrorHandlerOptions, HttpErrorOptions, ValidationIssue, Context, Extension, ExtensionContext, HttpMethod, HttpStatusCode, Middleware, Next, RouteHandler, RouteMetadata, Runtime, UniversalFetchHandler, UniversalFetchOptions, UniversalWebContext } from '../index';
+import * as nextrushNodeApi from '../node';
+import * as nextrushServeApi from '../serve';
+import * as nextrushFetchApi from '../fetch';
+import { Application, ContentType, HttpStatus, ERROR_CODES, codeForStatus, HttpError, NextRushError, BadRequestError, BadGatewayError, ConflictError, ForbiddenError, GatewayTimeoutError, InternalServerError, MethodNotAllowedError, NotFoundError, NotImplementedError, ServiceUnavailableError, TooManyRequestsError, UnauthorizedError, UnprocessableEntityError, ValidationError, acceptQuery, createError, errorHandler, isHttpError, notFoundHandler, Router, compose, createApp, createRouter, endpoint } from '../index';
+import type { ApplicationOptions, ComposedMiddleware, RouterOptions, ErrorHandlerOptions, HttpErrorOptions, ValidationIssue, Context, Extension, ExtensionContext, HttpMethod, HttpStatusCode, Middleware, Next, RouteHandler, RouteMetadata, Runtime } from '../index';
+import type { ServeOptions, ServerInstance } from '../node';
+import type { UniversalFetchHandler, UniversalFetchOptions, UniversalWebContext } from '../fetch';
 import type {
   AppOverrides,
   BatchOptions,
@@ -32,9 +37,6 @@ describe('Public API surface (runtime exports)', () => {
       'Router',
       'createRouter',
       'endpoint',
-      'createHandler',
-      'listen',
-      'serve',
       'BadGatewayError',
       'BadRequestError',
       'ConflictError',
@@ -76,9 +78,6 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof createRouter).toBe('function');
     expect(typeof endpoint).toBe('function');
     expect(typeof acceptQuery).toBe('function');
-    expect(typeof createHandler).toBe('function');
-    expect(typeof listen).toBe('function');
-    expect(typeof serve).toBe('function');
     expect(typeof NextRushError).toBe('function');
     expect(typeof BadRequestError).toBe('function');
     expect(typeof BadGatewayError).toBe('function');
@@ -96,6 +95,9 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof ValidationError).toBe('function');
     expect(typeof createError).toBe('function');
     expect(typeof errorHandler).toBe('function');
+    expect(Object.keys(nextrushNodeApi).sort()).toEqual(['createHandler', 'listen', 'serve']);
+    expect(Object.keys(nextrushServeApi).sort()).toEqual(['createHandler', 'listen', 'serve']);
+    expect(Object.keys(nextrushFetchApi).sort()).toEqual(['DEFAULT_UNIVERSAL_TIMEOUT_MS', 'toFetchHandler']);
   });
 
   it('exports exactly the intended nextrush/ax runtime symbols', () => {

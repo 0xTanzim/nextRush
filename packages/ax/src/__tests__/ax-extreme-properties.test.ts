@@ -470,23 +470,22 @@ describe('Extreme Adversarial & Property Suite — @nextrush/ax', () => {
 
   describe('4. Runtime trace(), batch(), explain(), and context() adversarial tests (EXT-11, EXT-12, EXT-13, EXT-14)', () => {
     it('EXT-11: trace() enforces timeoutMs across hanging streaming response bodies', async () => {
-      const fakeApp = {
-        request: () =>
-          Promise.resolve(
-            new Response(
-              new ReadableStream({
-                start(controller) {
-                  controller.enqueue(new TextEncoder().encode('chunk1'));
-                },
-              }),
-              { status: 200, headers: { 'content-type': 'text/plain' } },
-            ),
-          ),
-      };
+      const app = createTestApp({
+        '/hang-stream': (ctx) => {
+          ctx.set('content-type', 'text/plain');
+          return ctx.sendStream(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('chunk1'));
+              },
+            }),
+          );
+        },
+      });
 
       const started = performance.now();
       await expect(
-        trace(fakeApp as unknown as ReturnType<typeof createApp>, '/hang-stream', { timeoutMs: 80 }),
+        trace(app, '/hang-stream', { timeoutMs: 80 }),
       ).rejects.toMatchObject({
         name: 'TimeoutError',
       });

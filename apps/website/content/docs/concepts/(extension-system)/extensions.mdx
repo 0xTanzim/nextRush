@@ -99,7 +99,8 @@ NextRush has no `Plugin` interface and no `app.plugin()`. Almost every capabilit
 `@nextrush/events` is the reference Extension. Chaining `extend()` infers `app.events` without manual module augmentation:
 
 ```ts title="src/app.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { events } from '@nextrush/events';
 
 interface AppEvents {

@@ -1,12 +1,12 @@
 import { toError } from '@nextrush/errors';
 import {
-  AbstractBodySource,
+  BodyTransport as AbstractBodySource,
   BodyTooLargeError,
   decodeTextBytes,
   EmptyBodySource as RuntimeEmptyBodySource,
   RequestAbortedError,
   resolveBodyLimit,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/core';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable, Transform } from 'node:stream';
@@ -59,6 +59,11 @@ export class NodeBodySource extends AbstractBodySource {
       this._lazyContentType = typeof rawContentType === 'string' ? rawContentType : null;
     }
     return this._lazyContentType ?? undefined;
+  }
+
+  protected override _getContentEncoding(): string | undefined {
+    const raw = this.req.headers['content-encoding'];
+    return Array.isArray(raw) ? raw.join(', ') : raw;
   }
 
   protected override _oversizedError(limit: number, actual: number): BodyTooLargeError {
@@ -176,6 +181,7 @@ export class NodeBodySource extends AbstractBodySource {
                 ? firstChunk
                 : Buffer.concat([firstChunk]);
         if (asText) {
+          this._cachedBuffer = buf;
           const text = (this._cachedText = buf.toString('utf8'));
           if (transform === undefined) {
             resolve(text as unknown as T);
@@ -235,6 +241,8 @@ export class NodeBodySource extends AbstractBodySource {
     );
   }
 }
+
+export { NodeBodySource as NodeBodyTransport };
 
 export function createNodeBodySource(
   req: IncomingMessage,

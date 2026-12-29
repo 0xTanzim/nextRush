@@ -13,7 +13,8 @@ const FIXTURE_NODE_MODULES = resolve(REPO_ROOT, 'examples/dev-cli-fixture/node_m
 const STARTUP_TIMEOUT_MS = 20_000;
 const FIXTURE_PORT = '58081';
 
-const FIXTURE_SOURCE = `import { createApp, createRouter, listen } from 'nextrush';
+const FIXTURE_SOURCE = `import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/node';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()

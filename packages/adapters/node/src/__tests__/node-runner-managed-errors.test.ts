@@ -1,6 +1,7 @@
+import { stream } from '@nextrush/stream';
 import { createApp, NextRushError } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { DeadlineScheduler } from '@nextrush/runtime';
+import { DeadlineScheduler } from '@nextrush/runtime/core';
 import { request as httpRequest } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -206,7 +207,7 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
   it('settles mid-stream rejection cleanly after headersSent without double-write or ERR_HTTP_HEADERS_SENT', async () => {
     const router = createRouter();
     router.get('/mid-stream-fail', async (ctx) => {
-      await ctx.stream(async (writer) => {
+      await stream(ctx, async (writer) => {
         await writer.write(new TextEncoder().encode('chunk-one\n'));
       });
       throw new Error('post-stream failure after headers');
@@ -351,9 +352,6 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
     const app = createApp({
       router,
       logger,
-      fetch: {
-        onError: () => new Response('fetch-only', { status: 422 }),
-      },
     });
     instance = await serve(app, { port: 0, timeout: 500 });
 

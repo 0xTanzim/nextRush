@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 
 import { bodyParser } from '@nextrush/body-parser';
@@ -80,7 +81,7 @@ const parseNameObject = (input: unknown) => {
 };
 
 describe('schema-agnostic Standard Schema V1 real-runtime conformance (nextrush + router + bodyParser + AX)', () => {
-  it('validates requests end-to-end through app.fetch(), compiles IR, projects metadata, and clears security checks across Zod v4 proto-getter, Valibot, callable ArkType, and async Effect schemas', async () => {
+  it('validates requests end-to-end through appFetch(app, ), compiles IR, projects metadata, and clears security checks across Zod v4 proto-getter, Valibot, callable ArkType, and async Effect schemas', async () => {
     const app = createApp();
     app.use(errorHandler({ logger: () => undefined }));
     const auth: Middleware = async (_ctx, next) => {
@@ -110,7 +111,7 @@ describe('schema-agnostic Standard Schema V1 real-runtime conformance (nextrush 
     ] as const;
 
     for (const entry of routes) {
-      const ok = await app.fetch(
+      const ok = await appFetch(app, 
         new Request(`http://localhost${entry.path}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -120,7 +121,7 @@ describe('schema-agnostic Standard Schema V1 real-runtime conformance (nextrush 
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({ vendor: entry.vendor, body: { name: 'Ada' } });
 
-      const bad = await app.fetch(
+      const bad = await appFetch(app, 
         new Request(`http://localhost${entry.path}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

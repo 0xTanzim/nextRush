@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
 import { headersToRecord } from '../headers';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class TestWebContext extends WebContextBase {
   constructor(request: Request) {
-    super(request, '', 'edge', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+    super(request, '', 'edge');
   }
 }
 
@@ -348,7 +348,7 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect(res.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; HttpOnly', 'c=3; Secure']);
   });
 
-  it('skips FAST_RESPONSE_CACHE on A/B/A/B alternating payloads and caches only consecutive identical hits', async () => {
+  it('returns independent Responses without cloning or cross-request caching across identical payloads', async () => {
     const req = new Request('http://localhost/');
     const templates: Response[] = [];
     for (let i = 0; i < 6; i++) {
@@ -366,27 +366,6 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
       '{"tag":"beta-dyn-cache-test"}',
     ]);
 
-    const c1 = new TestWebContext(req);
-    c1.json({ steady: 'same-payload-cache-hit' });
-    const r1 = c1.getResponse();
-    const c2 = new TestWebContext(req);
-    c2.json({ steady: 'same-payload-cache-hit' });
-    const r2 = c2.getResponse();
-    const c3 = new TestWebContext(req);
-    c3.json({ steady: 'same-payload-cache-hit' });
-    const r3 = c3.getResponse();
-    expect(await r1.text()).toBe('{"steady":"same-payload-cache-hit"}');
-    expect(await r2.text()).toBe('{"steady":"same-payload-cache-hit"}');
-    expect(await r3.text()).toBe('{"steady":"same-payload-cache-hit"}');
-  });
-
-  it('skips the fast response cache on the bun runtime but keeps it elsewhere', async () => {
-    class BunTestContext extends WebContextBase {
-      constructor(request: Request) {
-        super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
-      }
-    }
-    const req = new Request('http://localhost/');
     const originalClone = Response.prototype.clone;
     let cloneCalls = 0;
     Response.prototype.clone = function (this: Response) {
@@ -394,24 +373,21 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
       return originalClone.call(this);
     };
     try {
-      const e1 = new TestWebContext(req);
-      e1.json({ steady: 'bun-skip-control-hit' });
-      const er1 = e1.getResponse();
-      const e2 = new TestWebContext(req);
-      e2.json({ steady: 'bun-skip-control-hit' });
-      const er2 = e2.getResponse();
-      expect(cloneCalls).toBeGreaterThan(0);
-      expect(await er1.text()).toBe('{"steady":"bun-skip-control-hit"}');
-      expect(await er2.text()).toBe('{"steady":"bun-skip-control-hit"}');
-
-      cloneCalls = 0;
-      for (let i = 0; i < 3; i++) {
-        const b = new BunTestContext(req);
-        b.json({ steady: 'bun-skip-control-hit' });
-        const br = b.getResponse();
-        expect(await br.text()).toBe('{"steady":"bun-skip-control-hit"}');
-      }
+      const c1 = new TestWebContext(req);
+      c1.json({ steady: 'same-payload-cache-hit' });
+      const r1 = c1.getResponse();
+      const c2 = new TestWebContext(req);
+      c2.json({ steady: 'same-payload-cache-hit' });
+      const r2 = c2.getResponse();
+      const c3 = new TestWebContext(req);
+      c3.json({ steady: 'same-payload-cache-hit' });
+      const r3 = c3.getResponse();
       expect(cloneCalls).toBe(0);
+      expect(r1).not.toBe(r2);
+      expect(r2).not.toBe(r3);
+      expect(await r1.text()).toBe('{"steady":"same-payload-cache-hit"}');
+      expect(await r2.text()).toBe('{"steady":"same-payload-cache-hit"}');
+      expect(await r3.text()).toBe('{"steady":"same-payload-cache-hit"}');
     } finally {
       Response.prototype.clone = originalClone;
     }

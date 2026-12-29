@@ -1,4 +1,7 @@
-import { jsonErrorResponse } from './response-builder';
+import { HttpError, toErrorEnvelope } from '@nextrush/errors';
+import { JSON_CONTENT_TYPE, SERVICE_UNAVAILABLE_JSON } from './response-state';
+
+export { SERVICE_UNAVAILABLE_JSON };
 
 export interface LoadSheddingOptions {
   /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
@@ -15,9 +18,6 @@ export interface LoadShedder {
   readonly sheds: (rawUrl: string) => boolean;
 }
 
-export const SERVICE_UNAVAILABLE_JSON =
-  '{"schema":"nextrush.error.v1","error":"HttpError","code":"SERVICE_UNAVAILABLE","message":"Service Unavailable","status":503}';
-
 export function extractLoadShedPath(rawUrl: string): string {
   const schemeEnd = rawUrl.indexOf('://');
   if (schemeEnd === -1) return rawUrl.length === 0 ? '/' : rawUrl;
@@ -25,7 +25,7 @@ export function extractLoadShedPath(rawUrl: string): string {
   return slash === -1 ? '/' : rawUrl.slice(slash);
 }
 
-function hasBypassPath(bypass: Set<string>, rawUrl: string, end: number): boolean {
+function hasBypassPath(bypass: readonly string[], rawUrl: string, end: number): boolean {
   for (const path of bypass) {
     if (path.length !== end) continue;
     let i = 0;
@@ -55,20 +55,23 @@ export function createLoadShedder(
   if (!cfg) return undefined;
   const opts = cfg === true ? {} : cfg;
   const maxDelay = opts.maxEventLoopDelayMs ?? 50;
-  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz', '/startupz']);
+  const bypass = Array.from(new Set(opts.bypassPaths ?? ['/livez', '/readyz', '/startupz']));
   const memCap = opts.maxRssRatio && totalMemBytes ? totalMemBytes * opts.maxRssRatio : 0;
   const onShed = opts.onShed;
+  const proc = (globalThis as { process?: { memoryUsage?: () => { rss: number } } }).process;
 
   let expectedAt = performance.now() + 25;
   let overloaded = false;
+  let rssOverloaded = memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap;
   const timer = setInterval(() => {
     const now = performance.now();
     overloaded = now - expectedAt > maxDelay;
     expectedAt = now + 25;
+    if (memCap > 0) {
+      rssOverloaded = (proc?.memoryUsage?.().rss ?? 0) > memCap;
+    }
   }, 25);
   (timer as { unref?: () => void }).unref?.();
-
-  const proc = (globalThis as { process?: { memoryUsage?: () => { rss: number } } }).process;
 
   return {
     stop(): void {
@@ -81,7 +84,7 @@ export function createLoadShedder(
         onShed?.(rawUrl, 'eld');
         return true;
       }
-      if (memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap) {
+      if (rssOverloaded) {
         onShed?.(rawUrl, 'rss');
         return true;
       }
@@ -113,6 +116,9 @@ export function createServerErrorHandler(
     } else {
       logger.error('Server error:', error);
     }
-    return jsonErrorResponse(500, 'Internal Server Error');
+    const body = JSON.stringify(
+      toErrorEnvelope(new HttpError(500, 'Internal Server Error', { expose: true }))
+    );
+    return new Response(body, { status: 500, headers: { 'Content-Type': JSON_CONTENT_TYPE } });
   };
 }

@@ -168,13 +168,14 @@ real disk.
 pnpm create nextrush my-api --style functional --middleware api --yes
 ```
 
-Generates `src/index.ts`, `src/config/index.ts` (centralized env config), `src/lib/types.ts`
-(shared domain types), `src/middleware/logger.ts` (request-logging middleware), a functional
-health route (`src/routes/health.routes.ts` calling `src/services/health.service.ts`), a full
-layered todos CRUD (`src/routes/todos.routes.ts` → `src/services/todos.service.ts` →
-`src/repositories/todos.repository.ts` — params, query, body, response codes, 400/404 error
-paths via `NotFoundError`/`BadRequestError` from `nextrush`), and unit tests for both the
-service and repository layers.
+Generates `src/app.ts` (the application graph: routes and middleware, with no server start),
+`src/index.ts` (imports `app` and starts the server), `src/config/index.ts` (centralized env
+config), `src/lib/types.ts` (shared domain types), `src/middleware/logger.ts` (request-logging
+middleware), a functional health route (`src/routes/health.routes.ts` calling
+`src/services/health.service.ts`), a full layered todos CRUD (`src/routes/todos.routes.ts` →
+`src/services/todos.service.ts` → `src/repositories/todos.repository.ts` — params, query, body,
+response codes, 400/404 error paths via `NotFoundError`/`BadRequestError` from `nextrush`), and
+unit tests for both the service and repository layers.
 
 ### Scaffold a class-based project with DI
 

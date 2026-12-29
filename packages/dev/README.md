@@ -85,7 +85,7 @@ nextrush dev --inspect
 | Option           | Alias | Default | Description                 |
 | ---------------- | ----- | ------- | --------------------------- |
 | `--port`         | `-p`  | `8080`  | Port number (`PORT` env when `--port` omitted) |
-| `--watch`        | `-w`  | `src`   | Paths to watch (repeatable) |
+| `--watch`        | `-w`  | imported files | Additional path to watch (repeatable) |
 | `--inspect`      | -     | `false` | Enable Node.js inspector    |
 | `--inspect-port` | -     | `9229`  | Inspector port              |
 | `--no-clear`     | -     | -       | Don't clear screen on start |
@@ -278,7 +278,7 @@ The CLI automatically detects and adapts to your runtime environment:
 
 | Runtime     | Dev Server              | Production Build  | Decorator Metadata |
 | ----------- | ----------------------- | ----------------- | ------------------ |
-| **Node.js** | Yes - `@swc-node/register` | Yes - @swc/core      | Yes - Full support    |
+| **Node.js** | Yes - `dist/loaders/swc-loader.mjs` | Yes - @swc/core      | Yes - Full support    |
 | **Bun**     | Yes - Native `--watch`     | Yes - Native bundler | Yes - Full support    |
 | **Deno**    | Yes - Native `--watch`     | Yes - npm:@swc/core  | Yes - Full support    |
 
@@ -286,7 +286,7 @@ The CLI automatically detects and adapts to your runtime environment:
 
 **Node.js:**
 
-- Dev: Uses `@swc-node/register` for SWC-powered TypeScript execution with decorator metadata
+- Dev: Uses the package loader `dist/loaders/swc-loader.mjs` (`--import`) for SWC-powered TypeScript execution with decorator metadata
 - Build: Uses `@swc/core` transform API with `decoratorMetadata: true`
 
 **Bun:**

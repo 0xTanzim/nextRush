@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -26,20 +27,20 @@ describe('core response invariants', () => {
       ctx.send('ignored');
     });
 
-    const getResponse = await app.fetch(req('/parity'));
+    const getResponse = await appFetch(app, req('/parity'));
     const getBody = await getResponse.text();
-    const headResponse = await app.fetch(req('/parity', { method: 'HEAD' }));
+    const headResponse = await appFetch(app, req('/parity', { method: 'HEAD' }));
     expect(headResponse.status).toBe(200);
     expect(await headResponse.text()).toBe('');
     expect(headResponse.headers.get('content-length')).toBe(
       String(new TextEncoder().encode(getBody).byteLength),
     );
 
-    const noContent = await app.fetch(req('/no-content'));
+    const noContent = await appFetch(app, req('/no-content'));
     expect(noContent.status).toBe(204);
     expect(await noContent.text()).toBe('');
 
-    const notModified = await app.fetch(req('/not-modified'));
+    const notModified = await appFetch(app, req('/not-modified'));
     expect(notModified.status).toBe(304);
     expect(await notModified.text()).toBe('');
 
@@ -58,7 +59,7 @@ describe('core response invariants', () => {
       }
     });
 
-    const response = await app.fetch(req('/crlf'));
+    const response = await appFetch(app, req('/crlf'));
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ code: 'HEADER_VALIDATION_ERROR' });
     await app.close();
@@ -71,7 +72,7 @@ describe('core response invariants', () => {
       throw new Error('after commit');
     });
 
-    const response = await app.fetch(req('/post-commit'));
+    const response = await appFetch(app, req('/post-commit'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     await app.close();
@@ -85,7 +86,7 @@ describe('core response invariants', () => {
     });
 
     const controller = new AbortController();
-    const pending = Promise.resolve(app.fetch(req('/slow', { signal: controller.signal })));
+    const pending = Promise.resolve(appFetch(app, req('/slow', { signal: controller.signal })));
     controller.abort();
 
     const settled = await Promise.race([

@@ -25,6 +25,8 @@ export default defineConfig({
   },
   deps: {
     neverBundle: [
+      '@nextrush/core',
+      '@nextrush/core/compiler',
       '@nextrush/di',
       '@nextrush/errors',
       '@nextrush/router',

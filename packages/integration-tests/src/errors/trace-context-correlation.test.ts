@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { errorHandler, readActiveTraceId } from '@nextrush/errors';
 import { createRouter } from '@nextrush/router';
@@ -23,7 +24,7 @@ describe('live createTelemetry() error-envelope trace correlation', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/boom'));
+    const res = await appFetch(app, new Request('http://localhost/boom'));
     expect(res.status).toBe(500);
     const body = (await res.json()) as { traceId?: string };
     expect(body.traceId).toMatch(W3C_TRACE);
@@ -45,7 +46,7 @@ describe('live createTelemetry() error-envelope trace correlation', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/boom'));
+    const res = await appFetch(app, new Request('http://localhost/boom'));
     expect(res.status).toBe(500);
     const body = (await res.json()) as { traceId?: string };
     expect(body.traceId).not.toBe(UNTRACEABLE);

@@ -1,15 +1,12 @@
 import type { Application } from '@nextrush/core';
 import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
-import {
-  jsonErrorResponse,
-  memoizeAppSource,
-  resolveAppSourceSync,
-  resolveGlobalWaitUntilContext,
-} from '@nextrush/runtime';
+import { memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime/core';
+import { jsonErrorResponse, resolveGlobalWaitUntilContext } from '@nextrush/runtime/web';
 import type { ProxyTrust } from '@nextrush/types';
 import { drainTrackedWaitUntils, ServerlessWaitTracker } from './adapter';
 import { firstHeaderValue, validateServerlessUrl } from './mappers/_shared';
+import { appendPlatformHop, readPlatformSourceIp } from './mappers/_v2';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from './platform-shapes';
 import type {
   AppSource,
@@ -401,8 +398,12 @@ export function createVercelHandler(
         return undefined;
       }
       const waitTracker = new ServerlessWaitTracker();
+      const platformPeerIp = readPlatformSourceIp(
+        (arg1 as VercelIncomingMessageLike).socket?.remoteAddress
+      );
+      appendPlatformHop(webReq.headers, platformPeerIp);
 
-      const webRes = await engine(webReq, waitTracker);
+      const webRes = await engine(webReq, waitTracker, platformPeerIp);
       await writeVercelWebResponse(arg2, webRes);
 
       const trackedTasks = waitTracker.tracked;

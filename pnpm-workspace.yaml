@@ -25,6 +25,8 @@ catalogs:
     eslint: ^10.17.0
     oxlint: 1.98.0
     oxlint-tsgolint: 7.1.2000
+    knip: ^6.59.0
+    jscpd: ^5.5.0
 
   testing:
     vitest: ^5.1.2
@@ -93,6 +95,7 @@ catalog:
     publint: ^0.3.25
     husky: ^9.1.7
     mitata: 1.0.34
+    arktype: ^3.0.11
 
 overrides:
   cross-spawn: '>=7.1.1'

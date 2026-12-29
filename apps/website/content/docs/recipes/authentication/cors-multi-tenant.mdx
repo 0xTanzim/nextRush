@@ -42,7 +42,8 @@ keywords: [api, authentication, cors, multi-tenant, nextrush, recipes, saas, ten
 <InstallPill pkg="@nextrush/cors" />
 
 ```ts title="src/index.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 
 const APP_DOMAIN_SUFFIX = '.app.example.com';

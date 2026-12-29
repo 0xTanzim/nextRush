@@ -765,4 +765,105 @@ describe('validate-v5-invariants', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('flags a gap-checklist narrative that still calls a completed task open', () => {
+    const drifted = [
+      '# Gap Checklist',
+      '| Phase | Name | Tasks | □ | ◐ | ☑ | Progress |',
+      '|---|---|---|---|---|---|---|',
+      '| **Phase 0** | Hygiene | 2 | 1 | 0 | 1 | 50.0% |',
+      '| **Total** | | **2** | **1** | **0** | **1** | **50.0%** |',
+      '**By Priority:** P0 = 1 (□ 0 / ☑ 1) · P1 = 1 (□ 1 / ☑ 0) · P2 = 0 (□ 0 / ☑ 0) · P3 = 0 (□ 0 / ☑ 0)',
+      '| **Enterprise Readiness** | **58%** *(spot-checks of T001 found it still open)* |',
+      '# Phase 0 — Hygiene',
+      '### ☑ T001 · First task',
+      '- **Domain:** Core · **Priority:** P0 · **Status:** ☑ Completed',
+      '### ☐ T002 · Second task',
+      '- **Domain:** Core · **Priority:** P1 · **Status:** □ Not Started',
+    ].join('\n');
+
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-checklist-narrative-'));
+    try {
+      mkdirSync(path.join(root, 'packages'), { recursive: true });
+      mkdirSync(path.join(root, 'docs/audits'), { recursive: true });
+      writeFileSync(path.join(root, 'docs/audits/03-gap-checklist.md'), drifted);
+      const violations = validateRepoV5Invariants(root);
+      expect(violations.some((v) => v.rule === 'audit-checklist-math' && v.detail.includes('T001'))).toBe(
+        true
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('flags RFC INDEX glance counts that disagree with listed catalogue rows', () => {
+    const drifted = [
+      '# NextRush RFC Index',
+      '',
+      '| Group | Scope | RFCs |',
+      '| --- | --- | ---: |',
+      '| [`request-data/`](request-data/) | Route metadata | 1 |',
+      '| [`dev-tooling/`](dev-tooling/) | Dev tooling | 1 |',
+      '',
+      '### Request data',
+      '',
+      '| # | RFC | Status |',
+      '| --- | --- | --- |',
+      '| 002 | [Route Metadata](request-data/002-route-metadata.md) | Shipped |',
+      '| 003 | [Stream](request-data/003-stream.md) | Shipped |',
+      '',
+      '### Developer tooling',
+      '',
+      '| # | RFC | Status |',
+      '| --- | --- | --- |',
+      '| 019 | [Dev tooling](dev-tooling/019-dev-tooling-capability.md) | Approved |',
+    ].join('\n');
+
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-rfc-index-drift-'));
+    try {
+      mkdirSync(path.join(root, 'packages'), { recursive: true });
+      mkdirSync(path.join(root, 'docs/RFC'), { recursive: true });
+      writeFileSync(path.join(root, 'docs/RFC/INDEX.md'), drifted);
+      const violations = validateRepoV5Invariants(root);
+      expect(
+        violations.some((v) => v.rule === 'rfc-index-count' && v.detail.includes('request-data'))
+      ).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('flags public-package counts in current docs that disagree with package.json manifests', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-package-count-drift-'));
+    try {
+      mkdirSync(path.join(root, 'packages/core'), { recursive: true });
+      mkdirSync(path.join(root, 'packages/router'), { recursive: true });
+      mkdirSync(path.join(root, 'packages/private-fixture'), { recursive: true });
+      mkdirSync(path.join(root, 'apps/website/content/docs/help'), { recursive: true });
+      writeFileSync(
+        path.join(root, 'packages/core/package.json'),
+        JSON.stringify({ name: '@nextrush/core', version: '4.4.0' })
+      );
+      writeFileSync(
+        path.join(root, 'packages/router/package.json'),
+        JSON.stringify({ name: '@nextrush/router', version: '4.4.0' })
+      );
+      writeFileSync(
+        path.join(root, 'packages/private-fixture/package.json'),
+        JSON.stringify({ name: '@nextrush/private-fixture', version: '0.0.0', private: true })
+      );
+      writeFileSync(
+        path.join(root, 'apps/website/content/docs/help/compatibility-matrix.mdx'),
+        '**Total: 41 public packages.** Independently-versioned packages: 33 packages\n'
+      );
+      const violations = validateRepoV5Invariants(root);
+      expect(
+        violations.some(
+          (v) => v.rule === 'public-package-count' && v.detail.includes('41') && v.detail.includes('2')
+        )
+      ).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,6 +1,6 @@
 import type { Application, Context } from '@nextrush/core';
 import { createFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
-import { parseTargetInto, TARGET_SLOT } from '@nextrush/runtime';
+import { parseTargetInto, TARGET_SLOT } from '@nextrush/runtime/core';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import type { HttpMethod } from '@nextrush/types';
 import { type AppSource, memoizeAppSource, resolveAfter } from './boot';

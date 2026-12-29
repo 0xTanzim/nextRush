@@ -86,7 +86,8 @@ pnpm add @nextrush/helmet
 ## Quick start
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { helmet } from '@nextrush/helmet';
 
 const app = createApp();

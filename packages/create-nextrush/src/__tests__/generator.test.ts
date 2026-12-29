@@ -141,7 +141,7 @@ function expectedKeys(options: ProjectOptions): string[] {
 
 function expectedIndex(runtime: Runtime): string {
   const serveImport = runtime === 'node'
-    ? "import { serve } from 'nextrush';"
+    ? "import { serve } from 'nextrush/node';"
     : `import { serve } from '@nextrush/adapter-${runtime}';`;
   return [
     ...(runtime === 'deno' ? [] : ["import 'dotenv/config';"]),

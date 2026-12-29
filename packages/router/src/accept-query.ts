@@ -1,5 +1,5 @@
 import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
-import { hasControlChar as hasControlChars } from '@nextrush/http-codec/text';
+import { hasCtlChar as hasControlChars } from '@nextrush/http-codec/text';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import type {
   Context,
@@ -9,20 +9,21 @@ import type {
   NextRushDiagnosticError,
   NextRushErrorEnvelope,
 } from '@nextrush/types';
+import {
+  ACCEPT_QUERY_FACTORY,
+  ACCEPT_QUERY_GUARD,
+  ACCEPT_QUERY_OPTIONS,
+  type AcceptQueryOptions,
+} from './accept-query-symbols';
 import { buildRouterErrorEnvelope, createRouterTypeError } from './errors';
 
-export interface AcceptQueryOptions {
-  readonly allowEmptyBody?: boolean;
-}
-
-export const ACCEPT_QUERY_GUARD: unique symbol = Symbol('nextrush.acceptQueryGuard');
-export const ACCEPT_QUERY_OPTIONS: unique symbol = Symbol('nextrush.acceptQueryOptions');
+export { ACCEPT_QUERY_GUARD, ACCEPT_QUERY_OPTIONS, type AcceptQueryOptions };
 
 const MEDIA_TYPE_RE =
   /^(?:\*\/\*|[!#$%&'+\-.^_`|~0-9a-z]+\/(?:\*|[!#$%&'+\-.^_`|~0-9a-z]+))$/;
 
 export class UnsupportedQueryMediaTypeError extends Error implements NextRushDiagnosticError {
-  readonly [NEXTRUSH_ERROR_BRAND] = true as const;
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
   readonly status = 415;
   readonly statusCode = 415;
   readonly code = 'UNSUPPORTED_QUERY_MEDIA_TYPE';
@@ -36,6 +37,7 @@ export class UnsupportedQueryMediaTypeError extends Error implements NextRushDia
   constructor(message: string, acceptedMediaTypes: readonly string[]) {
     super(message);
     this.name = 'UnsupportedQueryMediaTypeError';
+    Object.defineProperty(this, NEXTRUSH_ERROR_BRAND, { value: true });
     this.details = Object.freeze({ acceptedMediaTypes });
     this.fix = `Send a Content-Type header matching one of: ${acceptedMediaTypes.join(', ')}`;
   }
@@ -182,6 +184,10 @@ export function createAcceptQueryGuard(
   });
   Object.defineProperty(middleware, ACCEPT_QUERY_OPTIONS, {
     value: { allowEmptyBody } satisfies AcceptQueryOptions,
+    enumerable: false,
+  });
+  Object.defineProperty(middleware, ACCEPT_QUERY_FACTORY, {
+    value: createAcceptQueryGuard,
     enumerable: false,
   });
 

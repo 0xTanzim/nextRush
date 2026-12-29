@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, serve } from '../index.js';
+import { createApp } from '../index.js';
+import { serve } from '../serve.js';
 import { Controller, Get, Module, Service, registerModule, type OnInit, type OnShutdown } from '../class.js';
 
 describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> compiled.shutdown())', () => {
