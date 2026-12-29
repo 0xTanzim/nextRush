@@ -24,7 +24,28 @@ describe('ValidationError', () => {
       expect(error.code).toBe('VALIDATION_ERROR');
       expect(error.expose).toBe(true);
       expect(error.issues).toEqual(issues);
+      expect(error.message).toBe('email: Invalid email; name: Name is required');
+      expect(error.formatIssues()).toBe('email: Invalid email; name: Name is required');
+    });
+
+    it('should fall back to Validation failed when issues array is empty', () => {
+      const error = new ValidationError([]);
       expect(error.message).toBe('Validation failed');
+      expect(error.formatIssues()).toBe('Validation failed');
+    });
+
+    it('should bound huge issue lists, strip control chars, and exclude received secrets', () => {
+      const issues = Array.from({ length: 50 }, (_, i) => ({
+        path: `field${String(i)}`,
+        message: `bad\r\nvalue ${'x'.repeat(30)}`,
+        received: 'sk_live_secret_value',
+      }));
+      const error = new ValidationError(issues);
+      expect(error.message.length).toBeLessThanOrEqual(512);
+      expect(error.message).toContain('(+');
+      expect(error.message).toContain('more)');
+      expect(error.message).not.toContain('sk_live_secret_value');
+      expect(error.message).not.toMatch(/[\r\n]/);
     });
 
     it('should accept custom message', () => {
@@ -169,7 +190,7 @@ describe('ValidationError', () => {
       expect(json).toEqual({
         schema: 'nextrush.error.v1',
         error: 'ValidationError',
-        message: 'Validation failed',
+        message: 'email: Invalid',
         code: 'VALIDATION_ERROR',
         status: 400,
         issues,

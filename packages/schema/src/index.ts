@@ -195,16 +195,24 @@ function settleSchemaResult(
   return onSuccess(result.value as never);
 }
 
+export function runStandardSchemaSnapshot<T>(
+  snap: StandardSchemaSnapshot<T> | undefined,
+  value: unknown,
+  onSuccess: (val: T) => unknown,
+  onIssues: (issues: readonly StandardSchemaIssue[]) => unknown
+): unknown {
+  if (snap === undefined) return onIssues(MALFORMED_RESULT_ISSUES);
+  const result = snap.validate.call(snap.std, value);
+  return isThenable(result)
+    ? Promise.resolve(result).then((resolved) => settleSchemaResult(resolved, onSuccess, onIssues))
+    : settleSchemaResult(result, onSuccess, onIssues);
+}
+
 export function runStandardSchemaSyncOrAsync<T>(
   schema: StandardSchemaV1<unknown, T>,
   value: unknown,
   onSuccess: (val: T) => unknown,
   onIssues: (issues: readonly StandardSchemaIssue[]) => unknown
 ): unknown {
-  const snap = readStandardSchema<T>(schema);
-  if (snap === undefined) return onIssues(MALFORMED_RESULT_ISSUES);
-  const result = snap.validate.call(snap.std, value);
-  return isThenable(result)
-    ? Promise.resolve(result).then((resolved) => settleSchemaResult(resolved, onSuccess, onIssues))
-    : settleSchemaResult(result, onSuccess, onIssues);
+  return runStandardSchemaSnapshot(readStandardSchema<T>(schema), value, onSuccess, onIssues);
 }

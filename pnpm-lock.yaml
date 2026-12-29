@@ -219,6 +219,9 @@ catalogs:
     '@vitest/coverage-v8':
       specifier: ^5.1.2
       version: 5.1.2
+    arktype:
+      specifier: ^3.0.11
+      version: 3.0.11
     dotenv:
       specifier: ^18.0.10
       version: 18.0.10
@@ -1819,6 +1822,9 @@ importers:
         specifier: workspace:*
         version: link:../../types
     devDependencies:
+      arktype:
+        specifier: 'catalog:'
+        version: 3.0.11
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
@@ -5125,6 +5131,10 @@ packages:
 
   arg@5.0.2:
     resolution: {integrity: sha512-PYjyFOLKQ9y57JvQ6QLo8dAgNqswh8M1RMJYdQduT6xbWSgK36P/Z/v+p888pM69jMMfS8Xd8F6I1kQ/I9HUGg==}
+
+  arktype@3.0.11:
+    resolution: {integrity: sha512-mkhguHJrbhTv6QOT4uJR4u/kvrSS33kpyU5ams9ZOTIQN6Nnv8OP3OjDFNjMd1PJJHsM+UYNqII0CO6t1TEknQ==}
+    hasBin: true
 
   asap@2.0.6:
     resolution: {integrity: sha512-BSHWgDSAiKs50o2Re8ppvp3seVHXSRM44cdSsT9FfNEUUZLOGWVCsiWaRPWM1Znn+mqZ1OfVZ3z3DWEzSp7hRA==}
@@ -10304,6 +10314,8 @@ snapshots:
   append-field@1.0.0: {}
 
   arg@5.0.2: {}
+
+  arktype@3.0.11: {}
 
   asap@2.0.6: {}
 

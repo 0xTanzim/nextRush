@@ -28,7 +28,7 @@ function toRejectedValidation(err: unknown, errorStatus: number): Promise<never>
     return Promise.reject(
       err.status === errorStatus
         ? err
-        : new ValidationError(err.issues, 'Validation failed', errorStatus)
+        : new ValidationError(err.issues, err.message, errorStatus)
     );
   }
   return Promise.reject(toError(err));
@@ -184,7 +184,7 @@ export function validate(
     }
 
     if (anyFailed) {
-      return Promise.reject(new ValidationError(issues ?? [], 'Validation failed', errorStatus));
+      return Promise.reject(new ValidationError(issues ?? [], undefined, errorStatus));
     }
 
     commitValidated(
@@ -322,7 +322,7 @@ async function continueValidationAsync(
   }
 
   if (anyFailed) {
-    throw new ValidationError(issues ?? [], 'Validation failed', errorStatus);
+    throw new ValidationError(issues ?? [], undefined, errorStatus);
   }
 
   commitValidated(

@@ -36,6 +36,7 @@
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
+    "arktype": "catalog:",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing",
     "zod": "catalog:tooling"

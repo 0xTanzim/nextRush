@@ -31,7 +31,7 @@ export {
   type Timer,
 } from '@nextrush/log';
 
-import { describeThrown, toError } from '@nextrush/errors';
+import { describeThrown, isSafeCorrelationId, NextRushError, readActiveRequestId, toError } from '@nextrush/errors';
 import { UNTRACEABLE_TRACE_ID } from '@nextrush/errors/structured';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
 import {
@@ -262,19 +262,24 @@ export interface LoggerMiddlewareOptions extends LoggerOptions {
   logRequestStart?: boolean;
   environment?: 'development' | 'production';
   correlationIdHeader?: string;
+  stateKey?: string;
   generateCorrelationId?: boolean;
   context?: string;
 }
 
-const MAX_CORRELATION_ID_LENGTH = 128;
+const DANGEROUS_STATE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
-function isSafeCorrelationId(value: string): boolean {
-  if (value.length === 0 || value.length > MAX_CORRELATION_ID_LENGTH) return false;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return false;
+function validateStateKey(key: string): void {
+  if (DANGEROUS_STATE_KEYS.has(key)) {
+    throw new NextRushError(
+      `[@nextrush/logger] Unsafe stateKey: "${key}". This key could cause prototype pollution.`,
+      {
+        code: 'LOGGER_UNSAFE_STATE_KEY',
+        status: 500,
+        fix: 'Choose a plain stateKey name such as "requestId" or "correlationId".',
+      },
+    );
   }
-  return true;
 }
 
 function generateCorrelationId(): string {
@@ -308,6 +313,19 @@ function getCorrelationId(ctx: Context, lowerHeader: string): string | undefined
     return value[0];
   }
   return undefined;
+}
+
+function resolveCorrelationId(
+  ctx: Context,
+  lowerHeader: string,
+  stateKey: string,
+  shouldGenerateId: boolean,
+): string | undefined {
+  const fromState = readActiveRequestId(ctx, stateKey);
+  if (fromState !== undefined) return fromState;
+  const fromHeader = getCorrelationId(ctx, lowerHeader);
+  if (fromHeader !== undefined) return fromHeader;
+  return shouldGenerateId ? generateCorrelationId() : undefined;
 }
 
 function attachLazyLogger(
@@ -352,11 +370,13 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
     environment = 'development',
     logRequestStart = environment !== 'production',
     correlationIdHeader = 'x-request-id',
+    stateKey = 'requestId',
     generateCorrelationId: shouldGenerateId = true,
     context: loggerContext = 'nextrush',
     ...loggerOptions
   } = options;
 
+  validateStateKey(stateKey);
   const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
@@ -370,10 +390,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
     }
 
     const start = Date.now();
-    let correlationId = getCorrelationId(ctx, lowerHeader);
-    if (correlationId === undefined && shouldGenerateId) {
-      correlationId = generateCorrelationId();
-    }
+    const correlationId = resolveCorrelationId(ctx, lowerHeader, stateKey, shouldGenerateId);
 
     const resolveLogger = attachLazyLogger(ctx, baseLogger, correlationId);
     if (correlationId !== undefined) {
@@ -476,19 +493,18 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
 export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware {
   const {
     correlationIdHeader = 'x-request-id',
+    stateKey = 'requestId',
     generateCorrelationId: shouldGenerateId = true,
     context: loggerContext = 'nextrush',
     ...loggerOptions
   } = options;
 
+  validateStateKey(stateKey);
   const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
   const mw: Middleware = (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    let correlationId = getCorrelationId(ctx, lowerHeader);
-    if (correlationId === undefined && shouldGenerateId) {
-      correlationId = generateCorrelationId();
-    }
+    const correlationId = resolveCorrelationId(ctx, lowerHeader, stateKey, shouldGenerateId);
 
     attachLazyLogger(ctx, baseLogger, correlationId);
     if (correlationId !== undefined) {

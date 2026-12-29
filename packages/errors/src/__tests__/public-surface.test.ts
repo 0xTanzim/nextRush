@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as errorsApi from '../index';
 import * as structuredApi from '../structured';
-import type { ErrorHandlerOptions } from '../index';
+import type { ErrorHandlerOptions, NotFoundHandlerOptions } from '../index';
 import type { HttpErrorOptions } from '../index';
 import type { ValidationIssue } from '../index';
 import type { StructuredErrorJSON, StructuredErrorOptions } from '../structured';
@@ -81,6 +81,7 @@ describe('Public API surface (runtime exports)', () => {
       'RequiredFieldError',
       'TypeMismatchError',
       'ValidationError',
+      'formatValidationIssues',
 
       'badGateway',
       'badRequest',
@@ -108,6 +109,9 @@ describe('Public API surface (runtime exports)', () => {
       'isNextRushError',
       'toErrorEnvelope',
       'toOperatorErrorRecord',
+      'MAX_CORRELATION_ID_LENGTH',
+      'isSafeCorrelationId',
+      'readActiveRequestId',
       'readActiveTraceId',
     ].sort();
 
@@ -117,7 +121,7 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [HttpErrorOptions, ValidationIssue, ErrorHandlerOptions];
+    type Surface = [HttpErrorOptions, ValidationIssue, ErrorHandlerOptions, NotFoundHandlerOptions];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

@@ -27,7 +27,12 @@ export {
 
 export { toOperatorErrorRecord, type OperatorErrorContext } from './operator';
 
-export { readActiveTraceId } from './trace-context';
+export {
+  MAX_CORRELATION_ID_LENGTH,
+  isSafeCorrelationId,
+  readActiveRequestId,
+  readActiveTraceId,
+} from './trace-context';
 
 export { CapabilityNotInitializedError } from './capability';
 
@@ -96,6 +101,7 @@ export {
   RequiredFieldError,
   TypeMismatchError,
   ValidationError,
+  formatValidationIssues,
   type ValidationIssue,
 } from './validation';
 
@@ -118,4 +124,9 @@ export {
   unprocessableEntity,
 } from './factory';
 
-export { errorHandler, notFoundHandler, type ErrorHandlerOptions } from './middleware';
+export {
+  errorHandler,
+  notFoundHandler,
+  type ErrorHandlerOptions,
+  type NotFoundHandlerOptions,
+} from './middleware';

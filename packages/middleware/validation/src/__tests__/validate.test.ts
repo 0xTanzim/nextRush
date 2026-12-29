@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
 import { BODY_READER } from '@nextrush/http-codec/symbols';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { StandardSchemaV1 } from '@nextrush/types';
 import { validate, validated, createValidate } from '../validate.js';
 import { catchErr, fake, mockCtx, tracker } from './_helpers.js';
 
@@ -452,8 +453,26 @@ describe('createValidate() factory', () => {
     const ctx = mockCtx({ query: {}, params: {} });
     const t = tracker();
 
-    await expect(mw(ctx, t.next)).rejects.toThrow(/Validation failed/);
+    await expect(mw(ctx, t.next)).rejects.toThrow(/query\.q: bad query; params\.id: bad param/);
     expect(t.called()).toBe(false);
+  });
+
+  it('preserves explicit custom ValidationError.message when remapping errorStatus to 422', async () => {
+    const customSchema: StandardSchemaV1 = {
+      '~standard': {
+        version: 1,
+        vendor: 'custom',
+        validate: () => {
+          throw new ValidationError([{ path: 'email', message: 'bad email' }], 'Checkout payload rejected', 400);
+        },
+      },
+    };
+    const mw = validate({ body: customSchema }, { errorStatus: 422 });
+    const ctx = mockCtx({ body: { email: 'nope' } });
+    const err = await catchErr(mw(ctx, tracker().next));
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as ValidationError).status).toBe(422);
+    expect((err as ValidationError).message).toBe('Checkout payload rejected');
   });
 });
 
