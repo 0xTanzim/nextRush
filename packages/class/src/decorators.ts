@@ -270,12 +270,10 @@ export type ControllerOptionsInput = string | ControllerOptions;
 
 export function Controller(prefixOrOptions: ControllerOptionsInput = ''): DualClassDecorator {
   const input: unknown = prefixOrOptions;
-  const raw =
-    typeof input === 'object' && input
-      ? ((input as { readonly path?: unknown }).path ?? '')
-      : input;
+  const p = typeof input === 'object' && input ? (input as { readonly path?: unknown }).path : input;
+  const raw = p === undefined ? '' : p;
   if (typeof raw !== 'string') {
-    throw new ClassError('@Controller(): bad path', 'CLASS_INVALID_DECORATOR_TARGET');
+    throw new ClassError('@Controller: path', 'CLASS_INVALID_DECORATOR_TARGET');
   }
   return (target: object, context?: unknown): undefined => {
     if (isStage3Context(context)) {

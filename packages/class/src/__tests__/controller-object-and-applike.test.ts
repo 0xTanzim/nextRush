@@ -47,16 +47,18 @@ describe('@Controller object form and createApp() AppLike assignability', () => 
     expect(await res.text()).toBe('pong');
   });
 
-  it('rejects non-string @Controller({ path }) with CLASS_INVALID_DECORATOR_TARGET', () => {
-    expect(() => {
-      @Controller({ path: 123 as unknown as string })
-      class BadController {
-        @Get()
-        index(): string {
-          return 'bad';
+  it('rejects non-string and null @Controller({ path }) with CLASS_INVALID_DECORATOR_TARGET', () => {
+    for (const badPath of [123, null]) {
+      expect(() => {
+        @Controller({ path: badPath as unknown as string })
+        class BadController {
+          @Get()
+          index(): string {
+            return 'bad';
+          }
         }
-      }
-      return BadController;
-    }).toThrow(/@Controller/);
+        return BadController;
+      }).toThrow(expect.objectContaining({ code: 'CLASS_INVALID_DECORATOR_TARGET' }));
+    }
   });
 });
