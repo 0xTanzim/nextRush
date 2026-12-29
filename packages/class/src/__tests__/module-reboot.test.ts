@@ -1,4 +1,5 @@
-import { createApp } from '@nextrush/core';
+import { appFetch } from './_test-fetch';
+import { createRestartableApp } from '@nextrush/core/restartable';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
 import { Controller, Get } from '../decorators.js';
@@ -15,11 +16,11 @@ class ItemsController {
 describe('class module reboot cleanup', () => {
   it('clears mounted route tracking on app.close() so re-registering after reboot succeeds', async () => {
     const router = createRouter();
-    const app = createApp({ router });
+    const app = createRestartableApp({ router });
 
     registerControllers(app, [ItemsController]);
     await app.ready();
-    const first = await app.fetch(new Request('http://localhost/items'));
+    const first = await appFetch(app, new Request('http://localhost/items'));
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ items: ['a', 'b'] });
 
@@ -28,7 +29,7 @@ describe('class module reboot cleanup', () => {
 
     expect(() => registerControllers(app, [ItemsController])).not.toThrow();
     await app.ready();
-    const second = await app.fetch(new Request('http://localhost/items'));
+    const second = await appFetch(app, new Request('http://localhost/items'));
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ items: ['a', 'b'] });
     await app.close();

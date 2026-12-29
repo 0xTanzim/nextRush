@@ -1,3 +1,4 @@
+import { registerCompiler } from '@nextrush/core/compiler';
 import { CAUGHT_ERROR_KEY } from '@nextrush/errors/structured';
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
@@ -209,6 +210,7 @@ interface RequestToken {
 }
 
 export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
+  registerCompiler();
   if (typeof options.serviceName !== 'string' || options.serviceName.trim() === '') {
     throw new TelemetryConfigError(
       'TELEMETRY_INVALID_CONFIG',

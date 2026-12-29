@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_test-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -79,7 +80,7 @@ describe('throwing consumer isolation at the real app boundary', () => {
       ctx.json({ created: true }, 201);
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/items', { method: 'POST' }));
+    const res = await appFetch(app, new Request('http://localhost/items', { method: 'POST' }));
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ created: true });
     await app.close();
@@ -119,7 +120,7 @@ describe('throwing consumer isolation at the real app boundary', () => {
         ctx.send('tier-ok');
       });
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/tiered'));
+      const res = await appFetch(app, new Request('http://localhost/tiered'));
       observed.push({
         status: res.status,
         body: await res.text(),
@@ -143,15 +144,14 @@ describe('throwing consumer isolation at the real app boundary', () => {
       const app = createApp({
         router: createRouter(),
         telemetry: tel,
-        fetch: {
-          onError: (err) => new Response(`caught:${err.message}`, { status: 502 }),
-        },
       });
       app.get('/explode', () => {
         throw new Error('handler-cause');
       });
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/explode'));
+      const res = await fetchFor(app, {
+        onError: (err) => new Response(`caught:${err.message}`, { status: 502 }),
+      })(new Request('http://localhost/explode'));
       const roots = spans.filter((s) => s.kind === 'SERVER');
       observed.push({
         status: res.status,
@@ -184,7 +184,7 @@ describe('throwing consumer isolation at the real app boundary', () => {
         ctx.send('cpu-ok');
       });
       await app.ready();
-      const res = await app.fetch(new Request('http://localhost/cpu'));
+      const res = await appFetch(app, new Request('http://localhost/cpu'));
       observed.push({
         status: res.status,
         body: await res.text(),
@@ -468,10 +468,10 @@ describe('disabled telemetry is exact zero-emit', () => {
     });
     await app.ready();
 
-    const ok = await app.fetch(new Request('http://localhost/off-ok'));
+    const ok = await appFetch(app, new Request('http://localhost/off-ok'));
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe('ok-body');
-    const err = await app.fetch(new Request('http://localhost/off-err'));
+    const err = await appFetch(app, new Request('http://localhost/off-err'));
     expect(err.status).toBe(500);
     await app.close();
 
@@ -539,15 +539,15 @@ describe('concurrent isolation with interleaved sync, async and abort lanes', ()
     });
     await app.ready();
 
-    const asyncPending = app.fetch(new Request('http://localhost/lane/async'));
+    const asyncPending = appFetch(app, new Request('http://localhost/lane/async'));
     await asyncEntered;
 
-    const syncRes = await app.fetch(new Request('http://localhost/lane/sync'));
+    const syncRes = await appFetch(app, new Request('http://localhost/lane/sync'));
     expect(syncRes.status).toBe(200);
     expect(await syncRes.json()).toEqual({ lane: 'sync' });
 
     const ctrl = new AbortController();
-    const abortPending = app.fetch(new Request('http://localhost/lane/aborted', { signal: ctrl.signal }));
+    const abortPending = appFetch(app, new Request('http://localhost/lane/aborted', { signal: ctrl.signal }));
     await abortEntered;
     ctrl.abort();
     releaseAbort();
@@ -613,7 +613,7 @@ describe('sensitive-data exclusion at the app boundary', () => {
       ctx.json({ ok: true });
     });
     await app.ready();
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/users/987654?token=QUERYSECRET-11&ok=1', {
         headers: {
           authorization: 'Bearer AUTHSECRET-22',
@@ -661,7 +661,7 @@ describe('sensitive-data exclusion at the app boundary', () => {
       ctx.json({ ok: true });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/who'));
+    const res = await appFetch(app, new Request('http://localhost/who'));
     expect(res.status).toBe(200);
     await app.close();
 

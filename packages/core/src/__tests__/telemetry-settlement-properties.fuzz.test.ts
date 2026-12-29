@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_shared/test-fetch';
 import { StageKind } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
@@ -11,6 +12,9 @@ import type {
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { registerCompiler } from '../compiler/index';
+
+registerCompiler();
 
 type RouteKind = 'static' | 'param' | 'wildcard' | 'autoHead' | 'all';
 type ThrowMode = 'none' | 'sync' | 'async';
@@ -183,7 +187,7 @@ describe('bare-observer telemetry settlement property fuzz', () => {
           await app.ready();
 
           if (cfg.guardBlocksAdmin) {
-            const denied = await app.fetch(new Request('http://localhost/admin/secret'));
+            const denied = await appFetch(app, new Request('http://localhost/admin/secret'));
             expect(denied.status).toBe(401);
             expect(observer.matched.some((m) => m.pattern === '/admin/secret')).toBe(false);
             expect(observer.endStatuses.at(-1)).toBe(401);
@@ -218,7 +222,7 @@ describe('bare-observer telemetry settlement property fuzz', () => {
               break;
           }
 
-          const res = await app.fetch(new Request(`http://localhost${path}`, { method }));
+          const res = await appFetch(app, new Request(`http://localhost${path}`, { method }));
           expect(observer.ends - beforeEnds).toBe(1);
           expect(observer.endStatuses.at(-1)).toBe(res.status);
 
@@ -259,11 +263,10 @@ describe('bare-observer telemetry settlement property fuzz', () => {
           router: createCompiledRouterDouble([
             { id: 1, method: 'GET', pattern: '/hang', handler: handle },
           ]),
-          fetch: { timeout: timeoutMs },
         });
         app.setTelemetryObserver(observer);
         await app.ready();
-        const res = await app.fetch(new Request('http://localhost/hang'));
+        const res = await fetchFor(app, { timeout: timeoutMs })(new Request('http://localhost/hang'));
         expect(res.status).toBe(504);
         expect(observer.ends).toBe(1);
         expect(observer.endStatuses).toEqual([504]);

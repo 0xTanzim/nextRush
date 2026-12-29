@@ -1,5 +1,5 @@
 import type { Context, ProxyTrust } from '@nextrush/types';
-import { isTrustedPeer } from '@nextrush/runtime';
+import { isTrustedPeer } from '@nextrush/runtime/core';
 import { UnsupportedExpressApiError } from './errors';
 import { isUnsupportedRequestApi, REQUEST_OVERLAY } from './surface';
 import { isSafeStateKey, projectState, readState } from './state';

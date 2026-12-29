@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { registerAxCaptureProvider, type AxCaptureFn } from '@nextrush/runtime';
+import { registerAxCaptureProvider, type AxCaptureFn } from '@nextrush/runtime/core';
 import { captureStdoutLines } from '../output/stdout-capture.js';
 
 const TS_ENTRY_EXT = /\.(?:ts|tsx|mts|cts)$/i;

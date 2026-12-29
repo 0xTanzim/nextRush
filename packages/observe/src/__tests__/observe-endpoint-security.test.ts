@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -74,7 +75,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
 
     try {
       for (const ep of endpoints) {
-        const res = await app.fetch(
+        const res = await appFetch(app, 
           new Request(`http://localhost:3000${ep.path}`, {
             method: ep.method,
             headers: {
@@ -106,7 +107,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
 
     try {
       for (const ep of endpoints) {
-        const res = await app.fetch(
+        const res = await appFetch(app, 
           new Request(`http://localhost:3000${ep.path}`, {
             method: ep.method,
             headers: {
@@ -136,7 +137,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
     await app.ready();
 
     try {
-      const res = await app.fetch(
+      const res = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/capabilities', {
           headers: { host: 'localhost:3000', origin: 'null' },
         }),
@@ -173,7 +174,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
         { contentType: 'multipart/form-data; boundary=abc', body: '--abc--' },
       ];
       for (const c of cases) {
-        const res = await app.fetch(
+        const res = await appFetch(app, 
           new Request('http://localhost:3000/_nextrush/control', {
             method: 'POST',
             headers: {
@@ -187,7 +188,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
         expectErrorEnvelope(await res.json(), 415, 'TELEMETRY_UNSUPPORTED_MEDIA_TYPE');
       }
 
-      const missingCtWithBody = await app.fetch(
+      const missingCtWithBody = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/control', {
           method: 'POST',
           headers: {
@@ -216,7 +217,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
     await app.ready();
 
     try {
-      const sameOrigin = await app.fetch(
+      const sameOrigin = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/capabilities', {
           headers: {
             host: 'localhost:3000',
@@ -227,7 +228,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
       );
       expect(sameOrigin.status).toBe(200);
 
-      const navNone = await app.fetch(
+      const navNone = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/agent-report', {
           headers: {
             host: 'localhost:3000',
@@ -237,7 +238,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
       );
       expect(navNone.status).toBe(200);
 
-      const cliControl = await app.fetch(
+      const cliControl = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/control', {
           method: 'POST',
           headers: {
@@ -265,7 +266,7 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
     await app.ready();
 
     try {
-      const noHostControl = await app.fetch(
+      const noHostControl = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/control', {
           method: 'POST',
           headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
@@ -274,28 +275,28 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
       );
       expect(noHostControl.status).toBe(403);
 
-      const noHostMetrics = await app.fetch(
+      const noHostMetrics = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/metrics', {
           headers: { origin: 'https://evil.example' },
         }),
       );
       expect(noHostMetrics.status).toBe(403);
 
-      const noHostTraces = await app.fetch(
+      const noHostTraces = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/traces/recent', {
           headers: { origin: 'https://evil.example' },
         }),
       );
       expect(noHostTraces.status).toBe(403);
 
-      const schemeMismatch = await app.fetch(
+      const schemeMismatch = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/capabilities', {
           headers: { host: 'localhost:3000', origin: 'https://localhost:3000' },
         }),
       );
       expect(schemeMismatch.status).toBe(403);
 
-      const pathSuffixOrigin = await app.fetch(
+      const pathSuffixOrigin = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/control', {
           method: 'POST',
           headers: {
@@ -308,14 +309,14 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
       );
       expect(pathSuffixOrigin.status).toBe(403);
 
-      const sameSite = await app.fetch(
+      const sameSite = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/capabilities', {
           headers: { host: 'localhost:3000', 'sec-fetch-site': 'same-site' },
         }),
       );
       expect(sameSite.status).toBe(403);
 
-      const textPlainProfile = await app.fetch(
+      const textPlainProfile = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/profile', {
           method: 'POST',
           headers: { 'content-type': 'text/plain' },
@@ -324,14 +325,14 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
       );
       expect(textPlainProfile.status).toBe(415);
 
-      const uppercaseHost = await app.fetch(
+      const uppercaseHost = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/traces/recent', {
           headers: { host: 'LOCALHOST:3000', origin: 'http://localhost:3000' },
         }),
       );
       expect(uppercaseHost.status).toBe(200);
 
-      const streamedNoContentType = await app.fetch(
+      const streamedNoContentType = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/profile', {
           method: 'POST',
           body: new ReadableStream({
@@ -373,7 +374,7 @@ describe('observe production profiler authorization and OTLP allowPrivateTargets
     await app.ready();
 
     try {
-      const unauth = await app.fetch(
+      const unauth = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/profile', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -382,7 +383,7 @@ describe('observe production profiler authorization and OTLP allowPrivateTargets
       );
       expect(unauth.status).toBe(403);
 
-      const auth = await app.fetch(
+      const auth = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/profile', {
           method: 'POST',
           headers: {
@@ -409,7 +410,7 @@ describe('observe production profiler authorization and OTLP allowPrivateTargets
     await app.ready();
 
     try {
-      const res = await app.fetch(
+      const res = await appFetch(app, 
         new Request('http://localhost:3000/_nextrush/profile', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

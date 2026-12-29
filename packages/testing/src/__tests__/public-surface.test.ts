@@ -6,7 +6,7 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(testingApi).sort();
 
-    const expectedRuntime = ['createTestModule', 'TestModuleBuilder', 'TestModuleRef'].sort();
+    const expectedRuntime = ['createTestModule', 'TestModuleBuilder', 'TestModuleRef', 'testRequest'].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
   });

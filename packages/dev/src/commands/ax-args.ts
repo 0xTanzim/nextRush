@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { hasControlChar, hasCtlChar } from '@nextrush/http-codec/text';
+import { hasCtlChar } from '@nextrush/http-codec/text';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 
 export const HTTP_METHODS: readonly string[] = [
@@ -171,7 +171,7 @@ function parseHeader(raw: string): readonly [string, string] | undefined {
   const separator = raw.indexOf(':');
   if (separator <= 0) return undefined;
   const nameRegion = raw.slice(0, separator);
-  if (hasControlChar(nameRegion)) return undefined;
+  if (hasCtlChar(nameRegion)) return undefined;
   const rawName = nameRegion.trim();
   const rawValue = raw.slice(separator + 1).trim();
   if (hasCtlChar(rawValue, true)) return undefined;

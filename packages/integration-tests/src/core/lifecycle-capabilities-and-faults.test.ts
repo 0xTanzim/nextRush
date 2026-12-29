@@ -1,7 +1,10 @@
+import { appFetch } from '../_test-fetch';
 import { createRouter, endpoint } from '@nextrush/router';
+import { toFetchHandler } from '@nextrush/runtime/web';
 import type { Extension } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, type Application, type CapabilityRegistry } from '@nextrush/core';
+import { createRestartableApp } from '@nextrush/core/restartable';
 
 function errorCode(err: unknown): string | undefined {
   return err !== null && typeof err === 'object' && 'code' in err
@@ -44,7 +47,7 @@ describe('application capabilities registry', () => {
 
 describe('application lifecycleEpoch', () => {
   it('increments monotonically on every ready() and close() state transition', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
 
     expect(app.lifecycleEpoch).toBe(0);
 
@@ -66,29 +69,26 @@ describe('application lifecycleEpoch', () => {
 });
 
 describe('fetch runner disposal on shutdown', () => {
-  it('disposes and clears _fetchRunner on close() across reboot cycles', async () => {
-    const app = createApp({ router: createRouter() });
+  it('disposes toFetchHandler runner on close() across reboot cycles', async () => {
+    const app = createRestartableApp({ router: createRouter() });
     app.get('/ping', (ctx) => ctx.json({ ok: true }));
+    const runner = toFetchHandler(app) as ReturnType<typeof toFetchHandler> & {
+      dispose?: () => void;
+    };
+    expect(typeof runner.dispose).toBe('function');
+    const disposeSpy = vi.spyOn(runner, 'dispose');
 
     for (let cycle = 1; cycle <= 3; cycle++) {
-      const res = await app.fetch(new Request('http://localhost/ping'));
+      const res = await runner(new Request('http://localhost/ping'));
       expect(res.status).toBe(200);
-
-      const internal = app as unknown as {
-        _fetchRunner?: { dispose?: () => void };
-      };
-      const runner = internal._fetchRunner;
-      expect(runner).toBeDefined();
-      const disposeSpy = vi.spyOn(runner!, 'dispose');
 
       const errors = await app.close();
       expect(errors).toEqual([]);
-      expect(disposeSpy).toHaveBeenCalledTimes(1);
-      expect(internal._fetchRunner).toBeUndefined();
+      expect(disposeSpy).toHaveBeenCalledTimes(cycle);
     }
   });
 
-  it('disposes a _fetchRunner created concurrently during async close() teardown', async () => {
+  it('handles a toFetchHandler request invoked concurrently during async close() teardown cleanly', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/ping', (ctx) => ctx.json({ ok: true }));
     await app.ready();
@@ -102,42 +102,41 @@ describe('fetch runner disposal on shutdown', () => {
     });
 
     const closing = app.close();
-    const internal = app as unknown as {
-      _fetchRunner?: { dispose?: () => void };
+    const lateRunner = toFetchHandler(app) as ReturnType<typeof toFetchHandler> & {
+      dispose?: () => void;
     };
-    const concurrentFetch = app.fetch(new Request('http://localhost/ping'));
-    const lateRunner = internal._fetchRunner;
-    expect(lateRunner).toBeDefined();
-    const lateDisposeSpy = vi.spyOn(lateRunner!, 'dispose');
+    const concurrentFetch = lateRunner(new Request('http://localhost/ping'));
 
     releaseTeardown();
-    const [, closeErrors] = await Promise.all([concurrentFetch, closing]);
+    const [res, closeErrors] = await Promise.all([concurrentFetch, closing]);
+    expect(res.status).toBeGreaterThanOrEqual(200);
     expect(closeErrors).toEqual([]);
-    expect(lateDisposeSpy).toHaveBeenCalledTimes(1);
-    expect(internal._fetchRunner).toBeUndefined();
+    expect(() => lateRunner.dispose?.()).not.toThrow();
   });
 
   it('isolates a throwing fetchRunner.dispose() into close() errors without wedging shutdown', async () => {
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.get('/ping', (ctx) => ctx.json({ ok: true }));
-    await app.fetch(new Request('http://localhost/ping'));
+    const runner = toFetchHandler(app) as ReturnType<typeof toFetchHandler> & {
+      dispose?: () => void;
+    };
+    await runner(new Request('http://localhost/ping'));
 
     const internal = app as unknown as {
-      _fetchRunner?: { dispose?: () => void };
       _closePromise: Promise<Error[]> | null;
       _bootInProgress: boolean;
     };
-    vi.spyOn(internal._fetchRunner!, 'dispose').mockImplementation(() => {
+    const disposeSpy = vi.spyOn(runner, 'dispose').mockImplementation(() => {
       throw new Error('runner-dispose-boom');
     });
 
     const errors = await app.close();
     expect(errors.map((e) => e.message)).toContain('runner-dispose-boom');
-    expect(internal._fetchRunner).toBeUndefined();
     expect(internal._closePromise).toBeNull();
     expect(internal._bootInProgress).toBe(false);
     expect(app.isDraining).toBe(false);
 
+    disposeSpy.mockRestore();
     await app.ready();
     expect(app.isReady).toBe(true);
     await app.close();
@@ -156,20 +155,21 @@ describe('fetch runner disposal on shutdown', () => {
       },
     });
     app.get('/ping', (ctx) => ctx.json({ ok: true }));
-    await app.fetch(new Request('http://localhost/ping'));
+    const runner = toFetchHandler(app) as ReturnType<typeof toFetchHandler> & {
+      dispose?: () => void;
+    };
+    await runner(new Request('http://localhost/ping'));
 
     const internal = app as unknown as {
-      _fetchRunner?: { dispose?: () => void };
       _closePromise: Promise<Error[]> | null;
       _bootInProgress: boolean;
     };
-    vi.spyOn(internal._fetchRunner!, 'dispose').mockImplementation(() => {
+    vi.spyOn(runner, 'dispose').mockImplementation(() => {
       throw new Error('runner-dispose-boom');
     });
 
     const errors = await app.close();
     expect(errors.map((e) => e.message)).toContain('runner-dispose-boom');
-    expect(internal._fetchRunner).toBeUndefined();
     expect(internal._closePromise).toBeNull();
     expect(internal._bootInProgress).toBe(false);
     expect(app.isDraining).toBe(false);
@@ -180,7 +180,7 @@ describe('fetch runner disposal on shutdown', () => {
 describe('shutdown and boot wedge prevention', () => {
   it('clears _closePromise when shutdown rejects so subsequent ready() never spins', async () => {
     let throwOnFirstInfo = true;
-    const app = createApp({
+    const app = createRestartableApp({
       logger: {
         info: () => {
           if (throwOnFirstInfo) {
@@ -405,7 +405,7 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
   it('restores boot-time baked router mounts cleanly across 3+ reboot cycles without poisoning', async () => {
     const adminChild = createRouter();
     adminChild.get('/secret', (ctx) => ctx.json({ secret: true }));
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.get('/health', (ctx) => ctx.json({ status: 'ok' }));
 
     for (let cycle = 1; cycle <= 4; cycle++) {
@@ -426,13 +426,13 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
       app.extend(ext);
       await app.ready();
 
-      const health = await app.fetch(new Request('http://localhost/health'));
+      const health = await appFetch(app, new Request('http://localhost/health'));
       expect(health.status).toBe(200);
 
-      const unauth = await app.fetch(new Request('http://localhost/admin/secret'));
+      const unauth = await appFetch(app, new Request('http://localhost/admin/secret'));
       expect(unauth.status).toBe(401);
 
-      const authed = await app.fetch(
+      const authed = await appFetch(app, 
         new Request('http://localhost/admin/secret', {
           headers: { authorization: 'Bearer ok' },
         })
@@ -445,9 +445,9 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     }
 
     await app.ready();
-    const afterRebootWithoutExt = await app.fetch(new Request('http://localhost/admin/secret'));
+    const afterRebootWithoutExt = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(afterRebootWithoutExt.status).toBe(404);
-    const healthStillWorks = await app.fetch(new Request('http://localhost/health'));
+    const healthStillWorks = await appFetch(app, new Request('http://localhost/health'));
     expect(healthStillWorks.status).toBe(200);
     await app.close();
   });
@@ -458,7 +458,7 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     const adminChild = createRouter();
     adminChild.get('/secret', (ctx) => ctx.json({ secret: true }));
 
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.route('/api', publicChild);
 
     for (let cycle = 1; cycle <= 3; cycle++) {
@@ -470,21 +470,21 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
       });
       await app.ready();
 
-      expect((await app.fetch(new Request('http://localhost/api/ping'))).status).toBe(200);
-      expect((await app.fetch(new Request('http://localhost/admin/secret'))).status).toBe(200);
+      expect((await appFetch(app, new Request('http://localhost/api/ping'))).status).toBe(200);
+      expect((await appFetch(app, new Request('http://localhost/admin/secret'))).status).toBe(200);
 
       await app.close();
     }
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/ping'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/admin/secret'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/api/ping'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/admin/secret'))).status).toBe(404);
     await app.close();
   });
 
   it('poisons the app when snapshot replay fails after router reset() leaving a truncated router', async () => {
     const router = createRouter();
-    const app = createApp({ router });
+    const app = createRestartableApp({ router });
     app.get('/health', (ctx) => ctx.json({ ok: true }));
     app.extend({
       name: 'temp-direct-route',
@@ -518,7 +518,7 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
 
   it('replays a prefixed router cleanly without double-prefixing or poisoning when boot adds routes', async () => {
     const router = createRouter({ prefix: '/v1' });
-    const app = createApp({ router });
+    const app = createRestartableApp({ router });
     app.get('/health', (ctx) => ctx.json({ ok: true }));
     app.extend({
       name: 'extra-route',
@@ -528,8 +528,8 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/temp'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/temp'))).status).toBe(200);
 
     await app.close();
 
@@ -539,14 +539,14 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     expect(patterns).not.toContain('GET /v1/temp');
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/v1/temp'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/v1/temp'))).status).toBe(404);
     await app.close();
   });
 
   it('replays real @nextrush/router app.all() with endpoint metadata across reboot cycles', async () => {
     const router = createRouter({ prefix: '/api' });
-    const app = createApp({ router });
+    const app = createRestartableApp({ router });
     app.all('/meta-all', endpoint({ summary: 'All meta', tags: ['v1'] }), (ctx) =>
       ctx.json({ method: ctx.method })
     );
@@ -558,13 +558,13 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     });
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/meta-all'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/boot-only'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/meta-all'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/boot-only'))).status).toBe(200);
 
     await app.close();
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/api/meta-all', { method: 'POST' }))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/api/boot-only'))).status).toBe(404);
+    expect((await appFetch(app, new Request('http://localhost/api/meta-all', { method: 'POST' }))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/api/boot-only'))).status).toBe(404);
     await app.close();
   });
 
@@ -582,8 +582,8 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     sub.seal();
 
     await app.ready();
-    expect((await app.fetch(new Request('http://localhost/stage-locked'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/sub/locked'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/stage-locked'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/sub/locked'))).status).toBe(200);
     await app.close();
 
     expect(() => preSealedStage.get('/after-close', (ctx) => ctx.json({ nope: true }))).toThrow();

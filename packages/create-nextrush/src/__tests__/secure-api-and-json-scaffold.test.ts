@@ -89,6 +89,7 @@ describe('secure-api example template uses NextRush Context.get and serves reque
         join(tempDir, 'src/routes/__tests__/secure-api-real-fetch.test.ts'),
         `import { describe, expect, it } from 'vitest';
 import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
 import { secureRouter } from '../secure.routes.js';
 
 describe('secureRouter real fetch', () => {
@@ -96,8 +97,9 @@ describe('secureRouter real fetch', () => {
     const app = createApp();
     app.route('/secure', secureRouter);
     await app.ready();
+    const fetch = toFetchHandler(app);
     try {
-      const missing = await app.fetch(new Request('http://localhost/secure'));
+      const missing = await fetch(new Request('http://localhost/secure'));
       expect(missing.status).toBe(401);
       expect(await missing.json()).toMatchObject({
         schema: 'nextrush.error.v1',
@@ -105,12 +107,12 @@ describe('secureRouter real fetch', () => {
         status: 401,
       });
 
-      const basic = await app.fetch(
+      const basic = await fetch(
         new Request('http://localhost/secure', { headers: { authorization: 'Basic dXNlcjpwYXNz' } })
       );
       expect(basic.status).toBe(401);
 
-      const ok = await app.fetch(
+      const ok = await fetch(
         new Request('http://localhost/secure', { headers: { authorization: 'Bearer demo-token' } })
       );
       expect(ok.status).toBe(200);

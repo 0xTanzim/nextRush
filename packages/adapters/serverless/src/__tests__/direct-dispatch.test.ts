@@ -490,9 +490,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
   });
 
   it('forwards onError and waitUntilTimeout options on Azure and GCF direct handlers', async () => {
-    const failingApp = createApp({
-      fetch: { onError: () => new Response('app-default', { status: 500 }) },
-    });
+    const failingApp = createApp();
     failingApp.use(() => {
       throw new Error('handler boom');
     });

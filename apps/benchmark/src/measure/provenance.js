@@ -1,6 +1,6 @@
 import { execSync } from 'node:child_process';
 
-import { DEFAULT_KEEP_ALIVE_TIMEOUT_MS, DEFAULT_SHUTDOWN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS } from '@nextrush/runtime';
+import { DEFAULT_KEEP_ALIVE_TIMEOUT_MS, DEFAULT_SHUTDOWN_TIMEOUT_MS, DEFAULT_TIMEOUT_MS } from '@nextrush/runtime/core';
 
 export function captureGitProvenance(options = {}) {
   const cwd = options.cwd ?? process.cwd();

@@ -1,4 +1,4 @@
-import { hasCtlChar } from '@nextrush/http-codec/text';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import type {
   HttpMethod,
   Middleware,
@@ -8,20 +8,28 @@ import type {
   RouteMetadata,
   SourceOrigin,
 } from '@nextrush/types';
-import { RouterError } from './errors';
-import { constraintKey, parseParamSegment } from './param-constraints';
+import { ACCEPT_QUERY_GUARD } from './accept-query-symbols';
+import { forEachUriAlias, hasDotSegment } from './canonicalize';
 import {
   BIT_DEEP,
   BIT_WILDCARD,
-  createNode,
+  EMPTY_CHILDREN,
+  EMPTY_HANDLERS,
+  EMPTY_MIDDLEWARE,
+  FLAG_ALIAS,
+  FLAG_DYN,
+  FLAG_STATIC,
   NodeType,
+  createInternalNode,
+  getMethodEntry,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
-} from './segment-trie';
-import { attachDerivedHeadIfMissing, collectRouteHandlers } from './registration-constraints';
+} from './compiled-trie';
+import { RouterError } from './errors';
+import { constraintKey, parseParamSegment } from './param-constraints';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
-import { forEachUriAlias, hasDotSegment } from './canonicalize';
+import { attachDerivedHeadIfMissing, collectRouteHandlers } from './registration-constraints';
 import { allocRouteId, type RouteIdTable } from './route-id';
 
 export interface RegistrationState {
@@ -29,58 +37,61 @@ export interface RegistrationState {
   readonly caseSensitive: boolean;
   readonly staticRoutes: StaticRouteMap;
   readonly staticGet?: Map<string, HandlerEntry>;
+  readonly staticHead?: Map<string, HandlerEntry>;
   readonly staticPost?: Map<string, HandlerEntry>;
   readonly routeIds?: RouteIdTable;
   maxDepth: number;
   version: number;
-  dodTable?: unknown;
   hasUnsafeStaticKey?: boolean;
 }
 
 export function normalizeRegistrationPath(path: string, prefix: string, strict: boolean): string {
-  let joinedPrefix = prefix;
-  if (joinedPrefix.endsWith('/') && path.startsWith('/')) {
-    joinedPrefix = joinedPrefix.slice(0, -1);
-  }
-
-  let normalized = joinedPrefix + path;
-
-  if (normalized.includes('//')) {
-    normalized = normalized.replace(/\/+/g, '/');
-  }
-
-  if (!strict && normalized.length > 1 && normalized.endsWith('/')) {
+  let normalized =
+    prefix.length === 0
+      ? path
+      : prefix.charCodeAt(prefix.length - 1) === 0x2f && path.charCodeAt(0) === 0x2f
+        ? prefix.slice(0, -1) + path
+        : prefix + path;
+  if (normalized.includes('//')) normalized = normalized.replace(/\/+/g, '/');
+  if (!strict && normalized.length > 1 && normalized.charCodeAt(normalized.length - 1) === 0x2f) {
     normalized = normalized.slice(0, -1);
   }
+  return normalized.charCodeAt(0) === 0x2f ? normalized : '/' + normalized;
+}
 
-  return normalized.startsWith('/') ? normalized : '/' + normalized;
+function scanPathFlags(path: string): number {
+  let flags = 0;
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c <= 0x1f || (c >= 0x7f && c <= 0x9f)) return flags | 1;
+    if (c === 0x25 || c === 0x20 || c > 0x7f) flags |= 2;
+    if (c === 0x2e || c === 0x5c || c === 0x25) flags |= 4;
+    if (c >= 0x41 && c <= 0x5a) flags |= 8;
+  }
+  return flags;
 }
 
 function setStaticKey(
   state: RegistrationState,
   m: HttpMethod,
   key: string,
-  e: HandlerEntry
+  e: HandlerEntry,
+  checkUnsafe: boolean
 ): void {
-  let map = state.staticRoutes.get(m);
-  if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
+  let map =
+    m === 'GET'
+      ? state.staticGet
+      : m === 'HEAD'
+        ? state.staticHead
+        : m === 'POST'
+          ? state.staticPost
+          : state.staticRoutes.get(m);
+  if (map === undefined) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
+  else if (map.size === 0) state.staticRoutes.set(m, map);
   map.set(key, e);
-  if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
+  if (checkUnsafe && (hasDotSegment(key) || key.includes('//') || key.includes('%'))) {
     state.hasUnsafeStaticKey = true;
   }
-  if (m === 'GET') state.staticGet?.set(key, e);
-  else if (m === 'POST') state.staticPost?.set(key, e);
-}
-
-function setStaticWithOptionalHead(
-  state: RegistrationState,
-  method: HttpMethod,
-  key: string,
-  entry: HandlerEntry,
-  derivedHead: HandlerEntry | undefined
-): void {
-  setStaticKey(state, method, key, entry);
-  if (derivedHead !== undefined) setStaticKey(state, 'HEAD', key, derivedHead);
 }
 
 function collectUriAliases(
@@ -112,7 +123,92 @@ function collectUriAliases(
   });
 }
 
-const EMPTY_MIDDLEWARE: Middleware[] = [];
+// Flat zero-closure rollback stack for synchronous addRoute.
+const rbParent: TrieNode[] = [];
+const rbOp: number[] = [];
+const rbKey: (string | undefined)[] = [];
+const rbOld: (TrieNode | undefined)[] = [];
+const addAncestors: TrieNode[] = [];
+
+function pushStaticChild(parent: TrieNode, key: string, child: TrieNode, top: number): number {
+  parent._f = (parent._f ?? 0) | FLAG_STATIC;
+  if (parent.children === EMPTY_CHILDREN) {
+    if (parent._k === undefined) {
+      parent._k = key;
+      parent._c = child;
+      rbParent[top] = parent;
+      rbOp[top] = 1;
+      return top + 1;
+    }
+    const m = new Map<string, TrieNode>();
+    m.set(parent._k, parent._c!);
+    m.set(key, child);
+    parent.children = m;
+    parent._s = [parent._k, parent._c!, key, child];
+    rbParent[top] = parent;
+    rbOp[top] = 2;
+    rbKey[top] = parent._k;
+    rbOld[top] = parent._c;
+    parent._k = undefined;
+    parent._c = undefined;
+    return top + 1;
+  }
+  const prevSize = parent.children.size;
+  parent.children.set(key, child);
+  if (prevSize === 0) {
+    parent._k = key;
+    parent._c = child;
+  } else if (prevSize === 1 && parent._k !== undefined) {
+    parent._s = [parent._k, parent._c!, key, child];
+    parent._k = undefined;
+    parent._c = undefined;
+  } else if (parent._s !== undefined) {
+    if (parent.children.size <= 4) parent._s.push(key, child);
+    else parent._s = undefined;
+  }
+  rbParent[top] = parent;
+  rbOp[top] = 3;
+  rbKey[top] = key;
+  return top + 1;
+}
+
+function rollbackTrie(top: number): void {
+  for (let i = top - 1; i >= 0; i--) {
+    const p = rbParent[i]!;
+    const op = rbOp[i]!;
+    if (op === 1) {
+      p._k = undefined;
+      p._c = undefined;
+      p._f = (p._f ?? 0) & ~FLAG_STATIC;
+    } else if (op === 2) {
+      p.children = EMPTY_CHILDREN;
+      p._s = undefined;
+      p._k = rbKey[i];
+      p._c = rbOld[i];
+    } else if (op === 3) {
+      p.children.delete(rbKey[i]!);
+      p._s = undefined;
+      if (p.children.size === 0) {
+        p._k = undefined;
+        p._c = undefined;
+        p._f = (p._f ?? 0) & ~FLAG_STATIC;
+      } else if (p.children.size === 1) {
+        for (const [k, v] of p.children) {
+          p._k = k;
+          p._c = v;
+          break;
+        }
+      }
+    } else if (op === 4) p.paramChild = undefined;
+    else if (op === 5) p.wildcardChild = undefined;
+    else if (op === 6) p.constrainedParamChildren = undefined;
+    else if (op === 7) p.constrainedParamChildren?.pop();
+    else if (op === 8) p.constrainedParamMap = undefined;
+    else if (op === 9) p.constrainedParamMap?.delete(rbKey[i]!);
+    rbParent[i] = undefined as unknown as TrieNode;
+    rbOld[i] = undefined;
+  }
+}
 
 export interface RouteExtraMeta {
   readonly origin?: SourceOrigin;
@@ -131,36 +227,38 @@ export function addRoute(
   extra?: RouteExtraMeta,
   onAdded?: (method: HttpMethod, pattern: string, hasDerivedHead: boolean) => void
 ): boolean {
-  if (hasCtlChar(normalized)) {
+  const pathFlags = scanPathFlags(normalized);
+  if ((pathFlags & 1) !== 0) {
     let escaped = '';
-    for (let index = 0; index < normalized.length; index += 1) {
-      const code = normalized.charCodeAt(index);
-      escaped += code <= 0x1f || (code >= 0x7f && code <= 0x9f)
-        ? `\\x${code.toString(16).padStart(2, '0')}`
-        : normalized.charAt(index);
+    for (let i = 0; i < normalized.length; i++) {
+      const code = normalized.charCodeAt(i);
+      escaped +=
+        code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+          ? `\\x${code.toString(16).padStart(2, '0')}`
+          : normalized.charAt(i);
     }
-    throw new RouterError(
-      `Route pattern "${escaped}" contains control characters.`,
-      {
-        code: 'NR_RTR_INVALID_PATH',
-        fix: 'Remove ASCII/C1 control characters (0x00-0x1f, 0x7f-0x9f) from the route pattern.',
-        details: { method, path: escaped },
-      }
-    );
+    throw new RouterError(`Route pattern "${escaped}" contains control characters.`, {
+      code: 'NR_RTR_INVALID_PATH',
+      fix: 'Remove ASCII/C1 control characters (0x00-0x1f, 0x7f-0x9f) from the route pattern.',
+      details: { method, path: escaped },
+    });
   }
 
+  const hasSpecialChars = (pathFlags & 2) !== 0;
+  const checkUnsafe = (pathFlags & 4) !== 0;
+  const needLower = !state.caseSensitive && ((pathFlags & 8) !== 0 || hasSpecialChars);
+
   let node = state.root;
-  const ancestors: TrieNode[] = [node];
+  let ancLen = 0;
+  addAncestors[ancLen++] = node;
   let segCount = 0;
   let hasParams = false;
   let isWildcard = false;
   let seenParams: Set<string> | undefined;
+  let pName0: string | undefined;
+  let pName1: string | undefined;
   let paramDescriptors: ParamDescriptorIR[] | undefined;
-  const ranks: number[] = [];
-  let rollbacks: (() => void)[] | undefined;
-  const trackRollback = (undo: () => void): void => {
-    (rollbacks ??= []).push(undo);
-  };
+  let rbTop = 0;
 
   let existing: HandlerEntry | undefined;
   let combinedMiddleware: Middleware[];
@@ -179,42 +277,50 @@ export function addRoute(
       if (nextSlash === -1) nextSlash = normLen;
       const part = normalized.slice(pos, nextSlash);
       pos = nextSlash + 1;
-      const segIdx = segCount;
-      segCount++;
+      const segIdx = segCount++;
 
       if (part.charCodeAt(0) === 0x3a) {
         hasParams = true;
         const parsed = parseParamSegment(part, normalized);
         const paramName = parsed.name;
-        if (seenParams === undefined) {
-          seenParams = new Set<string>([paramName]);
-        } else if (seenParams.has(paramName)) {
-          throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
-            code: 'NR_RTR_DUPLICATE_PARAM',
-            fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
-            details: { path: normalized, paramName },
-          });
+        if (pName0 === undefined) {
+          pName0 = paramName;
+        } else if (pName1 === undefined) {
+          if (paramName === pName0) {
+            throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
+              code: 'NR_RTR_DUPLICATE_PARAM',
+              fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
+              details: { path: normalized, paramName },
+            });
+          }
+          pName1 = paramName;
         } else {
+          seenParams ??= new Set<string>([pName0, pName1]);
+          if (seenParams.has(paramName)) {
+            throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
+              code: 'NR_RTR_DUPLICATE_PARAM',
+              fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
+              details: { path: normalized, paramName },
+            });
+          }
           seenParams.add(paramName);
         }
 
-        const desc: ParamDescriptorIR =
+        (paramDescriptors ??= []).push(
           parsed.constraint !== undefined
             ? { name: paramName, segmentIndex: segIdx, constraint: parsed.constraint }
-            : { name: paramName, segmentIndex: segIdx };
-        (paramDescriptors ??= []).push(desc);
+            : { name: paramName, segmentIndex: segIdx }
+        );
 
         if (parsed.constraint !== undefined) {
-          ranks.push(1);
           const cKey = constraintKey(parsed.constraint);
           const parent = node;
           let list = parent.constrainedParamChildren;
           if (list === undefined) {
-            list = [];
-            parent.constrainedParamChildren = list;
-            trackRollback(() => {
-              parent.constrainedParamChildren = undefined;
-            });
+            list = parent.constrainedParamChildren = [];
+            parent._f = (parent._f ?? 0) | FLAG_DYN;
+            rbParent[rbTop] = parent;
+            rbOp[rbTop++] = 6;
           }
           let existingChild = parent.constrainedParamMap?.get(cKey);
           if (existingChild === undefined && parent.constrainedParamMap === undefined) {
@@ -226,65 +332,51 @@ export function addRoute(
             }
           }
           if (existingChild === undefined) {
-            const child = createNode(part, NodeType.PARAM, 0);
+            const child = createInternalNode(part, NodeType.PARAM, 0);
             child.paramName = paramName;
             child.constraint = parsed.constraint;
             child.constraintKey = cKey;
             child.constraintValidator = parsed.validator;
             list.push(child);
-            const targetList = list;
-            trackRollback(() => {
-              targetList.pop();
-            });
+            rbParent[rbTop] = parent;
+            rbOp[rbTop++] = 7;
             if (parent.constrainedParamMap !== undefined) {
-              const targetMap = parent.constrainedParamMap;
-              targetMap.set(cKey, child);
-              trackRollback(() => {
-                targetMap.delete(cKey);
-              });
+              parent.constrainedParamMap.set(cKey, child);
+              rbParent[rbTop] = parent;
+              rbOp[rbTop] = 9;
+              rbKey[rbTop++] = cKey;
             } else if (list.length > 4) {
               const map = new Map<string, TrieNode>();
-              for (const item of list) {
-                if (item.constraintKey !== undefined) map.set(item.constraintKey, item);
-              }
+              for (const item of list) if (item.constraintKey !== undefined) map.set(item.constraintKey, item);
               parent.constrainedParamMap = map;
-              trackRollback(() => {
-                parent.constrainedParamMap = undefined;
-              });
+              rbParent[rbTop] = parent;
+              rbOp[rbTop++] = 8;
             }
             node = child;
           } else if (existingChild.paramName !== paramName) {
             throw new RouterError(
-              `Route param name conflict at "${normalized}": ":${paramName}" ` +
-                `conflicts with existing ":${String(existingChild.paramName)}" with the same constraint "<${parsed.constraint.raw}>".`,
+              `Route param name conflict at "${normalized}": ":${paramName}" conflicts with existing ":${String(existingChild.paramName)}" with the same constraint "<${parsed.constraint.raw}>".`,
               {
                 code: 'NR_RTR_PARAM_CONFLICT',
                 fix: `Rename ":${paramName}" to ":${String(existingChild.paramName)}" or use a distinct constraint.`,
-                details: {
-                  path: normalized,
-                  paramName,
-                  existingParamName: existingChild.paramName,
-                  constraint: parsed.constraint.raw,
-                },
+                details: { path: normalized, paramName, existingParamName: existingChild.paramName, constraint: parsed.constraint.raw },
               }
             );
           } else {
             node = existingChild;
           }
         } else {
-          ranks.push(2);
           const parent = node;
-          if (!parent.paramChild) {
-            const child = createNode(part, NodeType.PARAM, 0);
+          if (parent.paramChild === undefined) {
+            const child = createInternalNode(part, NodeType.PARAM, 0);
             child.paramName = paramName;
             parent.paramChild = child;
-            trackRollback(() => {
-              parent.paramChild = undefined;
-            });
+            parent._f = (parent._f ?? 0) | FLAG_DYN;
+            rbParent[rbTop] = parent;
+            rbOp[rbTop++] = 4;
           } else if (parent.paramChild.paramName !== paramName) {
             throw new RouterError(
-              `Route param name conflict at "${normalized}": ":${paramName}" ` +
-                `conflicts with existing ":${String(parent.paramChild.paramName)}" at the same position.`,
+              `Route param name conflict at "${normalized}": ":${paramName}" conflicts with existing ":${String(parent.paramChild.paramName)}" at the same position.`,
               {
                 code: 'NR_RTR_PARAM_CONFLICT',
                 fix: `Rename ":${paramName}" to ":${String(parent.paramChild.paramName)}" or register under a distinct static prefix.`,
@@ -299,73 +391,74 @@ export function addRoute(
         if (suggestEnd < 0) suggestEnd = normalized.length;
         while (suggestEnd > 0 && normalized.charCodeAt(suggestEnd - 1) === 47) suggestEnd -= 1;
         const suggestion = suggestEnd === 0 ? '/*' : `${normalized.slice(0, suggestEnd)}/*`;
-        throw new RouterError(
-          `Invalid double-star wildcard "**" in route pattern "${normalized}".`,
-          {
-            code: 'NR_RTR_INVALID_WILDCARD',
-            fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${suggestion}".`,
-            details: { path: normalized, segment: part },
-          }
-        );
+        throw new RouterError(`Invalid double-star wildcard "**" in route pattern "${normalized}".`, {
+          code: 'NR_RTR_INVALID_WILDCARD',
+          fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${suggestion}".`,
+          details: { path: normalized, segment: part },
+        });
       } else if (part === '*') {
         if (pos < normLen) {
-          throw new RouterError(
-            `Wildcard "*" must be the final segment in route pattern "${normalized}".`,
-            {
-              code: 'NR_RTR_INVALID_WILDCARD',
-              fix: `Replace mid-pattern "*" with a named parameter (e.g. ":segment") or move "*" to the end of "${normalized}".`,
-              details: { path: normalized, segmentIndex: segIdx },
-            }
-          );
+          throw new RouterError(`Wildcard "*" must be the final segment in route pattern "${normalized}".`, {
+            code: 'NR_RTR_INVALID_WILDCARD',
+            fix: `Replace mid-pattern "*" with a named parameter (e.g. ":segment") or move "*" to the end of "${normalized}".`,
+            details: { path: normalized, segmentIndex: segIdx },
+          });
         }
         hasParams = true;
         isWildcard = true;
-        ranks.push(3);
         const parent = node;
         if (parent.wildcardChild === undefined) {
-          parent.wildcardChild = createNode('*', NodeType.WILDCARD, 0);
-          trackRollback(() => {
-            parent.wildcardChild = undefined;
-          });
+          parent.wildcardChild = createInternalNode('*', NodeType.WILDCARD, 0);
+          parent._f = (parent._f ?? 0) | FLAG_DYN;
+          rbParent[rbTop] = parent;
+          rbOp[rbTop++] = 5;
         }
-        ancestors.push((node = parent.wildcardChild));
+        addAncestors[ancLen++] = node = parent.wildcardChild;
         break;
       } else {
-        ranks.push(0);
-        const key = state.caseSensitive ? part : part.toLowerCase();
+        const key = needLower ? part.toLowerCase() : part;
         const parent = node;
-        let child = parent.children.get(key);
-        if (!child) {
-          child = createNode(key, NodeType.STATIC, 0);
-          parent.children.set(key, child);
-          trackRollback(() => {
-            parent.children.delete(key);
+        let child = parent._k !== undefined ? (parent._k === key ? parent._c : undefined) : parent.children.get(key);
+        if (child === undefined) {
+          child = createInternalNode(key, NodeType.STATIC, 0);
+          rbTop = pushStaticChild(parent, key, child, rbTop);
+        }
+        if (hasSpecialChars) {
+          const targetChild = child;
+          collectUriAliases(key, state.caseSensitive, (alias) => {
+            const exists = parent._k !== undefined ? parent._k === alias : parent.children.has(alias);
+            if (!exists) {
+              parent._f = (parent._f ?? 0) | FLAG_ALIAS;
+              rbTop = pushStaticChild(parent, alias, targetChild, rbTop);
+            }
           });
         }
-        const targetChild = child;
-        collectUriAliases(key, state.caseSensitive, (alias) => {
-          if (!parent.children.has(alias)) {
-            parent.children.set(alias, targetChild);
-            trackRollback(() => {
-              parent.children.delete(alias);
-            });
-          }
-        });
         node = child;
       }
-      ancestors.push(node);
+      addAncestors[ancLen++] = node;
     }
 
-    ({ combinedMiddleware, finalHandler, mergedMetadata } = collectRouteHandlers(
-      method,
-      normalized,
-      middleware,
-      entries,
-      EMPTY_MIDDLEWARE,
-    ));
+    const e0 = middleware.length === 0 && entries.length === 1 ? entries[0] : undefined;
+    if (
+      typeof e0 === 'function' &&
+      (e0 as unknown as Partial<Record<symbol, unknown>>)[ROUTE_METADATA] === undefined &&
+      (e0 as unknown as Partial<Record<symbol, unknown>>)[ACCEPT_QUERY_GUARD] !== true
+    ) {
+      combinedMiddleware = EMPTY_MIDDLEWARE;
+      finalHandler = e0;
+      mergedMetadata = undefined;
+    } else {
+      ({ combinedMiddleware, finalHandler, mergedMetadata } = collectRouteHandlers(
+        method,
+        normalized,
+        middleware,
+        entries,
+        EMPTY_MIDDLEWARE
+      ));
+    }
 
-    existing = node.handlers.get(method);
-    if (existing && !(method === 'HEAD' && existing.autoHead)) {
+    existing = getMethodEntry(node, method);
+    if (existing !== undefined && !(method === 'HEAD' && existing.autoHead)) {
       throw new RouterError(`Route conflict: ${method} ${normalized} is already registered.`, {
         code: 'NR_RTR_ROUTE_CONFLICT',
         fix: `Remove the duplicate ${method} ${normalized} registration or mount one under a distinct prefix.`,
@@ -373,25 +466,27 @@ export function addRoute(
       });
     }
   } catch (err) {
-    // Roll back trie edges in LIFO order so failed registrations leave no zombie nodes.
-    if (rollbacks !== undefined) {
-      for (let i = rollbacks.length - 1; i >= 0; i--) {
-        rollbacks[i]?.();
-      }
-    }
+    rollbackTrie(rbTop);
+    for (let i = 0; i < ancLen; i++) addAncestors[i] = undefined as unknown as TrieNode;
     throw err;
+  }
+
+  for (let i = 0; i < rbTop; i++) {
+    rbParent[i] = undefined as unknown as TrieNode;
+    rbOld[i] = undefined;
   }
 
   if (state.root.depthMask === -1) state.root.depthMask = 0;
   if (segCount > state.maxDepth) state.maxDepth = segCount;
-  const leafIdx = ancestors.length - 1;
+  const leafIdx = ancLen - 1;
   const maskEnd = isWildcard ? leafIdx : leafIdx + 1;
   for (let i = 0; i < maskEnd; i++) {
-    const a = ancestors[i]!;
+    const a = addAncestors[i]!;
     const rem = leafIdx - i;
     const bit = isWildcard ? BIT_WILDCARD : rem < 28 ? 1 << rem : BIT_DEEP;
     a.depthMask = (a.depthMask === -1 ? 0 : (a.depthMask ?? 0)) | bit;
   }
+  for (let i = 0; i < ancLen; i++) addAncestors[i] = undefined as unknown as TrieNode;
 
   const routeId =
     existing !== undefined ? existing.routeId : allocRouteId(state.routeIds, method, normalized);
@@ -400,50 +495,53 @@ export function addRoute(
     handler: finalHandler,
     middleware: combinedMiddleware,
     autoHead: false,
+    autoHeadSource: undefined,
     metadata: mergedMetadata,
     routeId,
     routePattern: normalized,
-    precedence: {
-      ranks,
-      routeId,
-      wildcard: isWildcard,
-    },
+    precedence: undefined,
     mountPrefix,
     mountOrdinal,
-    ...(paramDescriptors !== undefined ? { params: paramDescriptors } : {}),
-    ...(isWildcard ? { isWildcard: true } : {}),
-    ...(extra?.origin !== undefined ? { origin: extra.origin } : {}),
-    ...(extra?.groupPrefix !== undefined ? { groupPrefix: extra.groupPrefix } : {}),
-    ...(extra?.isAnyMethod ? { isAnyMethod: true } : {}),
+    params: paramDescriptors,
+    isWildcard: isWildcard ? true : undefined,
+    origin: extra?.origin,
+    groupPrefix: extra?.groupPrefix,
+    isAnyMethod: extra?.isAnyMethod ? true : undefined,
   };
 
-  node.handlers.set(method, handlerEntry);
-  if (method === 'GET') node.getEntry = handlerEntry;
-  else if (method === 'POST') node.postEntry = handlerEntry;
-  state.dodTable = undefined;
+  if (method === 'GET') {
+    node.getEntry = handlerEntry;
+    if (node.handlers !== EMPTY_HANDLERS) node.handlers.set('GET', handlerEntry);
+  } else if (method === 'POST') {
+    node.postEntry = handlerEntry;
+    if (node.handlers !== EMPTY_HANDLERS) node.handlers.set('POST', handlerEntry);
+  } else if (method === 'HEAD') {
+    node._h = handlerEntry;
+    if (node.handlers !== EMPTY_HANDLERS) node.handlers.set('HEAD', handlerEntry);
+  } else {
+    if (node.handlers === EMPTY_HANDLERS) {
+      const m = new Map<HttpMethod, HandlerEntry>();
+      if (node.getEntry !== undefined) m.set('GET', node.getEntry);
+      if (node._h !== undefined) m.set('HEAD', node._h);
+      if (node.postEntry !== undefined) m.set('POST', node.postEntry);
+      node.handlers = m;
+    }
+    node.handlers.set(method, handlerEntry);
+  }
   state.version++;
 
-  const staticKey = hasParams
-    ? undefined
-    : state.caseSensitive
-      ? normalized
-      : normalized.toLowerCase();
-
-  const derivedHead = attachDerivedHeadIfMissing(
-    node,
-    method,
-    normalized,
-    ranks,
-    isWildcard,
-    handlerEntry,
-    state.routeIds,
-  );
+  const staticKey = hasParams ? undefined : needLower ? normalized.toLowerCase() : normalized;
+  const derivedHead = attachDerivedHeadIfMissing(node, method, normalized, handlerEntry, state.routeIds);
 
   if (staticKey !== undefined) {
-    setStaticWithOptionalHead(state, method, staticKey, handlerEntry, derivedHead);
-    collectUriAliases(staticKey, state.caseSensitive, (alias) => {
-      setStaticWithOptionalHead(state, method, alias, handlerEntry, derivedHead);
-    });
+    setStaticKey(state, method, staticKey, handlerEntry, checkUnsafe);
+    if (derivedHead !== undefined) setStaticKey(state, 'HEAD', staticKey, derivedHead, checkUnsafe);
+    if (hasSpecialChars) {
+      collectUriAliases(staticKey, state.caseSensitive, (alias) => {
+        setStaticKey(state, method, alias, handlerEntry, true);
+        if (derivedHead !== undefined) setStaticKey(state, 'HEAD', alias, derivedHead, true);
+      });
+    }
   }
 
   onAdded?.(method, normalized, derivedHead !== undefined);
@@ -459,7 +557,6 @@ export function registerRedirect(
   addRoute: RegisterRouteFn
 ): void {
   const redirectHandler = createRedirectHandler(to, status);
-
   addRoute('GET', from, [redirectHandler]);
   addRoute('HEAD', from, [redirectHandler]);
   if (status === 307 || status === 308) {

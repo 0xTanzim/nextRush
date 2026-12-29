@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { StageKind } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
@@ -213,7 +214,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
     expect(pubCtx.body).toEqual({ ok: true });
     expect(authCalls).toBe(authCallsBeforePublic);
 
-    const legacyDenied = await app.fetch(new Request('http://localhost/admin/secret'));
+    const legacyDenied = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(legacyDenied.status).toBe(401);
     expect(adminHandlerCalls).toBe(1);
   });
@@ -252,7 +253,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
     expect(deniedCtx.status).toBe(401);
     expect(adminCalls).toBe(0);
 
-    const legacyDenied = await app.fetch(new Request('http://localhost/admin/panel'));
+    const legacyDenied = await appFetch(app, new Request('http://localhost/admin/panel'));
     expect(legacyDenied.status).toBe(401);
     expect(adminCalls).toBe(0);
   });
@@ -291,7 +292,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
     expect(v2Calls).toHaveLength(1);
     expect(legacyCalls).toHaveLength(0);
 
-    const fetchRes = await app.fetch(new Request('http://localhost/legacy/items'));
+    const fetchRes = await appFetch(app, new Request('http://localhost/legacy/items'));
     expect(fetchRes.status).toBe(200);
     expect(await fetchRes.json()).toEqual({ version: 'v2', path: '/items' });
     expect(v2Calls).toHaveLength(2);
@@ -326,7 +327,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
     main.mount('/admin', admin);
     await app.ready();
 
-    const fetchDenied = await app.fetch(new Request('http://localhost/admin/secret'));
+    const fetchDenied = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(fetchDenied.status).toBe(401);
     expect(authCalls).toBe(1);
     expect(adminCalls).toBe(0);
@@ -496,7 +497,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       app.route('/v1', mount2Sub as never);
       await app.ready();
 
-      const deniedFetch = await app.fetch(new Request('http://localhost/v1/items', { method: 'HEAD' }));
+      const deniedFetch = await appFetch(app, new Request('http://localhost/v1/items', { method: 'HEAD' }));
       expect(deniedFetch.status).toBe(401);
       expect(explicitHeadCalls).toBe(0);
 
@@ -543,8 +544,8 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       app.route('/admin', adminSub);
       await app.ready();
 
-      expect((await app.fetch(new Request('http://localhost/public/open'))).status).toBe(200);
-      expect((await app.fetch(new Request('http://localhost/admin/panel'))).status).toBe(401);
+      expect((await appFetch(app, new Request('http://localhost/public/open'))).status).toBe(200);
+      expect((await appFetch(app, new Request('http://localhost/admin/panel'))).status).toBe(401);
       expect(adminPanelCalls).toBe(0);
 
       const compiled = app.compile();
@@ -733,7 +734,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       });
       await authApp.ready();
 
-      const deniedPreFetch = await authApp.fetch(new Request('http://localhost/api/pre-secret'));
+      const deniedPreFetch = await appFetch(authApp, new Request('http://localhost/api/pre-secret'));
       expect(deniedPreFetch.status).toBe(401);
       expect(preAdminCalls).toBe(0);
       const compiledAuthApp = authApp.compile();
@@ -763,8 +764,8 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       sharedApp.route('/api', privSub as never);
       await sharedApp.ready();
 
-      expect((await sharedApp.fetch(new Request('http://localhost/api/open'))).status).toBe(200);
-      expect((await sharedApp.fetch(new Request('http://localhost/api/secret'))).status).toBe(401);
+      expect((await appFetch(sharedApp, new Request('http://localhost/api/open'))).status).toBe(200);
+      expect((await appFetch(sharedApp, new Request('http://localhost/api/secret'))).status).toBe(401);
       expect(postAdminCalls).toBe(0);
       const sharedCompiled = sharedApp.compile();
       const deniedShared = makeCtx('/api/secret');
@@ -799,8 +800,8 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       });
       await app.ready();
 
-      expect((await app.fetch(new Request('http://localhost/api/health'))).status).toBe(200);
-      expect((await app.fetch(new Request('http://localhost/api/ping'))).status).toBe(401);
+      expect((await appFetch(app, new Request('http://localhost/api/health'))).status).toBe(200);
+      expect((await appFetch(app, new Request('http://localhost/api/ping'))).status).toBe(401);
       expect(overwrittenSecretCalls).toBe(0);
       const compiled = app.compile();
       const deniedCtx = makeCtx('/api/ping');

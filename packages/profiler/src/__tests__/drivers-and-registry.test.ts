@@ -1,4 +1,4 @@
-import { capabilitiesFor } from '@nextrush/runtime';
+import { capabilitiesFor } from '@nextrush/runtime/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

@@ -1,3 +1,5 @@
+import { appFetch, fetchFor } from './_shared/test-fetch';
+import { sse } from '@nextrush/stream';
 import {
   INGRESS_TIME_KEY,
   RAW_ABORTED_KEY,
@@ -18,11 +20,14 @@ import type {
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
+import { registerCompiler } from '../compiler/index';
 import {
   createTelemetryEnvelope,
   resetPartialObserverWarning,
 } from '../compiler/telemetry-envelope';
 import { createMockContext } from './_shared/create-mock-context';
+
+registerCompiler();
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
@@ -161,7 +166,7 @@ describe('core telemetry dispatch envelope', () => {
     app.setTelemetryObserver(observer);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/ping'));
+    const res = await appFetch(app, new Request('http://localhost/ping'));
     expect(res.status).toBe(200);
     expect(observer.starts).toBe(1);
     expect(observer.ends).toBe(1);
@@ -184,7 +189,7 @@ describe('core telemetry dispatch envelope', () => {
     const app = createApp({ router });
     app.setTelemetryObserver({} as TelemetryObserver);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/ok'));
+    const res = await appFetch(app, new Request('http://localhost/ok'));
     expect(res.status).toBe(204);
     await app.close();
   });
@@ -209,7 +214,7 @@ describe('core telemetry dispatch envelope', () => {
     app.setTelemetryObserver(second);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/swap'));
+    const res = await appFetch(app, new Request('http://localhost/swap'));
     expect(res.status).toBe(200);
     expect(first.starts).toBe(0);
     expect(first.ends).toBe(0);
@@ -243,7 +248,7 @@ describe('core telemetry dispatch envelope', () => {
     app.route('/Custom', unbakedChild);
     app.setTelemetryObserver(observer);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/Custom/ping'));
+    const res = await appFetch(app, new Request('http://localhost/Custom/ping'));
     expect(res.status).toBe(200);
     expect(observer.starts).toBe(1);
     expect(observer.ends).toBe(1);
@@ -288,7 +293,7 @@ describe('core telemetry dispatch envelope', () => {
     expect((thrown as Error).message).toBe('observer-end-boom');
     expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeUndefined();
 
-    const fetchRes = await app.fetch(new Request('http://localhost/throw-end'));
+    const fetchRes = await appFetch(app, new Request('http://localhost/throw-end'));
     expect(fetchRes.status).toBeGreaterThanOrEqual(500);
     await app.close();
   });
@@ -313,7 +318,7 @@ describe('core telemetry dispatch envelope', () => {
 
     expect(typeof (app as { finalizeTelemetry?: unknown }).finalizeTelemetry).toBe('function');
 
-    const pending = app.fetch(new Request('http://localhost/fin'));
+    const pending = appFetch(app, new Request('http://localhost/fin'));
     await pending;
     expect(observer.ends).toBe(1);
     await app.close();
@@ -614,7 +619,7 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     } as Parameters<typeof app.setTelemetryObserver>[0]);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/quiet'));
+    const res = await appFetch(app, new Request('http://localhost/quiet'));
     expect(res.status).toBe(204);
     expect(ends).toEqual([204]);
     await app.close();
@@ -644,7 +649,7 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/caught'));
+    const res = await appFetch(app, new Request('http://localhost/caught'));
     expect(res.status).toBe(500);
     expect(seen[0]).toMatchObject({ code: 'UPSTREAM' });
     await app.close();
@@ -769,7 +774,6 @@ describe('telemetry envelope carrier lifecycle', () => {
     ]);
     const app = createApp({
       router,
-      fetch: { onError: () => new Response('teapot', { status: 418 }) },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
@@ -778,10 +782,11 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const dispatch = app.callback();
-    const ctx = createMockContext({ method: 'GET', path: '/callback-boom', url: '/callback-boom' });
-    await expect(dispatch(ctx)).rejects.toThrow('boom');
-    expect(ends).toEqual([500]);
+    const res = await fetchFor(app, { onError: () => new Response('teapot', { status: 418 }) })(
+      new Request('http://localhost/callback-boom')
+    );
+    expect(res.status).toBe(418);
+    expect(ends).toEqual([418]);
     await app.close();
   });
 
@@ -802,7 +807,7 @@ describe('telemetry envelope carrier lifecycle', () => {
       onRequestStart: () => ({ traceCtx: { sampled: true } }),
     } as unknown as TelemetryObserver);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/noop'));
+    const res = await appFetch(app, new Request('http://localhost/noop'));
     expect(res.status).toBe(204);
     await app.close();
   });
@@ -827,7 +832,6 @@ describe('telemetry envelope carrier lifecycle', () => {
     ]);
     const app = new SubApp({
       router,
-      fetch: { onError: () => new Response('teapot', { status: 418 }) },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
@@ -836,7 +840,9 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/runner-callback'));
+    const res = await fetchFor(app, { onError: () => new Response('teapot', { status: 418 }) })(
+      new Request('http://localhost/runner-callback')
+    );
     expect(res.status).toBe(418);
     expect(ends).toEqual([418]);
     await app.close();
@@ -871,7 +877,7 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/abandon-stream'));
+    const res = await appFetch(app, new Request('http://localhost/abandon-stream'));
     expect(res.status).toBe(500);
     expect(ends).toEqual([500]);
     await app.close();
@@ -886,7 +892,7 @@ describe('telemetry envelope carrier lifecycle', () => {
         pattern: '/sse-fail',
         staticKey: '/sse-fail',
         handler: async (ctx) => {
-          await ctx.sse(async () => {
+          await sse(ctx, async () => {
             throw new Error('pre-write boom');
           });
         },
@@ -900,7 +906,7 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/sse-fail'));
+    const res = await appFetch(app, new Request('http://localhost/sse-fail'));
     expect(res.status).toBe(500);
     expect(ends).toEqual([500]);
     await app.close();

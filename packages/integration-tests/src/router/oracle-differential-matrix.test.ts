@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import type { Context, RouteHandler } from '@nextrush/types';
@@ -181,8 +182,8 @@ describe('strict trailing slash significance (all router surfaces)', () => {
       ctx.json({ ok: true });
     });
     const app = createApp({ router });
-    const hit = await app.fetch(new Request('http://localhost/users'));
-    const miss = await app.fetch(new Request('http://localhost/users/'));
+    const hit = await appFetch(app, new Request('http://localhost/users'));
+    const miss = await appFetch(app, new Request('http://localhost/users/'));
     expect(hit.status).toBe(200);
     expect(miss.status).toBe(404);
   });

@@ -27,7 +27,7 @@
  */
 
 import { createRouter } from '@nextrush/router';
-import { parseQueryString } from '@nextrush/runtime';
+import { parseQueryString } from '@nextrush/runtime/core';
 import { parseUrlEncoded } from '@nextrush/body-parser';
 import { parseCookies } from '@nextrush/cookies';
 

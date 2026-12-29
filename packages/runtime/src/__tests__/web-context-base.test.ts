@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@nextrush/errors';
+import { STREAM_SINK_KEY } from '@nextrush/stage-meta';
 import { WebContextBase } from '../web-context-base';
-import type { WebStreamRunners } from '../web-context-base';
 
 class TestContext extends WebContextBase {
   constructor(
     request: Request,
     ip = '',
-    streamRunners?: Partial<WebStreamRunners>,
     knownMethod?: 'GET' | 'POST',
     knownPath?: string
   ) {
@@ -15,11 +14,6 @@ class TestContext extends WebContextBase {
       request,
       ip,
       'bun',
-      {
-        runTextStream: streamRunners?.runTextStream ?? (async () => undefined),
-        runSSEStream: streamRunners?.runSSEStream ?? (async () => undefined),
-        runNDJSONStream: streamRunners?.runNDJSONStream ?? (async () => undefined),
-      },
       undefined,
       undefined,
       knownMethod,
@@ -287,24 +281,13 @@ describe('WebContextBase — raw, signal, and streaming', () => {
     expect(ctx.responded).toBe(true);
   });
 
-  it('stream()/sse()/ndjson() delegate to the injected stream runners', async () => {
-    const runTextStream = vi.fn(async () => undefined);
-    const runSSEStream = vi.fn(async () => undefined);
-    const runNDJSONStream = vi.fn(async () => undefined);
-    const ctx = new TestContext(new Request('http://localhost/'), '', {
-      runTextStream,
-      runSSEStream,
-      runNDJSONStream,
-    });
-
-    const run = async (): Promise<void> => undefined;
-    await ctx.stream(run);
-    await ctx.sse(run);
-    await ctx.ndjson(run);
-
-    expect(runTextStream).toHaveBeenCalledWith(ctx, run);
-    expect(runSSEStream).toHaveBeenCalledWith(ctx, run);
-    expect(runNDJSONStream).toHaveBeenCalledWith(ctx, run);
+  it('implements STREAM_SINK_KEY without ctx.stream/ctx.sse/ctx.ndjson methods', () => {
+    const ctx = new TestContext(new Request('http://localhost/'));
+    expect(typeof ctx[STREAM_SINK_KEY]).toBe('function');
+    expect(ctx[STREAM_SINK_KEY]()).toBeUndefined();
+    expect('stream' in ctx).toBe(false);
+    expect('sse' in ctx).toBe(false);
+    expect('ndjson' in ctx).toBe(false);
   });
 });
 
@@ -486,18 +469,18 @@ describe('WebContextBase — lazy header access', () => {
 describe('WebContextBase — static known target fast path', () => {
   it('uses known method and path directly when URL has no query or fragment', () => {
     const req = { method: 'GET', url: 'http://127.0.0.1:8080/', headers: new Headers() } as unknown as Request;
-    const ctx = new TestContext(req, '', undefined, 'GET', '/');
+    const ctx = new TestContext(req, '', 'GET', '/');
     expect(ctx.method).toBe('GET');
     expect(ctx.path).toBe('/');
     expect(ctx.query).toEqual({});
   });
 
   it('falls back to parseTargetInto when URL contains a query string or fragment', () => {
-    const qCtx = new TestContext(new Request('http://127.0.0.1:8080/?a=1&b=2'), '', undefined, 'GET', '/');
+    const qCtx = new TestContext(new Request('http://127.0.0.1:8080/?a=1&b=2'), '', 'GET', '/');
     expect(qCtx.path).toBe('/');
     expect(qCtx.query).toEqual({ a: '1', b: '2' });
 
-    const fCtx = new TestContext(rawTargetRequest('/#section'), '', undefined, 'GET', '/');
+    const fCtx = new TestContext(rawTargetRequest('/#section'), '', 'GET', '/');
     expect(fCtx.path).toBe('/');
     expect(fCtx.url).toBe('/');
   });

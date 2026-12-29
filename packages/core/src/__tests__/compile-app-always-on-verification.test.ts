@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { CompiledRouteIR } from '@nextrush/types';
@@ -7,7 +8,10 @@ import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { compileApp } from '../compiler/compile-app';
+import { registerCompiler } from '../compiler/index';
 import { createPlanBuilder } from '../compiler/plan-builder';
+
+registerCompiler();
 
 function handler(): Promise<void> {
   return RESOLVED_PROMISE;
@@ -152,7 +156,7 @@ describe('compileApp verifies the compiled IR always, before building the dispat
       },
     });
 
-    const res = await app.fetch(new Request('http://localhost/ping'));
+    const res = await appFetch(app, new Request('http://localhost/ping'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(trace).toEqual(['INJECTED', 'HANDLER']);

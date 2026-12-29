@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { buildNativeRouteTable } from '@nextrush/runtime';
+import { buildNativeRouteTable } from '@nextrush/runtime/web';
 import { describe, expect, it } from 'vitest';
 import { buildBunNativeRoutes, createHandler, serve } from '../adapter';
 import { createBunContext } from '../context';

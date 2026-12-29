@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { Service, type OnRequestEnd } from '@nextrush/di';
 import { CLASS_OBSERVED_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
@@ -85,14 +86,14 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(((validateStage?.effects ?? 0) & StageEffects.VALIDATES_INPUT) !== 0).toBe(true);
     expect(guardedRoute!.stages[guardedRoute!.stages.length - 1]?.kind).toBe(StageKind.HANDLER);
 
-    expect((await app.fetch(new Request('http://localhost/ir/plain'))).status).toBe(200);
-    expect((await app.fetch(new Request('http://localhost/ir/guarded'))).status).toBe(403);
+    expect((await appFetch(app, new Request('http://localhost/ir/plain'))).status).toBe(200);
+    expect((await appFetch(app, new Request('http://localhost/ir/guarded'))).status).toBe(403);
     expect(
-      (await app.fetch(new Request('http://localhost/ir/guarded', { headers: { 'x-allow': '1' } }))).status
+      (await appFetch(app, new Request('http://localhost/ir/guarded', { headers: { 'x-allow': '1' } }))).status
     ).toBe(400);
     expect(
       (
-        await app.fetch(
+        await appFetch(app, 
           new Request('http://localhost/ir/guarded?name=alice', { headers: { 'x-allow': '1' } })
         )
       ).status
@@ -138,7 +139,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(route!.stages.map((stage) => stage.kind)).toEqual([StageKind.HANDLER]);
     expect(route!.stages[0]!.effects).toBe(StageEffects.ENFORCES_AUTHN);
 
-    const response = await app.fetch(new Request('http://localhost/ir-security/write', { method: 'POST' }));
+    const response = await appFetch(app, new Request('http://localhost/ir-security/write', { method: 'POST' }));
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ caught: true });
     await app.close();
@@ -238,8 +239,8 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
       await appObs.ready();
 
       const url = `http://localhost/parity/${scenario}`;
-      const resPlain = await appPlain.fetch(new Request(url));
-      const resObs = await appObs.fetch(new Request(url));
+      const resPlain = await appFetch(appPlain, new Request(url));
+      const resObs = await appFetch(appObs, new Request(url));
       const plainText = await resPlain.text();
       const obsText = await resObs.text();
 
@@ -289,7 +290,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     app.use(obs.middleware());
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/late-req'));
+    const res = await appFetch(app, new Request('http://localhost/late-req'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ out: 'computed' });
     expect(spans.some((s) => s.name === 'late.reqWork')).toBe(true);
@@ -346,7 +347,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     app.use(obs.middleware());
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/late-filter'));
+    const res = await appFetch(app, new Request('http://localhost/late-filter'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ex: 'excluded', inc: 'included' });
     expect(spans.some((s) => s.name === 'late.includedWork')).toBe(true);
@@ -460,7 +461,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(union & StageEffects.HARDENS_HTTP).toBe(StageEffects.HARDENS_HTTP);
     expect(union & StageEffects.RATE_LIMITS).toBe(StageEffects.RATE_LIMITS);
 
-    const res = await app.fetch(new Request('http://localhost/tagged-class/items'));
+    const res = await appFetch(app, new Request('http://localhost/tagged-class/items'));
     expect(res.status).toBe(200);
     await app.close();
   });
@@ -494,7 +495,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     }
     expect(union & StageEffects.ENFORCES_AUTHN).toBe(StageEffects.ENFORCES_AUTHN);
 
-    const res = await app.fetch(new Request('http://localhost/guard-mw-bypass/mutate', { method: 'POST' }));
+    const res = await appFetch(app, new Request('http://localhost/guard-mw-bypass/mutate', { method: 'POST' }));
     expect(res.status).toBe(200);
     await app.close();
   });

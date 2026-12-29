@@ -15,7 +15,7 @@ pnpm add @nextrush/http-codec
 - `@nextrush/http-codec/encoding` — `constantTimeEqual`, `toBase64`, `toBase64Url`, `fromBase64Url`, `createHmacKeyCache`
 - `@nextrush/http-codec/time` — `monotonicNowMs`
 - `@nextrush/http-codec/thenable` — `isThenable`, `createRetryableLazy`
-- `@nextrush/http-codec/text` — `hasDotSegment`, `escapeHtml`, `isValidUuid`, `safeDecodeURIComponent`, `parseSizeLimit`, `formatBytes`, `utf8ByteLength`, `isNodeReadable`, `readStreamBounded`, `hasCtlChar`, `hasControlChar`, `matchesSegmentPrefix`, `encodeLiteralUriSpecials`, `resolveMountPathEquivalence`, `normalizeAxExplainPath`, `collectCollapsedDuplicatePaths`
+- `@nextrush/http-codec/text` — `hasDotSegment`, `escapeHtml`, `isValidUuid`, `safeDecodeURIComponent`, `parseSizeLimit`, `formatBytes`, `utf8ByteLength`, `isNodeReadable`, `readStreamBounded`, `hasCtlChar`, `matchesSegmentPrefix`, `encodeLiteralUriSpecials`, `resolveMountPathEquivalence`, `normalizeAxExplainPath`, `collectCollapsedDuplicatePaths`
 - `@nextrush/http-codec/metadata` — `DEFAULT_MAX_PROTO_DEPTH`, `readDescriptorChain`, `readDataProperty`, `isPlainMetadataContainer`
 
 ## Runtime Compatibility

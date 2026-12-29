@@ -1,9 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  BodyTooLargeError,
-  WebBodySource,
-} from '../body-source';
+import { BodyTooLargeError } from '../body-transport';
+import { WebBodySource } from '../web-body-transport';
 import { headersToRecord } from '../headers';
 
 function makeChunkedRequest(

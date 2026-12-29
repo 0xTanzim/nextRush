@@ -29,6 +29,7 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/http-codec": "workspace:*",
@@ -39,7 +40,7 @@
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
-    "@nextrush/core": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

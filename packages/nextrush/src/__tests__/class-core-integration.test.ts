@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../index.js';
 import { errorHandler } from '@nextrush/errors';
@@ -87,15 +88,15 @@ describe('nextrush/class real Application integration', () => {
     expect(listRoute?.metadata?.summary).toBe('List items');
     expect(listRoute?.metadata?.tags).toEqual(['items']);
 
-    const getRes = await app.fetch(new Request('http://localhost/items'));
+    const getRes = await appFetch(app, new Request('http://localhost/items'));
     expect(getRes.status).toBe(200);
     expect(await getRes.json()).toEqual({ ok: true });
 
-    const optRes = await app.fetch(new Request('http://localhost/items', { method: 'OPTIONS' }));
+    const optRes = await appFetch(app, new Request('http://localhost/items', { method: 'OPTIONS' }));
     expect(optRes.status).toBe(204);
     expect(optRes.headers.get('allow')).toBe('GET, POST, OPTIONS');
 
-    const postOk = await app.fetch(
+    const postOk = await appFetch(app, 
       new Request('http://localhost/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -105,7 +106,7 @@ describe('nextrush/class real Application integration', () => {
     expect(postOk.status).toBe(201);
     expect(await postOk.json()).toEqual({ created: 'Ada' });
 
-    const postBad = await app.fetch(
+    const postBad = await appFetch(app, 
       new Request('http://localhost/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -114,10 +115,10 @@ describe('nextrush/class real Application integration', () => {
     );
     expect(postBad.status).toBe(400);
 
-    const guardRes = await app.fetch(new Request('http://localhost/items/secret'));
+    const guardRes = await appFetch(app, new Request('http://localhost/items/secret'));
     expect(guardRes.status).toBe(403);
 
-    const redirRes = await app.fetch(new Request('http://localhost/items/go'));
+    const redirRes = await appFetch(app, new Request('http://localhost/items/go'));
     expect(redirRes.status).toBe(302);
     expect(redirRes.headers.get('location')).toBe('/items');
   });

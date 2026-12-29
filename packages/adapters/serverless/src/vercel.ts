@@ -1,12 +1,8 @@
 import type { Application } from '@nextrush/core';
 import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
-import {
-  jsonErrorResponse,
-  memoizeAppSource,
-  resolveAppSourceSync,
-  resolveGlobalWaitUntilContext,
-} from '@nextrush/runtime';
+import { memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime/core';
+import { jsonErrorResponse, resolveGlobalWaitUntilContext } from '@nextrush/runtime/web';
 import type { ProxyTrust } from '@nextrush/types';
 import { drainTrackedWaitUntils, ServerlessWaitTracker } from './adapter';
 import { firstHeaderValue, validateServerlessUrl } from './mappers/_shared';

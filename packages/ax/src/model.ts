@@ -26,6 +26,7 @@ import type {
   SourceOrigin,
 } from '@nextrush/types';
 import type { ApplicationModel, ModelHashes } from './types';
+import { registerCompiler } from '@nextrush/core/compiler';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
 import {
   canonicalJson,
@@ -57,6 +58,7 @@ export function tryCompileApplication(app: Application): CompiledApp | undefined
   const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
   try {
     if (typeof portFn === 'function') {
+      registerCompiler();
       return (portFn as () => HostInspectionPort).call(app).compileWithObservers();
     }
     const candidate = app as unknown as { compile?: () => CompiledApp };

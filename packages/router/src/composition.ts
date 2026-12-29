@@ -1,6 +1,6 @@
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import type { HttpMethod, Middleware, RouteEntry, RouteMetadata, RouteMetaMarker } from '@nextrush/types';
-import type { TrieNode } from './segment-trie';
+import { FLAG_ALIAS, type TrieNode } from './compiled-trie';
 
 export type AddRouteFn = (
   method: HttpMethod,
@@ -36,44 +36,64 @@ export function copyRoutes(
   subRouterMiddleware: Middleware[],
   addRoute: AddRouteFn
 ): void {
-  for (const [method, entry] of node.handlers) {
-    if (entry.autoHead) continue;
-    const basePath = prefix + '/' + segments.join('/');
-    const path =
-      entry.routePattern.length > 1 &&
-      entry.routePattern.endsWith('/') &&
-      !entry.routePattern.endsWith('/*') &&
-      !basePath.endsWith('/')
-        ? basePath + '/'
-        : basePath;
-    const combined =
-      subRouterMiddleware.length > 0
-        ? [...subRouterMiddleware, ...entry.middleware]
-        : entry.middleware;
-    const copiedEntries: RouteEntry[] = entry.metadata
-      ? [entry.handler, metadataMarker(entry.metadata)]
-      : [entry.handler];
-    addRoute(method, path || '/', copiedEntries, combined, entry.mountPrefix);
+  const entries =
+    node.handlers.size > 0
+      ? node.handlers
+      : node.getEntry !== undefined || node._h !== undefined || node.postEntry !== undefined
+        ? ([
+            ...(node.getEntry !== undefined ? ([['GET', node.getEntry]] as const) : []),
+            ...(node._h !== undefined ? ([['HEAD', node._h]] as const) : []),
+            ...(node.postEntry !== undefined ? ([['POST', node.postEntry]] as const) : []),
+          ] as readonly (readonly [HttpMethod, NonNullable<TrieNode['getEntry']>])[])
+        : undefined;
+
+  if (entries !== undefined) {
+    for (const [method, entry] of entries) {
+      if (entry.autoHead) continue;
+      const basePath = prefix + '/' + segments.join('/');
+      const path =
+        entry.routePattern.length > 1 &&
+        entry.routePattern.endsWith('/') &&
+        !entry.routePattern.endsWith('/*') &&
+        !basePath.endsWith('/')
+          ? basePath + '/'
+          : basePath;
+      const combined =
+        subRouterMiddleware.length > 0
+          ? [...subRouterMiddleware, ...entry.middleware]
+          : entry.middleware;
+      const copiedEntries: RouteEntry[] = entry.metadata
+        ? [entry.handler, metadataMarker(entry.metadata)]
+        : [entry.handler];
+      addRoute(method, path || '/', copiedEntries, combined, entry.mountPrefix);
+    }
   }
 
-  const visited = node.children.size > 1 ? new Set<TrieNode>() : undefined;
-  for (const [, child] of node.children) {
-    if (visited !== undefined) {
-      if (visited.has(child)) continue;
-      visited.add(child);
+  const childCount = node.children.size;
+  if (childCount > 0) {
+    const needsDedup =
+      childCount > 1 && (node._f === undefined || (node._f & FLAG_ALIAS) !== 0);
+    const visited = needsDedup ? new Set<TrieNode>() : undefined;
+    for (const [, child] of node.children) {
+      if (visited !== undefined) {
+        if (visited.has(child)) continue;
+        visited.add(child);
+      }
+      copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
     }
-    copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
+  } else if (node._c !== undefined) {
+    copyRoutes(
+      node._c,
+      prefix,
+      [...segments, node._c.segment],
+      subRouterMiddleware,
+      addRoute
+    );
   }
 
   if (node.constrainedParamChildren) {
     for (const child of node.constrainedParamChildren) {
-      copyRoutes(
-        child,
-        prefix,
-        [...segments, child.segment],
-        subRouterMiddleware,
-        addRoute
-      );
+      copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
     }
   }
 

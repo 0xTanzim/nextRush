@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import http from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -41,7 +42,7 @@ describe('observe() + @nextrush/otel cold-start flush race', () => {
       app.get('/cold', (() => ({ ok: true })) as never);
       await app.ready();
 
-      const res = await app.fetch(new Request('http://localhost/cold'));
+      const res = await appFetch(app, new Request('http://localhost/cold'));
       expect(res.status).toBe(200);
 
       await obs.observer.flush?.();

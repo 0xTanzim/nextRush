@@ -4,6 +4,8 @@ export interface BootableApp<THandler> {
 
   ready(): Promise<unknown>;
 
+  trySyncBoot?(): boolean;
+
   callback(): THandler;
 
   compileRunnerCallback?(): THandler;
@@ -27,6 +29,7 @@ export interface BootGateOptions {
 
 export interface BootGate<THandler> {
   readonly handler: THandler | undefined;
+  trySync(): THandler | undefined;
   ensure(): Promise<THandler>;
 }
 
@@ -131,11 +134,27 @@ export function createBootGate<THandler>(
     return bootPromise;
   };
 
+  const trySync = (): THandler | undefined => {
+    invalidateIfStale();
+    if (handler !== undefined) return handler;
+    if (app.trySyncBoot?.() !== true) return undefined;
+    warnOnAppReuse(app, options.label);
+    const booted = compileHandler(app, runnerManaged);
+    if (options.markRunning) {
+      app.start();
+    }
+    handler = booted;
+    bootedEpoch = app._lifecycleEpoch;
+    bootedReady = app.isReady;
+    return booted;
+  };
+
   return {
     get handler(): THandler | undefined {
       invalidateIfStale();
       return handler;
     },
+    trySync,
     ensure,
   };
 }

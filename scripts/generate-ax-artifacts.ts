@@ -456,7 +456,7 @@ lifecycle: stable
 
 </DocHero>
 
-[← Error Reference index — ${entry.status < 500 ? 'client' : 'server'} errors](/docs/errors#${entry.status < 500 ? 'client-errors-4xx' : 'server-errors-5xx'})
+[Error Reference index: ${entry.status < 500 ? 'client' : 'server'} errors](/docs/errors#${entry.status < 500 ? 'client-errors-4xx' : 'server-errors-5xx'})
 
 ## Fix
 
@@ -474,7 +474,9 @@ console.log(getErrorCatalogEntry('${entry.code}')?.fix);
 
 ## Response shape
 
-<Callout type="info">Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \`message\`.</Callout>
+<CheckListCard tone="info" pill="Response envelope">
+  <CheckItem tone="info">Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \`message\`.</CheckItem>
+</CheckListCard>
 
 \`\`\`json
 {

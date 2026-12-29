@@ -106,7 +106,8 @@ toolkit provides. `pnpm create nextrush` adds both steps for you.
 ## Quick start
 
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const router = createRouter();
@@ -189,7 +190,8 @@ the one and only place that stack gets loaded - and only if you've installed its
 ### Build a functional app
 
 ```ts
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
 
 const app = createApp();
 const users = createRouter();
@@ -229,7 +231,8 @@ pnpm add @nextrush/cors @nextrush/body-parser
 ```
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';
 
@@ -286,7 +289,8 @@ pnpm add nextrush @nextrush/class
 ```
 
 ```ts
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()

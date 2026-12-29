@@ -1,15 +1,12 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { BodyConsumedError, BodyTooLargeError, WebBodySource } from '../body-source.js';
+import { BodyConsumedError, BodyTooLargeError } from '../body-transport.js';
+import { WebBodySource } from '../web-body-transport.js';
 import { WebContextBase } from '../web-context-base.js';
-
-const NO_STREAMS = (): never => {
-  throw new Error('streams unused');
-};
 
 class TestWebContext extends WebContextBase {
   constructor(request: Request, maxBodySize?: number, trustedContentLength?: boolean) {
-    super(request, '', 'bun', NO_STREAMS, undefined, maxBodySize, undefined, undefined, trustedContentLength);
+    super(request, '', 'bun', undefined, maxBodySize, undefined, undefined, trustedContentLength);
   }
 }
 

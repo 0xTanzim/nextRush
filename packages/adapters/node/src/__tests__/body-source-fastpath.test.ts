@@ -1,5 +1,5 @@
 import { BadRequestError } from '@nextrush/errors';
-import { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime';
+import { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime/core';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';

@@ -1,6 +1,7 @@
 import type { Application } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { monotonicNowMs as nowMs } from '@nextrush/http-codec/time';
-import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/runtime';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/runtime/core';
 import { settleHandlerReturn } from '@nextrush/stage/exec';
 import {
   MIDDLEWARE_META,
@@ -202,6 +203,7 @@ function resolveStageLabel(
 }
 
 export function createAxTracePass(sink: TraceHopSink, options?: TracePassOptions): AxPlanObserver {
+  registerCompiler();
   const showSecrets = options?.showSecrets === true;
   let stageCounter = 0;
 

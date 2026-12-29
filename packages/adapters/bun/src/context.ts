@@ -2,30 +2,10 @@ import {
   createStreamAbortedError,
   getClientIp,
   getRuntime,
-  WebContextBase,
-  type WebStreamRunners,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/core';
+import { WebContextBase } from '@nextrush/runtime/web';
+import { STREAM_SINK_KEY } from '@nextrush/stage-meta';
 import type { HttpMethod, ProxyTrust } from '@nextrush/types';
-import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
-
-let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
-  if (cachedBunStreams !== undefined) return cachedBunStreams;
-  const current = import('@nextrush/stream').then(
-    (m) => {
-      const runners = m as unknown as WebStreamRunners;
-      if (cachedBunStreams === current) cachedBunStreams = runners;
-      return runners;
-    },
-    (err: unknown) => {
-      if (cachedBunStreams === current) cachedBunStreams = undefined;
-      throw err;
-    }
-  );
-  cachedBunStreams = current;
-  return current;
-};
-
 
 const BUN_TEXT_ENCODER = new TextEncoder();
 const BUN_RESOLVED_VOID: Promise<void> = Promise.resolve();
@@ -49,7 +29,8 @@ export class BunContext extends WebContextBase {
     maxBodySize?: number,
     knownMethod?: HttpMethod,
     knownPath?: string,
-    trustedContentLength?: boolean
+    trustedContentLength?: boolean,
+    deferWireHeaderRead?: boolean
   ) {
     const direct = clientIp ?? '';
     const ip: unknown =
@@ -65,12 +46,12 @@ export class BunContext extends WebContextBase {
       request,
       ip,
       IS_BUN ? 'bun' : getRuntime(),
-      BUN_STREAMS,
       undefined,
       maxBodySize,
       knownMethod,
       knownPath,
-      trustedContentLength
+      trustedContentLength,
+      deferWireHeaderRead
     );
   }
 
@@ -89,7 +70,7 @@ export class BunContext extends WebContextBase {
   }
 
   /** @internal */
-  [STREAM_SINK_KEY](): unknown {
+  override [STREAM_SINK_KEY](): unknown {
     if (!IS_BUN || this.sendStream !== BunContext.prototype.sendStream) return undefined;
     if (this.responded) return undefined;
     let ctrl: BunDirectController | undefined;
@@ -349,7 +330,8 @@ export function createBunContext(
   maxBodySize?: number,
   knownMethod?: HttpMethod,
   knownPath?: string,
-  trustedContentLength?: boolean
+  trustedContentLength?: boolean,
+  deferWireHeaderRead?: boolean
 ): BunContext {
   return new BunContext(
     request,
@@ -360,6 +342,7 @@ export function createBunContext(
     maxBodySize,
     knownMethod,
     knownPath,
-    trustedContentLength
+    trustedContentLength,
+    deferWireHeaderRead
   );
 }

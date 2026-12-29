@@ -5,6 +5,7 @@ import {
   createCursorMiddlewareRunner,
   createSingleMiddlewareRunner,
 } from '../middleware-fastpaths.js';
+import { composePipeline } from '../middleware.js';
 
 function makeCtx(): Context {
   return {
@@ -22,6 +23,7 @@ describe('middleware runners spend next() synchronously on entry throw', () => {
     ['single', (mw: Middleware, _tail: Middleware[]) => createSingleMiddlewareRunner(mw, false, false), 0],
     ['two', (mw: Middleware, tail: Middleware[]) => createCursorMiddlewareRunner([mw, ...tail], false, false), 1],
     ['two-terminal', (mw: Middleware, tail: Middleware[]) => createCursorMiddlewareRunner([mw, ...tail], false, true), 1],
+    ['pair-terminal-composed', (mw: Middleware, tail: Middleware[]) => composePipeline([mw, ...tail], false, true), 1],
     ['three', (mw: Middleware, tail: Middleware[]) => createCursorMiddlewareRunner([mw, ...tail], false, false), 2],
     ['three-terminal', (mw: Middleware, tail: Middleware[]) => createCursorMiddlewareRunner([mw, ...tail], false, true), 2],
     ['four', (mw: Middleware, tail: Middleware[]) => createCursorMiddlewareRunner([mw, ...tail], false, false), 3],
@@ -50,5 +52,46 @@ describe('middleware runners spend next() synchronously on entry throw', () => {
     await expect(entryPromise).rejects.toThrow('boom');
     await expect(lateNextPromise).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
     expect(ranAfterThrow).toBe(0);
+  });
+
+  it('rejects captured next() after async pair-terminal entry settles and allows single async call', async () => {
+    let capturedNext: Next | undefined;
+    let runs = 0;
+    const runner = composePipeline(
+      [
+        async (_ctx, next) => {
+          capturedNext = next;
+          await Promise.resolve();
+        },
+        () => {
+          runs += 1;
+        },
+      ],
+      false,
+      true
+    );
+
+    await runner(makeCtx());
+    await expect(capturedNext!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+    expect(runs).toBe(0);
+
+    let okRuns = 0;
+    const okRunner = composePipeline(
+      [
+        (_ctx, next) =>
+          Promise.resolve().then(() => {
+            capturedNext = next;
+            return next();
+          }),
+        () => {
+          okRuns += 1;
+        },
+      ],
+      false,
+      true
+    );
+    await okRunner(makeCtx());
+    await expect(capturedNext!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+    expect(okRuns).toBe(1);
   });
 });

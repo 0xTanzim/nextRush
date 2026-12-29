@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import { StageKind } from '@nextrush/stage-meta';
@@ -108,7 +109,7 @@ describe('HTTP QUERY method in @nextrush/core', () => {
       });
     });
 
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/search', {
         method: 'QUERY',
         headers: { 'content-type': 'application/json' },

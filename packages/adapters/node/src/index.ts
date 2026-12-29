@@ -5,7 +5,7 @@ export { HttpError } from '@nextrush/errors';
 export { createNodeContext, NodeContext } from './context';
 export type { NodeContextOptions } from './context';
 
-export { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime';
+export { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime/core';
 export {
   createEmptyBodySource,
   createNodeBodySource,

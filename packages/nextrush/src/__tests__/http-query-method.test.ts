@@ -1,7 +1,9 @@
+import { appFetch } from './_test-fetch';
 import http from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { cors } from '@nextrush/cors';
-import { acceptQuery, createApp, createRouter, serve } from '../index.js';
+import { acceptQuery, createApp, createRouter } from '../index.js';
+import { serve } from '../serve.js';
 import { AcceptQuery, Body, Controller, HttpQuery, Query, registerControllers, type AppLike } from '../class.js';
 
 describe('HTTP QUERY end-to-end in nextrush and nextrush/class', () => {
@@ -26,7 +28,7 @@ describe('HTTP QUERY end-to-end in nextrush and nextrush/class', () => {
     }
     registerControllers(app as unknown as AppLike, [QueryCtrl]);
 
-    const fnRes = await app.fetch(
+    const fnRes = await appFetch(app, 
       new Request('http://localhost/functional', {
         method: 'QUERY',
         headers: { 'content-type': 'application/json' },
@@ -36,7 +38,7 @@ describe('HTTP QUERY end-to-end in nextrush and nextrush/class', () => {
     expect(fnRes.status).toBe(200);
     expect(await fnRes.json()).toEqual({ kind: 'functional', body: { q: 'hello' } });
 
-    const clsRes = await app.fetch(
+    const clsRes = await appFetch(app, 
       new Request('http://localhost/class/search?limit=10', {
         method: 'QUERY',
         headers: { 'content-type': 'application/json' },
@@ -64,7 +66,7 @@ describe('HTTP QUERY end-to-end in nextrush and nextrush/class', () => {
     app.route('/', router);
     await app.ready();
 
-    const preflightRes = await app.fetch(
+    const preflightRes = await appFetch(app, 
       new Request('http://localhost/search', {
         method: 'OPTIONS',
         headers: {
@@ -77,14 +79,14 @@ describe('HTTP QUERY end-to-end in nextrush and nextrush/class', () => {
     expect(preflightRes.headers.get('access-control-allow-origin')).toBe('https://app.example.com');
     expect(preflightRes.headers.get('access-control-allow-methods')).toContain('QUERY');
 
-    const nonCorsOptions = await app.fetch(
+    const nonCorsOptions = await appFetch(app, 
       new Request('http://localhost/search', { method: 'OPTIONS' })
     );
     expect(nonCorsOptions.status).toBe(200);
     expect(nonCorsOptions.headers.get('allow')).toContain('QUERY');
     expect(nonCorsOptions.headers.get('accept-query')).toBe('application/json, application/sql');
 
-    const queryCorsRes = await app.fetch(
+    const queryCorsRes = await appFetch(app, 
       new Request('http://localhost/search', {
         method: 'QUERY',
         headers: {

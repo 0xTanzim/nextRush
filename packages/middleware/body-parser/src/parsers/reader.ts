@@ -15,7 +15,7 @@ interface TextCapableBodySource {
   ) => Promise<T | undefined>;
 }
 
-function mapBodyReadError(err: unknown, limit: number): Error {
+export function mapBodyReadError(err: unknown, limit: number): Error {
   if (err instanceof Error && err.name === 'BodyParserError') {
     return err;
   }
@@ -130,16 +130,16 @@ export function readBodyTextMapped<T>(
       onReadError: (err: unknown) => never
     ) => Promise<T> | undefined;
   };
+  if (typeof fastCtx._readTextFastWithin === 'function') {
+    const fast = fastCtx._readTextFastWithin(limit, transform, onReadError);
+    if (fast !== undefined) return fast;
+  }
   const hasLockedLength = 'bodyLength' in fastCtx;
   const headerLength = hasLockedLength
     ? fastCtx.bodyLength
     : parseContentLength(readHeader(ctx, 'content-length'));
   if (headerLength !== undefined && headerLength > limit) {
     return Promise.reject(Errors.entityTooLarge(headerLength, limit));
-  }
-  if (typeof fastCtx._readTextFastWithin === 'function') {
-    const fast = fastCtx._readTextFastWithin(limit, transform, onReadError);
-    if (fast !== undefined) return fast;
   }
 
   const bodySource = ctx.bodySource;

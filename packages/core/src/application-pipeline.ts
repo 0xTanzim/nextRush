@@ -63,11 +63,6 @@ export function handleApplicationError(
     return finishErrorResponse(state, err, ctx);
   }
 
-  if (state.options.fetch?.onError) {
-    // Propagate so universal fetch runner's custom onError barrier intercepts it.
-    return Promise.reject(err);
-  }
-
   return finishErrorResponse(state, err, ctx);
 }
 

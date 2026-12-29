@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_shared/test-fetch';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -45,7 +46,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const CONCURRENT_REQUESTS = 150;
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
-        Promise.resolve(app.fetch(req(`/stress-cold?reqId=${i}`)))
+        Promise.resolve(appFetch(app, req(`/stress-cold?reqId=${i}`)))
       );
 
       const responses = await Promise.all(requests);
@@ -76,7 +77,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const CONCURRENT_REQUESTS = 250;
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
-        Promise.resolve(app.fetch(req(`/fast-cold?seq=${i}`)))
+        Promise.resolve(appFetch(app, req(`/fast-cold?seq=${i}`)))
       );
 
       const responses = await Promise.all(requests);
@@ -114,7 +115,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) => {
         const verb = verbs[i % verbs.length];
-        return Promise.resolve(app.fetch(req('/resource', { method: verb })));
+        return Promise.resolve(appFetch(app, req('/resource', { method: verb })));
       });
 
       const responses = await Promise.all(requests);
@@ -141,7 +142,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       const apps = Array.from({ length: APPS_COUNT }, (_, index) => {
         const a = createApp({ router: createTestRouter() as never });
         a.get('/tenant-data', (ctx) => ctx.json({ tenantId: `tenant-${index}` }));
-        return { id: `tenant-${index}`, app: a, fetch: a.fetch };
+        return { id: `tenant-${index}`, app: a, fetch: fetchFor(a) };
       });
 
       const taskList: { expectedId: string; promise: Promise<Response> }[] = [];
@@ -183,7 +184,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         });
       });
 
-      const { fetch } = app;
+      const fetch = fetchFor(app);
 
       const cfPromise = fetch(
         req('/env-check'),
@@ -237,19 +238,19 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       app.get('/protected-route', (ctx) => ctx.send('service-alive'));
 
       expect(app.isReady).toBe(false);
-      const res1 = await app.fetch(req('/protected-route'));
+      const res1 = await appFetch(app, req('/protected-route'));
 
       expect(res1.status).toBe(500);
       expect(app.isReady).toBe(false);
       expect(attempts).toBe(1);
 
-      const res2 = await app.fetch(req('/protected-route'));
+      const res2 = await appFetch(app, req('/protected-route'));
       expect(res2.status).toBe(200);
       expect(await res2.text()).toBe('service-alive');
       expect(app.isReady).toBe(true);
       expect(attempts).toBe(2);
 
-      const res3 = await app.fetch(req('/protected-route'));
+      const res3 = await appFetch(app, req('/protected-route'));
       expect(res3.status).toBe(200);
       expect(attempts).toBe(2);
 
@@ -276,7 +277,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       app.get('/batch-target', (ctx) => ctx.send('recovered'));
 
       const failedBatch = await Promise.all(
-        Array.from({ length: 50 }, () => Promise.resolve(app.fetch(req('/batch-target'))))
+        Array.from({ length: 50 }, () => Promise.resolve(appFetch(app, req('/batch-target'))))
       );
 
       expect(failedBatch.length).toBe(50);
@@ -288,7 +289,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       shouldFail = false;
       const recoveredBatch = await Promise.all(
-        Array.from({ length: 10 }, () => Promise.resolve(app.fetch(req('/batch-target'))))
+        Array.from({ length: 10 }, () => Promise.resolve(appFetch(app, req('/batch-target'))))
       );
 
       for (const res of recoveredBatch) {
@@ -318,13 +319,13 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       app.get('/multi-retry', (ctx) => ctx.send(`success-after-${attempts}`));
 
       for (let i = 1; i <= 3; i++) {
-        const res = await app.fetch(req('/multi-retry'));
+        const res = await appFetch(app, req('/multi-retry'));
         expect(res.status).toBe(500);
         expect(app.isReady).toBe(false);
         expect(attempts).toBe(i);
       }
 
-      const res4 = await app.fetch(req('/multi-retry'));
+      const res4 = await appFetch(app, req('/multi-retry'));
       expect(res4.status).toBe(200);
       expect(await res4.text()).toBe('success-after-4');
       expect(app.isReady).toBe(true);
@@ -371,36 +372,35 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         ctx.json({ serviceId: svc?.id });
       });
 
-      const res1 = await app.fetch(req('/check-decorate'));
+      const res1 = await appFetch(app, req('/check-decorate'));
       expect(res1.status).toBe(500);
       expect(app.isReady).toBe(false);
       expect(ext1SetupCount).toBe(1);
       expect(ext2SetupCount).toBe(1);
 
-      const res2 = await app.fetch(req('/check-decorate'));
+      const res2 = await appFetch(app, req('/check-decorate'));
       expect(res2.status).toBe(200);
       expect(app.isReady).toBe(true);
 
       await app.close();
     });
 
-    it('EMP-BOOT-FAIL-05: options.fetch.onError is cleanly intercepted on handler exceptions', async () => {
+    it('EMP-BOOT-FAIL-05: toFetchHandler onError is cleanly intercepted on handler exceptions', async () => {
       let customOnErrorCalled = false;
       const app = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: () => {
-            customOnErrorCalled = true;
-            return new Response('custom-handled', { status: 418 });
-          },
-        },
       });
 
       app.get('/will-throw', () => {
         throw new Error('Explosion');
       });
 
-      const res = await app.fetch(req('/will-throw'));
+      const res = await fetchFor(app, {
+        onError: () => {
+          customOnErrorCalled = true;
+          return new Response('custom-handled', { status: 418 });
+        },
+      })(req('/will-throw'));
 
       expect(customOnErrorCalled).toBe(true);
       expect(res.status).toBe(418);
@@ -410,21 +410,18 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  describe('4. Zero-Cost Invariant on app.listen() Servers', () => {
-    it('EMP-ZERO-02: invoking app.fetch creates _fetchRunner exactly once, and close() tears it down', async () => {
+  describe('4. Zero-Cost Invariant on Application', () => {
+    it('EMP-ZERO-02: Application owns zero _fetchRunner state and toFetchHandler(app) runs externally', async () => {
       const app = createApp({ router: createTestRouter() as never });
       app.get('/test-lazy', (ctx) => ctx.send('ok'));
 
       const internal = app as unknown as { _fetchRunner?: unknown };
       expect(internal._fetchRunner).toBeUndefined();
+      expect('fetch' in app).toBe(false);
 
-      await app.fetch(req('/test-lazy'));
-
-      expect(internal._fetchRunner).toBeDefined();
-      const firstRunner = internal._fetchRunner;
-
-      await app.fetch(req('/test-lazy'));
-      expect(internal._fetchRunner).toBe(firstRunner);
+      const res = await appFetch(app, req('/test-lazy'));
+      expect(res.status).toBe(200);
+      expect(internal._fetchRunner).toBeUndefined();
 
       await app.close();
       expect(internal._fetchRunner).toBeUndefined();

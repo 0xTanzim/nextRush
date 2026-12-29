@@ -4,7 +4,7 @@ import {
   assertResponseStatus,
   resolveResponseArgs,
   type HeaderWriter,
-} from '../response-args.js';
+} from '../response-state.js';
 
 describe('assertResponseStatus', () => {
   it('accepts the inclusive 200-599 integer range', () => {

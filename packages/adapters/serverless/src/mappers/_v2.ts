@@ -1,5 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
-import { isValidClientIp } from '@nextrush/runtime';
+import { isValidClientIp } from '@nextrush/runtime/core';
 import {
   TEXT_CONTENT_TYPE,
   base64ToBytes,

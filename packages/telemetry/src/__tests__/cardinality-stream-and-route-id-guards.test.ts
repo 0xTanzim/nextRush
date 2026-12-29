@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
@@ -24,7 +25,7 @@ describe('M4 Adversarial: CardinalityGuard, TraceStreamHub Backpressure, RouteId
     app.get('/stream', hub.handler());
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/stream'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/stream'));
     expect(res.status).toBe(200);
 
     const big = { payload: 'a'.repeat(1024) };

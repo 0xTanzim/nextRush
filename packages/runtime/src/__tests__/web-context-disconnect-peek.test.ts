@@ -1,15 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { WebContextBase, type WebStreamRunners } from '../web-context-base';
-
-const DUMMY_STREAMS: WebStreamRunners = {
-  runTextStream: async () => undefined,
-  runSSEStream: async () => undefined,
-  runNDJSONStream: async () => undefined,
-};
+import { WebContextBase } from '../web-context-base';
 
 class TestWebContext extends WebContextBase {
   constructor(req: Request) {
-    super(req, '127.0.0.1', 'node', DUMMY_STREAMS);
+    super(req, '127.0.0.1', 'node');
   }
 }
 

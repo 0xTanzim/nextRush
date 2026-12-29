@@ -1,5 +1,6 @@
+import { stream } from '@nextrush/stream';
 import { createApp } from '@nextrush/core';
-import { DeadlineScheduler } from '@nextrush/runtime';
+import { DeadlineScheduler } from '@nextrush/runtime/core';
 import { IncomingMessage, request as httpRequest, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -218,7 +219,7 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
 
     app.use(async (ctx) => {
       try {
-        await ctx.stream(async (writer) => {
+        await stream(ctx, async (writer) => {
           await writer.write(new TextEncoder().encode('chunk-1\n'));
           await secondChunkGate;
           await writer.write(new TextEncoder().encode('chunk-2\n'));
@@ -270,11 +271,7 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
   });
 
   it('answers 500 once for unhandled async POST rejection, cancels deadline, and leaves ctx.raw unmaterialized', async () => {
-    const app = createApp({
-      fetch: {
-        onError: () => new Response('unused', { status: 500 }),
-      },
-    });
+    const app = createApp();
     let rawReads = 0;
     const capturedContexts: NodeContext[] = [];
     const unhandled: unknown[] = [];

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nextrush/types';
 import { createWebRunner } from '../web-runner';
 import type { WebRunnerApp, WebRunnerContext } from '../web-runner';
-import { WebResponseBuilder } from '../response-builder';
+import { WebResponseBuilder } from '../web-response';
 
 class ContractContext {
   readonly method = 'POST' as const;

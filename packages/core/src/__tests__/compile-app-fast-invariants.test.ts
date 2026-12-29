@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,7 +17,10 @@ import type { CompiledRouteIR, Context, Middleware, StageIR } from '@nextrush/ty
 import { createApp } from '../application';
 import { compileApp } from '../compiler/compile-app';
 import * as dispatchGuardCache from '../compiler/dispatch-guard-cache';
+import { registerCompiler } from '../compiler/index';
 import * as planBuilder from '../compiler/plan-builder';
+
+registerCompiler();
 import { compileTeardownGraph, type TeardownRegistration } from '../lifecycle';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
@@ -262,7 +266,7 @@ describe('bodyless-aware directStaticGet', () => {
     expect(compiled.directStaticGet).toBeDefined();
     expect(compiled.directStaticGet?.handlers.has('/ping')).toBe(true);
 
-    const getRes = await app.fetch(new Request('http://localhost/ping'));
+    const getRes = await appFetch(app, new Request('http://localhost/ping'));
     expect(getRes.status).toBe(200);
     expect(await getRes.json()).toEqual({ pong: true });
     expect(parserCalls).toEqual([]);
@@ -294,11 +298,11 @@ describe('bodyless-aware directStaticGet', () => {
     ncApp.post('/items', (ctx) => ctx.json({ ok: true }));
     await ncApp.ready();
     expect(ncApp.compile().directStaticGet).toBeDefined();
-    const trailingRes = await ncApp.fetch(new Request('http://localhost/ping/'));
+    const trailingRes = await appFetch(ncApp, new Request('http://localhost/ping/'));
     expect(trailingRes.status).toBe(200);
     expect(parserCalls).toEqual([]);
 
-    const postRes = await app.fetch(
+    const postRes = await appFetch(app, 
       new Request('http://localhost/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -451,7 +455,7 @@ describe('bodyless-aware directStaticGet', () => {
     const compiled = app.compile();
     expect(compiled.directStaticGet).toBeUndefined();
 
-    const getRes = await app.fetch(new Request('http://localhost/ping'));
+    const getRes = await appFetch(app, new Request('http://localhost/ping'));
     expect(getRes.status).toBe(200);
     expect(calls).toEqual(['GET /ping']);
   });

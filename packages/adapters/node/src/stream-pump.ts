@@ -1,7 +1,7 @@
 import { toError } from '@nextrush/errors';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { monotonicNowMs } from '@nextrush/http-codec/time';
-import { createStreamAbortedError } from '@nextrush/runtime';
+import { createStreamAbortedError } from '@nextrush/runtime/core';
 import type { ServerResponse } from 'node:http';
 
 const streamProgressMs = new WeakMap<ServerResponse, number>();

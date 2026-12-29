@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { openapi } from '@nextrush/openapi';
 import { createApp } from '../index.js';
@@ -93,7 +94,7 @@ describe('P2.2 — FastAPI-Grade Automated OpenAPI 3.1 Inference (@Validate + @R
     registerModule(app as unknown as AppLike, OrdersModule);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/openapi.json'));
+    const res = await appFetch(app, new Request('http://localhost/openapi.json'));
     expect(res.status).toBe(200);
     const doc = (await res.json()) as {
       openapi: string;
@@ -173,7 +174,7 @@ describe('P2.2 — FastAPI-Grade Automated OpenAPI 3.1 Inference (@Validate + @R
     registerModule(app as unknown as AppLike, QueryOrdersModule);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/openapi.json'));
+    const res = await appFetch(app, new Request('http://localhost/openapi.json'));
     expect(res.status).toBe(200);
     const doc = (await res.json()) as {
       openapi: string;

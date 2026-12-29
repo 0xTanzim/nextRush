@@ -72,6 +72,14 @@ describe('errorPage', () => {
     expect(page).toContain(`"docs": "https://nextrush.dev/docs/errors/NOT_FOUND"`);
   });
 
+  it('emits v7-safe error pages without legacy Callout tags or prose dashes', () => {
+    if (entry === undefined) throw new Error('NOT_FOUND missing from catalog');
+    const page = errorPage(entry);
+    expect(page).not.toContain('<Callout');
+    expect(page).not.toMatch(/[—–]/);
+    expect(page).toContain('<CheckListCard');
+  });
+
   it('rejects MDX-sensitive characters in catalog text instead of emitting broken pages', () => {
     const hostile = { ...entry!, fix: 'Use <Component> or {value}' };
     expect(() => errorPage(hostile)).toThrow(/MDX-sensitive characters/);

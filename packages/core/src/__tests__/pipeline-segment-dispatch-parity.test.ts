@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -317,7 +318,7 @@ async function runSnapshot(
   stageTrace: string[]
 ): Promise<ParityResponseSnapshot> {
   stageTrace.length = 0;
-  const res = await app.fetch(new Request(reqUrl, { method, headers }));
+  const res = await appFetch(app, new Request(reqUrl, { method, headers }));
   const text = await res.text();
   let body: unknown = text;
   try {
@@ -564,12 +565,12 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
 
         const gResults = await Promise.all(
           urls.map(async (u) => ({
-            status: (await gApp.fetch(new Request(u))).status,
+            status: (await appFetch(gApp, new Request(u))).status,
           }))
         );
         const cResults = await Promise.all(
           urls.map(async (u) => ({
-            status: (await cApp.fetch(new Request(u))).status,
+            status: (await appFetch(cApp, new Request(u))).status,
           }))
         );
         expect(cResults).toEqual(gResults);

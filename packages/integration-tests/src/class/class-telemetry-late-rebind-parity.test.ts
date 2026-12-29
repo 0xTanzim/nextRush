@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createTelemetry, type SpanExportRecord } from '@nextrush/telemetry';
@@ -28,7 +29,7 @@ describe('M2 Adversarial: Class/DI Telemetry Late Rebind Parity', () => {
     app.use(tel.middleware());
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/late/ping'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/late/ping'));
     expect(res.status).toBe(200);
     await app.close();
 

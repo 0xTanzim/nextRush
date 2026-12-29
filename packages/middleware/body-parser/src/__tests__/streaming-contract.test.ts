@@ -5,6 +5,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser, json, text, type BodyParserContext } from '../index.js';
 import { parseContentLength } from '../utils/content-type.js';
+import { dispatchTestRequest } from './_test-fetch.js';
 
 const enc = new TextEncoder();
 
@@ -89,7 +90,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     const { stream, stats } = trackedStream(chunks);
     const { app, state } = await makeEchoApp(bodyParser({ json: { limit: 50 } }));
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
     );
 
@@ -118,7 +119,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     for (const chunks of [whole, pieces]) {
       const { stream } = trackedStream(chunks);
       const { app } = await makeEchoApp(bodyParser({ json: { limit: 28 } }));
-      const ok = await app.fetch(
+      const ok = await dispatchTestRequest(app,
         streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
       );
       expect(ok.status).toBe(200);
@@ -129,7 +130,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     for (const chunks of [whole, pieces]) {
       const { stream } = trackedStream(chunks);
       const { app, state } = await makeEchoApp(bodyParser({ json: { limit: 27 } }));
-      const over = await app.fetch(
+      const over = await dispatchTestRequest(app,
         streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
       );
       expect(over.status).toBe(413);
@@ -150,7 +151,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     const { stream } = trackedStream([body.subarray(0, 50), body.subarray(50)]);
     const { app, state } = await makeEchoApp(bodyParser({ json: { limit: 50 } }));
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       streamRequest('http://localhost/echo', stream, {
         'content-type': 'application/json',
         'content-length': '5',
@@ -171,7 +172,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
 
   it('reports an honest oversized Content-Length with the exact received/limit message before parsing', async () => {
     const { app, state } = await makeEchoApp(bodyParser({ json: { limit: 100 } }));
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': '999999' },
@@ -194,7 +195,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     const { stream, stats } = trackedStream([enc.encode('{"a":'), enc.encode('1')], { errorAtIndex: 2 });
     const { app, state } = await makeEchoApp(bodyParser());
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
     );
 
@@ -219,7 +220,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     const { stream } = trackedStream([enc.encode('{"a":')]);
     const { app, state } = await makeEchoApp(bodyParser());
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
     );
 
@@ -239,7 +240,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     const { stream } = trackedStream([enc.encode('{"a":'), enc.encode('4'), enc.encode('2}')], { delayMs: 5 });
     const { app } = await makeEchoApp(bodyParser());
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
     );
 
@@ -252,7 +253,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     for (const coding of ['gzip', 'deflate', 'br']) {
       const { stream } = trackedStream([enc.encode('{"a":1}')]);
       const { app, state } = await makeEchoApp(bodyParser());
-      const res = await app.fetch(
+      const res = await dispatchTestRequest(app,
         streamRequest('http://localhost/echo', stream, {
           'content-type': 'application/json',
           'content-encoding': coding,
@@ -282,7 +283,7 @@ describe('streaming limits at the real Request boundary (app.fetch)', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(
+    const res = await dispatchTestRequest(app,
       new Request('http://localhost/echo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -337,7 +338,7 @@ describe('streaming properties against independent oracles (seeded)', () => {
           if (prev < bytes.byteLength) chunks.push(bytes.subarray(prev));
           const { stream } = trackedStream(chunks.length > 0 ? chunks : [bytes]);
 
-          const res = await app.fetch(
+          const res = await dispatchTestRequest(app,
             streamRequest('http://localhost/echo', stream, { 'content-type': 'application/json' }),
           );
           expect(res.status).toBe(200);
@@ -370,7 +371,7 @@ describe('streaming properties against independent oracles (seeded)', () => {
           const { stream } = trackedStream(chunks.length > 0 ? chunks : [bytes]);
           const { app } = await makeEchoApp(text({ limit }) as unknown as ReturnType<typeof bodyParser>);
 
-          const res = await app.fetch(
+          const res = await dispatchTestRequest(app,
             streamRequest('http://localhost/echo', stream, { 'content-type': 'text/plain' }),
           );
           if (len <= limit) {

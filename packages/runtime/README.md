@@ -100,7 +100,7 @@ pnpm add @nextrush/runtime
 import {
   detectRuntime,
   getRuntimeCapabilities,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/core';
 
 const runtime = detectRuntime();        // 'node' | 'bun' | 'deno' | 'edge' | ...
 const caps = getRuntimeCapabilities();  // capability matrix for THIS runtime
@@ -190,7 +190,7 @@ Detection is memoized after the first call, and the feature decision keys off `c
 ### Detect the runtime and gate a feature by capability
 
 ```ts
-import { getRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
+import { getRuntime, getRuntimeCapabilities } from '@nextrush/runtime/core';
 
 const runtime = getRuntime(); // memoized
 
@@ -206,7 +206,8 @@ if (webSocket) {
 ### Read a request body with a size limit
 
 ```ts
-import { createWebBodySource, BodyTooLargeError } from '@nextrush/runtime';
+import { createWebBodySource } from '@nextrush/runtime/web';
+import { BodyTooLargeError } from '@nextrush/runtime/core';
 
 const source = createWebBodySource(request.body, { limit: 1_000_000 }); // 1 MB
 try {
@@ -221,7 +222,7 @@ try {
 ### Resolve the client IP with one shared policy
 
 ```ts
-import { resolveClientIp } from '@nextrush/runtime';
+import { resolveClientIp } from '@nextrush/runtime/core';
 
 const ip = resolveClientIp((name) => request.headers.get(name) ?? undefined, {
   trust: 1,               // only trust proxy headers when you sit behind one
@@ -235,7 +236,7 @@ const ip = resolveClientIp((name) => request.headers.get(name) ?? undefined, {
 ### Normalize a server startup failure
 
 ```ts
-import { normalizeStartupError } from '@nextrush/runtime';
+import { normalizeStartupError } from '@nextrush/runtime/server';
 
 try {
   await bindServer({ port: 8080, host: '0.0.0.0' });

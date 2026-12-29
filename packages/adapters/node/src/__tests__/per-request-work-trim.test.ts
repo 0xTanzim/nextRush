@@ -3,8 +3,8 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@nextrush/runtime', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nextrush/runtime')>();
+vi.mock('@nextrush/runtime/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nextrush/runtime/core')>();
   return { ...actual, resolveClientIp: vi.fn(actual.resolveClientIp) };
 });
 
@@ -13,7 +13,7 @@ vi.mock('../context', async (importOriginal) => {
   return { ...actual, createNodeContext: vi.fn(actual.createNodeContext) };
 });
 
-import { resolveClientIp } from '@nextrush/runtime';
+import { resolveClientIp } from '@nextrush/runtime/core';
 import { createHandler } from '../adapter';
 import { createNodeContext, NodeContext } from '../context';
 

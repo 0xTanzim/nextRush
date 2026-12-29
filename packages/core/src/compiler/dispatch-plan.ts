@@ -5,6 +5,7 @@ import type {
   CompiledSlot,
   Context,
   DirectStaticGetTable,
+  DirectStaticPostTable,
   DispatchMarkerCarrier,
   HttpMethod,
   RouteHandler,
@@ -61,6 +62,7 @@ interface CompiledDispatchPlanInput {
 export interface CompiledDispatchPlan {
   readonly slotsById: readonly (CompiledSlot | undefined)[];
   readonly directStaticGet?: DirectStaticGetTable;
+  readonly directStaticPost?: DirectStaticPostTable;
   readonly dispatchRaw: (ctx: Context) => Promise<void>;
   readonly dispatchTracked: (ctx: Context) => Promise<void>;
 }
@@ -155,6 +157,8 @@ export function buildCompiledDispatchPlan(
   const staticGet = new Map<string, CompiledSlot>();
   const directGetHandlers = new Map<string, RouteHandler>();
   const staticPost = new Map<string, CompiledSlot>();
+  const directPostSlots = new Map<string, CompiledSlot>();
+  const directPostHandlers = new Map<string, RouteHandler>();
   const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
   let staticGetMaxLen = -1;
   let staticGetLenMask = 0;
@@ -207,6 +211,18 @@ export function buildCompiledDispatchPlan(
       if (len > staticPostMaxLen) staticPostMaxLen = len;
       staticPostLenMask |= 1 << (len & 31);
       staticPost.set(key, slot);
+      const fullSlot = slotsById[routeId];
+      if (fullSlot !== undefined) {
+        directPostSlots.set(key, fullSlot);
+        if (
+          fullSlot.directHandlerOnly === true &&
+          fullSlot.route.stages.length === 1 &&
+          fullSlot.route.stages[0]!.kind === StageKind.HANDLER &&
+          typeof fullSlot.route.stages[0]!.fn === 'function'
+        ) {
+          directPostHandlers.set(key, fullSlot.route.stages[0]!.fn);
+        }
+      }
     } else {
       let methodMap = staticOther.get(method);
       if (methodMap === undefined) {
@@ -475,9 +491,31 @@ export function buildCompiledDispatchPlan(
       ? { maxLen: directGetMaxLen, lenMask: directGetLenMask, handlers: directGetHandlers }
       : undefined;
 
+  const directStaticPost: DirectStaticPostTable | undefined =
+    matcher !== null &&
+    !hasUnsafeStatic &&
+    stackModel.postStages.length === 0 &&
+    !stackModel.hasUnbakedMounts &&
+    baseOverflowSlots.size === 0 &&
+    directPostSlots.size > 0
+      ? directPostHandlers.size > 0
+        ? {
+            maxLen: staticPostMaxLen,
+            lenMask: staticPostLenMask,
+            slots: directPostSlots,
+            handlers: directPostHandlers,
+          }
+        : {
+            maxLen: staticPostMaxLen,
+            lenMask: staticPostLenMask,
+            slots: directPostSlots,
+          }
+      : undefined;
+
   return {
     slotsById,
     directStaticGet,
+    directStaticPost,
     dispatchRaw,
     dispatchTracked,
   };

@@ -98,6 +98,14 @@ const BUILTIN_VALIDATORS: Readonly<Record<Exclude<ParamConstraintKind, 'enum'>, 
   alnum: isAlnumParam,
 };
 
+const BUILTIN_CONSTRAINTS: Readonly<Record<Exclude<ParamConstraintKind, 'enum'>, ParamConstraintIR>> = {
+  int: { kind: 'int', raw: 'int' },
+  uuid: { kind: 'uuid', raw: 'uuid' },
+  slug: { kind: 'slug', raw: 'slug' },
+  alpha: { kind: 'alpha', raw: 'alpha' },
+  alnum: { kind: 'alnum', raw: 'alnum' },
+};
+
 export function compileParamConstraint(constraint: ParamConstraintIR): ParamConstraintValidator {
   if (constraint.kind === 'enum') {
     return createEnumValidator(constraint.values);
@@ -108,7 +116,31 @@ export function compileParamConstraint(constraint: ParamConstraintIR): ParamCons
 const PARAM_NAME_PATTERN = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
 function isValidParamName(name: string): boolean {
-  return PARAM_NAME_PATTERN.test(name);
+  const len = name.length;
+  if (len === 0) return false;
+  const c0 = name.charCodeAt(0);
+  if (c0 > 127) return PARAM_NAME_PATTERN.test(name);
+  if (
+    !((c0 >= 0x61 && c0 <= 0x7a) || (c0 >= 0x41 && c0 <= 0x5a) || c0 === 0x5f || c0 === 0x24)
+  ) {
+    return false;
+  }
+  for (let i = 1; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if (c > 127) return PARAM_NAME_PATTERN.test(name);
+    if (
+      !(
+        (c >= 0x61 && c <= 0x7a) ||
+        (c >= 0x41 && c <= 0x5a) ||
+        (c >= 0x30 && c <= 0x39) ||
+        c === 0x5f ||
+        c === 0x24
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function parseParamSegment(part: string, fullPath: string): ParsedParamSegment {
@@ -171,8 +203,7 @@ export function parseParamSegment(part: string, fullPath: string): ParsedParamSe
   }
 
   if (raw === 'int' || raw === 'uuid' || raw === 'slug' || raw === 'alpha' || raw === 'alnum') {
-    const constraint: ParamConstraintIR = { kind: raw, raw };
-    return { name, constraint, validator: BUILTIN_VALIDATORS[raw] };
+    return { name, constraint: BUILTIN_CONSTRAINTS[raw], validator: BUILTIN_VALIDATORS[raw] };
   }
 
   if (raw.includes('|')) {

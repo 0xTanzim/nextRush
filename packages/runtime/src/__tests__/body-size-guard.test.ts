@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exceedsUtf8Limit, utf8ByteLength } from '../body-size-guard';
+import { exceedsUtf8Limit, utf8ByteLength } from '../body-transport';
 
 describe('exceedsUtf8Limit', () => {
   it('accepts ASCII at the limit', () => {

@@ -4,7 +4,7 @@ import type { CompiledRouteIR, Context } from '@nextrush/types';
 import { createNativeRouteHandler } from '../native-routes';
 import { UniversalWebContext } from '../universal-context';
 import { DeadlineScheduler } from '../deadline-scheduler';
-import { unansweredErrorBody } from '../unanswered-response';
+import { unansweredErrorBody } from '../response-state';
 
 function makeRoute(pattern: string, handler: (ctx: Context) => unknown): CompiledRouteIR {
   const paramNames = pattern

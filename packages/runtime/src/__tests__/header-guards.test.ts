@@ -1,7 +1,7 @@
 import { HeaderValidationError } from '@nextrush/errors';
 import { hasCtlChar } from '@nextrush/http-codec/text';
 import { describe, expect, it } from 'vitest';
-import { assertHeaderSafe } from '../header-guards';
+import { assertHeaderSafe } from '../response-state';
 
 describe('assertHeaderSafe control-character validation', () => {
   it('rejects every C1 control character (0x80..0x9f) in string and array header values', () => {

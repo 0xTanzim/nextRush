@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OutgoingResponse, type OutgoingHeaderEntry } from '../outgoing-response.js';
+import { OutgoingResponse, type OutgoingHeaderEntry } from '../response-state.js';
 
 interface CapturedFlush {
   readonly status: number;
@@ -62,7 +62,7 @@ describe('OutgoingResponse header recording', () => {
   it('discards a header set after the flush and reports it once per process', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.resetModules();
-    const { OutgoingResponse: FreshOutgoingResponse } = await import('../outgoing-response.js');
+    const { OutgoingResponse: FreshOutgoingResponse } = await import('../response-state.js');
 
     const first = new FreshOutgoingResponse();
     first.setBody('ok');

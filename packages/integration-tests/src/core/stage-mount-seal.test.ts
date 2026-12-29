@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
@@ -5,11 +6,12 @@ import { createRouter } from '@nextrush/router';
 import { compose } from '@nextrush/stage/exec';
 import { cors } from '@nextrush/cors';
 import { createApp } from '@nextrush/core';
+import { createRestartableApp } from '@nextrush/core/restartable';
 
 const ATTACK_ORIGIN = 'https://attacker.example';
 
 async function originOf(app: ReturnType<typeof createApp>, path: string) {
-  const res = await app.fetch(new Request(`http://localhost${path}`, {
+  const res = await appFetch(app, new Request(`http://localhost${path}`, {
     headers: { origin: ATTACK_ORIGIN },
   }));
   return { status: res.status, acao: res.headers.get('access-control-allow-origin') };
@@ -106,7 +108,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     await app.ready();
 
     expect(() => unrelated.get('/z', (ctx) => ctx.json({ z: true }))).not.toThrow();
-    const res = await unrelatedApp.fetch(new Request('http://localhost/y'));
+    const res = await appFetch(unrelatedApp, new Request('http://localhost/y'));
     expect(res.status).toBe(200);
   });
 
@@ -124,7 +126,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
   });
 
   it('keeps the app and its router consistent after close()', async () => {
-    const app = createApp({ env: 'production', router: createRouter() });
+    const app = createRestartableApp({ env: 'production', router: createRouter() });
     app.get('/x', (ctx) => ctx.json({ ok: true }));
 
     await app.ready();
@@ -422,7 +424,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     });
 
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/existing/ping'));
+    const res = await appFetch(app, new Request('http://localhost/existing/ping'));
     expect(res.status).toBe(200);
     expect(res.headers.get('x-after-error')).toBe('ran');
 
@@ -444,7 +446,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     });
 
     let runCount = 0;
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.extend({
       name: 'cancelled-boot-route',
       async setup() {
@@ -469,7 +471,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(() => child.reset()).not.toThrow();
 
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/cancelled/late'));
+    const res = await appFetch(app, new Request('http://localhost/cancelled/late'));
     expect(res.status).toBe(404);
     await app.close();
   });
@@ -528,7 +530,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     });
 
     let runCount = 0;
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.extend({
       name: 'orphaned-after-close',
       async setup() {
@@ -549,7 +551,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     await expect(bootPromise).rejects.toThrow();
 
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/fresh/fresh'));
+    const res = await appFetch(app, new Request('http://localhost/fresh/fresh'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ fresh: true });
     await app.close();
@@ -605,7 +607,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     });
 
     let runCount = 0;
-    const app = createApp();
+    const app = createRestartableApp();
     app.extend({
       name: 'cancelled-routerless-mw',
       async setup() {
@@ -631,7 +633,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     expect(app.middlewareCount).toBe(0);
     await app.ready();
-    await app.fetch(new Request('http://localhost/ping'));
+    await appFetch(app, new Request('http://localhost/ping'));
     expect(leakedMiddlewareRan).toBe(false);
     await app.close();
   });
@@ -676,7 +678,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     let leakedCloseRan = false;
     let decorateThrewCode: string | undefined;
 
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     app.extend({
       name: 'cancelled-mutator',
       async setup(ctx) {

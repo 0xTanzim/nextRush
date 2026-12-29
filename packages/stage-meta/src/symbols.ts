@@ -31,6 +31,7 @@ export const STAGE_SECURITY_CAPABILITIES: unique symbol = /* @__PURE__ */ Symbol
   'nextrush.stageSecurityCapabilities'
 );
 export const STREAM_OBSERVER_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.streamObs');
+export const STREAM_SINK_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.streamSink');
 export const TELEMETRY_CARRIER_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.telemetryCarrier');
 export const TIMED_OUT_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.timedOut');
 export const TRY_SKIP_UNCOMPRESSED: unique symbol = /* @__PURE__ */ Symbol.for('nr.skipZ');
@@ -58,3 +59,4 @@ export const WRAPPED_STAGE_ORIGINS_KEY: unique symbol = /* @__PURE__ */ Symbol.f
 export const STAGE_DESCRIPTOR_VERSION_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.stage.descriptor.v1'
 );
+export const JSON_FAST_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.jsonFast');

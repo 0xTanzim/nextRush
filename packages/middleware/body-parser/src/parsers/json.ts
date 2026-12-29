@@ -1,7 +1,7 @@
 import { scanJsonDepthAndEscape } from '@nextrush/http-codec/json';
 import { hasForbiddenProtoKeyDeep } from '@nextrush/http-codec/metadata';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import { JSON_FAST_STAGE_KEY, StageEffects, tagStageEffects } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
 
 import {
@@ -20,7 +20,7 @@ import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { createDeliver } from './deliver.js';
-import { readBody, readBodyTextMapped } from './reader.js';
+import { mapBodyReadError, readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
 
@@ -93,9 +93,19 @@ function parseAndCheckJson(
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
-  const scan = scanJsonDepthAndEscape(str, checkDepth ? maxDepth : Infinity);
-  if (checkDepth && reviver === undefined && scan.depthExceeded) {
-    throw Errors.jsonDepthExceeded(scan.maxDepthSeen, maxDepth);
+  let hasProtoRisk: boolean;
+  if (checkDepth) {
+    const scan = scanJsonDepthAndEscape(str, maxDepth);
+    if (reviver === undefined && scan.depthExceeded) {
+      throw Errors.jsonDepthExceeded(scan.maxDepthSeen, maxDepth);
+    }
+    hasProtoRisk = scan.hasProtoRisk;
+  } else {
+    hasProtoRisk =
+      str.indexOf('\\u00') !== -1 ||
+      str.indexOf('__proto__') !== -1 ||
+      str.indexOf('constructor') !== -1 ||
+      str.indexOf('prototype') !== -1;
   }
 
   let parsed: unknown;
@@ -105,7 +115,7 @@ function parseAndCheckJson(
     throw Errors.invalidJson((err as Error).message);
   }
 
-  if (scan.hasProtoRisk && typeof parsed === 'object' && parsed !== null && hasForbiddenProtoKeyDeep(parsed)) {
+  if (hasProtoRisk && typeof parsed === 'object' && parsed !== null && hasForbiddenProtoKeyDeep(parsed)) {
     throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
   }
 
@@ -214,7 +224,21 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     return deliver(ctx, next);
   });
 
-  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
+  const tagged = tagStageEffects(middleware, StageEffects.READS_BODY);
+  if (!needsBytes && !lazy && useSimpleCheck && reviver === undefined) {
+    Object.defineProperty(tagged, JSON_FAST_STAGE_KEY, {
+      value: {
+        limitBytes,
+        isMatch: isJsonContentType,
+        parse: parseBound,
+        mapError: (err: unknown) => mapBodyReadError(err, limitBytes),
+        unsupportedEncoding: (raw: string) => Errors.unsupportedContentEncoding(raw.trim()),
+      },
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  return { middleware: tagged, read, deliver };
 }
 
 export function json(options: JsonOptions = {}): Middleware {

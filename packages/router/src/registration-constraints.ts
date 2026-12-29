@@ -13,10 +13,10 @@ import {
   type AcceptQueryGuardFactory,
   type AcceptQueryOptions,
 } from './accept-query-symbols';
+import { EMPTY_HANDLERS, type HandlerEntry, type TrieNode } from './compiled-trie';
 import { RouterError } from './errors';
 import { allocRouteId, type RouteIdTable } from './route-id';
 import { mergeContributions, readContribution } from './route-metadata';
-import type { HandlerEntry, TrieNode } from './segment-trie';
 
 export interface CollectedRouteHandlers {
   readonly combinedMiddleware: Middleware[];
@@ -29,7 +29,7 @@ export function collectRouteHandlers(
   normalized: string,
   middleware: readonly Middleware[],
   entries: readonly RouteEntry[],
-  emptyMiddleware: Middleware[],
+  emptyMiddleware: Middleware[]
 ): CollectedRouteHandlers {
   const contributions: MetadataContribution[] = [];
   const baseMiddleware: Middleware[] = [];
@@ -117,25 +117,29 @@ export function attachDerivedHeadIfMissing(
   node: TrieNode,
   method: HttpMethod,
   normalized: string,
-  ranks: number[],
-  isWildcard: boolean,
   handlerEntry: HandlerEntry,
-  routeIds: RouteIdTable | undefined,
+  routeIds: RouteIdTable | undefined
 ): HandlerEntry | undefined {
-  if (method !== 'GET' || node.handlers.has('HEAD')) return undefined;
+  if (method !== 'GET' || node._h !== undefined || node.handlers.has('HEAD')) return undefined;
   const derivedRouteId = allocRouteId(routeIds, 'HEAD', normalized);
   const derivedHead: HandlerEntry = {
-    ...handlerEntry,
+    handler: handlerEntry.handler,
+    middleware: handlerEntry.middleware,
     autoHead: true,
     autoHeadSource: handlerEntry,
     metadata: undefined,
     routeId: derivedRouteId,
-    precedence: {
-      ranks,
-      routeId: derivedRouteId,
-      wildcard: isWildcard,
-    },
+    routePattern: handlerEntry.routePattern,
+    precedence: undefined,
+    mountPrefix: handlerEntry.mountPrefix,
+    mountOrdinal: handlerEntry.mountOrdinal,
+    params: handlerEntry.params,
+    isWildcard: handlerEntry.isWildcard,
+    origin: handlerEntry.origin,
+    groupPrefix: handlerEntry.groupPrefix,
+    isAnyMethod: handlerEntry.isAnyMethod,
   };
-  node.handlers.set('HEAD', derivedHead);
+  node._h = derivedHead;
+  if (node.handlers !== EMPTY_HANDLERS) node.handlers.set('HEAD', derivedHead);
   return derivedHead;
 }

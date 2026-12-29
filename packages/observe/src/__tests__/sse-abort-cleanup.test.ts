@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,7 @@ describe('/_nextrush/logs/stream SSE abort cleanup', () => {
 
     try {
       const controller = new AbortController();
-      const res = await app.fetch(
+      const res = await appFetch(app, 
         new Request('http://localhost/_nextrush/logs/stream', {
           signal: controller.signal,
         }),
@@ -46,7 +47,7 @@ describe('/_nextrush/logs/stream SSE abort cleanup', () => {
       const req = new Request('http://localhost/_nextrush/logs/stream', {
         signal: controller.signal,
       });
-      const res = await app.fetch(req);
+      const res = await appFetch(app, req);
       expect(res.status).toBe(200);
       const reader = res.body!.getReader();
 

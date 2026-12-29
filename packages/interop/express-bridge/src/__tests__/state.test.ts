@@ -34,9 +34,6 @@ function ctx(): Context {
     bodySource: {} as never,
     signal: new AbortController().signal,
     sendStream: vi.fn(),
-    stream: vi.fn(),
-    sse: vi.fn(),
-    ndjson: vi.fn(),
   };
 }
 

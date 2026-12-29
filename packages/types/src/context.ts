@@ -2,14 +2,6 @@ import type { HttpMethod, IncomingHeaders, RawHttp, ResponseBody, ResponseOption
 import type { OUTGOING_RESPONSE, OutgoingResponseHandle } from './outgoing-response';
 import type { CookieCapability } from './cookies';
 import type { BodySource, PlatformId, Runtime } from './runtime';
-import type {
-  NDJSONStreamWriter,
-  SSEStreamOptions,
-  SSEStreamWriter,
-  StreamOptions,
-  StreamRun,
-  TextStreamWriter,
-} from './stream';
 
 export type RouteParams = Record<string, string>;
 
@@ -263,11 +255,6 @@ export interface Context {
    * Abort signal that fires when the client disconnects mid-response.
    *
    * @internal
-   * @remarks
-   * Adapter-level primitive consumed by `@nextrush/stream`. Handlers should use
-   * `writer.signal` inside `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()` instead of
-   * accessing this directly. Synthesized on Node from response `close`/request
-   * `aborted`; passed through natively on Bun/Deno/Edge from `Request.signal`.
    */
   readonly signal: AbortSignal;
 
@@ -275,27 +262,8 @@ export interface Context {
    * Send a raw byte stream as the response body.
    *
    * @internal
-   * @remarks
-   * Adapter-level transport primitive consumed by `@nextrush/stream`. Not
-   * intended for direct handler use — use `ctx.stream()`/`ctx.sse()`/
-   * `ctx.ndjson()`. Resolves when the stream is fully flushed (Node) or once the
-   * response body is wired (Bun/Deno/Edge).
-   *
-   * @param source - A Web `ReadableStream` of bytes to stream to the client.
    */
   sendStream(source: ReadableStream<Uint8Array>): Promise<void>;
-
-  /**
-   * Stream a raw text/byte response. The connection closes automatically when
-   * the callback resolves.
-   *
-   * @param run - Callback that receives a {@link TextStreamWriter}.
-   */
-  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void>;
-
-  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void>;
-
-  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void>;
 }
 
 export type Next = () => Promise<void>;

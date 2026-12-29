@@ -1,3 +1,4 @@
+import { ndjson, stream } from '@nextrush/stream';
 import { describe, expect, it } from 'vitest';
 import { NodeContext } from '../context';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';
@@ -159,7 +160,7 @@ describe('NodeContext - serialize before commit', () => {
     ctx.json({ ok: true });
     end.mockClear();
 
-    await ctx.ndjson(async (writer) => {
+    await ndjson(ctx, async (writer) => {
       await writer.write({ a: 1 });
     });
 
@@ -169,7 +170,7 @@ describe('NodeContext - serialize before commit', () => {
   it('commits the streaming methods only through a writable stream', async () => {
     const { ctx, end } = makeCtx();
 
-    await ctx.stream(async (writer) => {
+    await stream(ctx, async (writer) => {
       await writer.write('hello');
     });
 

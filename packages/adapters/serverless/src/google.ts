@@ -1,8 +1,8 @@
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
-import { jsonErrorResponse } from '@nextrush/runtime';
+import { jsonErrorResponse } from '@nextrush/runtime/web';
 import type { Application } from '@nextrush/core';
 import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
-import { decodeTextBytes } from '@nextrush/runtime';
+import { decodeTextBytes } from '@nextrush/runtime/core';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse, type PlatformResponse } from './direct';
 import { gcf, gcfUrl, type GcfEvent, type GcfResult } from './mappers/gcf';

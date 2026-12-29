@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Router, RouterOptions } from '@nextrush/types';
@@ -45,20 +46,20 @@ describe('app.route() / app.ready() / app.compile() avoid quadratic compileRoute
     const rootCompileCalls = spies[0]!.mock.calls.length;
     expect(rootCompileCalls).toBeLessThanOrEqual(1);
 
-    const exactHit = await app.fetch(new Request('http://localhost/m0/item-0'));
+    const exactHit = await appFetch(app, new Request('http://localhost/m0/item-0'));
     expect(exactHit.status).toBe(200);
     expect(await exactHit.json()).toEqual({ m: 0, r: 0, path: '/item-0', originalPath: '/m0/item-0' });
 
-    const wrongCase = await app.fetch(new Request('http://localhost/m0/ITEM-0'));
+    const wrongCase = await appFetch(app, new Request('http://localhost/m0/ITEM-0'));
     expect(wrongCase.status).toBe(404);
 
-    const strictMiss = await app.fetch(new Request('http://localhost/m0/item-0/'));
+    const strictMiss = await appFetch(app, new Request('http://localhost/m0/item-0/'));
     expect(strictMiss.status).toBe(404);
 
-    const looseHitNoSlash = await app.fetch(new Request('http://localhost/m49/loose-0'));
+    const looseHitNoSlash = await appFetch(app, new Request('http://localhost/m49/loose-0'));
     expect(looseHitNoSlash.status).toBe(200);
 
-    const looseHitWithSlash = await app.fetch(new Request('http://localhost/m49/loose-0/'));
+    const looseHitWithSlash = await appFetch(app, new Request('http://localhost/m49/loose-0/'));
     expect(looseHitWithSlash.status).toBe(200);
   });
 });

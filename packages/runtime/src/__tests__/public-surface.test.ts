@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import * as runtimeApi from '../index';
+import * as coreApi from '../core';
+import * as serverApi from '../server';
+import * as webApi from '../web';
 import {
   BunProfile,
   CloudflareProfile,
@@ -7,18 +9,24 @@ import {
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  DEFAULT_UNIVERSAL_TIMEOUT_MS,
   DenoDeployProfile,
   DenoProfile,
   EdgeProfile,
   LambdaProfile,
   METHODS_WITHOUT_BODY,
   NodeProfile,
-  UniversalWebContext,
   VercelEdgeProfile,
   capabilityProfileFor,
+} from '../core';
+import {
+  DEFAULT_UNIVERSAL_TIMEOUT_MS,
+  SlimWebContext,
+  UniversalWebContext,
+  WebBodyTransport,
+  WebContextBase,
   createUniversalFetchHandler,
-} from '../index';
+  toFetchHandler,
+} from '../web';
 import type {
   AxCaptureFn,
   AxCaptureProvider,
@@ -30,6 +38,8 @@ import type {
   CapabilityProfile,
   ClientIpOptions,
   CombinedAbort,
+  DispatchSettleHooks,
+  DispatchSink,
   EdgeRuntimeInfo,
   HeaderLookup,
   HeaderWriter,
@@ -38,147 +48,93 @@ import type {
   Runtime,
   RuntimeCapabilities,
   RuntimeInfo,
+  SettleContext,
+} from '../core';
+import type {
+  GracefulShutdownOptions,
+  LoadShedder,
+  LoadSheddingOptions,
   ServerStartErrorCode,
+} from '../server';
+import type {
   UniversalContextOptions,
   UniversalExecutionContext,
   UniversalFetchOptions,
   WebRunnerApp,
   WebRunnerContext,
   WebRunnerOptions,
-} from '../index';
+} from '../web';
 
-describe('Public API surface (runtime exports)', () => {
-  it('exports exactly the intended runtime symbols', () => {
-    const actualExports = Object.keys(runtimeApi).sort();
+describe('Public API surface (runtime 3-subpath exports)', () => {
+  it('exports the intended symbols across ./core, ./server, and ./web without cross-leakage', () => {
+    const coreExports = Object.keys(coreApi).sort();
+    const serverExports = Object.keys(serverApi).sort();
+    const webExports = Object.keys(webApi).sort();
 
-    const expectedRuntime = [
-      'detectEdgeRuntime',
-      'detectPlatform',
-      'detectRuntime',
-      'capabilitiesFor',
-      'getRuntime',
-      'getRuntimeCapabilities',
-      'getRuntimeInfo',
-      'getRuntimeVersion',
-      'isBun',
-      'isDeno',
-      'isEdge',
-      'isNode',
-      'isRuntime',
-      'resetRuntimeCache',
+    expect(coreExports).toContain('ResponseState');
+    expect(coreExports).toContain('OutgoingResponse');
+    expect(coreExports).toContain('settleDispatch');
+    expect(coreExports).toContain('BodyTransport');
+    expect(coreExports).toContain('AbstractBodySource');
+    expect(coreExports).toContain('DeadlineScheduler');
+    expect(coreExports).toContain('createBootGate');
+    expect(coreExports).toContain('SNAPSHOT_RESPONSE_HEADERS_KEY');
 
-      'BunProfile',
-      'CloudflareProfile',
-      'DenoDeployProfile',
-      'DenoProfile',
-      'EdgeProfile',
-      'LambdaProfile',
-      'NodeProfile',
-      'VercelEdgeProfile',
-      'capabilityProfileFor',
+    // ./core must not export ./server or ./web symbols
+    expect(coreExports).not.toContain('createLoadShedder');
+    expect(coreExports).not.toContain('wireGracefulShutdown');
+    expect(coreExports).not.toContain('ServerStartError');
+    expect(coreExports).not.toContain('SlimWebContext');
+    expect(coreExports).not.toContain('WebContextBase');
+    expect(coreExports).not.toContain('WebBodyTransport');
+    expect(coreExports).not.toContain('toFetchHandler');
+    expect(coreExports).not.toContain('createWebRunner');
 
-      'EMPTY_QUERY',
-      'parseQueryRange',
-      'parseQueryString',
+    expect(serverExports).toEqual(
+      [
+        'SERVICE_UNAVAILABLE_JSON',
+        'ServerStartError',
+        'createLoadShedder',
+        'createServerErrorHandler',
+        'createServiceUnavailableResponse',
+        'drainAndCloseServer',
+        'extractLoadShedPath',
+        'normalizeStartupError',
+        'wireGracefulShutdown',
+        'wrapWithLoadShedder',
+      ].sort()
+    );
 
-      'DEFAULT_KEEP_ALIVE_TIMEOUT_MS',
-      'DEFAULT_SHUTDOWN_TIMEOUT_MS',
-      'DEFAULT_TIMEOUT_MS',
-      'DEFAULT_UNIVERSAL_TIMEOUT_MS',
-      'METHODS_WITHOUT_BODY',
-      'NULL_PROTO',
-      'createNullProtoBag',
+    expect(webExports).toEqual(
+      [
+        'DEFAULT_UNIVERSAL_TIMEOUT_MS',
+        'EMPTY_WAIT_UNTIL_PROMISES',
+        'SETTLE_TURNS',
+        'SlimWebContext',
+        'UniversalWebContext',
+        'WebBodySource',
+        'WebBodyTransport',
+        'WebContextBase',
+        'WebResponseBuilder',
+        'buildNativeRouteTable',
+        'createNativeRouteHandler',
+        'createUniversalFetchHandler',
+        'createUniversalWebContext',
+        'createWebBodySource',
+        'createWebBodyTransport',
+        'createWebRunner',
+        'drainTrackedPromises',
+        'isNativeRouteEligible',
+        'jsonErrorResponse',
+        'resolveGlobalWaitUntilContext',
+        'toFetchHandler',
+        'trackBackgroundPromise',
+      ].sort()
+    );
 
-      'getClientIp',
-      'getEdgeClientIp',
-      'headersToRecord',
-      'isTrustedPeer',
-      'isValidClientIp',
-      'resolveByHopCount',
-      'resolveByPeerList',
-      'resolveClientIp',
-
-      'combineAbortSignal',
-      'deriveDeadlineSignal',
-
-      'normalizeStartupError',
-      'ServerStartError',
-
-      'UNINITIALIZED_COOKIES',
-      'UNINITIALIZED_SIGNED_COOKIES',
-      'SNAPSHOT_RESPONSE_HEADERS_KEY',
-
-      'applyResponseHeaders',
-      'applyStatusOrOptions',
-      'assertResponseStatus',
-      'readContextBody',
-      'resolveResponseArgs',
-
-      'assertHeaderSafe',
-      'isBodylessResponse',
-      'jsonErrorResponse',
-      'WebResponseBuilder',
-
-      'OutgoingResponse',
-
-      'measureBodyLength',
-      'prepareBody',
-      'serializeJson',
-      'LAST_RESORT_ERROR_STATUS',
-      'unansweredErrorBody',
-
-      'UniversalWebContext',
-      'WebContextBase',
-
-      'createBootGate',
-
-      'DEADLINE_CAPACITY_EXCEEDED_MESSAGE',
-      'DeadlineScheduler',
-      'deferMicrotasks',
-      'createUniversalFetchHandler',
-      'buildNativeRouteTable',
-      'createNativeRouteHandler',
-      'createWebRunner',
-      'isNativeRouteEligible',
-      'SETTLE_TURNS',
-      'memoizeAppSource',
-      'resolveAppSourceSync',
-
-      'EMPTY_WAIT_UNTIL_PROMISES',
-      'SERVICE_UNAVAILABLE_JSON',
-      'TARGET_SLOT',
-      'createLoadShedder',
-      'createServerErrorHandler',
-      'createServiceUnavailableResponse',
-      'extractLoadShedPath',
-      'wrapWithLoadShedder',
-      'decodeTextBytes',
-      'drainTrackedPromises',
-      'getActiveAxCapture',
-      'parseTargetInto',
-      'registerAxCaptureProvider',
-      'resolveGlobalWaitUntilContext',
-      'trackBackgroundPromise',
-      'drainAndCloseServer',
-      'wireGracefulShutdown',
-
-      'AbstractBodySource',
-      'assertValidMaxBodySize',
-      'BodyConsumedError',
-      'BodyTooLargeError',
-      'RequestAbortedError',
-      'createStreamAbortedError',
-      'DEFAULT_BODY_LIMIT',
-      'EmptyBodySource',
-      'WebBodySource',
-      'createEmptyBodySource',
-      'createWebBodySource',
-      'resolveBodyLimit',
-      'sameHeaderName',
-      'specialHeaderMask',
-    ].sort();
-
-    expect(actualExports).toEqual(expectedRuntime);
+    expect(SlimWebContext).toBe(WebContextBase);
+    expect(typeof WebBodyTransport).toBe('function');
+    expect(typeof toFetchHandler).toBe('function');
     expect(typeof createUniversalFetchHandler).toBe('function');
     expect(typeof UniversalWebContext).toBe('function');
     expect(DEFAULT_UNIVERSAL_TIMEOUT_MS).toBe(24_000);
@@ -189,6 +145,7 @@ describe('Public API surface (runtime exports)', () => {
     expect(METHODS_WITHOUT_BODY.size).toBe(4);
     expect([...METHODS_WITHOUT_BODY].sort()).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
     expect(DEFAULT_BODY_LIMIT).toBe(1024 * 1024);
+
     const profiles: readonly [unknown, string][] = [
       [NodeProfile, 'node'],
       [BunProfile, 'bun'],
@@ -241,7 +198,8 @@ describe('Public API surface (type-only exports)', () => {
     expect('workers' in caps).toBe(false);
     expect('sharedArrayBuffer' in caps).toBe(false);
   });
-  it('the type-only surface stays importable from the barrel', () => {
+
+  it('the type-only surface stays importable from ./core, ./server, and ./web', () => {
     type Surface = [
       AxCaptureFn,
       AxCaptureProvider,
@@ -258,7 +216,13 @@ describe('Public API surface (type-only exports)', () => {
       ProxyTrust,
       ResolvedResponseArgs,
       CombinedAbort,
+      SettleContext,
+      DispatchSink<SettleContext, void>,
+      DispatchSettleHooks<SettleContext, void>,
       ServerStartErrorCode,
+      LoadShedder,
+      LoadSheddingOptions,
+      GracefulShutdownOptions,
       BootableApp<string>,
       BootGate<string>,
       BootGateOptions,

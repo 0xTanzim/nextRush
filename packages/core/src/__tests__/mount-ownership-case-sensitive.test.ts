@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import type { CompiledRouteIR, Context, Middleware } from '@nextrush/types';
 import { RouteCaps, StageKind } from '@nextrush/stage-meta';
@@ -215,8 +216,8 @@ describe('case-sensitive mount ownership wiring', () => {
     app.route('/api', lowerRouter);
 
     try {
-      const upperRes = await app.fetch(new Request('http://localhost/API/users'));
-      const lowerRes = await app.fetch(new Request('http://localhost/api/users'));
+      const upperRes = await appFetch(app, new Request('http://localhost/API/users'));
+      const lowerRes = await appFetch(app, new Request('http://localhost/api/users'));
 
       expect(upperRes.status).toBe(200);
       expect(await upperRes.json()).toEqual({ scope: 'UPPER', guards: ['upper'] });

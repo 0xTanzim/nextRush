@@ -17,7 +17,7 @@
     },
     {
       "id": "router-param-match",
-      "file": "packages/router/src/match-route.ts",
+      "file": "packages/router/src/compiled-trie.ts",
       "symbols": ["matchDynamicEntry"],
       "invariant": "Parameterised route dispatch; no dynamic Map/Set/reflection/Date/JSON allocations.",
       "forbidden": ["new Set(", "new Map(", "Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]

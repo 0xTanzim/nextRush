@@ -11,27 +11,34 @@ import type {
   Router,
   SecurityAuditCheck,
   TelemetryObserver,
-  UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
-import { OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
+import {
+  INSPECT_PROVIDER,
+  MIDDLEWARE_META,
+  OBSERVE_ATTACH_CAPABILITIES_KEY,
+  OBSERVE_HANDLE_KEY,
+  ROUTE_METADATA,
+  SECURITY_AUDIT,
+} from '@nextrush/stage-meta';
 import { compileApp } from './compiler/compile-app';
+import { requireCompilerPlugin } from './compiler/compiler-registry';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import type { PlanObserver } from './compiler/plan-builder';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
-import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
+  assertNotClosed,
   assertNotPoisoned,
   getActiveBootSetupScope,
-  getOrCreateFetchRunner,
   hasActiveBootSetupAls,
   runApplicationBoot,
   runApplicationShutdown,
   runExtensionTeardown,
+  trySyncApplicationBoot,
   type ApplicationBootTarget,
   type ExtensionSetupScope,
+  type RestartableLifecycleHooks,
 } from './application-boot';
 import { handleApplicationError } from './application-pipeline';
 import type {
@@ -42,6 +49,7 @@ import type {
   TelemetryAttachment,
 } from './application-types';
 import {
+  FLAG_CLOSED,
   FLAG_DRAINING,
   FLAG_READY,
   FLAG_RUNNING,
@@ -129,6 +137,31 @@ export interface ApplicationLedgerSnapshot {
   readonly mounts: readonly ApplicationMountRecord[];
 }
 
+function looksLikeInlineContract(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  try {
+    if (ROUTE_METADATA in value || '~standard' in value) return false;
+    return (
+      'body' in value ||
+      'query' in value ||
+      'params' in value ||
+      'headers' in value ||
+      'response' in value ||
+      'statusCode' in value ||
+      'summary' in value ||
+      'description' in value ||
+      'tags' in value ||
+      'deprecated' in value ||
+      'visibility' in value ||
+      'acceptQuery' in value ||
+      'trace' in value ||
+      'authPolicy' in value
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class Application {
   /** @internal */
   readonly _segments: PipelineSegment[] = [];
@@ -176,11 +209,12 @@ export class Application {
   /** @internal */
   _bootInProgress = false;
   /** @internal */
+  _restartableHooks?: RestartableLifecycleHooks;
+  /** @internal */
   _lifecycleEpoch = 0;
   private readonly _activeBoots = new Set<{ aborted: boolean }>();
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
-  private _fetchRunner?: UniversalFetchHandler;
   private _compiledApp?: CompiledApp;
 
   readonly router?: Router;
@@ -193,7 +227,6 @@ export class Application {
     this.options = {
       env: options.env ?? 'development',
       proxy,
-      fetch: options.fetch,
     };
     if (options.maxBodySize !== undefined) {
       this.options.maxBodySize = options.maxBodySize;
@@ -222,6 +255,10 @@ export class Application {
 
   get isReady(): boolean {
     return (this._flags & FLAG_READY) !== 0;
+  }
+
+  get isClosed(): boolean {
+    return (this._flags & FLAG_CLOSED) !== 0;
   }
 
   get lifecycleEpoch(): number {
@@ -257,6 +294,7 @@ export class Application {
   }
 
   setTelemetryObserver(observer: TelemetryObserver): this {
+    assertNotClosed(this);
     assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
@@ -330,6 +368,7 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
+    assertNotClosed(this);
     assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
@@ -514,7 +553,10 @@ export class Application {
     entries: (RouteEntry | InlineRouteContract)[]
   ): this {
     this.assertConfigurable(method);
-    const expanded = expandInlineContractEntries(entries);
+    const expanded =
+      entries.length > 0 && looksLikeInlineContract(entries[0])
+        ? requireCompilerPlugin('inline route contracts').expandInlineContractEntries(entries)
+        : (entries as RouteEntry[]);
     this.requireRouter()[method](path, ...expanded);
     return this;
   }
@@ -616,6 +658,14 @@ export class Application {
   }
 
   /**
+   * Synchronously boot a zero-extension application when no async boot or
+   * shutdown is in progress. Returns false if async `ready()` is required.
+   */
+  trySyncBoot(): boolean {
+    return trySyncApplicationBoot(this as unknown as ApplicationBootTarget);
+  }
+
+  /**
    * Boot the application: run every registered extension's `setup()` once, in
    * registration order, awaiting async setups. Idempotent — safe to call twice.
    */
@@ -632,6 +682,7 @@ export class Application {
       }
     }
     if ((this._flags & FLAG_READY) !== 0) return this;
+    assertNotClosed(this);
     assertNotPoisoned(this);
     if (this._readyPromise !== null) return this._readyPromise;
     let resolveReady!: (value: this) => void;
@@ -657,34 +708,6 @@ export class Application {
       }
     );
     return p;
-  }
-
-  public readonly fetch: UniversalFetchHandler = (
-    request: Request,
-    envOrServerOrInfoOrCtx?: unknown,
-    executionCtx?: unknown
-  ): Response | Promise<Response> => {
-    return (this._fetchRunner ?? getOrCreateFetchRunner(this as unknown as ApplicationBootTarget))(
-      request,
-      envOrServerOrInfoOrCtx,
-      executionCtx
-    );
-  };
-
-  async request(input: string | URL | Request, init?: RequestInit): Promise<Response> {
-    let req: Request;
-    if (input instanceof Request) {
-      req = init !== undefined ? new Request(input, init) : input;
-    } else if (input instanceof URL) {
-      req = new Request(input.href, init);
-    } else {
-      const url =
-        input.startsWith('http://') || input.startsWith('https://')
-          ? input
-          : new URL(input, 'http://localhost').href;
-      req = new Request(url, init);
-    }
-    return await this.fetch(req);
   }
 
   [HOST_INSPECTION_PORT](): HostInspectionPort {
@@ -781,6 +804,7 @@ export class Application {
    * router are included.
    */
   compile(): CompiledApp {
+    assertNotClosed(this);
     assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0 && this.router) {
       throw new NextRushError(
@@ -821,6 +845,7 @@ export class Application {
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {
+    assertNotClosed(this);
     assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
@@ -842,6 +867,7 @@ export class Application {
   }
 
   start(): void {
+    assertNotClosed(this);
     assertNotPoisoned(this);
     this._flags |= FLAG_RUNNING;
   }
@@ -879,6 +905,9 @@ export class Application {
         }
       }
     }
+    if ((this._flags & FLAG_CLOSED) !== 0) {
+      return;
+    }
     this.teardownRegistrations.push({ kind: 'barrier', name: 'onClose hook', run: hook });
   }
 
@@ -889,6 +918,7 @@ export class Application {
    */
   async close(options?: CloseOptions): Promise<Error[]> {
     if (this._closePromise !== null) return this._closePromise;
+    if ((this._flags & FLAG_CLOSED) !== 0) return [];
     for (const boot of this._activeBoots) {
       boot.aborted = true;
     }

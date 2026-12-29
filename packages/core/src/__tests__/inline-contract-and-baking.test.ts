@@ -14,7 +14,10 @@ import type {
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
 import { createApp } from '../application';
+import { registerCompiler } from '../compiler/index';
 import { classifyStageKind } from '@nextrush/stage-meta';
+
+registerCompiler();
 
 function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
   return {

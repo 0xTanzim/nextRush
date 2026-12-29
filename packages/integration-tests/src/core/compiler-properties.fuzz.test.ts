@@ -1,3 +1,4 @@
+import { appFetch, appRequest, fetchFor } from '../_test-fetch';
 import { errorHandler } from '@nextrush/errors';
 import { classifyStageEffects } from '@nextrush/stage-meta';
 import { CURRENT_IR_SCHEMA_VERSION, INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
@@ -203,9 +204,6 @@ describe('executeRoute error precedence — property oracle (attach precedence r
           ]);
           const app = createApp({
             router: router as never,
-            ...(onErrorSet
-              ? { fetch: { onError: () => new Response('custom', { status: 599 }) } }
-              : {}),
           });
           if (customSet) {
             app.setErrorHandler((err, ctx) => {
@@ -214,18 +212,22 @@ describe('executeRoute error precedence — property oracle (attach precedence r
             });
           }
           await app.ready();
-          const compiled = app.compile();
-          const route = compiled.ir.routes[0]!;
-          const ctx = mockCtx('GET', '/boom');
           if (customSet) {
+            const compiled = app.compile();
+            const route = compiled.ir.routes[0]!;
+            const ctx = mockCtx('GET', '/boom');
             await compiled.executeRoute(route, ctx as unknown as Context);
             expect(ctx.status).toBe(503);
             expect(ctx.body).toEqual({ custom: `boom-${throwKind}` });
           } else if (onErrorSet) {
-            await expect(
-              compiled.executeRoute(route, ctx as unknown as Context)
-            ).rejects.toBe(boom);
+            const res = await fetchFor(app, {
+              onError: () => new Response('custom', { status: 599 }),
+            })(new Request('http://localhost/boom'));
+            expect(res.status).toBe(599);
           } else {
+            const compiled = app.compile();
+            const route = compiled.ir.routes[0]!;
+            const ctx = mockCtx('GET', '/boom');
             await compiled.executeRoute(route, ctx as unknown as Context);
             expect(ctx.status).toBe(500);
             expect((ctx.body as { status: number }).status).toBe(500);
@@ -329,7 +331,7 @@ describe('baked mount guard ordering — property oracle (mount-position regress
           if (!terminalBefore) app.use(terminal);
           await app.ready();
 
-          const res = await app.fetch(new Request(`http://localhost${path}`));
+          const res = await appFetch(app, new Request(`http://localhost${path}`));
           const body = (await res.json()) as { from: string; id?: string };
           const isThings = /^\/api\/things\/([^/]+)$/.test(path);
           const expectedFrom = isThings && !terminalBefore ? 'mount' : 'terminal';
@@ -474,10 +476,10 @@ describe('per-mount guard ordering — real-world case (auth between mounts)', (
     app.route('/b', subForLabel('b') as never);
     await app.ready();
 
-    const resA = await app.fetch(new Request('http://localhost/a/x'));
+    const resA = await appFetch(app, new Request('http://localhost/a/x'));
     expect(await resA.json()).toEqual({ from: 'a', auth: false });
 
-    const resB = await app.fetch(new Request('http://localhost/b/x'));
+    const resB = await appFetch(app, new Request('http://localhost/b/x'));
     expect(await resB.json()).toEqual({ from: 'b', auth: true });
     await app.close();
   });
@@ -506,7 +508,7 @@ describe('per-mount guard ordering — real-world case (auth between mounts)', (
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/api/own'));
+    const res = await appFetch(app, new Request('http://localhost/api/own'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ from: 'own', auth: true });
     await app.close();
@@ -605,7 +607,7 @@ describe('inline contract on the real fetch path — real-world cases', () => {
       ctx.json({ ran: true });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/x', { method: 'POST' }));
+    const res = await appFetch(app, new Request('http://localhost/x', { method: 'POST' }));
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ ran: true });
     await app.close();
@@ -617,7 +619,7 @@ describe('inline contract on the real fetch path — real-world cases', () => {
       ctx.json({ query: ctx.query });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/q?id=ab'));
+    const res = await appFetch(app, new Request('http://localhost/q?id=ab'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ query: { id: 'ab', upper: 'AB' } });
     await app.close();
@@ -629,7 +631,7 @@ describe('inline contract on the real fetch path — real-world cases', () => {
       ctx.json({ added: ctx.headers['x-added'] });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/h'));
+    const res = await appFetch(app, new Request('http://localhost/h'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ added: 'yes' });
     await app.close();
@@ -714,7 +716,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
       ctx.json({ from: 'terminal' });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/api/things/42'));
+    const res = await appFetch(app, new Request('http://localhost/api/things/42'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ from: 'mount' });
     await app.close();
@@ -759,7 +761,7 @@ describe('compiled root mount and child route dedupe — real-world cases', () =
       ctx.json({ from: 'terminal' });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/thing'));
+    const res = await appFetch(app, new Request('http://localhost/thing'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ from: 'root-mount' });
     await app.close();
@@ -836,9 +838,9 @@ describe('matching-options mismatch mount — real-world case', () => {
     await app.ready();
 
     expect(mountCalls).toBe(0);
-    const hit = await app.fetch(new Request('http://localhost/api/Secret'));
+    const hit = await appFetch(app, new Request('http://localhost/api/Secret'));
     expect(await hit.json()).toEqual({ secret: true, path: '/Secret' });
-    const miss = await app.fetch(new Request('http://localhost/api/secret'));
+    const miss = await appFetch(app, new Request('http://localhost/api/secret'));
     expect(await miss.json()).toEqual({ terminal: true });
     await app.close();
   });
@@ -917,7 +919,7 @@ describe('application branches — real-world cases', () => {
       ctx.json({ terminal: true });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/api/x'));
+    const res = await appFetch(app, new Request('http://localhost/api/x'));
     expect(await res.json()).toEqual({ legacy: true });
     await app.close();
   });
@@ -976,9 +978,9 @@ describe('application branches — real-world cases', () => {
     app.use((ctx) => {
       ctx.json({ method: ctx.method, path: ctx.path });
     });
-    const byUrl = await app.request(new URL('http://localhost/via-url'));
+    const byUrl = await appRequest(app, new URL('http://localhost/via-url'));
     expect(await byUrl.json()).toEqual({ method: 'GET', path: '/via-url' });
-    const byReq = await app.request(new Request('http://localhost/via-req'), { method: 'POST' });
+    const byReq = await appRequest(app, new Request('http://localhost/via-req'), { method: 'POST' });
     expect(await byReq.json()).toEqual({ method: 'POST', path: '/via-req' });
     await app.close();
   });
@@ -1102,9 +1104,9 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
     app.route('/api', childWith('/b-only', dispatchMw) as never);
     await app.ready();
 
-    const resB = await app.fetch(new Request('http://localhost/api/b-only'));
+    const resB = await appFetch(app, new Request('http://localhost/api/b-only'));
     expect(await resB.json()).toEqual({ from: 'b-only', auth: true });
-    const resA = await app.fetch(new Request('http://localhost/api/a-only'));
+    const resA = await appFetch(app, new Request('http://localhost/api/a-only'));
     expect(await resA.json()).toEqual({ from: 'a-only', auth: false });
     await app.close();
   });
@@ -1119,9 +1121,9 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
     app.route('/api', childWith('/a-only', dispatchMw) as never);
     await app.ready();
 
-    const resA = await app.fetch(new Request('http://localhost/api/a-only'));
+    const resA = await appFetch(app, new Request('http://localhost/api/a-only'));
     expect(await resA.json()).toEqual({ from: 'a-only', auth: true });
-    const resB = await app.fetch(new Request('http://localhost/api/b-only'));
+    const resB = await appFetch(app, new Request('http://localhost/api/b-only'));
     expect(await resB.json()).toEqual({ from: 'b-only', auth: false });
     await app.close();
   });

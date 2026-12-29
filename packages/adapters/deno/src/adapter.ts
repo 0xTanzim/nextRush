@@ -1,22 +1,24 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
   assertValidMaxBodySize,
-  createLoadShedder,
-  createServerErrorHandler,
-  createWebRunner,
   DEFAULT_BODY_LIMIT,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  drainAndCloseServer,
   getActiveAxCapture,
-  normalizeStartupError,
   resolveBodyLimit,
+} from '@nextrush/runtime/core';
+import {
+  createLoadShedder,
+  createServerErrorHandler,
+  drainAndCloseServer,
+  normalizeStartupError,
   ServerStartError,
   wireGracefulShutdown,
   wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/server';
+import { createWebRunner } from '@nextrush/runtime/web';
 import type {
   AdapterContextFactory,
   HandlerOptions,
@@ -143,7 +145,7 @@ export async function serve(
       logger: options.logger,
       maxBodySize: explicitMaxBodySize,
     },
-    false,
+    true,
     'serve'
   );
   const disposeBaseHandler = (): void => {

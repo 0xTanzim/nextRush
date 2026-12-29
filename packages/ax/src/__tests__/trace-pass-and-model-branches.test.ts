@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
@@ -259,7 +260,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
 
     await app.ready();
     const compiled = app.compile();
-    const res = await app.fetch(
+    const res = await appFetch(app, 
       new Request('http://localhost/hello', { headers: { origin: 'https://app.example' } }),
     );
     expect(res.status).toBe(200);

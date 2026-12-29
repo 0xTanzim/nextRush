@@ -1,4 +1,4 @@
-import { BodyTooLargeError } from '@nextrush/runtime';
+import { BodyTooLargeError } from '@nextrush/runtime/core';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';

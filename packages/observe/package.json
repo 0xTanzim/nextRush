@@ -80,6 +80,7 @@
   "devDependencies": {
     "@nextrush/core": "workspace:*",
     "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
     "@types/node": "catalog:node",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

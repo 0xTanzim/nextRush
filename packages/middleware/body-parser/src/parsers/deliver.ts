@@ -1,3 +1,4 @@
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import type { BodyParserContext } from '../types.js';
 import { readBodyTextMapped } from './reader.js';
 
@@ -10,14 +11,16 @@ export function createDeliver(
   read: (ctx: BodyParserContext) => Promise<unknown>
 ): BodyDeliver {
   if (!needsBytes) {
-    return async (ctx, next) => {
-      ctx.body = await readBodyTextMapped(ctx, limit, parseBound);
-      if (next !== undefined) return next();
-    };
+    return (ctx, next) =>
+      readBodyTextMapped(ctx, limit, (text) => {
+        ctx.body = parseBound(text);
+        return next !== undefined ? next() : RESOLVED_PROMISE;
+      });
   }
 
-  return async (ctx, next) => {
-    ctx.body = await read(ctx);
-    if (next !== undefined) return next();
-  };
+  return (ctx, next) =>
+    read(ctx).then((body) => {
+      ctx.body = body;
+      return next !== undefined ? next() : RESOLVED_PROMISE;
+    });
 }

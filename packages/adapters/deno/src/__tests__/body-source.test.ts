@@ -1,4 +1,4 @@
-import { EmptyBodySource as RuntimeEmptyBodySource } from '@nextrush/runtime';
+import { EmptyBodySource as RuntimeEmptyBodySource } from '@nextrush/runtime/core';
 import { describe, expect, it } from 'vitest';
 import { EmptyBodySource } from '../index';
 

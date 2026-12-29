@@ -1,7 +1,7 @@
 import { createHandler, serve } from '@nextrush/adapter-node';
 import { createServer } from 'node:http';
 import { type Application, createApp } from '@nextrush/core';
-import { getRuntimeCapabilities } from '@nextrush/runtime';
+import { getRuntimeCapabilities } from '@nextrush/runtime/core';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { buildConformanceApp } from './app-shape';
 import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from './types';

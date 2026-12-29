@@ -2,7 +2,7 @@ import { STREAM_SINK_KEY } from '@nextrush/stream';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { DeadlineScheduler } from '@nextrush/runtime';
+import { DeadlineScheduler } from '@nextrush/runtime/core';
 import { buildBunNativeRoutes, serve } from '../adapter';
 
 describe('Bun server and direct stream lifecycle', () => {
@@ -31,11 +31,67 @@ describe('Bun server and direct stream lifecycle', () => {
           }),
         })
       );
-      expect(dispose).toHaveBeenCalledTimes(2);
+      expect(dispose).toHaveBeenCalledTimes(1);
 
       await instance.close();
-      expect(dispose).toHaveBeenCalledTimes(4);
+      expect(dispose).toHaveBeenCalledTimes(2);
     } finally {
+      dispose.mockRestore();
+      if (originalBun === undefined) delete (globalThis as Record<string, unknown>).Bun;
+      else (globalThis as Record<string, unknown>).Bun = originalBun;
+    }
+  });
+
+  it('drops retired deadline scheduler disposer after reload once in-flight requests drain', async () => {
+    const originalBun = (globalThis as Record<string, unknown>).Bun;
+    const dispose = vi.spyOn(DeadlineScheduler.prototype, 'dispose');
+    let capturedRoutes: Record<string, Record<string, (req: Request, srv: unknown) => Response | Promise<Response>>> | undefined;
+    const server = {
+      port: 8080,
+      hostname: 'localhost',
+      stop: vi.fn(),
+      reload: vi.fn(),
+    };
+    (globalThis as Record<string, unknown>).Bun = {
+      serve: (opts: { routes?: typeof capturedRoutes }) => {
+        capturedRoutes = opts.routes;
+        return server;
+      },
+    };
+    let releaseSlow!: () => void;
+    let enteredSlow!: () => void;
+    const slowEntered = new Promise<void>((resolve) => {
+      enteredSlow = resolve;
+    });
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    try {
+      const app = createApp({ router: createRouter() });
+      app.get('/slow', async (ctx) => {
+        enteredSlow();
+        await slowGate;
+        ctx.send('done');
+      });
+      const instance = await serve(app, { port: 8080, timeout: 5000 });
+      const slowHandler = capturedRoutes?.['/slow']?.['GET'];
+      expect(slowHandler).toBeDefined();
+
+      const pending = slowHandler!(new Request('http://localhost/slow'), server);
+      await slowEntered;
+
+      instance.reload({ timeout: 2000 });
+      expect(dispose).toHaveBeenCalledTimes(0);
+
+      releaseSlow();
+      const res = await pending;
+      expect(await res.text()).toBe('done');
+      expect(dispose).toHaveBeenCalledTimes(1);
+
+      await instance.close();
+      expect(dispose).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseSlow();
       dispose.mockRestore();
       if (originalBun === undefined) delete (globalThis as Record<string, unknown>).Bun;
       else (globalThis as Record<string, unknown>).Bun = originalBun;

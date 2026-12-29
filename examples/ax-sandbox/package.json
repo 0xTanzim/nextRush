@@ -12,11 +12,13 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/observe": "workspace:*",
+    "@nextrush/stream": "workspace:*",
     "@nextrush/validation": "workspace:*",
     "nextrush": "workspace:*"
   },
   "devDependencies": {
     "@nextrush/dev": "workspace:*",
+    "@nextrush/testing": "workspace:*",
     "@types/node": "catalog:node",
     "typescript": "catalog:tooling",
     "vitest": "catalog:testing"

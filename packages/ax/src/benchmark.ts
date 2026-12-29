@@ -1,4 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
+import { toFetchHandler } from '@nextrush/runtime/web';
 import type {
   BenchmarkComparabilityKey,
   BenchmarkConfidence,
@@ -303,10 +304,15 @@ async function executeSingleRequest(
         };
         slot.reject = settleReject;
 
+        const fetchHandler = toFetchHandler(app as never);
+        const reqUrl =
+          target.path.startsWith('http://') || target.path.startsWith('https://')
+            ? target.path
+            : new URL(target.path, 'http://localhost').href;
         const reqPromise =
           executor !== undefined && controller !== undefined
             ? executor(target, controller.signal)
-            : app.request(target.path, target.baseInit);
+            : Promise.resolve(fetchHandler(new Request(reqUrl, target.baseInit)));
         reqPromise.then(
           (res) => {
             if (settled) {

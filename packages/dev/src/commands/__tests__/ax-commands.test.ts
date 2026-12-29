@@ -460,7 +460,8 @@ export const registered = await registerModuleAsync(app, AppModule);
       const port = 39124;
       writeFileSync(
         join(dir, 'src', 'index.ts'),
-        `import { createApp, serve } from 'nextrush';
+        `import { createApp } from 'nextrush';
+import { serve } from 'nextrush/node';
 export const app = createApp();
 app.get('/health', (ctx) => ctx.json({ ok: true }));
 await serve(app, { port: ${String(port)} });
@@ -478,7 +479,8 @@ await serve(app, { port: ${String(port)} });
       const port = 39125;
       writeFileSync(
         join(dir, 'src', 'index.ts'),
-        `import { createApp, listen } from 'nextrush';
+        `import { createApp } from 'nextrush';
+import { listen } from 'nextrush/node';
 export const app = createApp();
 app.get('/health', (ctx) => ctx.json({ ok: true }));
 await listen(app, ${String(port)});

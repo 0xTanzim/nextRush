@@ -173,28 +173,42 @@ function assertHeaderValue(
   if (ok === 0) raiseHeaderError('value', createError);
 }
 
+function validateAndCacheHeaderName(
+  name: string,
+  createError?: (kind: 'field' | 'value', message: string) => Error,
+): void {
+  if (name.length === 0) raiseHeaderError('field', createError);
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & H_TOKEN) === 0) {
+      raiseHeaderError('field', createError);
+    }
+  }
+  if (VALIDATED_FIELD_NAMES.size < MAX_VALIDATED_FIELD_CACHE) {
+    VALIDATED_FIELD_NAMES.add(name);
+  }
+}
+
+function assertHeaderValues(
+  values: readonly string[],
+  createError?: (kind: 'field' | 'value', message: string) => Error,
+): void {
+  for (const item of values) {
+    assertHeaderValue(item, createError);
+  }
+}
+
 export function assertHeaderSafe(
   name: string,
   value: string | number | readonly string[],
   createError?: (kind: 'field' | 'value', message: string) => Error,
 ): void {
   if (!VALIDATED_FIELD_NAMES.has(name)) {
-    if (name.length === 0) raiseHeaderError('field', createError);
-    for (let i = 0; i < name.length; i++) {
-      const c = name.charCodeAt(i);
-      if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & H_TOKEN) === 0) {
-        raiseHeaderError('field', createError);
-      }
-    }
-    if (VALIDATED_FIELD_NAMES.size < MAX_VALIDATED_FIELD_CACHE) {
-      VALIDATED_FIELD_NAMES.add(name);
-    }
+    validateAndCacheHeaderName(name, createError);
   }
   if (typeof value === 'string') {
     assertHeaderValue(value, createError);
   } else if (typeof value !== 'number') {
-    for (const item of value) {
-      assertHeaderValue(item, createError);
-    }
+    assertHeaderValues(value, createError);
   }
 }

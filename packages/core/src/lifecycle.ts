@@ -15,7 +15,8 @@ export const FLAG_RUNNING = 1;
 export const FLAG_READY = 2;
 export const FLAG_ROUTER_MOUNTED = 4;
 export const FLAG_DRAINING = 8;
-export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY | FLAG_DRAINING;
+export const FLAG_CLOSED = 16;
+export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY | FLAG_DRAINING | FLAG_CLOSED;
 
 export function validateExtensionNeedsExist(
   extensions: readonly Extension<unknown>[],

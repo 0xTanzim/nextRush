@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -20,14 +21,14 @@ describe('observe /_nextrush/logs/stream encoder reuse', () => {
       return new NativeTextEncoder();
     } as unknown as typeof TextEncoder);
 
-    const res1 = await app.fetch(new Request('http://localhost/_nextrush/logs/stream'));
+    const res1 = await appFetch(app, new Request('http://localhost/_nextrush/logs/stream'));
     expect(res1.status).toBe(200);
     const reader1 = res1.body!.getReader();
     const firstChunk = new TextDecoder().decode((await reader1.read()).value);
     expect(firstChunk).toBe(': connected\n\n');
     await reader1.cancel();
 
-    const res2 = await app.fetch(new Request('http://localhost/_nextrush/logs/stream'));
+    const res2 = await appFetch(app, new Request('http://localhost/_nextrush/logs/stream'));
     expect(res2.status).toBe(200);
     const reader2 = res2.body!.getReader();
     const secondChunk = new TextDecoder().decode((await reader2.read()).value);
@@ -47,7 +48,7 @@ describe('observe /_nextrush/logs/stream encoder reuse', () => {
     try {
       for (let i = 0; i < 6; i++) {
         const controller = new AbortController();
-        const res = await app.fetch(
+        const res = await appFetch(app, 
           new Request('http://localhost/_nextrush/logs/stream', {
             signal: controller.signal,
           }),

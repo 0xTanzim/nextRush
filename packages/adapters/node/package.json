@@ -35,11 +35,11 @@
     "@nextrush/runtime": "workspace:*",
     "@nextrush/stage": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/stream": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@nextrush/router": "workspace:*",
+    "@nextrush/stream": "workspace:*",
     "tsdown": "catalog:tooling"
   },
   "keywords": [

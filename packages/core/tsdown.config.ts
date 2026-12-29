@@ -6,7 +6,7 @@ export default defineConfig({
   // `var X = class X` shape is renamed by downstream esbuild transforms.
   // See tools/tsdown/keep-class-names.mjs.
   plugins: [keepClassNames()],
-  entry: ['src/index.ts', 'src/compiler/index.ts', 'src/manifest.ts'],
+  entry: ['src/index.ts', 'src/compiler/index.ts', 'src/manifest.ts', 'src/restartable.ts'],
   format: ['esm'],
   dts: true,
   clean: true,
@@ -16,9 +16,8 @@ export default defineConfig({
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as
   // package.json declares it — tsdown otherwise emits .mjs/.d.mts.
   outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
-  splitting: false,
   treeshake: true,
   deps: {
-    neverBundle: ['@nextrush/types'],
+    neverBundle: true,
   },
 });

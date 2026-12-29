@@ -1,3 +1,4 @@
+import { registerCompiler } from '@nextrush/core/compiler';
 import {
   createContainer,
   formatToken,
@@ -864,6 +865,7 @@ function finalizeRegistration<TApp extends AppLike>(
       }) => unknown;
     };
     if (typeof passHost.addPlanObserver === 'function') {
+      registerCompiler();
       const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
       observePassCounts.set(app, nextPassId);
       passHost.addPlanObserver({

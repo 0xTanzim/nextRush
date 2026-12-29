@@ -1,4 +1,4 @@
-import { toErrorEnvelope } from '../output/cli-output.js';
+import { toCliErrorEnvelope } from '../output/cli-output.js';
 import { exitProcess, type SpawnResult } from '../runtime/index.js';
 import { error, log } from '../utils/logger.js';
 import { dev, type DevOptions } from './dev.js';
@@ -118,7 +118,7 @@ export async function devCli(args: string[]): Promise<void> {
     const child = await dev(entry, options);
     await waitForChildExit(child);
   } catch (err: unknown) {
-    const message = toErrorEnvelope(err).message;
+    const message = toCliErrorEnvelope(err).message;
     error(`Failed to start dev server: ${message}`);
     exitProcess(1);
   }

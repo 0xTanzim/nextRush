@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter, endpoint } from '@nextrush/router';
@@ -100,11 +101,11 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     );
     await app.ready();
 
-    const pingRes = await app.fetch(new Request('http://localhost/ping'));
+    const pingRes = await appFetch(app, new Request('http://localhost/ping'));
     expect(pingRes.status).toBe(200);
     expect(spans.some((s) => s.name === 'handler:/ping')).toBe(false);
 
-    const res = await app.fetch(new Request('http://localhost/orders/99'));
+    const res = await appFetch(app, new Request('http://localhost/orders/99'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, discounted: 90 });
 
@@ -136,12 +137,12 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     expect(prom).not.toContain('user-42');
     expect(prom).not.toContain('acme');
 
-    const recentRes = await app.fetch(new Request('http://localhost/_nextrush/traces/recent?limit=5'));
+    const recentRes = await appFetch(app, new Request('http://localhost/_nextrush/traces/recent?limit=5'));
     expect(recentRes.status).toBe(200);
     const recentBody = (await recentRes.json()) as { traces: { traceId: string }[] };
     expect(recentBody.traces.length).toBeGreaterThan(0);
 
-    const byIdRes = await app.fetch(new Request(`http://localhost/_nextrush/traces/${rootSpan!.traceId}`));
+    const byIdRes = await appFetch(app, new Request(`http://localhost/_nextrush/traces/${rootSpan!.traceId}`));
     expect(byIdRes.status).toBe(200);
 
     expect(isSampledTraceActive()).toBe(false);
@@ -174,7 +175,7 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     const app = createApp({ router: createRouter(), telemetry: obs });
     app.get('/healthz', (ctx) => ctx.send('ok'));
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/healthz'));
+    const res = await appFetch(app, new Request('http://localhost/healthz'));
     expect(res.status).toBe(200);
     expect(spans.length).toBe(0);
     await app.close();

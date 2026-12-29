@@ -1,4 +1,5 @@
 import { createApp } from '@nextrush/core';
+import { createRestartableApp } from '@nextrush/core/restartable';
 import { createRouter } from '@nextrush/router';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -24,7 +25,7 @@ async function startServer(listener: (req: IncomingMessage, res: ServerResponse)
 
 describe('node createHandler reboot epoch tracking', () => {
   it('rebinds to the fresh boot handler after app.close() and app.ready()', async () => {
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     let generation = 0;
     const registerGen = () => {
       generation += 1;
@@ -73,7 +74,7 @@ describe('node createHandler reboot epoch tracking', () => {
   });
 
   it('re-boots cleanly when close() races an in-flight boot.ensure() during first dispatch', async () => {
-    const app = createApp({ router: createRouter() });
+    const app = createRestartableApp({ router: createRouter() });
     let releaseBoot1!: () => void;
     let boot1Started!: () => void;
     const boot1StartedPromise = new Promise<void>((resolve) => {
@@ -208,7 +209,7 @@ describe('node createHandler reboot epoch tracking', () => {
   });
 
   it('bounds bootAndDispatch retries and responds with 503 instead of spinning when app stays unready after ready()', async () => {
-    const app = createApp();
+    const app = createRestartableApp();
     app.use((ctx) => ctx.json({ ok: true }));
     const origReady = app.ready.bind(app);
     app.ready = async () => {

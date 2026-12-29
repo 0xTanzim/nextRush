@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { Service } from '@nextrush/di';
 import { createRouter } from '@nextrush/router';
@@ -621,7 +622,7 @@ describe('compileObservedClassRoute and Stage-3 telemetry decorator fallbacks', 
     app.setTelemetryObserver(observer);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/late-unit/ping'));
+    const res = await appFetch(app, new Request('http://localhost/late-unit/ping'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ out: 'done' });
     expect(syncSpans).toContain('late.unitWork');
@@ -643,7 +644,7 @@ describe('compileObservedClassRoute and Stage-3 telemetry decorator fallbacks', 
     registerControllers(appEarly, [LateUnitController], { providers: [LateTracedService] });
     await appEarly.ready();
 
-    const resEarly = await appEarly.fetch(new Request('http://localhost/late-unit/ping'));
+    const resEarly = await appFetch(appEarly, new Request('http://localhost/late-unit/ping'));
     expect(resEarly.status).toBe(200);
     expect(earlySpans).toContain('late.unitWork');
     await appEarly.close();

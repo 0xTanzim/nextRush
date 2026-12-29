@@ -1,5 +1,6 @@
 import { gunzipSync } from 'node:zlib';
 import { createApp } from '@nextrush/core';
+import { testRequest } from '@nextrush/testing';
 import { describe, expect, it } from 'vitest';
 import { compression } from '../index';
 
@@ -14,7 +15,7 @@ describe('compression breachMitigation compressed body length randomization (NR-
 
     const lengths = new Set<number>();
     for (let i = 0; i < 12; i++) {
-      const res = await app.fetch(
+      const res = await testRequest(app,
         new Request('http://localhost/secret', {
           headers: { 'accept-encoding': 'gzip' },
         })
@@ -40,7 +41,7 @@ describe('compression breachMitigation compressed body length randomization (NR-
 
     const lengths = new Set<number>();
     for (let i = 0; i < 12; i++) {
-      const res = await app.fetch(
+      const res = await testRequest(app,
         new Request('http://localhost/secret', {
           headers: { 'accept-encoding': 'gzip, deflate, br' },
         })
@@ -53,7 +54,7 @@ describe('compression breachMitigation compressed body length randomization (NR-
     }
     expect(lengths.size).toBeGreaterThan(1);
 
-    const brOnly = await app.fetch(
+    const brOnly = await testRequest(app,
       new Request('http://localhost/secret', {
         headers: { 'accept-encoding': 'br' },
       })

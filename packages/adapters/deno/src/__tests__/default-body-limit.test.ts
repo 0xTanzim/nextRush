@@ -1,5 +1,5 @@
 import { createApp } from '@nextrush/core';
-import { DEFAULT_BODY_LIMIT } from '@nextrush/runtime';
+import { DEFAULT_BODY_LIMIT } from '@nextrush/runtime/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHandler, serve } from '../adapter';
 

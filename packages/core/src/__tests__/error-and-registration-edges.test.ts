@@ -2,6 +2,7 @@ import type { Context, Middleware, Router } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
+import { createRestartableApp } from '../restartable';
 import { toError } from '../error-handler';
 import { createMockContext } from './_shared/create-mock-context';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
@@ -157,7 +158,7 @@ describe('compiled syncDispatchSafe survives close() and failed boot', () => {
   }
 
   it('keeps compiled syncDispatchSafe true for a pure root router across reboot', async () => {
-    const app = createApp({ router: createCompilableTestRouter() });
+    const app = createRestartableApp({ router: createCompilableTestRouter() });
     app.get('/ping', (ctx) => ctx.json({ ok: true }));
     await app.ready();
     expect(app.compile().syncDispatchSafe).toBe(true);

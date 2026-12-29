@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@nextrush/core": "workspace:*",
+    "@nextrush/testing": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '../capabilities';
 import { WebContextBase } from '../web-context-base';
-import type { WebStreamRunners } from '../web-context-base';
 
 class TestContext extends WebContextBase {
-  constructor(request: Request, streamRunners?: Partial<WebStreamRunners>) {
-    super(request, '', 'bun', {
-      runTextStream: streamRunners?.runTextStream ?? (async () => undefined),
-      runSSEStream: streamRunners?.runSSEStream ?? (async () => undefined),
-      runNDJSONStream: streamRunners?.runNDJSONStream ?? (async () => undefined),
-    });
+  constructor(request: Request) {
+    super(request, '', 'bun');
   }
 }
 

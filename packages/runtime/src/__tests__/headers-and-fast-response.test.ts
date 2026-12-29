@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
 import { headersToRecord } from '../headers';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class TestWebContext extends WebContextBase {
   constructor(request: Request) {
-    super(request, '', 'edge', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+    super(request, '', 'edge');
   }
 }
 
@@ -380,10 +380,15 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect(await r3.text()).toBe('{"steady":"same-payload-cache-hit"}');
   });
 
-  it('skips the fast response cache on the bun runtime but keeps it elsewhere', async () => {
+  it('skips the fast response cache on the deno runtime but keeps it elsewhere', async () => {
+    class DenoTestContext extends WebContextBase {
+      constructor(request: Request) {
+        super(request, '', 'deno');
+      }
+    }
     class BunTestContext extends WebContextBase {
       constructor(request: Request) {
-        super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+        super(request, '', 'bun');
       }
     }
     const req = new Request('http://localhost/');
@@ -394,22 +399,22 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
       return originalClone.call(this);
     };
     try {
-      const e1 = new TestWebContext(req);
-      e1.json({ steady: 'bun-skip-control-hit' });
+      const e1 = new BunTestContext(req);
+      e1.json({ steady: 'deno-skip-control-hit' });
       const er1 = e1.getResponse();
-      const e2 = new TestWebContext(req);
-      e2.json({ steady: 'bun-skip-control-hit' });
+      const e2 = new BunTestContext(req);
+      e2.json({ steady: 'deno-skip-control-hit' });
       const er2 = e2.getResponse();
       expect(cloneCalls).toBeGreaterThan(0);
-      expect(await er1.text()).toBe('{"steady":"bun-skip-control-hit"}');
-      expect(await er2.text()).toBe('{"steady":"bun-skip-control-hit"}');
+      expect(await er1.text()).toBe('{"steady":"deno-skip-control-hit"}');
+      expect(await er2.text()).toBe('{"steady":"deno-skip-control-hit"}');
 
       cloneCalls = 0;
       for (let i = 0; i < 3; i++) {
-        const b = new BunTestContext(req);
-        b.json({ steady: 'bun-skip-control-hit' });
+        const b = new DenoTestContext(req);
+        b.json({ steady: 'deno-skip-control-hit' });
         const br = b.getResponse();
-        expect(await br.text()).toBe('{"steady":"bun-skip-control-hit"}');
+        expect(await br.text()).toBe('{"steady":"deno-skip-control-hit"}');
       }
       expect(cloneCalls).toBe(0);
     } finally {

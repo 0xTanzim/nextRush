@@ -119,7 +119,7 @@ listen(app, 8080);
 - **Multi-prefix router mounting** — `app.route(prefix | prefixes[], router)` mounts a feature router under one or multiple prefixes with deduplication and slash normalization
 - **Universal Web fetch** — `app.fetch(request, ...args)` is instance-bound for direct zero-boilerplate export across Bun (`export default app;`), Cloudflare Workers, Vercel Edge, Deno, and fetch tests, with zero overhead on traditional `listen()` servers
 - **Route shortcuts** — `app.get/post/put/patch/delete/query/head/all(...)` delegate to the app-owned router (`query` is HTTP `QUERY`, RFC 10008)
-- **Frozen-after-boot lifecycle** — `ready()` -> `start()` -> `close()`, with config frozen once booted
+- **Frozen-after-boot lifecycle** — `ready()` -> `start()` -> `close()`, with config frozen once booted. After `close()`, a later `app.fetch()` or `ready()` can boot the same instance again; `UNIT-FETCH-14` covers post-close `fetch()` re-boot.
 
 **Middleware pipeline**
 - **`compose()`** — Koa-style composition; each middleware may `await ctx.next()` to wrap downstream

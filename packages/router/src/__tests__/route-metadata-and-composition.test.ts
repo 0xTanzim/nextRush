@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HttpMethod, RouteHandler, StandardSchemaV1 } from '@nextrush/types';
 import { copyRoutes } from '../composition';
 import { mergeContributions } from '../route-metadata';
-import { createNode } from '../segment-trie';
+import { createNode } from '../compiled-trie';
 
 const schema = (id: string): StandardSchemaV1 =>
   ({

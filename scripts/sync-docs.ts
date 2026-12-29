@@ -70,7 +70,7 @@ function assertBlockMatchesGeneratedData(
   }
   for (const row of overallScore) {
     const ratioText = row.ratio.toFixed(3);
-    const ciText = `${row.lo.toFixed(3)}–${row.hi.toFixed(3)}`;
+    const ciText = `${row.lo.toFixed(3)}-${row.hi.toFixed(3)}`;
     if (!block.includes(row.name) || !block.includes(ratioText) || !block.includes(ciText)) {
       throw new Error(
         `Stale sync block in ${filePath}: mismatch for "${row.name}" (${ratioText}, ${ciText}) vs benchmark-data.generated.json`,
@@ -276,7 +276,7 @@ ${generatedData.overallScore
     const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : String(row.rank);
     const isHighlight = row.id === 'nextrush-v4' || row.id === 'nextrush-bun' || row.id === 'raw-node' || row.id === 'raw-bun';
     const name = isHighlight ? `**${row.name}**` : row.name;
-    return `| ${medal} | ${name} | \`${versions[row.id] ?? '—'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}–${row.hi.toFixed(3)} |`;
+    return `| ${medal} | ${name} | \`${versions[row.id] ?? 'n/a'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}-${row.hi.toFixed(3)} |`;
   })
   .join('\n')}
 
@@ -309,9 +309,9 @@ ${Object.entries(scenarioLabels)
   .filter(([id]) => rpsPrimary[id])
   .map(([id, label]) => {
     const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
-    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? '—')));
+    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? 'n/a')));
     const cell = (c: string) => {
-      const val = map[c] ?? '—';
+      const val = map[c] ?? 'n/a';
       return c !== 'raw-node' && c !== 'raw-bun' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
     };
     return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
@@ -345,9 +345,13 @@ Absolute RPS is machine-specific. Use **relative rankings on identical hardware*
 
 </details>`;
 
-  const mdxCalloutAndTable = `<Callout type="info" title="Latest Benchmark Run (${scoreboard.runId} · ${topologyLabel})">
-  Measured on \`${sys.cpuModel ?? 'Intel Xeon'}\` (${sys.cpuCores ?? 16} logical cores, ${isBunOnly ? `Bun ${generatedData.runMeta.bun}` : `Node ${generatedData.runMeta.node}`}, \`${generatedData.runMeta.tool}\`, ${warmupSummary}, ${isolationSummary}, ${loadModelSummary}). Scoring reports geometric-mean throughput ratio vs ${baselineLabel} baseline (\`1.000\`) with 95% bootstrap confidence intervals. ${generatedData.runMeta.note}
-</Callout>
+  const mdxNote = String(generatedData.runMeta.note ?? '')
+    .replaceAll(' — ', ', ')
+    .replaceAll('—', ', ')
+    .replaceAll('–', '-');
+  const mdxCalloutAndTable = `<CheckListCard tone="info" pill="Latest Benchmark Run (${scoreboard.runId} · ${topologyLabel})">
+  <CheckItem tone="info">Measured on \`${sys.cpuModel ?? 'Intel Xeon'}\` (${sys.cpuCores ?? 16} logical cores, ${isBunOnly ? `Bun ${generatedData.runMeta.bun}` : `Node ${generatedData.runMeta.node}`}, \`${generatedData.runMeta.tool}\`, ${warmupSummary}, ${isolationSummary}, ${loadModelSummary}). Scoring reports geometric-mean throughput ratio vs ${baselineLabel} baseline (\`1.000\`) with 95% bootstrap confidence intervals. ${mdxNote}</CheckItem>
+</CheckListCard>
 
 <BenchmarkDashboard />
 
@@ -361,7 +365,7 @@ ${generatedData.overallScore
   .map((row: any) => {
     const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : String(row.rank);
     const role = META_BY_FW[row.id]?.role ?? 'comparison';
-    return `| ${medal} | **${row.name}** | \`${versions[row.id] ?? '—'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}–${row.hi.toFixed(3)} | ${role} |`;
+    return `| ${medal} | **${row.name}** | \`${versions[row.id] ?? 'n/a'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}-${row.hi.toFixed(3)} | ${role} |`;
   })
   .join('\n')}
 
@@ -394,9 +398,9 @@ ${Object.entries(scenarioLabels)
   .filter(([id]) => rpsPrimary[id])
   .map(([id, label]) => {
     const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
-    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? '—')));
+    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? 'n/a')));
     const cell = (c: string) => {
-      const val = map[c] ?? '—';
+      const val = map[c] ?? 'n/a';
       return c !== 'raw-node' && c !== 'raw-bun' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
     };
     return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
@@ -426,7 +430,7 @@ ${Object.entries(scenarioLabels)
 ${generatedData.overallScore
   .map((row: any) => {
     const role = META_BY_FW[row.id]?.role ?? 'comparison';
-    return `| ${row.name} | ${versions[row.id] ?? '—'} | ${role} |`;
+    return `| ${row.name} | ${versions[row.id] ?? 'n/a'} | ${role} |`;
   })
   .join('\n')}`;
 

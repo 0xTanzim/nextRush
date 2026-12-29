@@ -10,11 +10,11 @@ import type {
   StageIR,
 } from '@nextrush/types';
 import { buildNativeRouteTable, createNativeRouteHandler } from '../native-routes';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class SlotHardeningContext extends WebContextBase {
   constructor(request: Request) {
-    super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+    super(request, '', 'bun');
   }
 }
 

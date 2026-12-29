@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -19,7 +20,7 @@ async function loadedObserve(service: string, routeCount: number) {
   }
   await app.ready();
   for (let i = 0; i < routeCount; i++) {
-    await app.fetch(new Request(`http://localhost/route-${String(i)}/abc`));
+    await appFetch(app, new Request(`http://localhost/route-${String(i)}/abc`));
   }
   await app.close();
   return obs;

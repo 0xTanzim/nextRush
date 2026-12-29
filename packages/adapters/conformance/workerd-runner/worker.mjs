@@ -10,6 +10,7 @@ import { createApp } from '@nextrush/core';
 import { acceptQuery, createRouter } from '@nextrush/router';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { bodyParser } from '@nextrush/body-parser';
+import { stream } from '@nextrush/stream';
 
 const app = createApp({ router: createRouter() });
 
@@ -118,7 +119,7 @@ app.use(async (ctx) => {
     return;
   }
   if (ctx.path === '/stream-echo') {
-    await ctx.stream(async (writer) => {
+    await stream(ctx, async (writer) => {
       await writer.write('alpha-');
       await writer.write('beta-');
       await writer.write('gamma');

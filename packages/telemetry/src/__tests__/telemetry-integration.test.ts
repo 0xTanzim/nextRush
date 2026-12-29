@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,7 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
 
     expect(() => app.setTelemetryObserver(tel.observer)).toThrow(/TELEMETRY_ALREADY_SEALED/);
 
-    const res = await app.fetch(new Request('http://localhost/hello'));
+    const res = await appFetch(app, new Request('http://localhost/hello'));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('world');
     expect(spans.map((s) => s.name)).toEqual(['/hello']);
@@ -69,7 +70,7 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     });
 
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/items'));
+    const res = await appFetch(app, new Request('http://localhost/items'));
     expect(res.status).toBe(200);
     expect(spans.map((s) => s.name)).toEqual([
       'handler:/items',
@@ -91,9 +92,6 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     const app = createApp({
       router: createRouter(),
       telemetry: tel,
-      fetch: {
-        onError: (err) => new Response(`caught:${err.message}`, { status: 502 }),
-      },
     });
 
     app.get('/boom', () => {
@@ -101,7 +99,9 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     });
 
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/boom'));
+    const res = await fetchFor(app, {
+      onError: (err) => new Response(`caught:${err.message}`, { status: 502 }),
+    })(new Request('http://localhost/boom'));
     expect(res.status).toBe(502);
     expect(await res.text()).toBe('caught:raw-string-error');
     expect(tel.snapshot().inFlight).toBe(0);
@@ -121,8 +121,8 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     app.route('/v2', r2);
     await app.ready();
 
-    const res1 = await app.fetch(new Request('http://localhost/v1/users'));
-    const res2 = await app.fetch(new Request('http://localhost/v2/users'));
+    const res1 = await appFetch(app, new Request('http://localhost/v1/users'));
+    const res2 = await appFetch(app, new Request('http://localhost/v2/users'));
     expect(res1.status).toBe(200);
     expect(res2.status).toBe(200);
 
@@ -157,7 +157,7 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
       const app = createApp();
       configure(app);
       await app.ready();
-      const res = await app.fetch(new Request(`http://localhost${path}`));
+      const res = await appFetch(app, new Request(`http://localhost${path}`));
       expect(res.status).toBe(path.startsWith('/users/') ? 200 : 404);
       await app.close();
     }
@@ -221,7 +221,7 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/items'));
+    const res = await appFetch(app, new Request('http://localhost/items'));
     expect(res.status).toBe(200);
     await app.close();
 

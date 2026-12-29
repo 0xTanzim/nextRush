@@ -9,7 +9,12 @@ import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
   createSingleMiddlewareRunner,
+  emitDoubleResponseWarning,
+  invokeTerminalStep,
+  rejectMultipleNext,
+  rejectSyncError,
 } from './middleware-fastpaths.js';
+import { RESOLVED_PROMISE } from './settle.js';
 
 export { stampMiddlewareMeta, type StampMiddlewareMetaOptions } from '@nextrush/stage-meta';
 
@@ -113,6 +118,61 @@ export function composePipeline(
   return composed;
 }
 
+function createPairTerminalRunner(
+  first: Middleware,
+  last: Middleware,
+  warnDoubleResponse: boolean
+): ComposedMiddleware {
+  const fallback = createCursorMiddlewareRunner([first, last], warnDoubleResponse, true);
+  return function composedPairTerminal(ctx: Context, outer?: Next): Promise<void> {
+    if (outer !== undefined) {
+      return fallback(ctx, outer);
+    }
+    let state = 0;
+    const nextFn = (): Promise<void> => {
+      if (state !== 0) {
+        return rejectMultipleNext();
+      }
+      state = 1;
+      if (warnDoubleResponse && ctx.responded) {
+        emitDoubleResponseWarning(0);
+      }
+      return invokeTerminalStep(last, ctx);
+    };
+    const hasSetNext = ctx.setNext !== undefined;
+    if (hasSetNext) {
+      ctx.setNext!(nextFn);
+    }
+    let pending: Promise<void>;
+    try {
+      const result = first(ctx, nextFn);
+      if (result === RESOLVED_PROMISE || result === undefined) {
+        state |= 2;
+        return RESOLVED_PROMISE;
+      }
+      pending = Promise.resolve(result);
+    } catch (err: unknown) {
+      state |= 2;
+      if (hasSetNext) {
+        ctx.setNext!(rejectMultipleNext);
+      }
+      return rejectSyncError(err);
+    }
+    return state === 1
+      ? pending
+      : pending.then(
+          (v) => {
+            state |= 2;
+            return v;
+          },
+          (err: unknown) => {
+            state |= 2;
+            throw err;
+          }
+        );
+  };
+}
+
 function buildComposed(
   stack: Middleware[],
   len: number,
@@ -127,6 +187,14 @@ function buildComposed(
     const only = stack[0];
     if (only) {
       return createSingleMiddlewareRunner(only, warnDoubleResponse, terminalLast);
+    }
+  }
+
+  if (len === 2 && terminalLast) {
+    const first = stack[0];
+    const last = stack[1];
+    if (first && last) {
+      return createPairTerminalRunner(first, last, warnDoubleResponse);
     }
   }
 

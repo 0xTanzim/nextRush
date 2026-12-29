@@ -7,7 +7,7 @@ import {
   type WebRunnerContext,
 } from '../web-runner';
 import type { WebRunnerApp } from '../web-runner';
-import { WebResponseBuilder } from '../response-builder';
+import { WebResponseBuilder } from '../web-response';
 
 class FakeContext {
   readonly method = 'GET' as const;

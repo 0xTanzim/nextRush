@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { bodyParser } from '@nextrush/body-parser';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -24,7 +25,7 @@ describe('HTTP QUERY response compression & 304 handling in @nextrush/compressio
     app.use(compression({ threshold: 128 }));
     app.route('/', router);
 
-    const res200 = await app.fetch(
+    const res200 = await appFetch(app, 
       new Request('http://localhost/search', {
         method: 'QUERY',
         headers: {
@@ -41,7 +42,7 @@ describe('HTTP QUERY response compression & 304 handling in @nextrush/compressio
     const parsed = JSON.parse(decompressed) as { received: unknown; pad: string };
     expect(parsed.received).toEqual({ q: 'compressed' });
 
-    const res304 = await app.fetch(
+    const res304 = await appFetch(app, 
       new Request('http://localhost/search', {
         method: 'QUERY',
         headers: {

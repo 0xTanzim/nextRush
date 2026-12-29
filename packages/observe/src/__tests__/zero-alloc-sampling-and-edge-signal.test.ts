@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/hello'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/hello'));
     expect(res.status).toBe(200);
     expect(coldBeforeEnd?.[1]).toBeUndefined();
     expect(coldBeforeEnd?.[9]).toBeUndefined();
@@ -40,7 +41,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/mw'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/mw'));
     expect(res.status).toBe(200);
     expect(onStageStart).not.toHaveBeenCalled();
     expect(onStageEnd).not.toHaveBeenCalled();
@@ -63,7 +64,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
 
     const req = new Request('http://127.0.0.1/async');
     const addListenerSpy = vi.spyOn(req.signal, 'addEventListener');
-    const res = await app.fetch(req);
+    const res = await appFetch(app, req);
     expect(res.status).toBe(200);
     expect(coldInAsyncHandler?.[9]).toBeUndefined();
     expect(addListenerSpy).not.toHaveBeenCalled();
@@ -79,7 +80,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
       ctx.json({ ok: true });
     });
     await rawApp.ready();
-    await rawApp.fetch(new Request('http://127.0.0.1/hello'));
+    await appFetch(rawApp, new Request('http://127.0.0.1/hello'));
     await rawApp.close();
 
     const obs = observe({ service: 'm1-shape', sample: 0, endpoints: false, wideEvents: false });
@@ -91,7 +92,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/hello'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/hello'));
     expect(res.status).toBe(200);
     expect(symCountInsideHandler).toBe(baseOwnSyms);
 

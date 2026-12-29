@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
 import type { CompiledMatcher, CompiledRouteIR, Middleware, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
@@ -198,11 +199,11 @@ describe('router-options extraction and dot-segment traversal defenses', () => {
       'http://localhost/files/%5cadmin',
       'http://localhost/files/%c0/secret',
     ]) {
-      const res = await app.fetch(new Request(wireTarget));
+      const res = await appFetch(app, new Request(wireTarget));
       expect(res.status, wireTarget).toBe(400);
     }
 
-    const benign = await app.fetch(new Request('http://localhost/files/v1..2/report%2F2026.pdf'));
+    const benign = await appFetch(app, new Request('http://localhost/files/v1..2/report%2F2026.pdf'));
     expect(benign.status).toBe(200);
     await expect(benign.json()).resolves.toEqual({ filePath: '/files/v1..2/report%2F2026.pdf' });
 

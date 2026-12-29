@@ -1,12 +1,12 @@
 import { toError } from '@nextrush/errors';
 import {
-  AbstractBodySource,
+  BodyTransport as AbstractBodySource,
   BodyTooLargeError,
   decodeTextBytes,
   EmptyBodySource as RuntimeEmptyBodySource,
   RequestAbortedError,
   resolveBodyLimit,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/core';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable, Transform } from 'node:stream';
@@ -241,6 +241,8 @@ export class NodeBodySource extends AbstractBodySource {
     );
   }
 }
+
+export { NodeBodySource as NodeBodyTransport };
 
 export function createNodeBodySource(
   req: IncomingMessage,

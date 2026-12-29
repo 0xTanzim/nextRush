@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { registerCompiler } from '../compiler/index';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
+
+registerCompiler();
 
 describe('Application.callback() synchronous resolution fast path', () => {
   it('returns RESOLVED_PROMISE directly when the dispatch settles synchronously', async () => {

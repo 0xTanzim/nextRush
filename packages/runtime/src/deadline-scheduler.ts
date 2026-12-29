@@ -53,6 +53,7 @@ export class DeadlineScheduler {
   private _dd = -1;
   private _lf = -Infinity;
   private _ns = 0;
+  private _onDrained: (() => void) | undefined = undefined;
   private _ac = 0;
   private _ep = 0;
   private _ct = 0;
@@ -67,6 +68,10 @@ export class DeadlineScheduler {
   constructor(options: DeadlineSchedulerOptions = {}) {
     this._nw = options.now ?? defaultClock;
     this._onError = options.onError;
+  }
+
+  get activeCount(): number {
+    return this._ac;
   }
 
   private _ensureWheel(): void {
@@ -329,17 +334,21 @@ export class DeadlineScheduler {
     this._releaseSlot(slot);
   }
 
-  retire(): boolean {
+  retire(onDrained?: () => void): boolean {
     if (this._ac === 0) {
       this.dispose();
+      onDrained?.();
       return true;
     }
+    this._onDrained = onDrained;
     this._retiring = true;
     return false;
   }
 
   dispose(): void {
     this._retiring = false;
+    const onDrained = this._onDrained;
+    this._onDrained = undefined;
     if (this._tm !== undefined) {
       clearTimeout(this._tm);
       this._tm = undefined;
@@ -355,6 +364,7 @@ export class DeadlineScheduler {
     this._a.length = 0;
     this._ns = 0;
     this._freeHead = -1;
+    onDrained?.();
   }
 
   registerId(delayMs: number, onDeadline: () => void): number {

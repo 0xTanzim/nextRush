@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import { inspectCompiledIR } from '@nextrush/ax';
 import { createRouter } from '@nextrush/router';
@@ -23,7 +24,6 @@ describe('compiled route telemetry parity', () => {
     const app = createApp({
       router: createRouter(),
       telemetry: tel,
-      fetch: { timeout: 20 },
     });
     app.get('/hang', async (ctx) => {
       await new Promise<void>((resolve) => setTimeout(resolve, 80));
@@ -32,7 +32,7 @@ describe('compiled route telemetry parity', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/hang'));
+    const res = await fetchFor(app, { timeout: 20 })(new Request('http://localhost/hang'));
     expect(res.status).toBe(504);
     expect(ends).toEqual([504]);
     await app.close();
@@ -105,11 +105,11 @@ describe('compiled route telemetry parity', () => {
     });
     await app.ready();
 
-    const denied = await app.fetch(new Request('http://localhost/admin/secret'));
+    const denied = await appFetch(app, new Request('http://localhost/admin/secret'));
     expect(denied.status).toBe(401);
     expect(matched).not.toContain('/admin/secret');
 
-    const allowed = await app.fetch(new Request('http://localhost/public'));
+    const allowed = await appFetch(app, new Request('http://localhost/public'));
     expect(allowed.status).toBe(200);
     expect(matched).toContain('/public');
     await app.close();
@@ -136,7 +136,7 @@ describe('compiled route telemetry parity', () => {
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/quiet'));
+    const res = await appFetch(app, new Request('http://localhost/quiet'));
     expect(res.status).toBe(200);
     expect(matched).toContain('/quiet');
     expect(spans.some((s) => s.name.startsWith('middleware:') || s.name.startsWith('handler:'))).toBe(
@@ -162,7 +162,7 @@ describe('compiled route telemetry parity', () => {
     app.get('/plain', (ctx) => ctx.json({ ok: true }));
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/plain'));
+    const res = await appFetch(app, new Request('http://localhost/plain'));
     expect(res.status).toBe(200);
     expect(spans.some((s) => s.name.startsWith('middleware:') || s.name.startsWith('handler:'))).toBe(
       false
@@ -182,7 +182,7 @@ describe('compiled route telemetry parity', () => {
       ctx.json({ ok: true });
     });
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/next'));
+    const res = await appFetch(app, new Request('http://localhost/next'));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true });
     await app.close();
@@ -346,7 +346,6 @@ describe('compiled route telemetry parity', () => {
     const app = createApp({
       router: createRouter(),
       telemetry: tel,
-      fetch: { timeout: 300 },
     });
     app.get('/slow', async (ctx) => {
       await slowGate;
@@ -359,9 +358,10 @@ describe('compiled route telemetry parity', () => {
     });
     await app.ready();
 
-    const timedOut = await app.fetch(new Request('http://localhost/slow'));
+    const handler = fetchFor(app, { timeout: 300 });
+    const timedOut = await handler(new Request('http://localhost/slow'));
     expect(timedOut.status).toBe(504);
-    const pendingFast = app.fetch(new Request('http://localhost/fast'));
+    const pendingFast = handler(new Request('http://localhost/fast'));
     await fastEntered;
 
     releaseSlow();

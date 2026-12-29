@@ -174,9 +174,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
     bodySource: mockBodySource,
     signal: new AbortController().signal,
     sendStream: async () => {},
-    stream: async () => {},
-    sse: async () => {},
-    ndjson: async () => {},
   };
 
   (ctx as MockableContext)._setNextFn = (fn: () => Promise<void>) => {

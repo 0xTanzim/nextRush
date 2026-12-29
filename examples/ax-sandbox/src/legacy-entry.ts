@@ -1,4 +1,5 @@
-import { createApp, createRouter, serve } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { serve } from 'nextrush/serve';
 
 console.log('legacy-entry stdout noise during import');
 

@@ -1,5 +1,8 @@
 import { createApp } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { createRouter } from '@nextrush/router';
+
+registerCompiler();
 import { afterEach, describe, expect, it } from 'vitest';
 import { serve, type ServerInstance } from '../adapter';
 

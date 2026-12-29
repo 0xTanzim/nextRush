@@ -1,10 +1,11 @@
+import { appRequest } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
 import { createApp } from '../application';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 
-describe('Application cold AX ledger and app.request()', () => {
+describe('Application cold AX ledger and appRequest(app, )', () => {
   it('records tagged and untagged middleware and declared vs opaque route mounts', () => {
     const app = createApp();
 
@@ -68,7 +69,7 @@ describe('Application cold AX ledger and app.request()', () => {
     ]);
   });
 
-  it('supports app.request() with relative path, URL, Request, and streaming body', async () => {
+  it('supports appRequest(app, ) with relative path, URL, Request, and streaming body', async () => {
     const app = createApp();
     app.use(async (ctx) => {
       if (ctx.path === '/echo' && ctx.method === 'POST') {
@@ -79,15 +80,15 @@ describe('Application cold AX ledger and app.request()', () => {
       ctx.json({ path: ctx.path, method: ctx.method }, 200);
     });
 
-    const r1 = await app.request('/hello?a=1');
+    const r1 = await appRequest(app, '/hello?a=1');
     expect(r1.status).toBe(200);
     expect(await r1.json()).toEqual({ path: '/hello', method: 'GET' });
 
-    const r2 = await app.request(new URL('http://example.test/from-url'));
+    const r2 = await appRequest(app, new URL('http://example.test/from-url'));
     expect(r2.status).toBe(200);
     expect(await r2.json()).toEqual({ path: '/from-url', method: 'GET' });
 
-    const r3 = await app.request(new Request('http://localhost/from-req', { method: 'HEAD' }));
+    const r3 = await appRequest(app, new Request('http://localhost/from-req', { method: 'HEAD' }));
     expect(r3.status).toBe(200);
 
     const stream = new ReadableStream<Uint8Array>({
@@ -96,7 +97,7 @@ describe('Application cold AX ledger and app.request()', () => {
         controller.close();
       },
     });
-    const r4 = await app.request('/echo', {
+    const r4 = await appRequest(app, '/echo', {
       method: 'POST',
       body: stream,
       ...({ duplex: 'half' } as Record<string, unknown>),

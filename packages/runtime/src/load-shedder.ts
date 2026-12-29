@@ -1,4 +1,7 @@
-import { jsonErrorResponse } from './response-builder';
+import { HttpError, toErrorEnvelope } from '@nextrush/errors';
+import { JSON_CONTENT_TYPE, SERVICE_UNAVAILABLE_JSON } from './response-state';
+
+export { SERVICE_UNAVAILABLE_JSON };
 
 export interface LoadSheddingOptions {
   /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
@@ -14,9 +17,6 @@ export interface LoadShedder {
   readonly stop: () => void;
   readonly sheds: (rawUrl: string) => boolean;
 }
-
-export const SERVICE_UNAVAILABLE_JSON =
-  '{"schema":"nextrush.error.v1","error":"HttpError","code":"SERVICE_UNAVAILABLE","message":"Service Unavailable","status":503}';
 
 export function extractLoadShedPath(rawUrl: string): string {
   const schemeEnd = rawUrl.indexOf('://');
@@ -113,6 +113,9 @@ export function createServerErrorHandler(
     } else {
       logger.error('Server error:', error);
     }
-    return jsonErrorResponse(500, 'Internal Server Error');
+    const body = JSON.stringify(
+      toErrorEnvelope(new HttpError(500, 'Internal Server Error', { expose: true }))
+    );
+    return new Response(body, { status: 500, headers: { 'Content-Type': JSON_CONTENT_TYPE } });
   };
 }

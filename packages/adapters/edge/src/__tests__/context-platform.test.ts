@@ -1,4 +1,4 @@
-import { resetRuntimeCache } from '@nextrush/runtime';
+import { resetRuntimeCache } from '@nextrush/runtime/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EdgeContext } from '../context';
 

@@ -1,4 +1,4 @@
-import { capabilitiesFor } from '@nextrush/runtime';
+import { capabilitiesFor } from '@nextrush/runtime/core';
 import type { Runtime } from '@nextrush/types';
 import { drivers } from './drivers';
 

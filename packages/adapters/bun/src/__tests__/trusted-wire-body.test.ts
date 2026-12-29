@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { BodyTooLargeError } from '@nextrush/runtime';
+import { BodyTooLargeError } from '@nextrush/runtime/core';
 import { describe, expect, it } from 'vitest';
 import { createHandler, serve } from '../adapter';
 import { createBunContext } from '../context';
@@ -278,4 +278,26 @@ describe('Bun adapter transport-trusted Content-Length boundary', () => {
       }
     });
   }
+
+  it('rejects _readTextFastWithin with BodyConsumedError when ctx.raw.req was already consumed on a deferred wire context', async () => {
+    const req = new Request('http://localhost/users', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': '14',
+      },
+      body: JSON.stringify({ name: 'Ada' }),
+    });
+    const ctx = createBunContext(req, '', false, undefined, undefined, 1024, 'POST', '/users', true, true);
+    expect(await ctx.raw.req.text()).toBe('{"name":"Ada"}');
+
+    const fast = ctx._readTextFastWithin(
+      1024,
+      (text) => JSON.parse(text),
+      (err) => {
+        throw err;
+      }
+    );
+    await expect(fast).rejects.toMatchObject({ name: 'BodyConsumedError' });
+  });
 });

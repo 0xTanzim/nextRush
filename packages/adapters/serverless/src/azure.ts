@@ -2,7 +2,7 @@ import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-
 import type { Application } from '@nextrush/core';
 import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import { readStreamBounded } from '@nextrush/http-codec/text';
-import { decodeTextBytes, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
+import { decodeTextBytes, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime/core';
 import type { ProxyTrust } from '@nextrush/types';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse } from './direct';

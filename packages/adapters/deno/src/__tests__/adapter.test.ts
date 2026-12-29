@@ -1,5 +1,6 @@
 import { createApp } from '@nextrush/core';
-import { DeadlineScheduler, ServerStartError } from '@nextrush/runtime';
+import { DeadlineScheduler } from '@nextrush/runtime/core';
+import { ServerStartError } from '@nextrush/runtime/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHandler, serve } from '../adapter';
 

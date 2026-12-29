@@ -1,7 +1,9 @@
 /// <reference types="node" />
 
-import { constants as fsConstants } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { constants as fsConstants, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { access, readFile, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 type PackageJson = {
@@ -105,6 +107,42 @@ function isPublishedByFiles(relPath: string, files: readonly string[] | undefine
   });
 }
 
+function loadPublishedBin(absolute: string): string | undefined {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'nextrush-validate-bins-load-'));
+  try {
+    const result = spawnSync('node', [absolute, '--help'], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+
+    if (result.error) {
+      return result.error.message;
+    }
+
+    const written = readdirSync(cwd);
+    if (written.length > 0) {
+      return `--help wrote files (${written.join(', ')}); --help must be side-effect free`;
+    }
+
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
+    const loadError = output.split('\n').find((line) =>
+      line.includes('does not provide an export named') ||
+      line.includes('Export named') ||
+      line.includes('ERR_MODULE_NOT_FOUND') ||
+      line.includes('Cannot find module')
+    );
+    if (loadError) {
+      return loadError;
+    }
+
+    return undefined;
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 async function validateOnePackage(pkgJsonPath: string): Promise<string[]> {
   const pkgDir = path.dirname(pkgJsonPath);
   const pkg = parsePackageJson(await readFile(pkgJsonPath, 'utf8'), pkgJsonPath);
@@ -151,6 +189,13 @@ async function validateOnePackage(pkgJsonPath: string): Promise<string[]> {
 
       if (!(await pathExists(absolute, fsConstants.X_OK))) {
         problems.push(`${packageName}: bin '${binName}' (${relPath}) is not executable`);
+      }
+
+      const loadFailure = loadPublishedBin(absolute);
+      if (loadFailure) {
+        problems.push(
+          `${packageName}: bin '${binName}' (${relPath}) failed to load: ${loadFailure}`
+        );
       }
     }
   }

@@ -30,12 +30,11 @@
   "dependencies": {
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
-    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/stream": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
+    "@nextrush/http-codec": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

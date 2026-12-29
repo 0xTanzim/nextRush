@@ -1,6 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createTelemetry } from '@nextrush/telemetry';
+import { testRequest } from '@nextrush/testing';
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { logger, type LogEntry, type LoggerMiddlewareOptions } from '../index';
@@ -223,7 +224,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/ok'));
+    const res = await testRequest(app,new Request('http://localhost/ok'));
     expect(res.status).toBe(200);
     const completion = entries[entries.length - 1]!;
     expect(completion.data?.trace_id).toMatch(W3C_TRACE);
@@ -252,7 +253,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/ok'));
+    const res = await testRequest(app,new Request('http://localhost/ok'));
     expect(res.status).toBe(200);
     const completion = entries[entries.length - 1]!;
     expect(completion.data?.trace_id).not.toBe(UNTRACEABLE);

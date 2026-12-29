@@ -1,3 +1,4 @@
+import { appFetch, fetchFor } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
@@ -20,7 +21,7 @@ describe('tail-promoted unsampled requests keep metrics without sentinel exempla
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/slow'));
+    const res = await appFetch(app, new Request('http://localhost/slow'));
     expect(res.status).toBe(200);
 
     const routes = tel.snapshot().routes;
@@ -44,16 +45,15 @@ describe('tail-promoted unsampled requests keep metrics without sentinel exempla
     const app = createApp({
       router: createRouter(),
       telemetry: tel,
-      fetch: {
-        onError: () => new Response('err', { status: 500 }),
-      },
     });
     app.get('/boom', () => {
       throw new Error('tail-promote-error');
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/boom'));
+    const res = await fetchFor(app, {
+      onError: () => new Response('err', { status: 500 }),
+    })(new Request('http://localhost/boom'));
     expect(res.status).toBe(500);
 
     const routes = tel.snapshot().routes;

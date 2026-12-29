@@ -36,10 +36,10 @@
     "@nextrush/schema": "workspace:*",
     "@nextrush/stage": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/stream": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
+    "@nextrush/stream": "workspace:*",
     "@types/node": "catalog:node",
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",

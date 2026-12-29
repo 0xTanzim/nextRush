@@ -2,6 +2,7 @@ import type { Extension, TeardownContext } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
+import { createRestartableApp } from '../restartable';
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -546,7 +547,7 @@ describe('extension teardown dependency graph', () => {
   it('resets telemetry shutdown registration across close so reboot re-wires shutdown', async () => {
     const shutdown1 = vi.fn().mockResolvedValue(undefined);
     const shutdown2 = vi.fn().mockResolvedValue(undefined);
-    const app = createApp();
+    const app = createRestartableApp();
 
     const attach = app as unknown as {
       _attachTelemetry(a: { observer: Record<string, unknown>; shutdown: () => Promise<void> }): void;
@@ -725,7 +726,7 @@ describe('extension teardown dependency graph', () => {
       releaseNewSetup = resolve;
     });
     let bootCount = 0;
-    const app = createApp();
+    const app = createRestartableApp();
 
     app.extend({
       name: 'epoch-ext',

@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import {
@@ -526,12 +527,12 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
         });
       },
     });
-    const denied = await app.fetch(new Request('http://localhost/secure'));
+    const denied = await appFetch(app, new Request('http://localhost/secure'));
     expect(denied.status).toBe(401);
     expect(calls).toEqual(['extraGlobal', 'localGuard']);
 
     calls.length = 0;
-    const allowed = await app.fetch(
+    const allowed = await appFetch(app, 
       new Request('http://localhost/secure', {
         headers: { 'x-allow': '1' },
       })

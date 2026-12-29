@@ -38,7 +38,9 @@ describe('functional install footprint (manifest-level)', () => {
 
   it('the functional (.) entry still resolves and works with the class peers absent', async () => {
     const mod = await import('../index.js');
+    const serveMod = await import('../serve.js');
     expect(typeof mod.createApp).toBe('function');
-    expect(typeof mod.listen).toBe('function');
+    expect('listen' in mod).toBe(false);
+    expect(typeof serveMod.listen).toBe('function');
   });
 });

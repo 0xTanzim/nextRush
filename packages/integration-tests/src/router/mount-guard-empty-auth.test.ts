@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { createApp } from '@nextrush/core';
 import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
@@ -17,10 +18,10 @@ describe('empty mount guard must not dispatch later mounted routes', () => {
     priv.get('/private', (ctx: Context) => ctx.json({ secret: true }));
     app.route('/api/v1', priv);
 
-    const denied = await app.fetch(new Request('http://localhost/api/v1/private'));
+    const denied = await appFetch(app, new Request('http://localhost/api/v1/private'));
     expect(denied.status).toBe(401);
 
-    const allowed = await app.fetch(new Request('http://localhost/api/v1/private', { headers: { 'x-auth': 'yes' } }));
+    const allowed = await appFetch(app, new Request('http://localhost/api/v1/private', { headers: { 'x-auth': 'yes' } }));
     expect(allowed.status).toBe(200);
     expect(await allowed.json()).toEqual({ secret: true });
   });
@@ -41,11 +42,11 @@ describe('empty mount guard must not dispatch later mounted routes', () => {
     priv.get('/private', (ctx: Context) => ctx.json({ secret: true }));
     app.route('/api/v1', priv);
 
-    const pubRes = await app.fetch(new Request('http://localhost/api/public/health'));
+    const pubRes = await appFetch(app, new Request('http://localhost/api/public/health'));
     expect(pubRes.status).toBe(200);
     expect(await pubRes.json()).toEqual({ public: true });
 
-    const denied = await app.fetch(new Request('http://localhost/api/v1/private'));
+    const denied = await appFetch(app, new Request('http://localhost/api/v1/private'));
     expect(denied.status).toBe(401);
   });
 });

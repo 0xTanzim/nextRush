@@ -1,5 +1,8 @@
 import { createApp } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { createRouter } from '@nextrush/router';
+
+registerCompiler();
 import { TIMED_OUT_KEY } from '@nextrush/stage-meta';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -124,9 +127,6 @@ describe('Node adapter telemetry settlement', () => {
     const ends: number[] = [];
     const app = createApp({
       router: createRouter(),
-      fetch: {
-        onError: () => new Response('ignored', { status: 500 }),
-      },
     });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true } }),

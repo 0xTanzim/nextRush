@@ -3,8 +3,9 @@ import { cpus, release as osRelease } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toFetchHandler } from '@nextrush/runtime/web';
 import { captureStdoutLines } from '../output/stdout-capture.js';
-import { cliError, toErrorEnvelope } from '../output/cli-output.js';
+import { cliError, toCliErrorEnvelope } from '../output/cli-output.js';
 import { getRuntimeInfo } from '../runtime/detect.js';
 import { loadAxTarget, isCliError } from '../commands/ax-target.js';
 import { writeIpcResultAtomic } from './subprocess-ipc.js';
@@ -96,8 +97,9 @@ const LOOPBACK_INTERNAL_ERROR_JSON =
   '{"schema":"nextrush.error.v1","error":"HttpError","code":"INTERNAL_SERVER_ERROR","message":"Internal Server Error","status":500,"retryable":false}';
 
 async function startLoopbackServer(
-  app: { request: (path: string, init?: RequestInit) => Promise<Response> },
+  app: unknown,
 ): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
+  const fetchHandler = toFetchHandler(app as never);
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       try {
@@ -114,7 +116,11 @@ async function startLoopbackServer(
           headers,
           ...(bodyBuf !== undefined && bodyBuf.byteLength > 0 ? { body: new Uint8Array(bodyBuf) } : {}),
         };
-        const webRes = await app.request(urlPath, init);
+        const fullUrl =
+          urlPath.startsWith('http://') || urlPath.startsWith('https://')
+            ? urlPath
+            : new URL(urlPath, 'http://localhost').href;
+        const webRes = await fetchHandler(new Request(fullUrl, init));
         const outHeaders: Record<string, string | string[]> = {};
         const maybeGetSetCookie = webRes.headers as Headers & { getSetCookie?: () => string[] };
         const setCookies = typeof maybeGetSetCookie.getSetCookie === 'function' ? maybeGetSetCookie.getSetCookie() : [];
@@ -233,7 +239,7 @@ async function runBenchmarkOp(
       | undefined;
 
     if (wire) {
-      loopback = await startLoopbackServer(target.app as { request: (p: string, init?: RequestInit) => Promise<Response> });
+      loopback = await startLoopbackServer(target.app);
       const baseUrl = loopback.baseUrl;
       requestExecutor = (t, signal) =>
         fetch(`${baseUrl}${t.path}`, {
@@ -542,7 +548,7 @@ export async function runWorkerMain(argv: readonly string[]): Promise<void> {
   } catch (err) {
     writeIpcResultAtomic(resultFile, {
       ok: false,
-      error: toErrorEnvelope(err),
+      error: toCliErrorEnvelope(err),
       exitCode: 1,
     });
   }

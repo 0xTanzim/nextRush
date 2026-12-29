@@ -2,14 +2,24 @@ import { isBodylessMethod } from '@nextrush/http-codec/http';
 import { RESOLVED_PROMISE as RESOLVED } from '@nextrush/http-codec/thenable';
 import { DISPATCH_SETTLED_SYNC, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import { compileStageExecutor, rejectMultipleNext, resetRouteMiss404 } from '@nextrush/stage/exec';
-import type { CompiledMatcher, CompiledRouteIR, Context, DispatchMarkerCarrier, Middleware, SecurityAuditCheck } from '@nextrush/types';
-import { hasDotSegment } from './canonicalize';
-import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
-import { findAllowedRouteInfo } from './find-node';
-import { mayHaveDotSegment } from './matching';
+import type {
+  CompiledMatcher,
+  Context,
+  DispatchMarkerCarrier,
+  Middleware,
+  SecurityAuditCheck,
+} from '@nextrush/types';
+import { hasDotSegment, mayHaveDotSegment } from './canonicalize';
+import {
+  buildCompiledRoutes,
+  createCompiledMatcher,
+  findAllowedRouteInfo,
+  type CompiledRoutesCache,
+  type MatchState,
+  type RouterCompiledSlot,
+  type TrieNode,
+} from './compiled-trie';
 import { notifyRouteMatched } from './route-id';
-import type { CompiledRoutesCache, MatchState, RouterCompiledSlot } from './match-route';
-import type { TrieNode } from './segment-trie';
 
 function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
   ctx.status = 400;
@@ -35,10 +45,15 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
   return (res === undefined ? RESOLVED : res) as Promise<void>;
 }
 
-function buildSlots(routes: readonly CompiledRouteIR[]): {
-  slotsById: (RouterCompiledSlot | undefined)[];
-  overflowByKey?: Map<string, RouterCompiledSlot>;
-} {
+function ensureCompiledCache(
+  state: MatchState,
+  matcherOverride?: CompiledMatcher
+): CompiledRoutesCache {
+  if (matcherOverride === undefined) {
+    const cached = state.compiledRoutesCache;
+    if (cached !== undefined && cached.version === state.version) return cached;
+  }
+  const routes = buildCompiledRoutes(state.root, state.routerMiddleware);
   const slotsById: (RouterCompiledSlot | undefined)[] = [];
   let overflowByKey: Map<string, RouterCompiledSlot> | undefined;
   for (const route of routes) {
@@ -49,16 +64,6 @@ function buildSlots(routes: readonly CompiledRouteIR[]): {
       (overflowByKey ??= new Map()).set(`${route.method}\0${route.pattern}`, slot);
     }
   }
-  return { slotsById, overflowByKey };
-}
-
-function ensureCompiledCache(state: MatchState, matcherOverride?: CompiledMatcher): CompiledRoutesCache {
-  if (matcherOverride === undefined) {
-    const cached = state.compiledRoutesCache;
-    if (cached !== undefined && cached.version === state.version) return cached;
-  }
-  const routes = buildCompiledRoutes(state.root, state.routerMiddleware);
-  const { slotsById, overflowByKey } = buildSlots(routes);
   const cache: CompiledRoutesCache = {
     version: state.version,
     matcher: matcherOverride ?? createCompiledMatcher(state, routes),
@@ -69,25 +74,13 @@ function ensureCompiledCache(state: MatchState, matcherOverride?: CompiledMatche
   return cache;
 }
 
-function slotForRoute(
-  cache: CompiledRoutesCache,
-  method: string,
-  route: CompiledRouteIR
-): RouterCompiledSlot | undefined {
-  if (route.id >= 2) return cache.slotsById[route.id];
-  const overflow = cache.overflowByKey;
-  if (overflow === undefined) return undefined;
-  const pattern = route.pattern;
-  return (
-    overflow.get(`${method}\0${pattern}`) ??
-    (method === 'HEAD' ? overflow.get(`GET\0${pattern}`) : undefined) ??
-    overflow.get(`ALL\0${pattern}`)
-  );
-}
-
 function dispatchSlot(ctx: Context, slot: RouterCompiledSlot, method: string): Promise<void> {
   resetRouteMiss404(ctx);
-  notifyRouteMatched(ctx, { routeId: slot.route.id, routePattern: slot.route.pattern }, method as never);
+  notifyRouteMatched(
+    ctx,
+    { routeId: slot.route.id, routePattern: slot.route.pattern },
+    method as never
+  );
   const exec = (slot.exec ??= compileStageExecutor(slot.route.stages, {
     warnDoubleResponse: false,
     isBodyless: isBodylessMethod(slot.route.method),
@@ -133,7 +126,13 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
     ctx.params = hit.params;
     const origRec = ctx as { originalPath?: string };
     origRec.originalPath ??= originalPath;
-    const slot = slotForRoute(cache, method, hit.route);
+    const route = hit.route;
+    const slot =
+      route.id >= 2
+        ? cache.slotsById[route.id]
+        : cache.overflowByKey?.get(`${method}\0${route.pattern}`) ??
+          (method === 'HEAD' ? cache.overflowByKey?.get(`GET\0${route.pattern}`) : undefined) ??
+          cache.overflowByKey?.get(`ALL\0${route.pattern}`);
     return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
   };
 
@@ -181,18 +180,16 @@ export function createAllowedMethodsMiddleware(
   decode = true
 ): Middleware {
   return async (ctx: Context, next?: () => Promise<void>): Promise<void> => {
-    if (next) {
-      await next();
-    }
-
+    if (next) await next();
     if (ctx.status !== 404) return;
-
-    const { allowed, acceptQuery } = findAllowedRouteInfo(ctx.path, root, caseSensitive, strict, decode);
-
-    if (allowed.length === 0) return;
-
-    if (allowed.includes(ctx.method)) return;
-
+    const { allowed, acceptQuery } = findAllowedRouteInfo(
+      ctx.path,
+      root,
+      caseSensitive,
+      strict,
+      decode
+    );
+    if (allowed.length === 0 || allowed.includes(ctx.method)) return;
     ctx.set('Allow', allowed.join(', '));
     if (acceptQuery !== undefined && acceptQuery.length > 0) {
       ctx.set('Accept-Query', acceptQuery.join(', '));

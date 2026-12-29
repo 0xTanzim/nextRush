@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
@@ -34,7 +35,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     await app.ready();
 
     for (let i = 0; i < 20; i++) {
-      await app.fetch(new Request('http://127.0.0.1/err'));
+      await appFetch(app, new Request('http://127.0.0.1/err'));
     }
 
     expect(spans.length).toBeLessThanOrEqual(4);
@@ -68,7 +69,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/parallel'));
+    const res = await appFetch(app, new Request('http://127.0.0.1/parallel'));
     expect(res.status).toBe(200);
     await app.close();
 
@@ -122,7 +123,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     });
     await app.ready();
 
-    await app.fetch(
+    await appFetch(app, 
       new Request('http://127.0.0.1/proxy', {
         headers: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00' },
       }),

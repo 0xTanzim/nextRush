@@ -1,5 +1,13 @@
 export { createRouter, endpoint, Router } from './router';
-export { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
+export {
+  buildCompiledRoutes,
+  createCompiledMatcher,
+  createNode,
+  methodToId,
+  NodeType,
+  parseSegments,
+} from './compiled-trie';
+export type { HandlerEntry, ParsedSegment, TrieNode } from './compiled-trie';
 export {
   compileParamConstraint,
   constraintKey,
@@ -15,9 +23,6 @@ export type { MountDelta } from './composition';
 
 export type { RouteGroup } from './group-router';
 
-export { createNode, methodToId, NodeType, parseSegments } from './segment-trie';
-export type { HandlerEntry, ParsedSegment, TrieNode } from './segment-trie';
-
 export { settleHandlerReturn } from '@nextrush/stage/exec';
 
 export type {
@@ -27,5 +32,5 @@ export type {
   RouteHandler,
   RouteMatch,
   Router as RouterInterface,
-  RouterOptions
+  RouterOptions,
 } from '@nextrush/types';

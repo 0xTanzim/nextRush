@@ -5,7 +5,7 @@ import type { CompiledRouteIR, Context, HttpMethod } from '@nextrush/types';
 import { createNativeRouteHandler } from '../native-routes';
 import { DeadlineScheduler } from '../deadline-scheduler';
 import { UniversalWebContext } from '../universal-context';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class KnownPathTestContext extends WebContextBase {
   constructor(request: Request, knownMethod?: HttpMethod, knownPath?: string) {
@@ -13,7 +13,6 @@ class KnownPathTestContext extends WebContextBase {
       request,
       '',
       'bun',
-      (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader,
       undefined,
       undefined,
       knownMethod,

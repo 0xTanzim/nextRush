@@ -2,7 +2,7 @@ import { createApp, type Application } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler, serve, type ServerInstance } from '@nextrush/adapter-deno';
 import { bodyParser } from '@nextrush/body-parser';
-import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
+import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime/core';
 import {
   EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   buildConformanceApp,

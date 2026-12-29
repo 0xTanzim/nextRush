@@ -3,11 +3,11 @@ import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
 import type { CompiledApp, CompiledRouteIR, Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { buildNativeRouteTable } from '../native-routes';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class MatrixTestContext extends WebContextBase {
   constructor(request: Request) {
-    super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+    super(request, '', 'bun');
   }
 }
 

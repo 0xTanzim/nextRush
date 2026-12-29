@@ -3,11 +3,11 @@ import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind } from '@nextrush/stage-meta';
 import type { CompiledApp, CompiledRouteIR, Context } from '@nextrush/types';
 import { buildNativeRouteTable, isNativeRouteEligible } from '../native-routes';
-import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+import { WebContextBase } from '../web-context-base';
 
 class NativeTestContext extends WebContextBase {
   constructor(request: Request) {
-    super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+    super(request, '', 'bun');
   }
 }
 

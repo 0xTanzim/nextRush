@@ -21,15 +21,9 @@ export {
   routeIdentityKey,
   type RouteNormalizeOptions,
 } from './compiler/route-path';
-export { classifyStageKind, tagStage } from '@nextrush/stage-meta';
+export { classifyStageKind, LoweringFlags, tagStage } from '@nextrush/stage-meta';
 export { compileStageExecutor } from '@nextrush/stage/exec';
 export type { CompileStageOptions } from '@nextrush/stage/exec';
-
-export { DEFAULT_UNIVERSAL_TIMEOUT_MS } from '@nextrush/runtime';
-export type {
-  UniversalFetchOptions,
-  UniversalWebContext,
-} from '@nextrush/runtime';
 
 export {
   BadRequestError,
@@ -58,7 +52,6 @@ export type {
   RouteHandler,
   RouteParams,
   Router,
-  UniversalFetchHandler,
 } from '@nextrush/types';
 
 export { ContentType, HttpStatus } from '@nextrush/http-codec/http';

@@ -1,17 +1,18 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '@nextrush/core';
 import { trace } from '../runtime';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
-describe('AX trace() parity with app.fetch()', () => {
+describe('AX trace() parity with appFetch(app, )', () => {
   it('preserves async handler return values and records settled status/headers for sync return values', async () => {
     const app = createApp({ router: createCompilableTestRouter() });
 
     app.get('/async-json', (async () => ({ ok: true, mode: 'async' })) as never);
     app.get('/sync-json', (() => ({ ok: true, mode: 'sync' })) as never);
 
-    const asyncFetch = await app.fetch(new Request('http://localhost/async-json'));
+    const asyncFetch = await appFetch(app, new Request('http://localhost/async-json'));
     expect(asyncFetch.status).toBe(200);
     expect(await asyncFetch.json()).toEqual({ ok: true, mode: 'async' });
 

@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import type { Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
@@ -26,12 +27,12 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     });
     await app.ready();
 
-    const resOk = await app.fetch(new Request('http://localhost/static-ok'));
+    const resOk = await appFetch(app, new Request('http://localhost/static-ok'));
     expect(resOk.status).toBe(200);
     expect(resOk.headers.get('x-auth-mw')).toBe('ok');
     expect(await resOk.json()).toEqual({ ok: true, mode: 'static-return' });
 
-    const resErr = await app.fetch(new Request('http://localhost/static-err', { method: 'POST' }));
+    const resErr = await appFetch(app, new Request('http://localhost/static-err', { method: 'POST' }));
     expect(resErr.status).toBe(500);
 
     await app.close();
@@ -61,7 +62,7 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/capped'));
+    const res = await appFetch(app, new Request('http://localhost/capped'));
     expect(res.status).toBe(200);
     await app.close();
 
@@ -82,11 +83,11 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     app.get('/work', (() => ({ done: true })) as never);
     await app.ready();
 
-    await app.fetch(new Request('http://localhost/work'));
-    await app.fetch(new Request('http://localhost/work'));
+    await appFetch(app, new Request('http://localhost/work'));
+    await appFetch(app, new Request('http://localhost/work'));
 
     const ctrl = new AbortController();
-    const sseRes = await app.fetch(
+    const sseRes = await appFetch(app, 
       new Request('http://localhost/_nextrush/traces/stream?replay=2', { signal: ctrl.signal }),
     );
     expect(sseRes.status).toBe(200);
@@ -142,7 +143,7 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     });
     await app.ready();
 
-    const errRes = await app.fetch(new Request('http://localhost/boom'));
+    const errRes = await appFetch(app, new Request('http://localhost/boom'));
     expect(errRes.status).toBe(500);
 
     obs.captureError(new Error('manual-err'));

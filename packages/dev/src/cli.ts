@@ -143,6 +143,8 @@ function wantsHelpFlag(args: readonly string[]): boolean {
   return false;
 }
 
+export { devCli } from './commands/dev-cli.js';
+
 export async function cli(argv?: readonly string[], options?: CliInvocationOptions): Promise<number> {
   process.exitCode = 0;
   const args = argv !== undefined ? [...argv] : getCliArgs();

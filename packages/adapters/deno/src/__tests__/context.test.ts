@@ -1,21 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@nextrush/runtime', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nextrush/runtime')>();
+vi.mock('@nextrush/runtime/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nextrush/runtime/core')>();
   return {
     ...actual,
     getClientIp: vi.fn(actual.getClientIp),
-    serializeJson: vi.fn(actual.serializeJson),
   };
 });
 
-import { getClientIp, serializeJson } from '@nextrush/runtime';
+import { getClientIp } from '@nextrush/runtime/core';
 import { DenoContext } from '../context';
 
 const DIRECT_IP = '203.0.113.7';
 
 const getClientIpMock = vi.mocked(getClientIp);
-const serializeJsonMock = vi.mocked(serializeJson);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,7 +21,6 @@ afterEach(() => {
 
 beforeEach(() => {
   getClientIpMock.mockClear();
-  serializeJsonMock.mockClear();
 });
 
 function createMockRequest(url = 'http://localhost/', init?: RequestInit): Request {
@@ -129,19 +126,23 @@ describe('DenoContext', () => {
     async function loadDenoContextModule() {
       vi.stubGlobal('Deno', {});
       vi.resetModules();
-      const runtime = await import('@nextrush/runtime');
       const mod = await import('../context');
-      vi.mocked(runtime.serializeJson).mockClear();
       return {
         DenoContextCtor: mod.DenoContext,
-        freshSerializeJsonMock: vi.mocked(runtime.serializeJson),
       };
     }
 
     it('serializes once and preserves pre-mutation snapshot when headers are added after ctx.json()', async () => {
-      const { DenoContextCtor, freshSerializeJsonMock } = await loadDenoContextModule();
+      const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
-      const payload = { a: 'initial' };
+      let serializeCalls = 0;
+      const payload = {
+        a: 'initial',
+        toJSON() {
+          serializeCalls += 1;
+          return { a: this.a };
+        },
+      };
 
       ctx.json(payload);
       payload.a = 'mutated';
@@ -150,23 +151,30 @@ describe('DenoContext', () => {
       const response = ctx.getResponse();
       expect(response.headers.get('X-After')).toBe('1');
       await expect(response.json()).resolves.toEqual({ a: 'initial' });
-      expect(freshSerializeJsonMock).toHaveBeenCalledTimes(1);
+      expect(serializeCalls).toBe(1);
     });
 
     it('serializes once and preserves pre-mutation snapshot when _ensureRecord() is triggered', async () => {
-      const { DenoContextCtor, freshSerializeJsonMock } = await loadDenoContextModule();
+      const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
-      const payload = { a: 'initial' };
+      let serializeCalls = 0;
+      const payload = {
+        a: 'initial',
+        toJSON() {
+          serializeCalls += 1;
+          return { a: this.a };
+        },
+      };
 
       ctx.json(payload);
       payload.a = 'mutated';
 
       const record = (ctx as unknown as { _ensureRecord(): { body: string | null } })._ensureRecord();
       expect(record.body).toBe('{"a":"initial"}');
-      expect(freshSerializeJsonMock).toHaveBeenCalledTimes(1);
+      expect(serializeCalls).toBe(1);
     });
 
-    it('does not leak stale eager JSON body if serialization throws', async () => {
+    it('does not leak stale JSON body if serialization throws', async () => {
       const { DenoContextCtor } = await loadDenoContextModule();
       const first = new DenoContextCtor(createMockRequest('http://localhost/'));
       first.json({ a: 'first' });
@@ -181,20 +189,24 @@ describe('DenoContext', () => {
       expect(record.body).toBe('{"ok":true}');
     });
 
-    it('recomputes _fastHdrMask when removing a fast header so no stale bit remains', async () => {
-      const { REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/http-codec/symbols');
+    it('removes response headers cleanly via REMOVE_RESPONSE_HEADER_KEY on unified ResponseState', async () => {
+      const { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
       ctx.set('X-Alpha', '1');
       ctx.set('X-Beta', '2');
-      expect((ctx as unknown as { _fastHdrMask: number })._fastHdrMask).not.toBe(0);
-      const carrier = ctx as unknown as Record<symbol, (name: string) => void>;
+      const carrier = ctx as unknown as Record<symbol, (name: string) => unknown>;
+      expect(carrier[GET_RESPONSE_HEADER_KEY]!('x-alpha')).toBe('1');
       carrier[REMOVE_RESPONSE_HEADER_KEY]!('X-Alpha');
       carrier[REMOVE_RESPONSE_HEADER_KEY]!('X-Beta');
-      expect((ctx as unknown as { _fastHdrMask: number })._fastHdrMask).toBe(0);
+      expect(carrier[GET_RESPONSE_HEADER_KEY]!('x-alpha')).toBeUndefined();
+      expect(carrier[GET_RESPONSE_HEADER_KEY]!('x-beta')).toBeUndefined();
+      const res = ctx.getResponse();
+      expect(res.headers.get('x-alpha')).toBeNull();
+      expect(res.headers.get('x-beta')).toBeNull();
     });
 
-    it('promotes fast header lookup to O(1) index when more than 8 headers are set and preserves overwrite/remove parity', async () => {
+    it('preserves overwrite and remove parity when more than 8 headers are set', async () => {
       const { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
@@ -211,9 +223,8 @@ describe('DenoContext', () => {
       expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('x-h-14')).toBe('v14');
     });
 
-    it('updates _fastHdrIdx inside _setFastBatch so subsequent ctx.set overwrites instead of duplicating', async () => {
-      const { GET_RESPONSE_HEADER_KEY, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
-      const { hdrBit } = await import('@nextrush/http-codec/http');
+    it('deduplicates SET_TRUSTED_HEADERS batches when subsequently overwritten by ctx.set()', async () => {
+      const { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
       for (let i = 0; i < 10; i++) {
@@ -221,28 +232,25 @@ describe('DenoContext', () => {
       }
       const batchNames = ['X-Batch-Alpha', 'X-Batch-Beta', 'X-Batch-Gamma'];
       const batchValues = ['a1', 'b1', 'c1'];
-      const mask = hdrBit('X-Batch-Alpha') | hdrBit('X-Batch-Beta') | hdrBit('X-Batch-Gamma');
-      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown> & {
-        _cold: unknown[];
-      };
-      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[], m: number) => void)(
+      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown>;
+      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[]) => void)(
         batchNames,
-        batchValues,
-        mask
+        batchValues
       );
       ctx.set('x-batch-beta', 'b2');
 
       expect((ctxAny[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('X-Batch-Beta')).toBe('b2');
-      const pairs = ctxAny._cold[13] as [string, string][];
-      const betaEntries = pairs.filter(([k]) => k.toLowerCase() === 'x-batch-beta');
+      const extra = (
+        ctxAny[OUTGOING_RESPONSE] as unknown as { extraHeaders(): readonly (readonly [string, string])[] }
+      ).extraHeaders();
+      const betaEntries = extra.filter(([k]) => k.toLowerCase() === 'x-batch-beta');
       expect(betaEntries).toHaveLength(1);
       expect(betaEntries[0]![1]).toBe('b2');
       expect(ctx.getResponse().headers.get('x-batch-beta')).toBe('b2');
     });
 
-    it('builds _fastHdrIdx when _setFastBatch pushes header count past 8 so subsequent overwrites stay deduplicated', async () => {
-      const { GET_RESPONSE_HEADER_KEY, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
-      const { hdrBit } = await import('@nextrush/http-codec/http');
+    it('deduplicates SET_TRUSTED_HEADERS batches crossing 8 headers on subsequent ctx.set() overwrites', async () => {
+      const { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
       for (let i = 0; i < 5; i++) {
@@ -250,21 +258,18 @@ describe('DenoContext', () => {
       }
       const batchNames = ['X-Cross-0', 'X-Cross-1', 'X-Cross-2', 'X-Cross-3', 'X-Cross-4'];
       const batchValues = ['v0', 'v1', 'v2', 'v3', 'v4'];
-      let mask = 0;
-      for (const n of batchNames) mask |= hdrBit(n);
-      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown> & {
-        _cold: unknown[];
-      };
-      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[], m: number) => void)(
+      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown>;
+      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[]) => void)(
         batchNames,
-        batchValues,
-        mask
+        batchValues
       );
       ctx.set('x-cross-2', 'updated');
 
       expect((ctxAny[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('X-Cross-2')).toBe('updated');
-      const pairs = ctxAny._cold[13] as [string, string][];
-      expect(pairs.filter(([k]) => k.toLowerCase() === 'x-cross-2')).toHaveLength(1);
+      const extra = (
+        ctxAny[OUTGOING_RESPONSE] as unknown as { extraHeaders(): readonly (readonly [string, string])[] }
+      ).extraHeaders();
+      expect(extra.filter(([k]) => k.toLowerCase() === 'x-cross-2')).toHaveLength(1);
     });
   });
 });

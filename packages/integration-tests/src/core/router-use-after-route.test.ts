@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import type { Context, Middleware } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -71,7 +72,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(error).toMatchObject({ code: 'NR_APP_SEALED' });
     expect(sub.isSealed).toBe(true);
 
-    const res = await app.fetch(new Request('http://localhost/api/x'));
+    const res = await appFetch(app, new Request('http://localhost/api/x'));
     expect(res.status).toBe(200);
     expect(res.headers.get('x-late')).toBeNull();
   });
@@ -86,7 +87,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
-    const res = await app.fetch(new Request('http://localhost/api/late'));
+    const res = await appFetch(app, new Request('http://localhost/api/late'));
     expect(res.status).toBe(404);
   });
 
@@ -149,7 +150,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     await app.ready();
 
     expect(captured).toMatchObject({ code: 'NR_APP_SEALED' });
-    const res = await app.fetch(new Request('http://localhost/api/x'));
+    const res = await appFetch(app, new Request('http://localhost/api/x'));
     expect(res.status).toBe(200);
     expect(res.headers.get('x-late')).toBeNull();
   });
@@ -162,7 +163,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
 
     sub.use(stampHeader('x-late', 'yes'));
 
-    const res = await app.fetch(new Request('http://localhost/api/x'));
+    const res = await appFetch(app, new Request('http://localhost/api/x'));
     expect(res.status).toBe(200);
     expect(res.headers.get('x-late')).toBe('yes');
   });
@@ -384,7 +385,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
-    const res = await app.fetch(new Request('http://localhost/v1/users/42'));
+    const res = await appFetch(app, new Request('http://localhost/v1/users/42'));
     expect(res.status).toBe(200);
   });
 
@@ -395,7 +396,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     sub.get('/x', (ctx) => ctx.json({ ok: true }));
     app.route('/api', sub);
 
-    const res = await app.fetch(new Request('http://localhost/api/x'));
+    const res = await appFetch(app, new Request('http://localhost/api/x'));
 
     expect(res.status).toBe(200);
     expect(res.headers.get('x-early')).toBe('yes');

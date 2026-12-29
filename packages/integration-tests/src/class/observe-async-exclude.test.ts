@@ -1,3 +1,4 @@
+import { appFetch } from '../_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { ObserveModule, type SpanExportRecord } from '@nextrush/observe';
 import { createApp } from '@nextrush/core';
@@ -78,7 +79,7 @@ describe('RFC-056 v3.1 Class ObserveModule.forRootAsync({ inject }) & traceServi
     await registerModuleAsync(app, AppModule);
     await app.ready();
 
-    const res = await app.fetch(new Request('http://localhost/diag/run'));
+    const res = await appFetch(app, new Request('http://localhost/diag/run'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ a: 'excluded', b: 'included' });
     await app.close();

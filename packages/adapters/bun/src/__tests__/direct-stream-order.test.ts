@@ -1,4 +1,4 @@
-import { STREAM_SINK_KEY } from '@nextrush/stream';
+import { STREAM_SINK_KEY, stream } from '@nextrush/stream';
 import { describe, expect, it, vi } from 'vitest';
 
 describe('Bun direct stream strict FIFO ordering', () => {
@@ -148,7 +148,7 @@ describe('Bun direct stream strict FIFO ordering', () => {
       const total = 1000;
       const app = createApp({ router: createRouter() });
       app.get('/live-fifo', async (ctx) => {
-        await ctx.stream(async (writer) => {
+        await stream(ctx, async (writer) => {
           const pending: Promise<void>[] = [];
           for (let i = 0; i < 60; i++) {
             pending.push(writer.write(`${i}\n`));

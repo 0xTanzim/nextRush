@@ -12,16 +12,16 @@ import type {
 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createCompiledMatcher } from '../compiled-matcher';
-import { EMPTY_PARAMS } from '../constants';
-import type { MatchState } from '../match-route';
-import { createRouter } from '../router';
 import {
+  createCompiledMatcher,
   createNode,
   NodeType,
   type HandlerEntry,
+  type MatchState,
   type StaticRouteMap,
-} from '../segment-trie';
+} from '../compiled-trie';
+import { EMPTY_PARAMS } from '../constants';
+import { createRouter } from '../router';
 
 const noop: RouteHandler = () => {};
 
@@ -219,6 +219,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
         decode: true,
         routerMiddleware: [],
         version: 0,
+        maxDepth: 0,
       };
 
       const matcher = createCompiledMatcher(state, irRoutes);
@@ -331,6 +332,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
           decode: true,
           routerMiddleware: [],
           version: 0,
+          maxDepth: 0,
         },
         irRoutes
       );

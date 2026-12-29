@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RequestAbortedError } from '@nextrush/runtime';
+import { RequestAbortedError } from '@nextrush/runtime/core';
 import { NodeBodySource } from '../body-source';
 
 function createMockReq(

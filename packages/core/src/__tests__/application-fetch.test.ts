@@ -1,6 +1,9 @@
+import { appFetch, fetchFor } from './_shared/test-fetch';
+import { sse } from '@nextrush/stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Context, Extension } from '@nextrush/types';
 import { Application, createApp } from '../application';
+import { createRestartableApp } from '../restartable';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 function createTestRouter() {
@@ -27,12 +30,12 @@ describe('Application.prototype.fetch', () => {
   });
 
   describe('Instance-Bound Property & Destructuring Safety', () => {
-    it('UNIT-FETCH-01: destructuring const { fetch } = app preserves this without .bind(app)', async () => {
+    it('UNIT-FETCH-01: toFetchHandler(app) returns a standalone callable fetch handler', async () => {
       app.get('/ping', (ctx) => {
         ctx.send('pong');
       });
 
-      const { fetch } = app;
+      const fetch = fetchFor(app);
       const res = await fetch(req('/ping'));
 
       expect(res.status).toBe(200);
@@ -46,8 +49,8 @@ describe('Application.prototype.fetch', () => {
       appA.get('/id', (ctx) => ctx.send('app-A'));
       appB.get('/id', (ctx) => ctx.send('app-B'));
 
-      const fetchA = appA.fetch;
-      const fetchB = appB.fetch;
+      const fetchA = fetchFor(appA);
+      const fetchB = fetchFor(appB);
 
       const [resA, resB] = await Promise.all([
         fetchA(req('/id')),
@@ -67,7 +70,7 @@ describe('Application.prototype.fetch', () => {
         ctx.json({ status: 'healthy', runtime: ctx.runtime });
       });
 
-      const res = await app.fetch(req('/health'));
+      const res = await appFetch(app, req('/health'));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ status: 'healthy', runtime: 'node' });
     });
@@ -96,7 +99,7 @@ describe('Application.prototype.fetch', () => {
         },
       };
 
-      const res = await app.fetch(req('/cf-endpoint'), mockEnv, mockCtx);
+      const res = await appFetch(app, req('/cf-endpoint'), mockEnv, mockCtx);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ key: 'secret_cf_token', kv: 'value_of_test_key' });
       expect(scheduledPromises.length).toBe(1);
@@ -123,7 +126,7 @@ describe('Application.prototype.fetch', () => {
         },
       };
 
-      const res = await app.fetch(req('/vercel-edge'), mockCtx);
+      const res = await appFetch(app, req('/vercel-edge'), mockCtx);
       expect(res.status).toBe(200);
       expect(await res.text()).toBe('vercel-ok');
       expect(scheduledPromises.length).toBe(1);
@@ -143,7 +146,7 @@ describe('Application.prototype.fetch', () => {
         },
       };
 
-      const res = await app.fetch(req('/bun-ip'), mockBunServer);
+      const res = await appFetch(app, req('/bun-ip'), mockBunServer);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ clientIp: '198.51.100.77' });
     });
@@ -161,7 +164,7 @@ describe('Application.prototype.fetch', () => {
         },
       };
 
-      const res = await app.fetch(req('/deno-ip'), mockDenoInfo);
+      const res = await appFetch(app, req('/deno-ip'), mockDenoInfo);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ clientIp: '203.0.113.45' });
     });
@@ -183,7 +186,7 @@ describe('Application.prototype.fetch', () => {
       expect(app.isReady).toBe(false);
       expect(extensionBooted).toBe(false);
 
-      const res = await app.fetch(req('/auto-boot'));
+      const res = await appFetch(app, req('/auto-boot'));
 
       expect(res.status).toBe(200);
       expect(await res.text()).toBe('boot-success');
@@ -204,7 +207,7 @@ describe('Application.prototype.fetch', () => {
       app.get('/concurrent', (ctx) => ctx.json({ bootCalls }));
 
       const concurrentRequests = Array.from({ length: 20 }, () =>
-        Promise.resolve(app.fetch(req('/concurrent')))
+        Promise.resolve(appFetch(app, req('/concurrent')))
       );
 
       const responses = await Promise.all(concurrentRequests);
@@ -230,7 +233,7 @@ describe('Application.prototype.fetch', () => {
 
       app.get('/retryable', (ctx) => ctx.send('finally-booted'));
 
-      const res1 = await app.fetch(req('/retryable'));
+      const res1 = await appFetch(app, req('/retryable'));
       expect(res1.status).toBe(500);
       expect(await res1.json()).toEqual({
         schema: 'nextrush.error.v1',
@@ -241,7 +244,7 @@ describe('Application.prototype.fetch', () => {
       });
       expect(app.isReady).toBe(false);
 
-      const res2 = await app.fetch(req('/retryable'));
+      const res2 = await appFetch(app, req('/retryable'));
       expect(res2.status).toBe(200);
       expect(await res2.text()).toBe('finally-booted');
       expect(app.isReady).toBe(true);
@@ -250,7 +253,8 @@ describe('Application.prototype.fetch', () => {
   });
 
   describe('Zero-Overhead Invariant for Traditional Servers', () => {
-    it('UNIT-FETCH-14: calling app.fetch() after app.close() cleanly re-boots application', async () => {
+    it('UNIT-FETCH-14: calling appFetch(app, ) after app.close() cleanly re-boots application', async () => {
+      const restartable = createRestartableApp({ router: createTestRouter() as never });
       let setupCount = 0;
       let destroyCount = 0;
 
@@ -264,21 +268,22 @@ describe('Application.prototype.fetch', () => {
         },
       };
 
-      app.extend(ext);
-      app.get('/reboot-test', (ctx) => ctx.json({ setupCount, destroyCount }));
+      restartable.extend(ext);
+      restartable.get('/reboot-test', (ctx) => ctx.json({ setupCount, destroyCount }));
 
-      const res1 = await app.fetch(req('/reboot-test'));
+      const res1 = await appFetch(restartable, req('/reboot-test'));
       expect(res1.status).toBe(200);
       expect(await res1.json()).toEqual({ setupCount: 1, destroyCount: 0 });
 
-      await app.close();
+      await restartable.close();
       expect(destroyCount).toBe(1);
 
-      app.extend(ext);
+      restartable.extend(ext);
 
-      const res2 = await app.fetch(req('/reboot-test'));
+      const res2 = await appFetch(restartable, req('/reboot-test'));
       expect(res2.status).toBe(200);
       expect(await res2.json()).toEqual({ setupCount: 2, destroyCount: 1 });
+      await restartable.close();
     });
   });
 
@@ -287,7 +292,6 @@ describe('Application.prototype.fetch', () => {
       let signalAborted = false;
       const timeoutApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 35 },
       });
 
       timeoutApp.get('/slow', async (ctx) => {
@@ -298,7 +302,7 @@ describe('Application.prototype.fetch', () => {
         ctx.json({ finished: true });
       });
 
-      const res = await timeoutApp.fetch(req('/slow'));
+      const res = await fetchFor(timeoutApp, { timeout: 35 })(req('/slow'));
       expect(res.status).toBe(504);
       expect(await res.json()).toEqual({
         schema: 'nextrush.error.v1',
@@ -315,7 +319,6 @@ describe('Application.prototype.fetch', () => {
     it('UNIT-FETCH-16: response commitment protection preserves 200 response when slow work exceeds timeout', async () => {
       const timeoutApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 35 },
       });
 
       timeoutApp.get('/slow-committed', async (ctx) => {
@@ -323,7 +326,7 @@ describe('Application.prototype.fetch', () => {
         await new Promise((r) => setTimeout(r, 70));
       });
 
-      const res = await timeoutApp.fetch(req('/slow-committed'));
+      const res = await fetchFor(timeoutApp, { timeout: 35 })(req('/slow-committed'));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ committed: true });
 
@@ -333,7 +336,6 @@ describe('Application.prototype.fetch', () => {
     it('UNIT-FETCH-17: fetch.timeout: 0 disables the framework timeout barrier', async () => {
       const noTimeoutApp = createApp({
         router: createTestRouter() as never,
-        fetch: { timeout: 0 },
       });
 
       noTimeoutApp.get('/long-op', async (ctx) => {
@@ -341,7 +343,7 @@ describe('Application.prototype.fetch', () => {
         ctx.send('done');
       });
 
-      const res = await noTimeoutApp.fetch(req('/long-op'));
+      const res = await fetchFor(noTimeoutApp, { timeout: 0 })(req('/long-op'));
       expect(res.status).toBe(200);
       expect(await res.text()).toBe('done');
 
@@ -357,7 +359,7 @@ describe('Application.prototype.fetch', () => {
         throw new Error('Async explosion');
       });
 
-      const resSync = await app.fetch(req('/crash-sync'));
+      const resSync = await appFetch(app, req('/crash-sync'));
       expect(resSync.status).toBe(500);
       expect(await resSync.json()).toMatchObject({
         schema: 'nextrush.error.v1',
@@ -367,7 +369,7 @@ describe('Application.prototype.fetch', () => {
         message: 'Internal Server Error',
       });
 
-      const resAsync = await app.fetch(req('/crash-async'));
+      const resAsync = await appFetch(app, req('/crash-async'));
       expect(resAsync.status).toBe(500);
       expect(await resAsync.json()).toMatchObject({
         schema: 'nextrush.error.v1',
@@ -390,7 +392,7 @@ describe('Application.prototype.fetch', () => {
       }
       const custom = new CustomApp({ router: createTestRouter() as never });
       custom.get('/', (ctx) => ctx.json({ ok: true }));
-      const res = await custom.fetch(req('/'));
+      const res = await appFetch(custom, req('/'));
       expect(res.headers.get('x-custom-callback')).toBe('1');
       await custom.close();
     });
@@ -398,21 +400,20 @@ describe('Application.prototype.fetch', () => {
     it('UNIT-FETCH-19: options.fetch.onError transforms uncaught exceptions to custom response', async () => {
       const customErrorApp = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: (err: Error, ctx: Context) => {
-            return new Response(JSON.stringify({ customMessage: err.message, path: ctx.path }), {
-              status: 422,
-              headers: { 'content-type': 'application/json', 'x-custom-error': '1' },
-            });
-          },
-        },
       });
 
       customErrorApp.get('/unprocessable', () => {
         throw new Error('Invalid payload parameters');
       });
 
-      const res = await customErrorApp.fetch(req('/unprocessable'));
+      const res = await fetchFor(customErrorApp, {
+        onError: (err: Error, ctx: Context) => {
+          return new Response(JSON.stringify({ customMessage: err.message, path: ctx.path }), {
+            status: 422,
+            headers: { 'content-type': 'application/json', 'x-custom-error': '1' },
+          });
+        },
+      })(req('/unprocessable'));
       expect(res.status).toBe(422);
       expect(res.headers.get('x-custom-error')).toBe('1');
       expect(await res.json()).toEqual({
@@ -426,18 +427,17 @@ describe('Application.prototype.fetch', () => {
     it('UNIT-FETCH-20: custom onError that throws synchronously or asynchronously falls back safely to 500', async () => {
       const brokenHookApp = createApp({
         router: createTestRouter() as never,
-        fetch: {
-          onError: () => {
-            throw new Error('Crash in error hook');
-          },
-        },
       });
 
       brokenHookApp.get('/hook-fail', () => {
         throw new Error('Original error');
       });
 
-      const res = await brokenHookApp.fetch(req('/hook-fail'));
+      const res = await fetchFor(brokenHookApp, {
+        onError: () => {
+          throw new Error('Crash in error hook');
+        },
+      })(req('/hook-fail'));
       expect(res.status).toBe(500);
       expect(await res.json()).toEqual({
         schema: 'nextrush.error.v1',
@@ -461,14 +461,14 @@ describe('Application.prototype.fetch', () => {
       await syncApp.ready();
       const compiled = syncApp.compile();
       expect(compiled.syncDispatchSafe).toBe(true);
-      const res = syncApp.fetch(req('/pure-sync'));
+      const res = appFetch(syncApp, req('/pure-sync'));
       expect(res).toBeInstanceOf(Response);
       expect(typeof (res as Promise<Response>).then).toBe('undefined');
       await syncApp.close();
     });
 
     it('UNIT-FETCH-22: unhandled routes return default 404 JSON envelope', async () => {
-      const res = await app.fetch(req('/non-existent-route'));
+      const res = await appFetch(app, req('/non-existent-route'));
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({
         schema: 'nextrush.error.v1',
@@ -479,15 +479,15 @@ describe('Application.prototype.fetch', () => {
       });
     });
 
-    it('UNIT-FETCH-23: app.fetch supports ctx.sse() with Last-Event-ID and Cache-Control: no-cache, no-transform', async () => {
+    it('UNIT-FETCH-23: toFetchHandler supports standalone sse(ctx, fn) with Last-Event-ID and Cache-Control: no-cache, no-transform', async () => {
       app.get('/events', async (ctx) => {
-        await ctx.sse(async (w) => {
+        await sse(ctx, async (w) => {
           await w.write({ id: w.lastEventId ?? '0', event: 'token', data: 'hi' });
           await w.comment('keep');
         });
       });
 
-      const res = await app.fetch(
+      const res = await appFetch(app, 
         new Request('http://localhost/events', {
           headers: { 'Last-Event-ID': 'evt-9' },
         })
@@ -498,14 +498,14 @@ describe('Application.prototype.fetch', () => {
       expect(await res.text()).toBe('event: token\nid: evt-9\ndata: hi\n\n: keep\n\n');
     });
 
-    it('UNIT-FETCH-24: app.fetch returns 500 error envelope when ctx.sse throws before first byte', async () => {
+    it('UNIT-FETCH-24: toFetchHandler returns 500 error envelope when sse(ctx, fn) throws before first byte', async () => {
       app.get('/sse-fail', async (ctx) => {
-        await ctx.sse(async () => {
+        await sse(ctx, async () => {
           throw new Error('upstream boom');
         });
       });
 
-      const res = await app.fetch(req('/sse-fail'));
+      const res = await appFetch(app, req('/sse-fail'));
       expect(res.status).toBe(500);
       expect(await res.json()).toMatchObject({
         schema: 'nextrush.error.v1',

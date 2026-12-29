@@ -106,6 +106,19 @@ describe('scripts/sync-docs.ts', () => {
     }
   });
 
+  it('writes v7-safe benchmarking MDX without legacy Callout tags', () => {
+    const mdx = readFileSync(
+      join(REPO_ROOT, 'apps/website/content/docs/getting-started/benchmarking.mdx'),
+      'utf8'
+    );
+    const generator = readFileSync(join(REPO_ROOT, 'scripts/sync-docs.ts'), 'utf8');
+    expect(generator).not.toContain('<Callout');
+    expect(mdx).not.toContain('<Callout');
+    expect(mdx).toContain('<CheckListCard');
+    expect(mdx).not.toMatch(/[—–]/);
+    expect(mdx).not.toMatch(/cells : /);
+  });
+
   it('fails --check in a clean checkout when benchmarking.mdx diverges from benchmark-data.generated.json', () => {
     const cleanRoot = createCleanCheckoutFixture();
     try {

@@ -1,3 +1,4 @@
+import { appFetch } from './_test-fetch';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
@@ -369,7 +370,7 @@ describe('applyTelemetryPlanObserver shared global self-middleware elision', () 
     expect(ir.fallbackStages.some((s) => s.fn === selfMw)).toBe(false);
     expect(preStages[0]?.fn).toBe(ir.fallbackStages[0]?.fn);
 
-    const res = await app.fetch(new Request('http://localhost/health'));
+    const res = await appFetch(app, new Request('http://localhost/health'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     await app.close();

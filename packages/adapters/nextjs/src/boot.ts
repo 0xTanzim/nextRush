@@ -1,4 +1,4 @@
-import { memoizeAppSource } from '@nextrush/runtime';
+import { memoizeAppSource } from '@nextrush/runtime/core';
 import type { AppSource } from '@nextrush/types';
 
 export type { AppSource };

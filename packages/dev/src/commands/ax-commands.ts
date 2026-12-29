@@ -45,7 +45,7 @@ export async function runAxCommand(command: string, args: readonly string[], cwd
       false,
     );
   }
-  const parsed = parseAxArgs(args);
+  const parsed = parseAxArgs(command === 'inspect' ? args.filter((arg) => arg !== '--check') : args);
   if (isCliError(parsed)) return render(fail(command, parsed), false);
   const outcome = await dispatch(command, parsed, cwd);
   if (
@@ -73,7 +73,7 @@ const USAGE: Readonly<Record<AxCommand, string>> = {
   tree: 'nextrush tree [entry] [--plain]',
   routes: 'nextrush routes [entry] [--plain]',
   middleware: 'nextrush middleware [entry] [--plain]',
-  inspect: 'nextrush inspect [entry] [--ir] [--strict] [--plain]',
+  inspect: 'nextrush inspect [entry] [--json] [--mermaid] [--check] [--ir] [--strict] [--plain]',
   doctor: 'nextrush doctor [entry] [--profile strict-api|public-webhook|internal-service] [--strict] [--plain]   (workspace checks: nextrush doctor --env [dir])',
   explain: 'nextrush explain [entry] --method <METHOD> --path <PATH> [--plain]',
   context: 'nextrush context [entry] [--plain]',

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { testRequest } from '@nextrush/testing';
 import { batch, createReceipt, trace, withOverrides } from 'nextrush/ax';
 import { createSandboxApp, type SandboxRuntime } from '../app.js';
 
@@ -22,18 +23,18 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
   it('executes nested functional mounts, groups, middleware ordering, and class controllers end to end', async () => {
     const { app, auditStore } = await boot();
 
-    const health = await app.request('/health');
+    const health = await testRequest(app, '/health');
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true, service: 'ax-sandbox', environment: 'development' });
 
-    const listRes = await app.request('/api/v1/orders?minQty=3');
+    const listRes = await testRequest(app, '/api/v1/orders?minQty=3');
     expect(listRes.status).toBe(200);
     expect(listRes.headers.get('x-orders-intercepted')).toBe('1');
     const listBody = (await listRes.json()) as { correlationId: string; orders: { id: string }[] };
     expect(listBody.orders.map((o) => o.id)).toEqual(['ord-2']);
     expect(auditStore.events.some((e) => e.action === 'orders.list')).toBe(true);
 
-    const missingOrder = await app.request('/api/v1/orders/ord-999');
+    const missingOrder = await testRequest(app, '/api/v1/orders/ord-999');
     expect(missingOrder.status).toBe(404);
     expect(await missingOrder.json()).toMatchObject({
       schema: 'nextrush.error.v1',
@@ -45,14 +46,14 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
   it('enforces validation (400), auth (401), admin/controller guards (403), 404, and 405 accurately', async () => {
     const { app } = await boot();
 
-    const badTask = await app.request('/api/v1/tasks', {
+    const badTask = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'a', priority: 'urgent' }),
     });
     expect(badTask.status).toBe(400);
 
-    const goodTask = await app.request('/api/v1/tasks', {
+    const goodTask = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'Ship Wave 8', priority: 'high' }),
@@ -63,7 +64,7 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
       task: { title: 'Ship Wave 8', priority: 'high' },
     });
 
-    const malformedJson = await app.request('/api/v1/tasks', {
+    const malformedJson = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{ broken json',
@@ -81,21 +82,21 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
     expect(nonAdmin.attribution?.category).toBe('AUTH_401_403');
     expect(nonAdmin.secretsRedacted).toBe(true);
 
-    const forbiddenOrderWrite = await app.request('/api/v1/orders', {
+    const forbiddenOrderWrite = await testRequest(app, '/api/v1/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sku: 'SKU-1', quantity: 2 }),
     });
     expect(forbiddenOrderWrite.status).toBe(403);
 
-    const invalidOrderWrite = await app.request('/api/v1/orders', {
+    const invalidOrderWrite = await testRequest(app, '/api/v1/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-order-write': 'allow' },
       body: JSON.stringify({ sku: 'x', quantity: 0 }),
     });
     expect(invalidOrderWrite.status).toBe(400);
 
-    const createdOrder = await app.request('/api/v1/orders', {
+    const createdOrder = await testRequest(app, '/api/v1/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-order-write': 'allow' },
       body: JSON.stringify({ sku: 'SKU-NEW', quantity: 4 }),
@@ -159,7 +160,7 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
   it('fails closed on production 5xx without leaking internal IP while populating agent-report.v2 reproStub', async () => {
     const { app, observeHandle } = await boot({ environment: 'production', enableTelemetry: true });
 
-    const res = await app.request('/api/v1/boom');
+    const res = await testRequest(app, '/api/v1/boom');
     expect(res.status).toBe(500);
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.schema).toBe('nextrush.error.v1');
@@ -183,7 +184,7 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
 
     const delays = Array.from({ length: 30 }, (_, i) => ((30 - i) % 7) * 3);
     const responses = await Promise.all(
-      delays.map((delayMs) => app.request(`/api/v1/orders?delayMs=${String(delayMs)}`)),
+      delays.map((delayMs) => testRequest(app, `/api/v1/orders?delayMs=${String(delayMs)}`)),
     );
 
     const correlationIds = new Set<string>();
@@ -200,21 +201,21 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
   it('rejects prototype pollution payloads safely without mutating Object.prototype', async () => {
     const { app } = await boot();
 
-    const smuggledRes = await app.request('/api/v1/tasks', {
+    const smuggledRes = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{"title":"Safe Task","\\u005f_proto_\\u005f":{"polluted":true}}',
     });
     expect(smuggledRes.status).toBe(400);
 
-    const urlEncRes = await app.request('/api/v1/tasks', {
+    const urlEncRes = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: '__proto__[polluted]=true&title=Safe',
     });
     expect(urlEncRes.status).toBe(400);
 
-    const literalRes = await app.request('/api/v1/tasks', {
+    const literalRes = await testRequest(app, '/api/v1/tasks', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{"title":"Safe Task","__proto__":{"polluted":true}}',

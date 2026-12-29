@@ -1,11 +1,11 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@nextrush/runtime', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@nextrush/runtime')>();
+vi.mock('@nextrush/runtime/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nextrush/runtime/core')>();
   return { ...actual, getClientIp: vi.fn(actual.getClientIp) };
 });
 
-import { getClientIp } from '@nextrush/runtime';
+import { getClientIp } from '@nextrush/runtime/core';
 import { BunContext, createBunContext } from '../context';
 
 const CLIENT_IP = '203.0.113.7';

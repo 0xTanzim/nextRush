@@ -1,5 +1,5 @@
 import { createApp } from '@nextrush/core';
-import { ServerStartError } from '@nextrush/runtime';
+import { ServerStartError } from '@nextrush/runtime/server';
 import { describe, expect, it } from 'vitest';
 import { createHandler, serve } from '../adapter';
 

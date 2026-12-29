@@ -1,3 +1,4 @@
+import { appFetch } from './_shared/test-fetch';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -8,7 +9,7 @@ function jsonApp(maxBodySize?: number) {
 
 function post(app: ReturnType<typeof jsonApp>, body: string): Promise<Response> {
   return Promise.resolve(
-    app.fetch(
+    appFetch(app, 
       new Request('http://localhost/', {
         method: 'POST',
         headers: { 'content-type': 'text/plain', 'content-length': String(body.length) },

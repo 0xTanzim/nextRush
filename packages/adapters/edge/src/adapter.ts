@@ -1,5 +1,6 @@
 import type { Application } from '@nextrush/core';
-import { createWebRunner, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
+import { memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime/core';
+import { createWebRunner } from '@nextrush/runtime/web';
 import type { AdapterContextFactory, AppSource, FetchAdapter, PlatformId, ProxyTrust } from '@nextrush/types';
 import {
   assertEdgeProxySupported,
@@ -19,13 +20,47 @@ export interface FetchHandlerOptions {
   requirePlatformPeerIp?: boolean;
 }
 
-export type FetchHandler = (
-  request: Request,
-  ctx?: EdgeExecutionContext,
-  platformPeerIp?: string
-) => Response | Promise<Response>;
+export type FetchHandler = {
+  (
+    request: Request,
+    ctx?: EdgeExecutionContext,
+    platformPeerIp?: string
+  ): Response | Promise<Response>;
+  (
+    request: Request,
+    env: unknown,
+    ctx?: EdgeExecutionContext
+  ): Response | Promise<Response>;
+};
 
 const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
+
+function isExecutionContext(value: unknown): value is EdgeExecutionContext {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as EdgeExecutionContext).waitUntil === 'function'
+  );
+}
+
+function resolveEdgeExtras(arg2: unknown, arg3: unknown): EdgeExtras {
+  if (isExecutionContext(arg3)) {
+    return { env: arg2, executionContext: arg3 };
+  }
+  if (typeof arg3 === 'string') {
+    return {
+      executionContext: isExecutionContext(arg2) ? arg2 : undefined,
+      platformPeerIp: arg3,
+    };
+  }
+  if (arg2 === undefined) {
+    return EMPTY_EDGE_EXTRAS;
+  }
+  if (isExecutionContext(arg2)) {
+    return { executionContext: arg2 };
+  }
+  return { env: arg2 };
+}
 
 type EdgeRun = ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) & {
   dispose: () => void;
@@ -63,20 +98,14 @@ export function createFetchHandler(
 
   return (
     request: Request,
-    executionContext?: EdgeExecutionContext,
-    platformPeerIp?: string
+    arg2?: unknown,
+    arg3?: unknown
   ): Response | Promise<Response> => {
+    const extras = resolveEdgeExtras(arg2, arg3);
     const cachedRun = resolver.syncRun();
     if (cachedRun !== undefined) {
-      if (executionContext === undefined && platformPeerIp === undefined) {
-        return cachedRun(request, EMPTY_EDGE_EXTRAS);
-      }
-      return cachedRun(request, { executionContext, platformPeerIp });
+      return cachedRun(request, extras);
     }
-    const extras: EdgeExtras =
-      executionContext === undefined && platformPeerIp === undefined
-        ? EMPTY_EDGE_EXTRAS
-        : { executionContext, platformPeerIp };
     return resolver.runAsync(request, extras);
   };
 }
@@ -141,7 +170,8 @@ function createEdgeRunner(
         extras.platformPeerIp,
         app.options.maxBodySize,
         options.cloudflare,
-        options.requirePlatformPeerIp
+        options.requirePlatformPeerIp,
+        true
       ),
     onError: options.onError,
   });

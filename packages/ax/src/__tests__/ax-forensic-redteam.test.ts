@@ -1,3 +1,4 @@
+import { appRequest } from './_test-fetch';
 import { describe, expect, it } from 'vitest';
 import { errorHandler, ForbiddenError, UnauthorizedError } from '@nextrush/errors';
 import {
@@ -427,7 +428,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       request: {
         value: async (p: string) => {
           if (p === '/boom') throw new Error('transport-level crash');
-          return app.request(p, { method: 'GET' });
+          return appRequest(app, p, { method: 'GET' });
         },
       },
     }) as typeof app;

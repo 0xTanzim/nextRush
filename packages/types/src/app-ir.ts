@@ -6,6 +6,8 @@ import type { StandardSchemaV1 } from './standard-schema';
 
 export type RouteCapsMask = number;
 
+export type LoweringFlagsMask = number;
+
 export type StageKindValue = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
@@ -129,16 +131,27 @@ export interface DirectStaticGetTable {
   readonly handlers: ReadonlyMap<string, RouteHandler>;
 }
 
+export interface DirectStaticPostTable {
+  readonly maxLen: number;
+  readonly lenMask: number;
+  readonly slots: ReadonlyMap<string, CompiledSlot>;
+  readonly handlers?: ReadonlyMap<string, RouteHandler>;
+}
+
 export interface CompiledApp {
   readonly ir: CompiledAppIR;
   readonly matcher: CompiledMatcher | null;
   readonly syncDispatchSafe: boolean;
   readonly hasGlobalFallback: boolean;
   readonly hasTelemetry: boolean;
+  readonly loweringFlags?: LoweringFlagsMask;
+  readonly staticHeaders?: readonly (readonly [string, string])[];
   readonly slotsById?: readonly (CompiledSlot | undefined)[];
   readonly directStaticGet?: DirectStaticGetTable;
+  readonly directStaticPost?: DirectStaticPostTable;
   readonly diagnostics?: readonly IrDiagnostic[];
   readonly dispatch?: (ctx: Context) => Promise<void>;
+  readonly wrapTelemetry?: (inner: (ctx: Context) => Promise<void>) => (ctx: Context) => Promise<void>;
   execute(ctx: Context): Promise<void>;
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
   executeFallback(ctx: Context): Promise<void>;

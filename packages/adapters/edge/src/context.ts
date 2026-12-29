@@ -2,16 +2,17 @@ import { NextRushError } from '@nextrush/errors';
 import {
   detectEdgeRuntime,
   detectPlatform,
-  drainTrackedPromises,
-  EMPTY_WAIT_UNTIL_PROMISES,
   getEdgeClientIp,
   isValidClientIp,
   resolveClientIp,
+} from '@nextrush/runtime/core';
+import {
+  drainTrackedPromises,
+  EMPTY_WAIT_UNTIL_PROMISES,
   resolveGlobalWaitUntilContext,
   trackBackgroundPromise,
   WebContextBase,
-  type WebStreamRunners,
-} from '@nextrush/runtime';
+} from '@nextrush/runtime/web';
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 
 export interface EdgeExecutionContext {
@@ -19,23 +20,6 @@ export interface EdgeExecutionContext {
   passThroughOnException?(): void;
 }
 
-let cachedEdgeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
-  if (cachedEdgeStreams !== undefined) return cachedEdgeStreams;
-  const current = import('@nextrush/stream').then(
-    (m) => {
-      const runners = m as unknown as WebStreamRunners;
-      if (cachedEdgeStreams === current) cachedEdgeStreams = runners;
-      return runners;
-    },
-    (err: unknown) => {
-      if (cachedEdgeStreams === current) cachedEdgeStreams = undefined;
-      throw err;
-    }
-  );
-  cachedEdgeStreams = current;
-  return current;
-};
 const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
 const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 
@@ -79,16 +63,16 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     platformPeerIp?: string,
     maxBodySize?: number,
     cloudflare?: boolean,
-    requirePlatformPeerIp?: boolean
+    requirePlatformPeerIp?: boolean,
+    proxyValidated = false
   ) {
-    assertEdgeProxySupported(proxy);
+    if (!proxyValidated) assertEdgeProxySupported(proxy);
     const resolvedPlatform = platform ?? CACHED_EDGE_PLATFORM;
 
     super(
       request,
       platformPeerIp,
       CACHED_EDGE_RUNTIME,
-      EDGE_STREAMS,
       resolvedPlatform,
       maxBodySize
     );
@@ -199,7 +183,8 @@ export function createEdgeContext<Env = unknown>(
   platformPeerIp?: string,
   maxBodySize?: number,
   cloudflare?: boolean,
-  requirePlatformPeerIp?: boolean
+  requirePlatformPeerIp?: boolean,
+  proxyValidated = false
 ): EdgeContext<Env> {
   return new EdgeContext<Env>(
     request,
@@ -211,6 +196,7 @@ export function createEdgeContext<Env = unknown>(
     platformPeerIp,
     maxBodySize,
     cloudflare,
-    requirePlatformPeerIp
+    requirePlatformPeerIp,
+    proxyValidated
   );
 }

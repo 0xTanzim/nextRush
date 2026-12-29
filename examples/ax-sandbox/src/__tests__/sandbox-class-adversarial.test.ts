@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from 'nextrush';
+import { testRequest } from '@nextrush/testing';
 import {
   CircularDependencyError,
   ClassError,
@@ -23,7 +24,7 @@ describe('ax-sandbox: adversarial class-based DI & module registration tests', (
     const reg = await registerModuleAsync(app, RootSandboxModule);
     try {
       expect(reg.application).toBe(app);
-      const res = await reg.application.request('/api/v1/orders');
+      const res = await testRequest(reg.application, '/api/v1/orders');
       expect(res.status).toBe(200);
     } finally {
       await reg.shutdown();

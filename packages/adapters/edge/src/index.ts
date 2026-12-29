@@ -14,13 +14,14 @@ export { EdgeContext, createEdgeContext, type EdgeExecutionContext } from './con
 export { HttpError } from '@nextrush/errors';
 
 export {
+  BodyConsumedError,
+  BodyTooLargeError,
   createEmptyBodySource,
-  createWebBodySource,
+  detectEdgeRuntime,
   EmptyBodySource,
-  WebBodySource,
-} from '@nextrush/runtime';
-
-export { BodyConsumedError, BodyTooLargeError, detectEdgeRuntime, type EdgeRuntimeInfo } from '@nextrush/runtime';
+  type EdgeRuntimeInfo,
+} from '@nextrush/runtime/core';
+export { createWebBodySource, WebBodySource } from '@nextrush/runtime/web';
 
 export type {
   BodySource,

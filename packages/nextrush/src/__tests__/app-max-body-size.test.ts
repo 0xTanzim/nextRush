@@ -3,7 +3,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { serve, type ServerInstance } from '../index';
+import { serve, type ServerInstance } from '../serve';
 
 let activeServer: ServerInstance | undefined;
 

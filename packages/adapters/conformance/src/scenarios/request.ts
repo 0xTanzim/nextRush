@@ -1,6 +1,7 @@
 import type { Application } from '@nextrush/core';
 import { bodyParser } from '@nextrush/body-parser';
 import { acceptQuery, createRouter } from '@nextrush/router';
+import { sse, stream } from '@nextrush/stream';
 import { registerScenario } from '../scenario';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
 import type { ConformanceDriver } from '../drivers/types';
@@ -347,7 +348,7 @@ export function defineRequestConformance(
   registerScenario(driver, '#20 (F-02) streaming: ctx.stream() delivers written chunks concatenated, in order', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use(async (ctx) => {
-        await ctx.stream(async (writer) => {
+        await stream(ctx, async (writer) => {
           await writer.write('alpha-');
           await writer.write('beta-');
           await writer.write('gamma');
@@ -360,7 +361,7 @@ export function defineRequestConformance(
   registerScenario(driver, '#20 (F-02) SSE: ctx.sse() delivers well-formed text/event-stream events', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use(async (ctx) => {
-        await ctx.sse(async (writer) => {
+        await sse(ctx, async (writer) => {
           await writer.write({ event: 'greeting', data: 'hello' });
           await writer.write({ data: 'world' });
         });

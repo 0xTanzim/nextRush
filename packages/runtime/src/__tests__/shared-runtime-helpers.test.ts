@@ -3,15 +3,17 @@ import type { BodyReaderCarrier } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyStatusOrOptions,
-  createServerErrorHandler,
   deferMicrotasks,
-  drainAndCloseServer,
   readContextBody,
+  type StatusResponseTarget,
+} from '../core';
+import {
+  createServerErrorHandler,
+  drainAndCloseServer,
   wireGracefulShutdown,
   wrapWithLoadShedder,
   type LoadShedder,
-  type StatusResponseTarget,
-} from '../index';
+} from '../server';
 
 describe('applyStatusOrOptions', () => {
   function makeTarget(responded = false, status = 200): StatusResponseTarget & {

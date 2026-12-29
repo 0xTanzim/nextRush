@@ -14,13 +14,22 @@ import type {
   RouterOptions,
   SourceOrigin,
 } from '@nextrush/types';
-import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
+import {
+  buildCompiledRoutes,
+  clearNode,
+  createCompiledMatcher,
+  createNode,
+  createRouterState,
+  EMPTY_MIDDLEWARE,
+  resolveMatch,
+  resolveRouterOptions,
+  type MatchState,
+  type StaticRouteMap,
+  type TrieNode,
+} from './compiled-trie';
 import { createRouterTypeError, RouterError } from './errors';
-import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
 import { type RedirectStatus } from './redirect';
 import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
-import { resolveMatch, type MatchState } from './match-route';
-import { createWalkPool } from './walk-pool';
 import { composeMountPrefix, copyRoutes, type MountDelta } from './composition';
 import {
   addRoute as addRouteImpl,
@@ -29,7 +38,6 @@ import {
   type RegistrationState,
 } from './registration';
 import { createAllowedMethodsMiddleware, createCompiledRoutesMiddleware } from './dispatch';
-import { createRouterState, resolveRouterOptions } from './state';
 import {
   createPrefixMountMemo,
   resolveRouterMountPrefix,
@@ -226,11 +234,18 @@ export class Router extends RoutableBase {
     method: HttpMethod,
     path: string,
     entries: RouteEntry[],
-    middleware: Middleware[] = [],
+    middleware: Middleware[] = EMPTY_MIDDLEWARE,
     isAnyMethod = false,
     innerMountPrefix?: string
   ): void {
-    this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
+    if (
+      this._sealedExplicit ||
+      this._sealMountPrefix !== undefined ||
+      this._mountOwners !== undefined ||
+      this._sealOwners !== undefined
+    ) {
+      this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
+    }
     const rawPath: unknown = path;
     if (typeof rawPath !== 'string') {
       throw createRouterTypeError(
@@ -242,9 +257,15 @@ export class Router extends RoutableBase {
         }
       );
     }
-    const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
+    const normalized =
+      this.opts.prefix.length === 0 &&
+      path.length > 1 &&
+      path.charCodeAt(0) === 0x2f &&
+      (this.opts.strict || path.charCodeAt(path.length - 1) !== 0x2f) &&
+      !path.includes('//')
+        ? path
+        : normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
     const effectiveMountPrefix = composeMountPrefix(this.activeMountPrefix, innerMountPrefix);
-    const depthBefore = this.state.maxDepth;
     const origin = this.opts.captureOrigins ? routerOriginHook.capture?.() : undefined;
     const activeDelta = this._activeMountDelta;
     const recordAdded =
@@ -283,9 +304,18 @@ export class Router extends RoutableBase {
     if (middleware.length > 0) {
       for (const mw of middleware) trackMiddlewareOwners(this._childRouters, mw);
     }
-    for (const entry of entries) trackMiddlewareOwners(this._childRouters, entry);
-    if (this.state.maxDepth > depthBefore) {
-      this.state.walkPool = createWalkPool(this.state.maxDepth);
+    if (entries.length === 1) {
+      const e0 = entries[0];
+      if (typeof e0 === 'function') {
+        const rec = e0 as unknown as Record<symbol, unknown>;
+        if (rec[ROUTES_OWNER_KEY] !== undefined || rec[ROUTES_OWNERS_KEY] !== undefined) {
+          trackMiddlewareOwners(this._childRouters, e0);
+        }
+      } else {
+        trackMiddlewareOwners(this._childRouters, e0);
+      }
+    } else {
+      for (const entry of entries) trackMiddlewareOwners(this._childRouters, entry);
     }
   }
 
@@ -592,6 +622,7 @@ export class Router extends RoutableBase {
     clearNode(this.root);
     this.staticRoutes.clear();
     this.state.staticGet?.clear();
+    this.state.staticHead?.clear();
     this.state.staticPost?.clear();
     this.routerMiddleware.length = 0;
     this._childRouters.clear();
@@ -601,8 +632,6 @@ export class Router extends RoutableBase {
     this.mounts.length = 0;
     this.groups.length = 0;
     this.state.maxDepth = 0;
-    this.state.walkPool = undefined;
-    this.state.dodTable = undefined;
     this.state.version++;
     this.state.compiledRoutesCache = undefined;
     resetRouteIdTable(this.state.routeIds);

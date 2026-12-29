@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HeaderValidationError } from '@nextrush/errors';
-import { jsonErrorResponse, WebResponseBuilder } from '../response-builder.js';
-import { assertHeaderSafe, isBodylessResponse } from '../header-guards.js';
+import { jsonErrorResponse, WebResponseBuilder } from '../web-response.js';
+import { assertHeaderSafe, isBodylessResponse } from '../response-state.js';
 
 describe('isBodylessResponse', () => {
   it('suppresses body for HEAD, 204, 304, and 1xx', () => {

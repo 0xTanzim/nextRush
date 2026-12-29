@@ -1,6 +1,6 @@
 import { consolidateImports } from '../codemods/consolidate-imports.js';
 import { DevError } from '../errors.js';
-import { toErrorEnvelope } from '../output/cli-output.js';
+import { toCliErrorEnvelope } from '../output/cli-output.js';
 import { getCwd, exitProcess, readFile, writeFile } from '../runtime/index.js';
 import { getNodeFs } from '../runtime/node-modules.js';
 import { error, log, success } from '../utils/logger.js';
@@ -95,7 +95,7 @@ export async function codemodCli(args: string[]): Promise<void> {
         exitProcess(1);
     }
   } catch (err) {
-    const message = toErrorEnvelope(err).message;
+    const message = toCliErrorEnvelope(err).message;
     error(`Codemod failed: ${message}`);
     exitProcess(1);
   }

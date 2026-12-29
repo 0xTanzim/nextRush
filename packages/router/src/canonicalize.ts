@@ -1,5 +1,4 @@
 import { encodeLiteralUriSpecials, hasDotSegment, safeDecodeSegment } from '@nextrush/http-codec/text';
-import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {
   readonly path: string;
@@ -27,17 +26,19 @@ export interface ClassifySlot {
 
 export const CLASSIFY_SLOT: ClassifySlot = { path: '', packed: 0, cs: false };
 
+// 0 = slow path, 1 = clean lower/safe ASCII, 2 = ASCII uppercase, 3 = '/', 4 = '.' (safe only when not at segStart)
 const FAST_SEG_LUT = new Uint8Array(128);
 for (let c = 0; c < 128; c++) {
   if (c === SLASH) {
     FAST_SEG_LUT[c] = 3;
+  } else if (c === DOT) {
+    FAST_SEG_LUT[c] = 4;
   } else if (c >= 0x41 && c <= 0x5a) {
     FAST_SEG_LUT[c] = 2;
   } else if (
     c < 33 ||
     c === 127 ||
     c === PERCENT ||
-    c === DOT ||
     c === 0x3f ||
     c === 0x40 ||
     (c >= 0x5b && c <= 0x60 && c !== 0x5f) ||
@@ -47,6 +48,47 @@ for (let c = 0; c < 128; c++) {
   } else {
     FAST_SEG_LUT[c] = 1;
   }
+}
+
+export function decodeParam(value: string, decode: boolean): string {
+  if (!decode || !value.includes('%')) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function isProvablyLowerAscii(path: string): boolean {
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if ((c >= 0x41 && c <= 0x5a) || c > 0x7f) return false;
+  }
+  return true;
+}
+
+export function foldSegment(segment: string, foldSegments: boolean): string {
+  if (!foldSegments || isProvablyLowerAscii(segment)) return segment;
+  return segment.toLowerCase();
+}
+
+export function mayHaveDotSegment(path: string): boolean {
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c === DOT || c === 0x5c || c === PERCENT || c === 0x00) return true;
+  }
+  return false;
+}
+
+export function collapseAndStrip(path: string, strict: boolean): string {
+  let normalized = path;
+  if (normalized.includes('//')) {
+    normalized = normalized.replace(/\/+/g, '/');
+  }
+  if (!strict && normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 export function classifyAndSplit(path: string, caseSensitive: boolean): number {
@@ -68,7 +110,7 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   for (let i = 1; i < len; i++) {
     const c = path.charCodeAt(i);
     if (c > 127) return 0;
-    const kind = FAST_SEG_LUT[c] ?? 0;
+    const kind = FAST_SEG_LUT[c]!;
     if (kind === 1) continue;
     if (kind === 3) {
       if (i === segStart || segCount >= MAX_FAST_SEGMENTS) return 0;
@@ -79,6 +121,11 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
     }
     if (kind === 2) {
       if (!caseSensitive) cls = 2;
+      continue;
+    }
+    if (kind === 4) {
+      // Leading dot in a segment may be "." or ".."; route to full dot-segment validator.
+      if (i === segStart) return 0;
       continue;
     }
     return 0;
@@ -118,7 +165,7 @@ export function splitCanonicalSegments(path: string): number {
 
 export { hasDotSegment };
 
-let memoTarget: string | undefined = undefined;
+let memoTarget: string | undefined;
 let memoCaseSensitive = false;
 let memoStrict = false;
 let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '/' };
@@ -180,7 +227,6 @@ export function canonicalizePath(
   } else {
     const queryIdx = rawTarget.indexOf('?');
     const path = queryIdx === -1 ? rawTarget : rawTarget.slice(0, queryIdx);
-
     const caseStable = caseSensitive || isProvablyLowerAscii(path);
     const canonicalPath = caseStable
       ? collapseAndStrip(path, strict)
