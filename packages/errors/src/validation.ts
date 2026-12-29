@@ -26,8 +26,9 @@ export function formatValidationIssues(issues: readonly ValidationIssue[]): stri
   const limit = Math.min(issues.length, MAX_MESSAGE_ISSUES);
   for (let i = 0; i < limit; i++) {
     const issue = issues[i]!;
-    const rawMsg = typeof issue.message === 'string' ? issue.message : String(issue.message ?? 'Invalid input');
-    const rawPath = typeof issue.path === 'string' ? issue.path : String(issue.path ?? '');
+    const rawIssue = issue as { readonly message?: unknown; readonly path?: unknown };
+    const rawMsg = typeof rawIssue.message === 'string' ? rawIssue.message : 'Invalid input';
+    const rawPath = typeof rawIssue.path === 'string' ? rawIssue.path : '';
     const msg = stripControlChars(rawMsg);
     const path = stripControlChars(rawPath);
     parts.push(path.length > 0 ? `${path}: ${msg}` : msg);

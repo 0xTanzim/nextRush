@@ -200,6 +200,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   return handler;
 }
 
+function hasResponded(ctx: Context): boolean {
+  return ctx.responded;
+}
+
 function sendNotFound(
   ctx: Context,
   message: string,
@@ -208,7 +212,7 @@ function sendNotFound(
   if (!ctx.responded && ctx.status === 404) {
     if (render !== undefined) {
       const rendered = render(ctx);
-      if (rendered !== undefined && !ctx.responded) {
+      if (rendered !== undefined && !hasResponded(ctx)) {
         ctx.json(rendered);
       }
       return;
