@@ -8,6 +8,7 @@ export default defineConfig({
   plugins: [keepClassNames()],
   entry: [
     'src/index.ts',
+    'src/auth.ts',
     'src/ax.ts',
     'src/class.ts',
     'src/cls.ts',

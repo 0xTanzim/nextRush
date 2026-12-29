@@ -92,6 +92,7 @@ export type {
   PolicyEvaluatorFn,
   PolicyEvaluatorObject,
   Principal,
+  ReplayClaimInput,
   ReplayStore,
   ScopeConstraint,
   ScopeConstraintOp,

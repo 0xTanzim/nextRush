@@ -10,6 +10,7 @@ import type {
   AuthorityResolver,
   ImpersonationContext,
   Principal,
+  ReplayClaimInput,
   ReplayStore,
 } from './types.js';
 
@@ -123,7 +124,9 @@ export interface MemoryReplayStoreOptions {
   readonly maxEntries?: number;
 }
 
-export function createMemoryReplayStore(options?: MemoryReplayStoreOptions): ReplayStore {
+export function createMemoryReplayStore(
+  options?: MemoryReplayStoreOptions
+): ReplayStore & { claim(input: ReplayClaimInput): boolean } {
   const clock = options?.clock ?? Date.now;
   const maxEntries = options?.maxEntries ?? 10_000;
   const entries = new Map<string, number>();
@@ -160,6 +163,26 @@ export function createMemoryReplayStore(options?: MemoryReplayStoreOptions): Rep
         entries.delete(key);
         return false;
       }
+      return true;
+    },
+    claim(input: ReplayClaimInput): boolean {
+      const now = clock();
+      const ttlMs = input.expiresAt - now;
+      if (ttlMs <= 0) return false;
+      const key = `${input.provider}\0${input.deliveryId}`;
+      const existing = entries.get(key);
+      if (existing !== undefined && existing > now) {
+        return false;
+      }
+      if (entries.size >= maxEntries) {
+        pruneExpired(now);
+        while (entries.size >= maxEntries) {
+          const oldest = entries.keys().next();
+          if (oldest.done) break;
+          entries.delete(oldest.value);
+        }
+      }
+      entries.set(key, input.expiresAt);
       return true;
     },
   };

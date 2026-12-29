@@ -1899,6 +1899,9 @@ importers:
       '@nextrush/adapter-nextjs':
         specifier: workspace:*
         version: link:../adapters/nextjs
+      '@nextrush/auth':
+        specifier: workspace:*
+        version: link:../identity/auth
       '@nextrush/ax':
         specifier: workspace:*
         version: link:../ax

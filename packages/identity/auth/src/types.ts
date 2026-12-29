@@ -196,7 +196,14 @@ export interface AuthAuditOptions {
   readonly clock?: () => number;
 }
 
+export interface ReplayClaimInput {
+  readonly provider: string;
+  readonly deliveryId: string;
+  readonly expiresAt: number;
+}
+
 export interface ReplayStore {
   consume(key: string, ttlMs: number, now?: number): boolean | Promise<boolean>;
   has?(key: string, now?: number): boolean | Promise<boolean>;
+  claim?(input: ReplayClaimInput): boolean | Promise<boolean>;
 }

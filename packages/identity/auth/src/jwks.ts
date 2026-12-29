@@ -1,0 +1,799 @@
+import type { Context } from '@nextrush/types';
+import { freezeStringList, normalizeAuthContext, sanitizeClaims } from './context.js';
+import {
+  authConfigError,
+  authInvalidCredentialsError,
+  authProviderFailedError,
+} from './errors.js';
+import type {
+  AuthenticatedAuthContext,
+  AuthProvider,
+  AuthResolution,
+  Principal,
+  TenantScope,
+} from './types.js';
+
+export type JwksAlgorithm = 'RS256' | 'ES256' | 'EdDSA';
+
+export interface JwksKey {
+  readonly kty: string;
+  readonly kid?: string;
+  readonly use?: string;
+  readonly key_ops?: readonly string[];
+  readonly alg?: string;
+  readonly crv?: string;
+  readonly n?: string;
+  readonly e?: string;
+  readonly x?: string;
+  readonly y?: string;
+  readonly [key: string]: unknown;
+}
+
+export interface JwksDocument {
+  readonly keys: readonly JwksKey[];
+}
+
+export interface JwtHeader {
+  readonly alg: JwksAlgorithm;
+  readonly kid?: string;
+  readonly typ?: string;
+  readonly crit?: readonly string[];
+  readonly [key: string]: unknown;
+}
+
+export interface JwksVerifyResult {
+  readonly header: JwtHeader;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly kid?: string;
+}
+
+export interface JwksClaimMapping {
+  readonly principal: Partial<Principal> & { readonly id: string };
+  readonly roles?: readonly string[];
+  readonly permissions?: readonly string[];
+  readonly scope?: TenantScope;
+  readonly sessionId?: string;
+  readonly claims?: Readonly<Record<string, unknown>>;
+}
+
+export type JwksClaimMapper = (
+  payload: Readonly<Record<string, unknown>>,
+  providerName: string
+) => JwksClaimMapping;
+
+export interface JwksVerifierOptions {
+  readonly jwksUri: string;
+  readonly issuer?: string | readonly string[];
+  readonly audience?: string | readonly string[];
+  readonly algorithms?: readonly JwksAlgorithm[];
+  readonly expectedTokenUse?: string;
+  readonly understoodCritHeaders?: readonly string[];
+  readonly requireExp?: boolean;
+  readonly clockSkewSeconds?: number;
+  readonly maxTokenAgeMs?: number;
+  readonly ttlMs?: number;
+  readonly maxKeys?: number;
+  readonly timeoutMs?: number;
+  readonly minRefreshIntervalMs?: number;
+  readonly clock?: () => number;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+export interface JwksVerifier {
+  verify(token: string, signal?: AbortSignal): Promise<JwksVerifyResult>;
+  clearCache(): void;
+}
+
+export interface JwksAuthProviderOptions extends JwksVerifierOptions {
+  readonly name?: string;
+  readonly mapClaims?: JwksClaimMapper;
+}
+
+const SUPPORTED_ALGS = new Set<string>(['RS256', 'ES256', 'EdDSA']);
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+interface CachedKeyEntry {
+  readonly key: CryptoKey;
+  readonly jwk: JwksKey;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === null || proto === Object.prototype;
+}
+
+function decodeBase64Url(segment: string): Uint8Array {
+  if (!BASE64URL_PATTERN.test(segment) || segment.length % 4 === 1) {
+    throw authInvalidCredentialsError('Malformed base64url segment in JWT');
+  }
+  const padded = segment.replaceAll('-', '+').replaceAll('_', '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function parseJsonObject(bytes: Uint8Array, label: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decoder.decode(bytes));
+  } catch (cause) {
+    throw authInvalidCredentialsError(`Invalid JSON in JWT ${label}`, { cause });
+  }
+  if (!isPlainObject(parsed)) {
+    throw authInvalidCredentialsError(`JWT ${label} must be a JSON object`);
+  }
+  return parsed;
+}
+
+function toStringSet(value: string | readonly string[] | undefined): ReadonlySet<string> | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'string') return new Set([value]);
+  return new Set(value);
+}
+
+function isKeyCompatibleWithAlg(jwk: JwksKey, alg: JwksAlgorithm): boolean {
+  if (jwk.use !== undefined && jwk.use !== 'sig') return false;
+  if (jwk.key_ops !== undefined) {
+    if (!Array.isArray(jwk.key_ops) || !jwk.key_ops.includes('verify')) return false;
+  }
+  if (jwk.alg !== undefined && jwk.alg !== alg) return false;
+  if (alg === 'RS256') return jwk.kty === 'RSA';
+  if (alg === 'ES256') return jwk.kty === 'EC' && jwk.crv === 'P-256';
+  return jwk.kty === 'OKP' && jwk.crv === 'Ed25519';
+}
+
+function importAlgorithm(alg: JwksAlgorithm): RsaHashedImportParams | EcKeyImportParams | Algorithm {
+  if (alg === 'RS256') return { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+  if (alg === 'ES256') return { name: 'ECDSA', namedCurve: 'P-256' };
+  return { name: 'Ed25519' };
+}
+
+function verifyAlgorithm(alg: JwksAlgorithm): Algorithm | EcdsaParams {
+  if (alg === 'RS256') return { name: 'RSASSA-PKCS1-v1_5' };
+  if (alg === 'ES256') return { name: 'ECDSA', hash: 'SHA-256' };
+  return { name: 'Ed25519' };
+}
+
+function validateCritHeader(
+  header: Record<string, unknown>,
+  understood: ReadonlySet<string>
+): void {
+  if (!Object.hasOwn(header, 'crit') || header.crit === undefined) return;
+  const crit = header.crit;
+  if (!Array.isArray(crit) || crit.length === 0) {
+    throw authInvalidCredentialsError('JWT crit header must be a non-empty array');
+  }
+  const seen = new Set<string>();
+  for (const item of crit) {
+    const entry: unknown = item;
+    if (typeof entry !== 'string' || entry.length === 0 || seen.has(entry)) {
+      throw authInvalidCredentialsError('JWT crit header contains an invalid or duplicate entry');
+    }
+    seen.add(entry);
+    if (!Object.hasOwn(header, entry) || !understood.has(entry)) {
+      throw authInvalidCredentialsError(`Unsupported critical JWT header parameter: "${entry}"`);
+    }
+  }
+}
+
+function assertClaimsValid(
+  payload: Record<string, unknown>,
+  options: {
+    readonly allowedIssuers?: ReadonlySet<string>;
+    readonly allowedAudiences?: ReadonlySet<string>;
+    readonly expectedTokenUse?: string;
+    readonly requireExp: boolean;
+    readonly clockSkewSeconds: number;
+    readonly maxTokenAgeMs?: number;
+    readonly nowMs: number;
+  }
+): void {
+  const nowSec = options.nowMs / 1000;
+  const skew = options.clockSkewSeconds;
+
+  if (options.expectedTokenUse !== undefined) {
+    if (payload.token_use !== undefined && payload.token_use !== options.expectedTokenUse) {
+      const actualUse =
+        typeof payload.token_use === 'string'
+          ? payload.token_use
+          : JSON.stringify(payload.token_use);
+      throw authInvalidCredentialsError(
+        `Unexpected token_use "${actualUse}", expected "${options.expectedTokenUse}"`
+      );
+    }
+    if (options.expectedTokenUse === 'access' && Object.hasOwn(payload, 'nonce') && payload.nonce !== undefined) {
+      throw authInvalidCredentialsError('ID token with nonce claim rejected where access token is required');
+    }
+  }
+
+  if (options.allowedIssuers !== undefined) {
+    if (typeof payload.iss !== 'string' || !options.allowedIssuers.has(payload.iss)) {
+      throw authInvalidCredentialsError('JWT issuer does not match allowed issuers');
+    }
+  }
+
+  if (options.allowedAudiences !== undefined) {
+    const allowedAuds = options.allowedAudiences;
+    const aud = payload.aud;
+    const matched =
+      typeof aud === 'string'
+        ? allowedAuds.has(aud)
+        : Array.isArray(aud) &&
+          aud.some((entry) => typeof entry === 'string' && allowedAuds.has(entry));
+    if (!matched) {
+      throw authInvalidCredentialsError('JWT audience does not match allowed audiences');
+    }
+  }
+
+  const exp = payload.exp;
+  if (exp === undefined) {
+    if (options.requireExp) {
+      throw authInvalidCredentialsError('JWT is missing required exp claim');
+    }
+  } else if (typeof exp !== 'number' || !Number.isFinite(exp)) {
+    throw authInvalidCredentialsError('JWT exp claim must be a finite number');
+  } else if (nowSec >= exp + skew) {
+    throw authInvalidCredentialsError('JWT has expired');
+  }
+
+  const nbf = payload.nbf;
+  if (nbf !== undefined) {
+    if (typeof nbf !== 'number' || !Number.isFinite(nbf)) {
+      throw authInvalidCredentialsError('JWT nbf claim must be a finite number');
+    }
+    if (nowSec + skew < nbf) {
+      throw authInvalidCredentialsError('JWT is not yet valid');
+    }
+  }
+
+  if (options.maxTokenAgeMs !== undefined) {
+    const iat = payload.iat;
+    if (typeof iat !== 'number' || !Number.isFinite(iat)) {
+      throw authInvalidCredentialsError('JWT is missing required finite iat claim for maxTokenAgeMs');
+    }
+    if (iat > nowSec + skew) {
+      throw authInvalidCredentialsError('JWT iat claim is in the future');
+    }
+    if (options.nowMs - iat * 1000 > options.maxTokenAgeMs + skew * 1000) {
+      throw authInvalidCredentialsError('JWT age exceeds maxTokenAgeMs');
+    }
+  }
+}
+
+export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
+  if (typeof options.jwksUri !== 'string' || options.jwksUri.length === 0) {
+    throw authConfigError('createJwksVerifier() requires a non-empty jwksUri');
+  }
+  const algorithms = options.algorithms ?? (['RS256', 'ES256', 'EdDSA'] as const);
+  if (algorithms.length === 0) {
+    throw authConfigError('createJwksVerifier() requires at least one algorithm');
+  }
+  const allowedAlgs = new Set<string>();
+  for (const alg of algorithms) {
+    if (!SUPPORTED_ALGS.has(alg)) {
+      throw authConfigError(`createJwksVerifier(): unsupported algorithm "${alg}"`);
+    }
+    allowedAlgs.add(alg);
+  }
+
+  const jwksUri = options.jwksUri;
+  const allowedIssuers = toStringSet(options.issuer);
+  const allowedAudiences = toStringSet(options.audience);
+  const expectedTokenUse = options.expectedTokenUse;
+  const understoodCrit = new Set<string>(options.understoodCritHeaders ?? []);
+  const requireExp = options.requireExp !== false;
+  const clockSkewSeconds = options.clockSkewSeconds ?? 0;
+  const maxTokenAgeMs = options.maxTokenAgeMs;
+  const ttlMs = options.ttlMs ?? 300_000;
+  const maxKeys = Math.max(1, options.maxKeys ?? 64);
+  const timeoutMs = options.timeoutMs ?? 5_000;
+  const minRefreshIntervalMs = options.minRefreshIntervalMs ?? 0;
+  const clock = options.clock ?? Date.now;
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+
+  const keyCache = new Map<string, CachedKeyEntry>();
+  let snapshotKeys: JwksKey[] = [];
+  let cacheExpiresAt = 0;
+  let lastFetchAt = -Infinity;
+  let inFlight: Promise<void> | undefined;
+
+  const setCacheEntry = (cacheKey: string, entry: CachedKeyEntry): void => {
+    if (keyCache.has(cacheKey)) {
+      keyCache.delete(cacheKey);
+    } else if (keyCache.size >= maxKeys) {
+      const oldest = keyCache.keys().next();
+      if (!oldest.done) {
+        keyCache.delete(oldest.value);
+      }
+    }
+    keyCache.set(cacheKey, entry);
+  };
+
+  const getCachedKey = (cacheKey: string): CachedKeyEntry | undefined => {
+    const hit = keyCache.get(cacheKey);
+    if (hit === undefined) return undefined;
+    // Refresh insertion order for true LRU eviction.
+    keyCache.delete(cacheKey);
+    keyCache.set(cacheKey, hit);
+    return hit;
+  };
+
+  const fetchJwks = async (): Promise<void> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+    let response: Response;
+    try {
+      response = await fetchImpl(jwksUri, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } catch (cause) {
+      throw authProviderFailedError('Failed to fetch JWKS document', { status: 503, cause });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
+      throw authProviderFailedError(`JWKS endpoint returned HTTP ${String(response.status)}`, {
+        status: 503,
+      });
+    }
+
+    let doc: unknown;
+    try {
+      doc = await response.json();
+    } catch (cause) {
+      throw authProviderFailedError('Failed to parse JWKS JSON response', { status: 503, cause });
+    }
+    if (!isPlainObject(doc) || !Array.isArray(doc.keys)) {
+      throw authProviderFailedError('JWKS response must be an object with a keys array', {
+        status: 503,
+      });
+    }
+
+    const nextKeys: JwksKey[] = [];
+    for (const item of doc.keys) {
+      const candidate: unknown = item;
+      if (isPlainObject(candidate) && typeof candidate.kty === 'string') {
+        nextKeys.push(candidate as JwksKey);
+      }
+    }
+    const now = clock();
+    snapshotKeys = nextKeys;
+    keyCache.clear();
+    cacheExpiresAt = now + ttlMs;
+    lastFetchAt = now;
+  };
+
+  const ensureLoaded = async (forceRefresh: boolean): Promise<void> => {
+    const now = clock();
+    if (!forceRefresh && snapshotKeys.length > 0 && now < cacheExpiresAt) {
+      return;
+    }
+    if (forceRefresh && snapshotKeys.length > 0 && now - lastFetchAt < minRefreshIntervalMs) {
+      return;
+    }
+    if (inFlight !== undefined) {
+      await inFlight;
+      return;
+    }
+    inFlight = fetchJwks().finally(() => {
+      inFlight = undefined;
+    });
+    await inFlight;
+  };
+
+  const importAndCache = async (jwk: JwksKey, alg: JwksAlgorithm, cacheKey: string): Promise<CryptoKey> => {
+    const cached = getCachedKey(cacheKey);
+    if (cached?.jwk === jwk) {
+      return cached.key;
+    }
+    let key: CryptoKey;
+    try {
+      key = await crypto.subtle.importKey('jwk', jwk as JsonWebKey, importAlgorithm(alg), false, [
+        'verify',
+      ]);
+    } catch (cause) {
+      throw authInvalidCredentialsError('Failed to import JWK verification key', { cause });
+    }
+    setCacheEntry(cacheKey, { key, jwk });
+    return key;
+  };
+
+  const resolveCandidates = async (
+    kid: string | undefined,
+    alg: JwksAlgorithm
+  ): Promise<{ readonly key: CryptoKey; readonly jwk: JwksKey }[]> => {
+    await ensureLoaded(false);
+
+    const pick = (): JwksKey[] => {
+      if (kid !== undefined) {
+        return snapshotKeys.filter((k) => k.kid === kid);
+      }
+      return snapshotKeys.filter((k) => isKeyCompatibleWithAlg(k, alg));
+    };
+
+    let candidates = pick();
+    if (candidates.length === 0 && kid !== undefined) {
+      await ensureLoaded(true);
+      candidates = pick();
+    }
+
+    if (candidates.length === 0) {
+      throw authInvalidCredentialsError(
+        kid !== undefined ? `No JWKS key found for kid "${kid}"` : 'No compatible JWKS key found'
+      );
+    }
+
+    const compatible = candidates.filter((jwk) => isKeyCompatibleWithAlg(jwk, alg));
+    if (compatible.length === 0) {
+      throw authInvalidCredentialsError('Matching JWKS key is incompatible with JWT header/usage');
+    }
+
+    const out: { readonly key: CryptoKey; readonly jwk: JwksKey }[] = [];
+    for (let i = 0; i < compatible.length; i++) {
+      const jwk = compatible[i];
+      if (jwk === undefined) continue;
+      const cacheKey = `${alg}\0${jwk.kid ?? `idx:${String(i)}`}`;
+      const key = await importAndCache(jwk, alg, cacheKey);
+      out.push({ key, jwk });
+    }
+    return out;
+  };
+
+  return {
+    clearCache(): void {
+      keyCache.clear();
+      snapshotKeys = [];
+      cacheExpiresAt = 0;
+      lastFetchAt = -Infinity;
+    },
+
+    async verify(token: string, signal?: AbortSignal): Promise<JwksVerifyResult> {
+      if (signal?.aborted) {
+        throw authInvalidCredentialsError('JWT verification aborted', { cause: signal.reason });
+      }
+      if (typeof token !== 'string' || token.length === 0) {
+        throw authInvalidCredentialsError('Missing JWT token');
+      }
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        throw authInvalidCredentialsError('JWT must contain exactly three dot-separated segments');
+      }
+      const [encodedHeader, encodedPayload, encodedSignature] = parts as [string, string, string];
+      if (encodedHeader.length === 0 || encodedPayload.length === 0 || encodedSignature.length === 0) {
+        throw authInvalidCredentialsError('JWT segments must be non-empty');
+      }
+
+      const rawHeader = parseJsonObject(decodeBase64Url(encodedHeader), 'header');
+      const alg = rawHeader.alg;
+      if (typeof alg !== 'string' || !allowedAlgs.has(alg)) {
+        throw authInvalidCredentialsError(`Disallowed JWT algorithm: "${String(alg)}"`);
+      }
+      const typedAlg = alg as JwksAlgorithm;
+      validateCritHeader(rawHeader, understoodCrit);
+
+      const kid = rawHeader.kid;
+      if (kid !== undefined && (typeof kid !== 'string' || kid.length === 0)) {
+        throw authInvalidCredentialsError('JWT kid header must be a non-empty string');
+      }
+
+      const signatureBytes = decodeBase64Url(encodedSignature);
+      if ((typedAlg === 'ES256' || typedAlg === 'EdDSA') && signatureBytes.byteLength !== 64) {
+        throw authInvalidCredentialsError(`Invalid ${typedAlg} signature length`);
+      }
+
+      const candidates = await resolveCandidates(kid, typedAlg);
+      const signingInput = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
+      const verifyParams = verifyAlgorithm(typedAlg);
+
+      let verified = false;
+      for (const candidate of candidates) {
+        try {
+          if (
+            await crypto.subtle.verify(
+              verifyParams,
+              candidate.key,
+              signatureBytes as BufferSource,
+              signingInput
+            )
+          ) {
+            verified = true;
+            break;
+          }
+        } catch {
+          verified = false;
+        }
+      }
+      if (!verified) {
+        throw authInvalidCredentialsError('JWT signature verification failed');
+      }
+
+      const payload = parseJsonObject(decodeBase64Url(encodedPayload), 'payload');
+      assertClaimsValid(payload, {
+        allowedIssuers,
+        allowedAudiences,
+        expectedTokenUse,
+        requireExp,
+        clockSkewSeconds,
+        maxTokenAgeMs,
+        nowMs: clock(),
+      });
+
+      const frozenPayload = sanitizeClaims(payload);
+      return {
+        header: Object.freeze({ ...rawHeader, alg: typedAlg }) as JwtHeader,
+        payload: frozenPayload,
+        ...(kid !== undefined ? { kid } : {}),
+      };
+    },
+  };
+}
+
+function readStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const rawItem of value) {
+    const item: unknown = rawItem;
+    if (typeof item === 'string' && item.length > 0) out.push(item);
+  }
+  return out;
+}
+
+function splitScopeString(value: unknown): string[] {
+  if (typeof value !== 'string' || value.trim().length === 0) return [];
+  return value.trim().split(/\s+/);
+}
+
+function requireSub(payload: Readonly<Record<string, unknown>>): string {
+  const sub = payload.sub;
+  if (typeof sub !== 'string' || sub.length === 0) {
+    throw authInvalidCredentialsError('JWT is missing required sub claim');
+  }
+  return sub;
+}
+
+function readOptionalScope(
+  payload: Readonly<Record<string, unknown>>,
+  keys: readonly string[]
+): TenantScope | undefined {
+  for (const key of keys) {
+    const value = payload[key];
+    if (typeof value === 'string' && value.length > 0) {
+      return { tenantId: value, orgId: value };
+    }
+  }
+  return undefined;
+}
+
+export function keycloakClaimMapper(options: { readonly clientId?: string } = {}): JwksClaimMapper {
+  const clientId = options.clientId;
+  return (payload, providerName) => {
+    const id = requireSub(payload);
+    const roles: string[] = [];
+    const realmAccess = payload.realm_access;
+    if (isPlainObject(realmAccess)) {
+      roles.push(...readStringArray(realmAccess.roles));
+    }
+    if (clientId !== undefined && isPlainObject(payload.resource_access)) {
+      const clientAccess = payload.resource_access[clientId];
+      if (isPlainObject(clientAccess)) {
+        roles.push(...readStringArray(clientAccess.roles));
+      }
+    }
+    const permissions = splitScopeString(payload.scope);
+    const scope = readOptionalScope(payload, ['tenant_id', 'org_id']);
+    return {
+      principal: {
+        id,
+        provider: providerName,
+        ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+        ...(typeof payload.name === 'string'
+          ? { name: payload.name }
+          : typeof payload.preferred_username === 'string'
+            ? { name: payload.preferred_username }
+            : {}),
+      },
+      roles,
+      permissions,
+      ...(scope !== undefined ? { scope } : {}),
+      ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
+      claims: payload,
+    };
+  };
+}
+
+export function oktaClaimMapper(
+  options: { readonly rolesClaim?: string; readonly permissionsClaim?: string } = {}
+): JwksClaimMapper {
+  const rolesClaim = options.rolesClaim ?? 'groups';
+  const permissionsClaim = options.permissionsClaim ?? 'scp';
+  return (payload, providerName) => {
+    const id = requireSub(payload);
+    const roles = readStringArray(payload[rolesClaim]);
+    const rawPerms = payload[permissionsClaim];
+    const permissions = Array.isArray(rawPerms)
+      ? readStringArray(rawPerms)
+      : splitScopeString(rawPerms ?? payload.scope);
+    const scope = readOptionalScope(payload, ['tenant_id', 'org_id']);
+    return {
+      principal: {
+        id,
+        provider: providerName,
+        ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+        ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+      },
+      roles,
+      permissions,
+      ...(scope !== undefined ? { scope } : {}),
+      claims: payload,
+    };
+  };
+}
+
+export function auth0ClaimMapper(options: { readonly namespace?: string } = {}): JwksClaimMapper {
+  const ns = options.namespace ?? '';
+  return (payload, providerName) => {
+    const id = requireSub(payload);
+    const roles = readStringArray(payload[`${ns}roles`] ?? payload.roles);
+    const permissions = [
+      ...readStringArray(payload.permissions),
+      ...splitScopeString(payload.scope),
+    ];
+    const scope = readOptionalScope(payload, [`${ns}org_id`, 'org_id', `${ns}tenant_id`, 'tenant_id']);
+    return {
+      principal: {
+        id,
+        provider: providerName,
+        ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+        ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+      },
+      roles,
+      permissions,
+      ...(scope !== undefined ? { scope } : {}),
+      claims: payload,
+    };
+  };
+}
+
+export function clerkClaimMapper(): JwksClaimMapper {
+  return (payload, providerName) => {
+    const id = requireSub(payload);
+    const roles: string[] = [];
+    if (typeof payload.org_role === 'string' && payload.org_role.length > 0) {
+      roles.push(payload.org_role);
+    }
+    roles.push(...readStringArray(payload.roles));
+    const permissions = [
+      ...readStringArray(payload.org_permissions),
+      ...readStringArray(payload.permissions),
+    ];
+    const scope = readOptionalScope(payload, ['org_id', 'tenant_id']);
+    return {
+      principal: {
+        id,
+        provider: providerName,
+        ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+        ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+      },
+      roles,
+      permissions,
+      ...(scope !== undefined ? { scope } : {}),
+      ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
+      claims: payload,
+    };
+  };
+}
+
+const defaultClaimMapper: JwksClaimMapper = (payload, providerName) => {
+  const id = requireSub(payload);
+  return {
+    principal: {
+      id,
+      provider: providerName,
+      ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+      ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
+    },
+    roles: readStringArray(payload.roles),
+    permissions: [
+      ...readStringArray(payload.permissions),
+      ...splitScopeString(payload.scope),
+    ],
+    ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
+    claims: payload,
+  };
+};
+
+function extractBearerToken(headerValue: string | undefined): { present: boolean; token: string } {
+  if (headerValue === undefined) return { present: false, token: '' };
+  const match = /^Bearer(?:\s+(.*))?$/i.exec(headerValue.trim());
+  if (match === null) return { present: false, token: '' };
+  return { present: true, token: (match[1] ?? '').trim() };
+}
+
+export function jwksAuthProvider(options: JwksAuthProviderOptions): AuthProvider {
+  const name = options.name ?? 'jwks';
+  const verifier = createJwksVerifier(options);
+  const mapClaims = options.mapClaims ?? defaultClaimMapper;
+
+  return {
+    name,
+    async authenticate(ctx: Context, signal?: AbortSignal): Promise<AuthResolution> {
+      const extracted = extractBearerToken(ctx.get('authorization'));
+      if (!extracted.present) {
+        return {
+          status: 'abstain',
+          provider: name,
+          reason: 'No Bearer Authorization header present',
+        };
+      }
+      if (extracted.token.length === 0) {
+        return {
+          status: 'unauthenticated',
+          provider: name,
+          code: 'AUTH_INVALID_CREDENTIALS',
+          statusCode: 401,
+          reason: 'Bearer token is empty',
+        };
+      }
+
+      let verified: JwksVerifyResult;
+      try {
+        verified = await verifier.verify(extracted.token, signal);
+      } catch (cause) {
+        if (cause instanceof Error && 'status' in cause && (cause as { status?: unknown }).status === 401) {
+          return {
+            status: 'unauthenticated',
+            provider: name,
+            code: 'AUTH_INVALID_CREDENTIALS',
+            statusCode: 401,
+            reason: cause.message,
+            cause,
+          };
+        }
+        throw cause;
+      }
+
+      const mapped = mapClaims(verified.payload, name);
+      const roles = freezeStringList(mapped.roles);
+      const permissions = freezeStringList(mapped.permissions);
+      const claims = sanitizeClaims(mapped.claims ?? verified.payload);
+      const iat = verified.payload.iat;
+      const exp = verified.payload.exp;
+
+      const authCtx = normalizeAuthContext({
+        status: 'authenticated',
+        authenticated: true,
+        provider: name,
+        method: 'bearer',
+        roles,
+        permissions,
+        authoritySource: 'token',
+        principal: {
+          ...mapped.principal,
+          id: mapped.principal.id,
+          provider: mapped.principal.provider ?? name,
+          roles,
+          permissions,
+          claims,
+        },
+        ...(mapped.scope !== undefined ? { scope: mapped.scope } : {}),
+        ...(mapped.sessionId !== undefined ? { sessionId: mapped.sessionId } : {}),
+        ...(typeof iat === 'number' && Number.isFinite(iat) ? { issuedAt: iat * 1000 } : {}),
+        ...(typeof exp === 'number' && Number.isFinite(exp) ? { expiresAt: exp * 1000 } : {}),
+        raw: verified.payload,
+      }) as AuthenticatedAuthContext;
+
+      return { status: 'authenticated', auth: authCtx };
+    },
+  };
+}

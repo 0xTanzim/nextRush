@@ -5,6 +5,9 @@ export default defineConfig({
   plugins: [keepClassNames()],
   entry: {
     index: 'src/index.ts',
+    'better-auth': 'src/better-auth.ts',
+    jwks: 'src/jwks.ts',
+    webhook: 'src/webhook.ts',
     testing: 'src/testing.ts',
     class: 'src/class.ts',
     cls: 'src/cls.ts',

@@ -12,6 +12,21 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./better-auth": {
+      "nextrush-source": "./src/better-auth.ts",
+      "types": "./dist/better-auth.d.ts",
+      "import": "./dist/better-auth.js"
+    },
+    "./jwks": {
+      "nextrush-source": "./src/jwks.ts",
+      "types": "./dist/jwks.d.ts",
+      "import": "./dist/jwks.js"
+    },
+    "./webhook": {
+      "nextrush-source": "./src/webhook.ts",
+      "types": "./dist/webhook.d.ts",
+      "import": "./dist/webhook.js"
+    },
     "./testing": {
       "nextrush-source": "./src/testing.ts",
       "types": "./dist/testing.d.ts",
