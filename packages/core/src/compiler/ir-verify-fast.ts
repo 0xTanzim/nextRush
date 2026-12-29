@@ -32,7 +32,7 @@ import type {
   StageEffectsMask,
   StageIR,
 } from '@nextrush/types';
-import { guardOwnsRoute } from './dispatch-guard-cache';
+import { routeOwner as resolveRouteOwner, type MountSeqTable } from './mount-seq-dispatch';
 import type { GlobalStackModel } from './dispatch-plan';
 import { routeIdentityKey } from './route-path';
 
@@ -134,11 +134,13 @@ function clonePlainValue(
   label: string,
   visiting: Set<object>,
   freeze: boolean,
-  depth = 0
+  depth = 0,
+  root = false
 ): unknown {
-  if (v === null || typeof v !== 'object' || isSchemaLike(v)) return v;
-  if (depth > MAX_META_CLONE_DEPTH) failIrInv(8, label);
+  if (v === null || typeof v !== 'object') return v;
   if (visiting.has(v)) failIrInv(11, label);
+  if (!root && isSchemaLike(v)) return v;
+  if (depth > MAX_META_CLONE_DEPTH) failIrInv(8, label);
   if (Array.isArray(v)) {
     visiting.add(v);
     const arr = new Array<unknown>(v.length);
@@ -212,7 +214,7 @@ export function clonePlainMeta(
   if (meta !== undefined) {
     try {
       if (!isPlainMetadataContainer(meta)) failIrInv(8, label);
-      out = clonePlainValue(meta, label, new Set(), freeze && patch === undefined) as Record<
+      out = clonePlainValue(meta, label, new Set(), freeze && patch === undefined, 0, true) as Record<
         string,
         unknown
       >;
@@ -384,7 +386,8 @@ export function verifyRouteSafetyFloor(
   seenIds: Set<number> | undefined,
   seenKeys: Set<string> | undefined,
   keyCtx: { readonly caseSensitive: boolean; readonly strict: boolean },
-  guards: readonly { readonly assignment: GlobalStackModel['guardSegments'][number]['assignment'] }[] | undefined
+  guards: readonly { readonly assignment?: GlobalStackModel['guardSegments'][number]['assignment']; readonly preStages: StageIR[]; readonly mountSeq?: number }[] | undefined,
+  routeMountSeq?: MountSeqTable
 ): void {
   if (seenIds !== undefined && r.id !== 0 && r.id !== 1) {
     if (seenIds.has(r.id)) failIrInv(1, label);
@@ -418,8 +421,7 @@ export function verifyRouteSafetyFloor(
     if (pat !== w && !pat.startsWith(`${w}/`)) failIrInv(9, label);
   }
   if (guards !== undefined && guards.length >= 2) {
-    let owners = 0;
-    for (const g of guards) if (guardOwnsRoute(g.assignment, r) && ++owners > 1) failIrInv(7, label);
+    if (resolveRouteOwner(r, guards, routeMountSeq, true) === -2) failIrInv(7, label);
   }
 }
 
@@ -491,7 +493,7 @@ export function freezeRouteArrays(r: CompiledRouteIR, st: readonly StageIR[]): v
 export function verifyCompiledAppFast(
   routes: CompiledRouteIR[],
   fallbackStages: readonly StageIR[],
-  stackModel: Pick<GlobalStackModel, 'guardSegments'>,
+  stackModel: Pick<GlobalStackModel, 'guardSegments' | 'routeMountSeq'>,
   keyCtx: { readonly caseSensitive: boolean; readonly strict: boolean }
 ): void {
   const seenIds = routes.length > 1 ? new Set<number>() : undefined;
@@ -499,10 +501,11 @@ export function verifyCompiledAppFast(
   const seenStages = new Set<object>();
   const checkMetaCycle = createMetaCycleChecker();
   const guards = stackModel.guardSegments;
+  const routeMountSeq = stackModel.routeMountSeq;
   for (let i = 0; i < routes.length; i++) {
     const r = routes[i]!;
     const label = `${r.method} ${r.pattern}`;
-    verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards);
+    verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards, routeMountSeq);
     const { hCount, hFn, onion } = verifyStageList(
       r.stages,
       label,

@@ -16,7 +16,7 @@ import {
 import type { CompiledRouteIR, Context, Middleware, StageIR } from '@nextrush/types';
 import { createApp } from '../application';
 import { compileApp } from '../compiler/compile-app';
-import * as dispatchGuardCache from '../compiler/dispatch-guard-cache';
+import * as mountSeqDispatch from '../compiler/mount-seq-dispatch';
 import { registerCompiler } from '../compiler/index';
 import * as planBuilder from '../compiler/plan-builder';
 
@@ -113,7 +113,7 @@ describe('compileApp fast safety path (0 observers, 0 telemetry)', () => {
 
   it('fails closed on IR-INV-07 when multiple guard segments claim ownership of the same route', () => {
     const planSpy = vi.spyOn(planBuilder, 'runPlanObservers');
-    const ownsSpy = vi.spyOn(dispatchGuardCache, 'guardOwnsRoute').mockReturnValue(true);
+    const ownsSpy = vi.spyOn(mountSeqDispatch, 'routeOwner').mockReturnValue(-2);
     try {
       const router = createCompilableTestRouter();
       router.compileRoutes = () => [

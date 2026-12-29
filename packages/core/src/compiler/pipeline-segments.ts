@@ -7,9 +7,13 @@ import type {
   StageIR,
 } from '@nextrush/types';
 import { toStageIR } from '@nextrush/stage-meta';
-import { guardOwnsRoute, type GlobalStackModel, type MountSegmentPlan } from './dispatch-plan';
-import { markAssignmentCaseSensitive } from './dispatch-guard-cache';
-import { assignMountOwnership, type MountGuardSpec } from './mount-ownership';
+import type { GlobalStackModel } from './dispatch-plan';
+import {
+  assignMountSeq,
+  routeOwner,
+  type MountSegmentPlan,
+  type MountSeqSpec,
+} from './mount-seq-dispatch';
 
 export type PipelineSegment =
   | {
@@ -53,12 +57,11 @@ export function buildSegmentStackModel(
   rawRoutes: readonly CompiledRouteIR[],
   caseSensitive = false
 ): GlobalStackModel {
-  const specs: MountGuardSpec[] = [];
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (seg?.kind === 'baked-mount') {
+  const specs: MountSeqSpec[] = [];
+  for (const seg of segments) {
+    if (seg.kind === 'baked-mount') {
       specs.push({
-        index: i,
+        mountSeq: specs.length,
         prefixes: seg.prefixes,
         ...(seg.patterns !== undefined ? { patterns: seg.patterns } : {}),
         ...(seg.ordinals !== undefined ? { ordinals: seg.ordinals } : {}),
@@ -66,10 +69,8 @@ export function buildSegmentStackModel(
     }
   }
 
-  const computedAssignments =
-    specs.length > 0
-      ? assignMountOwnership(rawRoutes, specs, Number.POSITIVE_INFINITY, caseSensitive)
-      : [];
+  const routeMountSeq =
+    specs.length > 0 ? assignMountSeq(rawRoutes, specs, caseSensitive) : undefined;
   const guardSegments: MountSegmentPlan[] = [];
   const beforeRootStages: StageIR[] = [];
   const postStages: StageIR[] = [];
@@ -88,14 +89,8 @@ export function buildSegmentStackModel(
       continue;
     }
     if (seg.kind === 'baked-mount') {
-      const assignment = computedAssignments[guardIdx++];
-      if (assignment !== undefined) {
-        if (caseSensitive) {
-          markAssignmentCaseSensitive(assignment);
-        }
-        guardSegments.push({ preStages: deltaStages, assignment });
-        deltaStages = [];
-      }
+      guardSegments.push({ preStages: deltaStages, mountSeq: guardIdx++ });
+      deltaStages = [];
       continue;
     }
     if (seg.kind === 'unbaked-mount') {
@@ -118,6 +113,7 @@ export function buildSegmentStackModel(
     fallbackStages,
     hasGlobalFallback: fallbackStages.length > 0,
     hasUnbakedMounts,
+    ...(routeMountSeq !== undefined ? { routeMountSeq } : {}),
   };
 }
 
@@ -125,13 +121,14 @@ export function resolveRoutePreStages(
   route: CompiledRouteIR,
   model: GlobalStackModel
 ): readonly StageIR[] {
+  const owner = routeOwner(route, model.guardSegments, model.routeMountSeq);
+  const limit = owner >= 0 ? owner + 1 : model.guardSegments.length;
   const cumulative: StageIR[] = [];
-  for (const seg of model.guardSegments) {
-    for (const s of seg.preStages) cumulative.push(s);
-    if (guardOwnsRoute(seg.assignment, route)) {
-      return cumulative;
-    }
+  for (let i = 0; i < limit; i++) {
+    for (const s of model.guardSegments[i]!.preStages) cumulative.push(s);
   }
-  for (const s of model.rootPreStages) cumulative.push(s);
+  if (owner < 0) {
+    for (const s of model.rootPreStages) cumulative.push(s);
+  }
   return cumulative;
 }

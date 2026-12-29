@@ -1,6 +1,9 @@
 import { appFetch } from './_test-fetch';
 import { createApp } from '@nextrush/core';
+import { registerCompiler } from '@nextrush/core/compiler';
 import { Service } from '@nextrush/di';
+
+registerCompiler();
 import { createRouter } from '@nextrush/router';
 import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import type { PipelineStage, TelemetryObserver } from '@nextrush/types';

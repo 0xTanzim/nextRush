@@ -4,20 +4,19 @@ import type { CompiledRouteIR, Context, Middleware } from '@nextrush/types';
 import { RouteCaps, StageKind } from '@nextrush/stage-meta';
 import { createApp } from '../application';
 import { compileApp } from '../compiler/compile-app';
-import { assignMountOwnership } from '../compiler/mount-ownership';
+import {
+  assignMountSeq,
+  matchMountPrefix,
+  routeOwner,
+} from '../compiler/mount-seq-dispatch';
 import {
   buildSegmentStackModel,
   resolveRoutePreStages,
   type PipelineSegment,
 } from '../compiler/pipeline-segments';
-import {
-  getFoldedPrefixes,
-  guardOwnsRoute,
-  guardOwnsRouteWithPrefixes,
-} from '../compiler/dispatch-guard-cache';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
-describe('assignMountOwnership case sensitivity', () => {
+describe('assignMountSeq case sensitivity', () => {
   it('preserves /API vs /api distinction in prefix-only fallback when caseSensitive is true', () => {
     const routes = [
       { id: 2, method: 'GET', pattern: '/API/users', mountPrefix: '/API' },
@@ -25,16 +24,15 @@ describe('assignMountOwnership case sensitivity', () => {
       { id: 4, method: 'GET', pattern: '/api/users', mountPrefix: '/api' },
     ];
     const specs = [
-      { index: 0, prefixes: ['/API'] },
-      { index: 1, prefixes: ['/api'] },
+      { mountSeq: 0, prefixes: ['/API'] },
+      { mountSeq: 1, prefixes: ['/api'] },
     ];
 
-    const assignments = assignMountOwnership(routes, specs, Number.POSITIVE_INFINITY, true);
+    const table = assignMountSeq(routes, specs, true);
 
-    expect([...assignments[0]!.routeIds]).toEqual([2, 3]);
-    expect([...assignments[0]!.patterns!]).toEqual(['GET /API/users', 'GET /API/v2/items']);
-    expect([...assignments[1]!.routeIds]).toEqual([4]);
-    expect([...assignments[1]!.patterns!]).toEqual(['GET /api/users']);
+    expect(table.get(2)).toBe(0);
+    expect(table.get(3)).toBe(0);
+    expect(table.get(4)).toBe(1);
   });
 
   it('preserves /API vs /api distinction for explicit pattern claims when caseSensitive is true', () => {
@@ -43,13 +41,13 @@ describe('assignMountOwnership case sensitivity', () => {
       { id: 3, method: 'GET', pattern: '/api/users', mountPrefix: '/api' },
     ];
     const specs = [
-      { index: 0, prefixes: ['/api'], patterns: ['GET /API/users', 'GET /api/users'] },
+      { mountSeq: 0, prefixes: ['/api'], patterns: ['GET /API/users', 'GET /api/users'] },
     ];
 
-    const assignments = assignMountOwnership(routes, specs, Number.POSITIVE_INFINITY, true);
+    const table = assignMountSeq(routes, specs, true);
 
-    expect([...assignments[0]!.routeIds]).toEqual([3]);
-    expect([...assignments[0]!.patterns!]).toEqual(['GET /api/users']);
+    expect(table.get(2)).toBeUndefined();
+    expect(table.get(3)).toBe(0);
   });
 
   it('still folds /API and /api together when caseSensitive is false or omitted', () => {
@@ -58,22 +56,17 @@ describe('assignMountOwnership case sensitivity', () => {
       { id: 3, method: 'GET', pattern: '/api/users', mountPrefix: '/api' },
     ];
     const specs = [
-      { index: 0, prefixes: ['/api'] },
-      { index: 1, prefixes: ['/API'] },
+      { mountSeq: 0, prefixes: ['/api'] },
+      { mountSeq: 1, prefixes: ['/API'] },
     ];
 
-    const defaultAssignments = assignMountOwnership(routes, specs);
-    expect([...defaultAssignments[0]!.routeIds]).toEqual([2, 3]);
-    expect([...defaultAssignments[1]!.routeIds]).toEqual([]);
+    const defaultTable = assignMountSeq(routes, specs);
+    expect(defaultTable.get(2)).toBe(0);
+    expect(defaultTable.get(3)).toBe(0);
 
-    const insensitiveAssignments = assignMountOwnership(
-      routes,
-      specs,
-      Number.POSITIVE_INFINITY,
-      false
-    );
-    expect([...insensitiveAssignments[0]!.routeIds]).toEqual([2, 3]);
-    expect([...insensitiveAssignments[1]!.routeIds]).toEqual([]);
+    const insensitiveTable = assignMountSeq(routes, specs, false);
+    expect(insensitiveTable.get(2)).toBe(0);
+    expect(insensitiveTable.get(3)).toBe(0);
   });
 });
 
@@ -99,7 +92,7 @@ function makeCompiledRoute(id: number, pattern: string, mountPrefix: string): Co
 }
 
 describe('case-sensitive mount ownership wiring', () => {
-  it('threads caseSensitive through buildSegmentStackModel and dispatch-guard-cache prefix matching', () => {
+  it('threads caseSensitive through buildSegmentStackModel and mountSeq ownership resolution', () => {
     const upperGuard: Middleware = async (_ctx, next) => next();
     const lowerGuard: Middleware = async (_ctx, next) => next();
     const upperRouter = createCompilableTestRouter({ caseSensitive: true });
@@ -117,30 +110,14 @@ describe('case-sensitive mount ownership wiring', () => {
 
     const model = buildSegmentStackModel(segments, [upperRoute, lowerRoute], true);
 
-    expect([...model.guardSegments[0]!.assignment.routeIds]).toEqual([2]);
-    expect([...model.guardSegments[1]!.assignment.routeIds]).toEqual([3]);
+    expect(routeOwner(upperRoute, model.guardSegments, model.routeMountSeq)).toBe(0);
+    expect(routeOwner(lowerRoute, model.guardSegments, model.routeMountSeq)).toBe(1);
 
     expect(resolveRoutePreStages(upperRoute, model).map((s) => s.fn)).toEqual([upperGuard]);
     expect(resolveRoutePreStages(lowerRoute, model).map((s) => s.fn)).toEqual([upperGuard, lowerGuard]);
 
-    const upperAssignment = model.guardSegments[0]!.assignment;
-    expect(getFoldedPrefixes(upperAssignment)).toEqual(['/API']);
-    expect(guardOwnsRoute(upperAssignment, upperRoute)).toBe(true);
-    expect(guardOwnsRoute(upperAssignment, lowerRoute)).toBe(false);
-
-    const upperNoPatterns = {
-      ...upperAssignment,
-      patterns: undefined,
-      routeIds: new Set<number>(),
-    };
-    const folded = getFoldedPrefixes(upperNoPatterns, true);
-    expect(folded).toEqual(['/API']);
-    const fallbackUpper = makeCompiledRoute(99, '/API/extra', '/API');
-    const fallbackLower = makeCompiledRoute(100, '/api/extra', '/api');
-    expect(guardOwnsRouteWithPrefixes(upperNoPatterns, fallbackUpper, folded, true)).toBe(true);
-    expect(guardOwnsRouteWithPrefixes(upperNoPatterns, fallbackLower, folded, true)).toBe(false);
-    expect(guardOwnsRoute(upperNoPatterns, fallbackUpper, true)).toBe(true);
-    expect(guardOwnsRoute(upperNoPatterns, fallbackLower, true)).toBe(false);
+    expect(matchMountPrefix('/API', ['/API'])).toBe(true);
+    expect(matchMountPrefix('/api', ['/API'])).toBe(false);
   });
 
   it('threads caseSensitive from compileApp even when baked mounts omit patterns and ordinals', () => {

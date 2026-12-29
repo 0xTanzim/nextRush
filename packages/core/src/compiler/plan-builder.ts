@@ -35,7 +35,7 @@ import type {
   StandardSchemaV1,
   TelemetryEnvelopeHooks,
 } from '@nextrush/types';
-import { guardOwnsRoute } from './dispatch-guard-cache';
+import { routeOwner as resolveRouteOwner } from './mount-seq-dispatch';
 import type { GlobalStackModel } from './dispatch-plan';
 import { assertIrSchema } from './ir-schema';
 import {
@@ -117,6 +117,7 @@ export interface PlanObserver {
   readonly name: string;
   readonly order: number;
   readonly phase?: 'observe' | 'analyze';
+  readonly requiresTelemetry?: boolean;
   observe(builder: PlanBuilder, context: PlanObserverContext): void;
 }
 
@@ -386,9 +387,7 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
     if (guards.length > 0 || hasPre) {
       for (let i = 0; i < routes.length; i++) {
         const r = routes[i]!;
-        let owner = -1;
-        for (let g = 0; g < guards.length; g++) if (guardOwnsRoute(guards[g]!.assignment, r)) { owner = g; break; }
-        routeOwner[i] = owner;
+        routeOwner[i] = resolveRouteOwner(r, guards, model.routeMountSeq);
         if (hasPre) preCounts[i] = resolveRoutePreStages(r, model).length;
       }
     }
@@ -786,7 +785,7 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
 
       for (let ri = 0; ri < routes.length; ri++) {
         const r = routes[ri]!, label = `${r.method} ${r.pattern}`;
-        verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards);
+        verifyRouteSafetyFloor(r, label, seenIds, seenKeys, keyCtx, guards, model?.routeMountSeq);
         const st = routeStages[ri] ?? r.stages;
         const capsSet = policyChanged[ri] === 1 ? new Set<SecurityCapability>() : undefined;
         const { hCount, hFn, onion } = verifyList(st, label, false, capsSet);
@@ -880,7 +879,10 @@ export function runPlanObservers(
       failPass(`Observer "${o.name}": ${err instanceof Error ? err.message : describeThrown(err)}`, err);
     }
   };
-  for (const o of sort(obsList)) run(o, b);
+  for (const o of sort(obsList)) {
+    if (o.requiresTelemetry === true && !b.hasTelemetry) continue;
+    run(o, b);
+  }
   if (analyzeList.length > 0) {
     const reject = (): never => failIrInv(8, 'Analyze-phase PlanObserver cannot mutate the plan.');
     const facade: Record<string, unknown> = {};
@@ -892,7 +894,10 @@ export function runPlanObservers(
       else facade[k] = k.startsWith('get') && typeof d?.value === 'function' ? d.value : reject;
     }
     F(facade);
-    for (const o of sort(analyzeList)) run(o, view);
+    for (const o of sort(analyzeList)) {
+      if (o.requiresTelemetry === true && !b.hasTelemetry) continue;
+      run(o, view);
+    }
   }
   return b.seal();
 }

@@ -13,10 +13,12 @@ import type {
 } from '@nextrush/types';
 import { isBodylessMethod } from '@nextrush/http-codec/http';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import type { MountOwnershipAssignment } from './mount-ownership';
 import { compileSlotWithPrefix, compileStageExecutor, rejectSyncError, resetRouteMiss404 } from '@nextrush/stage/exec';
-import { guardOwnsRoute } from './dispatch-guard-cache';
-import { compileGuardedVariant } from './dispatch-guarded-compiler';
+import {
+  compileMountSeq,
+  type MountSegmentPlan,
+  type MountSeqTable,
+} from './mount-seq-dispatch';
 import {
   markDotSegmentReject,
   publishPathFallback,
@@ -28,10 +30,7 @@ const EMPTY_PARAMS: Record<string, string> = Object.freeze(
 );
 const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
 
-export interface MountSegmentPlan {
-  readonly preStages: StageIR[];
-  readonly assignment: MountOwnershipAssignment;
-}
+export type { MountSegmentPlan };
 
 export interface GlobalStackModel {
   readonly guardSegments: readonly MountSegmentPlan[];
@@ -40,6 +39,7 @@ export interface GlobalStackModel {
   readonly fallbackStages: readonly StageIR[];
   readonly hasGlobalFallback: boolean;
   readonly hasUnbakedMounts?: boolean;
+  readonly routeMountSeq?: MountSeqTable;
 }
 
 export interface CompiledRouteBuildEntry {
@@ -72,7 +72,7 @@ function execMatchedSlot(ctx: Context, slot: CompiledSlot): Promise<void> {
   return slot.exec(ctx);
 }
 
-export { guardOwnsRoute, isBodylessMethod };
+export { isBodylessMethod };
 
 function filterBodylessStages(stages: readonly StageIR[]): StageIR[] {
   return stages.filter((s) => s.skipOnBodyless !== true);
@@ -305,9 +305,10 @@ export function buildCompiledDispatchPlan(
     if (!hasUnsafeStatic) {
       const staticSlot = resolveStaticSlot(method, path);
       if (staticSlot !== undefined) {
-        if (ctx.path !== path) {
+        if (ctx.originalPath === ctx.path) {
           (ctx as { originalPath: string }).originalPath = path;
         }
+        (ctx as { params: Record<string, string> }).params = EMPTY_PARAMS;
         return staticSlot;
       }
     }
@@ -363,22 +364,22 @@ export function buildCompiledDispatchPlan(
       return compileSlotWithPrefix(rootPreStages, dispatchTerminal, warnDoubleResponse);
     }
 
-    return compileGuardedVariant({
+    return compileMountSeq(
       guardSegments,
       rootPreStages,
-      matcher,
-      caseSensitive,
-      hasUnsafeStatic,
-      skipCleanStatic,
+      stackModel.routeMountSeq,
       warnDoubleResponse,
-      emptyParams: EMPTY_PARAMS,
-      baseSlotsById,
-      resolveStaticSlot,
-      resolveOverflowOrDenseSlot,
+      (ctx) => {
+        const slot = resolveSlotAny(ctx);
+        if (slot === DOT_REJECT_SENTINEL) {
+          void markDotSegmentReject(ctx);
+          return null;
+        }
+        return slot;
+      },
       execMatchedSlot,
-      dispatchTerminal,
-      dispatchMiss,
-    });
+      dispatchMiss
+    );
   };
 
   const fullDispatch = compileVariant(
@@ -409,8 +410,8 @@ export function buildCompiledDispatchPlan(
   const anyBodylessSkip = hasAnyBodylessSkip(stackModel);
   if (anyBodylessSkip) {
     const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
+      ...seg,
       preStages: filterBodylessStages(seg.preStages),
-      assignment: seg.assignment,
     }));
     const bodylessInner = compileVariant(
       bodylessGuards,

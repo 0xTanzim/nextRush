@@ -1,4 +1,3 @@
-import { registerCompiler } from '@nextrush/core/compiler';
 import {
   createContainer,
   formatToken,
@@ -830,21 +829,12 @@ function finalizeRegistration<TApp extends AppLike>(
   };
 
   if (pendingRebinds.length > 0) {
-    const appRec = app as unknown as Record<symbol, unknown>;
-    const prevRebind = appRec[CLASS_REBIND_KEY] as (() => void) | undefined;
-    appRec[CLASS_REBIND_KEY] = () => {
-      prevRebind?.();
-      const obs = app.telemetryObserver;
-      if (obs !== undefined) {
-        ensureLateServiceTracing(obs);
-      }
-    };
-
     const passHost = app as unknown as {
       addPlanObserver?: (observer: {
         readonly name: string;
         readonly order: number;
         readonly phase?: 'observe' | 'analyze';
+        readonly requiresTelemetry?: boolean;
         observe(
           builder: {
             readonly routes: readonly {
@@ -864,13 +854,24 @@ function finalizeRegistration<TApp extends AppLike>(
         ): void;
       }) => unknown;
     };
+
+    const appRec = app as unknown as Record<symbol, unknown>;
+    const prevRebind = appRec[CLASS_REBIND_KEY] as (() => void) | undefined;
+    appRec[CLASS_REBIND_KEY] = () => {
+      prevRebind?.();
+      const obs = app.telemetryObserver;
+      if (obs !== undefined) {
+        ensureLateServiceTracing(obs);
+      }
+    };
+
     if (typeof passHost.addPlanObserver === 'function') {
-      registerCompiler();
       const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
       observePassCounts.set(app, nextPassId);
       passHost.addPlanObserver({
         name: `nextrush:class-observe#${String(nextPassId)}`,
         order: 50,
+        requiresTelemetry: true,
         observe(builder, context) {
           const portFn = (context.app as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
           const obs: TelemetryObserver | undefined =

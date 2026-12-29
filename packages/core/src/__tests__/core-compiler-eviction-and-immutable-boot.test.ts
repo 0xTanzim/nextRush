@@ -26,7 +26,7 @@ import type {
   TelemetryObserver,
 } from '@nextrush/types';
 import { createApp, type Application } from '../application';
-import * as dispatchGuardCache from '../compiler/dispatch-guard-cache';
+import * as mountSeqDispatch from '../compiler/mount-seq-dispatch';
 import {
   compileWithPlanBuilder,
   createPlanBuilder,
@@ -680,7 +680,7 @@ describe('explicit @nextrush/core/compiler registration and 17-case FAST vs SEAL
 
     const runFast = (c: ParityCase): string => {
       const ownsSpy = c.build().twoGuards
-        ? vi.spyOn(dispatchGuardCache, 'guardOwnsRoute').mockReturnValue(true)
+        ? vi.spyOn(mountSeqDispatch, 'routeOwner').mockReturnValue(-2)
         : undefined;
       try {
         const { routes, fallback = [], twoGuards } = c.build();
@@ -707,7 +707,7 @@ describe('explicit @nextrush/core/compiler registration and 17-case FAST vs SEAL
 
     const runSeal = (c: ParityCase): string => {
       const ownsSpy = c.build().twoGuards
-        ? vi.spyOn(dispatchGuardCache, 'guardOwnsRoute').mockReturnValue(true)
+        ? vi.spyOn(mountSeqDispatch, 'routeOwner').mockReturnValue(-2)
         : undefined;
       try {
         const { routes, fallback = [], twoGuards } = c.build();

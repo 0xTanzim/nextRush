@@ -178,9 +178,11 @@ export function compileApp(
   };
   const registeredObservers = app._planObservers;
   const extraObservers = options?.extraObservers;
-  const hasObservers =
-    (registeredObservers !== undefined && registeredObservers.length > 0) ||
-    (extraObservers !== undefined && extraObservers.length > 0);
+  const hasObservers = hasTelemetry
+    ? (registeredObservers !== undefined && registeredObservers.length > 0) ||
+      (extraObservers !== undefined && extraObservers.length > 0)
+    : Boolean(registeredObservers?.some((o) => o.requiresTelemetry !== true)) ||
+      Boolean(extraObservers?.some((o) => o.requiresTelemetry !== true));
   let ir: CompiledAppIR;
   let effectiveHasTelemetry: boolean;
   let envelopeHooks: TelemetryEnvelopeHooks | undefined;

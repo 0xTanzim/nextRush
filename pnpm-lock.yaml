@@ -1009,9 +1009,6 @@ importers:
 
   packages/class:
     dependencies:
-      '@nextrush/core':
-        specifier: workspace:*
-        version: link:../core
       '@nextrush/di':
         specifier: workspace:*
         version: link:../di
@@ -1037,6 +1034,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../core
       '@nextrush/runtime':
         specifier: workspace:*
         version: link:../runtime
