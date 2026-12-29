@@ -159,6 +159,7 @@ export function planReleaseCreation(input: {
     return { action: 'skip', ghArgs: [], reason: `Release ${tag} already exists — nothing to do.` };
   }
 
+  const isPrerelease = /^v?\d+\.\d+\.\d+-/.test(tag);
   const base = [
     'release',
     'create',
@@ -169,6 +170,7 @@ export function planReleaseCreation(input: {
     title,
     '--notes-file',
     notesPath,
+    ...(isPrerelease ? ['--prerelease'] : []),
   ];
 
   if (hasTag) {

@@ -44,5 +44,33 @@ describe('planReleaseCreation', () => {
     expect(decision.ghArgs).not.toContain('--target');
     expect(decision.ghArgs).not.toContain(BASE.targetCommit);
     expect(decision.ghArgs.slice(0, 3)).toEqual(['release', 'create', 'v4.1.0']);
+    expect(decision.ghArgs).not.toContain('--prerelease');
+  });
+
+  it('marks prerelease tags with --prerelease so GitHub does not promote beta as latest', () => {
+    const decision = planReleaseCreation({
+      ...BASE,
+      tag: 'v5.0.0-beta.0',
+      title: 'NextRush v5.0.0-beta.0',
+      releaseExists: false,
+      tagExists: false,
+    });
+
+    expect(decision.action).toBe('create');
+    expect(decision.ghArgs).toContain('--prerelease');
+    expect(decision.ghArgs).toContain('--target');
+  });
+
+  it('omits --prerelease for stable tags', () => {
+    const decision = planReleaseCreation({
+      ...BASE,
+      tag: 'v5.0.0',
+      title: 'NextRush v5.0.0',
+      releaseExists: false,
+      tagExists: false,
+    });
+
+    expect(decision.action).toBe('create');
+    expect(decision.ghArgs).not.toContain('--prerelease');
   });
 });
