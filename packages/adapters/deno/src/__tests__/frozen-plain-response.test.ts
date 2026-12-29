@@ -7,7 +7,7 @@ afterEach(() => {
 
 describe('Deno FrozenPlain ResponseInit emission', () => {
   it('emits standard JSON/text/HTML/204/304 responses using frozen plain ResponseInit without allocating Headers', async () => {
-    const capturedInits: Array<ResponseInit | undefined> = [];
+    const capturedInits: (ResponseInit | undefined)[] = [];
     const OriginalResponse = globalThis.Response;
     const SpyResponse = class extends OriginalResponse {
       constructor(body?: BodyInit | null, init?: ResponseInit) {

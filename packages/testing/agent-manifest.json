@@ -12,7 +12,8 @@
     "@nextrush/class": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
-    "@nextrush/router": "workspace:*"
+    "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*"
   },
   "peerDependencies": {},
   "engines": {

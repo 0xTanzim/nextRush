@@ -210,7 +210,7 @@ async function executeTracedRequest(
   }
   const portFn = (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT];
   if (typeof portFn !== 'function') {
-    const fallbackHandler = toFetchHandler(app as never);
+    const fallbackHandler = toFetchHandler(app);
     return await fallbackHandler(buildWebRequest(pathOrUrl, init));
   }
   const port = (portFn as () => HostInspectionPort).call(app);
@@ -785,7 +785,7 @@ export async function snapshot(app: Application, opts: SnapshotOptions = {}): Pr
     .filter((r) => r.method === 'GET' && !r.path.includes(':') && !r.path.includes('*'))
     .slice(0, maxProbes);
   const probes: { path: string; status: number }[] = [];
-  const probeFetch = toFetchHandler(app as never);
+  const probeFetch = toFetchHandler(app);
   for (const r of staticGets) {
     try {
       const res = await probeFetch(buildWebRequest(r.path, { method: 'GET' }));

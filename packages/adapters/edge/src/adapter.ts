@@ -20,7 +20,7 @@ export interface FetchHandlerOptions {
   requirePlatformPeerIp?: boolean;
 }
 
-export type FetchHandler = {
+export interface FetchHandler {
   (
     request: Request,
     ctx?: EdgeExecutionContext,
@@ -31,7 +31,7 @@ export type FetchHandler = {
     env: unknown,
     ctx?: EdgeExecutionContext
   ): Response | Promise<Response>;
-};
+}
 
 const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
 

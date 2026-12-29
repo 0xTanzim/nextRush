@@ -155,7 +155,7 @@ describe('middleware runners spend next() synchronously on entry throw', () => {
 
       let shortCircuitNext: Next | undefined;
       let lastRan = 0;
-      const shortStack: Middleware[] = Array.from({ length: len }, (_, i) => {
+      const shortStack: Middleware[] = Array.from({ length: len }, (_, i): Middleware => {
         if (i === 1) {
           return (_ctx, next) => {
             shortCircuitNext = next;

@@ -209,8 +209,7 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
       knownMethod !== undefined &&
       knownPath !== undefined &&
       (lazyWire || (!request.url.includes('?') && !request.url.includes('#')));
-    const method: HttpMethod =
-      hasKnownTarget && knownMethod !== undefined ? knownMethod : normalizeMethod(request.method);
+    const method: HttpMethod = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
     const qStart = hasKnownTarget ? -1 : parseTargetInto(request.url);
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
@@ -230,6 +229,7 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
       }
     }
     if (qStart >= 0 || lazyWire) flags |= RES_HAS_QUERY;
+    // capability-exempt: Deno's Response constructor mutates/reads headers differently when cached Response instances are reused
     if (runtime === 'deno') flags |= RES_SKIP_RESPONSE_CACHE;
 
     this._resFlags = flags;
@@ -241,12 +241,11 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
       !hasKnownTarget && unsafeNativeTargetRequests !== undefined
         ? unsafeNativeTargetRequests.get(request)
         : undefined;
-    this.path =
-      hasKnownTarget && knownPath !== undefined
-        ? knownPath
-        : unsafeSeg !== undefined
-          ? `${TARGET_SLOT.path.endsWith('/') ? TARGET_SLOT.path : `${TARGET_SLOT.path}/`}${unsafeSeg}`
-          : TARGET_SLOT.path;
+    this.path = hasKnownTarget
+      ? knownPath
+      : unsafeSeg !== undefined
+        ? `${TARGET_SLOT.path.endsWith('/') ? TARGET_SLOT.path : `${TARGET_SLOT.path}/`}${unsafeSeg}`
+        : TARGET_SLOT.path;
     this._res = new ResponseState();
     this._adoptedResponse = undefined;
     this._cachedResponse = undefined;

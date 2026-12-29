@@ -39,7 +39,7 @@ describe('compiler plugin registry across module instances', () => {
     const registry = await import('../compiler/compiler-registry');
 
     expect(registry.getCompilerPlugin()).toBeUndefined();
-    expect(() => registry.requireCompilerPlugin('plan observers')).toThrowError(
+    expect(() => registry.requireCompilerPlugin('plan observers')).toThrow(
       /Cold compiler plugin is not registered/
     );
   });

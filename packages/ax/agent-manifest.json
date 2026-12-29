@@ -15,7 +15,6 @@
     "@nextrush/schema": "workspace:*",
     "@nextrush/stage": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/stream": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

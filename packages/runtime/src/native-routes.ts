@@ -454,8 +454,12 @@ function settleNativeAsync(
           const settled = settleHandlerReturn(ctx, val);
           if (settled !== undefined) {
             settled.then(
-              () => completeNativeDeadline(state),
-              (err: unknown) => handleNativeDeadlineError(state, err)
+              () => {
+                completeNativeDeadline(state);
+              },
+              (err: unknown) => {
+                handleNativeDeadlineError(state, err);
+              }
             );
             return;
           }
@@ -465,7 +469,9 @@ function settleNativeAsync(
         handleNativeDeadlineError(state, err);
       }
     },
-    (err: unknown) => handleNativeDeadlineError(state, err)
+    (err: unknown) => {
+      handleNativeDeadlineError(state, err);
+    }
   );
   const id = scheduler.tryRegisterArg(timeoutMs, onNativeDeadlineTimeout, state);
   if (id === -1) {
@@ -514,7 +520,7 @@ function settleNativeThrownError(
       return jsonErrorResponse(500, 'Internal Server Error');
     }
   } else {
-    pending = Promise.reject(err);
+    pending = Promise.reject(err instanceof Error ? err : new Error(String(err)));
   }
 
   const sink: DispatchSink<NativeContext, Response> = {
@@ -545,7 +551,7 @@ function settleNativeThrownError(
     onFatalError: (handlerErr, originalErr, c) => {
       restorePath();
       reportFormatterError(options, handlerErr, originalErr);
-      if (c !== undefined) finalizeTelemetry?.(c, 500, originalErr);
+      finalizeTelemetry?.(c, 500, originalErr);
       return jsonErrorResponse(500, 'Internal Server Error');
     },
   };
@@ -715,7 +721,7 @@ function executeNativeJsonDeadline(
       let out: unknown;
       try {
         ctx.body = route.spec.parse(text);
-        out = route.handler(ctx, NOOP_NEXT_PROMISE) as unknown;
+        out = route.handler(ctx, NOOP_NEXT_PROMISE);
       } catch (err: unknown) {
         handleNativeJsonError(state, err);
         return;
@@ -738,8 +744,12 @@ function executeNativeJsonDeadline(
                 const settled = settleHandlerReturn(ctx, val);
                 if (settled !== undefined) {
                   settled.then(
-                    () => finishNativeJsonState(state),
-                    (err: unknown) => handleNativeJsonError(state, err)
+                    () => {
+                      finishNativeJsonState(state);
+                    },
+                    (err: unknown) => {
+                      handleNativeJsonError(state, err);
+                    }
                   );
                   return;
                 }
@@ -749,7 +759,9 @@ function executeNativeJsonDeadline(
               handleNativeJsonError(state, err);
             }
           },
-          (err: unknown) => handleNativeJsonError(state, err)
+          (err: unknown) => {
+            handleNativeJsonError(state, err);
+          }
         );
         return;
       }
@@ -758,8 +770,12 @@ function executeNativeJsonDeadline(
           const settled = settleHandlerReturn(ctx, out);
           if (settled !== undefined) {
             settled.then(
-              () => finishNativeJsonState(state),
-              (err: unknown) => handleNativeJsonError(state, err)
+              () => {
+                finishNativeJsonState(state);
+              },
+              (err: unknown) => {
+                handleNativeJsonError(state, err);
+              }
             );
             return;
           }
@@ -769,7 +785,9 @@ function executeNativeJsonDeadline(
         handleNativeJsonError(state, err);
       }
     },
-    (err: unknown) => handleNativeJsonError(state, route.spec.mapError(err))
+    (err: unknown) => {
+      handleNativeJsonError(state, route.spec.mapError(err));
+    }
   );
   const id = route.scheduler.tryRegisterArg(timeoutMs, onNativeJsonTimeout, state);
   if (id === -1) {
@@ -795,7 +813,11 @@ function createNativeRouteHandlerInternal(
   const slot = rawSlot?.route === route ? rawSlot : undefined;
   const wrapTelemetry = compiled?.hasTelemetry === true ? compiled.wrapTelemetry : undefined;
   const finalizeTelemetry =
-    compiled?.hasTelemetry === true ? compiled.finalizeTelemetry : undefined;
+    compiled?.hasTelemetry === true
+      ? (ctx: Context, statusCode: number, error?: unknown): void => {
+          compiled.finalizeTelemetry?.(ctx, statusCode, error);
+        }
+      : undefined;
   const baseSlotExec =
     slot !== undefined && !isSafeDirectHandlerBypass(route, slot, compiled) ? slot.exec : undefined;
   const directHandler =

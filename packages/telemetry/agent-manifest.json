@@ -10,6 +10,7 @@
     "./diagnostics"
   ],
   "dependencies": {
+    "@nextrush/core": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/http-codec": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",

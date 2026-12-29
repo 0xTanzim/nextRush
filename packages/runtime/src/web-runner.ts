@@ -75,7 +75,9 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     options.scheduler ??
     (options.timeout > 0
       ? new DeadlineScheduler({
-          onError: (err) => logger.error('Deadline callback threw:', err),
+          onError: (err) => {
+            logger.error('Deadline callback threw:', err);
+          },
         })
       : undefined);
 

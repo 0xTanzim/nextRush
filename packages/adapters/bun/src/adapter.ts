@@ -320,7 +320,7 @@ export async function serve(
   const fetchHandler: BunFetchHandler = wrapWithLoadShedder(currentBaseHandler, shedder);
   let currentFetch: BunFetchHandler = fetchHandler;
   const checkShed = (req: Request): Response | undefined =>
-    shedder !== undefined && shedder.sheds(extractLoadShedPath(req.url))
+    shedder?.sheds(extractLoadShedPath(req.url))
       ? createServiceUnavailableResponse()
       : undefined;
   const retiredDisposers = new Set<() => void>();

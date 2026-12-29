@@ -42,7 +42,7 @@ function makeWebRequestBodySource(request: Request): BodySource {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (value === undefined || value.byteLength === 0) continue;
+        if (value.byteLength === 0) continue;
         total += value.byteLength;
         if (limit !== undefined && total > limit) {
           await reader.cancel().catch(() => undefined);

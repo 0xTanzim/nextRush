@@ -68,7 +68,7 @@ export class TestModuleRef {
     this.app = app;
     this.container = container;
     this.compiled = registered.compiled;
-    this.fetchHandler = toFetchHandler(app as never);
+    this.fetchHandler = toFetchHandler(app);
   }
 
   get<T>(token: Token<T>): T {

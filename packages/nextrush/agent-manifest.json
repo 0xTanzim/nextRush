@@ -9,13 +9,17 @@
     "./ax",
     "./class",
     "./cls",
-    "./nextjs"
+    "./fetch",
+    "./nextjs",
+    "./node",
+    "./serve"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {

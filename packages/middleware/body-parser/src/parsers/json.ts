@@ -102,10 +102,10 @@ function parseAndCheckJson(
     hasProtoRisk = scan.hasProtoRisk;
   } else {
     hasProtoRisk =
-      str.indexOf('\\u00') !== -1 ||
-      str.indexOf('__proto__') !== -1 ||
-      str.indexOf('constructor') !== -1 ||
-      str.indexOf('prototype') !== -1;
+      str.includes('\\u00') ||
+      str.includes('__proto__') ||
+      str.includes('constructor') ||
+      str.includes('prototype');
   }
 
   let parsed: unknown;

@@ -11,7 +11,7 @@
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/stream": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

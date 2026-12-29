@@ -5,7 +5,9 @@
   "description": "Runtime detection and cross-runtime abstractions for NextRush",
   "source": "packages/runtime",
   "entrypoints": [
-    "."
+    "./core",
+    "./server",
+    "./web"
   ],
   "dependencies": {
     "@nextrush/errors": "workspace:*",

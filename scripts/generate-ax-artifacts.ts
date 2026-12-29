@@ -47,7 +47,10 @@ const DOCS_FRONTMATTER_VERSION = '>=4.0';
 const NEXTRUSH_PUBLISHED_FILES = ['errors.json', 'llms.txt', 'AGENTS.md'] as const;
 
 const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
-  '.': 'Functional API: `createApp`, `createRouter`, `serve` and `listen`, middleware, and HTTP error classes such as `NotFoundError`.',
+  '.': 'Functional API: `createApp`, `createRouter`, middleware helpers, and HTTP error classes such as `NotFoundError`.',
+  './node': 'Node.js server adapter helpers: `serve`, `listen`, and `createHandler` (re-exported from `@nextrush/adapter-node`).',
+  './serve': 'Node.js server launcher subpath (`serve`, `listen`, `createHandler`).',
+  './fetch': 'Web-standard Fetch API entrypoint: `toFetchHandler` and `DEFAULT_UNIVERSAL_TIMEOUT_MS` (re-exported from `@nextrush/runtime/web`).',
   './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
   './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
   './nextjs': 'Next.js route handler adapter (`handle`).',

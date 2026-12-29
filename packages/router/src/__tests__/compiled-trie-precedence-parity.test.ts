@@ -170,7 +170,7 @@ describe('Compiled trie wildcard precedence and matcher parity', () => {
   it('agrees with an independent brute-force precedence oracle across seeded route tables and queries', async () => {
     const staticToks = ['a', 'b', 'c', 'logo.png'];
     const valToks = ['a', 'b', 'c', '123', 'abc', 'abc123', 'a-b', 'A', 'logo.png', 'caf%C3%A9'];
-    const constraints: ReadonlyArray<readonly [string, (v: string) => boolean]> = [
+    const constraints: readonly (readonly [string, (v: string) => boolean])[] = [
       ['int', (v) => v.length > 0 && v.length <= 20 && /^[0-9]+$/.test(v)],
       ['alpha', (v) => /^[A-Za-z]+$/.test(v)],
       ['alnum', (v) => /^[A-Za-z0-9]+$/.test(v)],

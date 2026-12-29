@@ -30,11 +30,11 @@ export async function testRequest(
     if (cached !== undefined) {
       handler = cached;
     } else {
-      handler = toFetchHandler(app as never);
+      handler = toFetchHandler(app);
       defaultHandlers.set(app, handler);
     }
   } else {
-    handler = toFetchHandler(app as never, options);
+    handler = toFetchHandler(app, options);
   }
   return await handler(buildRequest(input, init));
 }

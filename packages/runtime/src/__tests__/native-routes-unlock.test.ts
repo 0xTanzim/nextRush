@@ -110,7 +110,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
     );
     const encodedKey = '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/:id';
     const methodTable = table?.[encodedKey] as Record<string, (req: Request) => Response | Promise<Response>>;
-    expect(methodTable?.GET).toBeDefined();
+    expect(methodTable.GET).toBeDefined();
 
     const okReq = new Request(
       'http://127.0.0.1/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/user_%F0%9F%94%A5_99'

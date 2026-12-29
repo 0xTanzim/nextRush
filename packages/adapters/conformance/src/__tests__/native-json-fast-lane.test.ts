@@ -75,7 +75,7 @@ describe('Bun native route fused JSON fast lane parity', () => {
     const fastHandler = entry !== undefined && typeof entry !== 'function' ? entry['POST'] : undefined;
     expect(fastHandler).toBeDefined();
 
-    const cases: Array<{ name: string; req: () => Request; status: number }> = [
+    const cases: { name: string; req: () => Request; status: number }[] = [
       {
         name: 'valid JSON',
         req: () => makePost(JSON.stringify({ name: 'Ada', email: 'ada@example.com' })),

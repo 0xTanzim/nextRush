@@ -160,7 +160,8 @@
       "entrypoints": [
         ".",
         "./compiler",
-        "./manifest"
+        "./manifest",
+        "./restartable"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
       "public_api": [
@@ -392,7 +393,9 @@
       "version": "4.4.0",
       "responsibility": "Runtime detection and cross-runtime abstractions for NextRush",
       "entrypoints": [
-        "."
+        "./core",
+        "./server",
+        "./web"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
@@ -534,7 +537,10 @@
         "./ax",
         "./class",
         "./cls",
-        "./nextjs"
+        "./fetch",
+        "./nextjs",
+        "./node",
+        "./serve"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
     }

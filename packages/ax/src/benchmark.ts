@@ -304,7 +304,7 @@ async function executeSingleRequest(
         };
         slot.reject = settleReject;
 
-        const fetchHandler = toFetchHandler(app as never);
+        const fetchHandler = toFetchHandler(app);
         const reqUrl =
           target.path.startsWith('http://') || target.path.startsWith('https://')
             ? target.path

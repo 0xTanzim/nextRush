@@ -219,7 +219,7 @@ function createNodeSettler(
     return true;
   };
 
-  const nodeSink: DispatchSink<NodeContext, void> = {
+  const nodeSink: DispatchSink<NodeContext> = {
     flush: (ctx) => {
       if (claimSettle(ctx)) {
         finalizeTelemetry(ctx, ctx.status || 200);
@@ -324,7 +324,7 @@ function createNodeSettler(
     timeout: number,
     disableHandlerTimeoutRace: boolean
   ): void => {
-    void settleDispatch<NodeContext, void>(ctx, handlerPromise, nodeSink, {
+    void settleDispatch(ctx, handlerPromise, nodeSink, {
       scheduler: deadlines,
       timeoutMs: disableHandlerTimeoutRace ? 0 : timeout,
       deferTriggerTimeout: true,
@@ -464,7 +464,7 @@ function createNodeHandler(
         let out: unknown;
         try {
           ctx.body = entry.spec.parse(text);
-          out = entry.handler(ctx, NOOP_NEXT) as unknown;
+          out = entry.handler(ctx, NOOP_NEXT);
         } catch (err: unknown) {
           settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
           return;
