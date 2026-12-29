@@ -1,5 +1,11 @@
 # @nextrush/class
 
+## 2.0.0-beta.2
+
+### Patch Changes
+
+- [#161](https://github.com/0xTanzim/nextRush/pull/161) [`f7b3149`](https://github.com/0xTanzim/nextRush/commit/f7b31497557f16ff9b18047c8738a44886f1ee5b) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Allow explicit `undefined` on `AppLike.telemetryObserver`, `CompileRouteInput` optional fields (`moduleName`, `telemetryObserver`, `isCompilableHost`), and `ControllerOptions.path` so `registerModule(createApp(), ...)`, `registerModuleAsync`, `registerControllers`, `compileRoute`, and `@Controller({ path: undefined })` typecheck cleanly under `exactOptionalPropertyTypes: true`. Fixes [#160](https://github.com/0xTanzim/nextRush/issues/160).
+
 ## 2.0.0-beta.1
 
 ### Patch Changes
