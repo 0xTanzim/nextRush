@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/auth",
-  "version": "0.1.0",
+  "version": "0.1.1-beta.0",
   "description": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
   "type": "module",
   "main": "./dist/index.js",

@@ -1,5 +1,14 @@
 # @nextrush/profiler
 
+## 1.0.1-beta.1
+
+### Patch Changes
+
+- Updated dependencies [[`c45766d`](https://github.com/0xTanzim/nextRush/commit/c45766d38b7481a3cd49b4a17d9c5e3219bf07c2)]:
+  - @nextrush/errors@5.0.0-beta.1
+  - @nextrush/runtime@5.0.0-beta.1
+  - @nextrush/types@5.0.0-beta.1
+
 ## 1.0.1-beta.0
 
 ### Patch Changes

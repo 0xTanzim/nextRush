@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/testing",
-  "version": "2.0.0-beta.2",
+  "version": "2.0.0-beta.3",
   "description": "Testing utilities for NextRush - test module builder with DI isolation",
   "source": "packages/testing",
   "entrypoints": [
