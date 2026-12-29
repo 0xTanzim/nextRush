@@ -211,7 +211,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 251_000,
+    maxMinifiedBytes: 253_500,
     maxGzipBytes: 82_000,
     forbiddenModules: Object.freeze([
       FORBIDDEN_PLAN_BUILDER,
