@@ -58,6 +58,14 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/auth",
+      "dir": "packages/identity/auth",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/ax",
       "dir": "packages/ax",
       "hasTsconfig": true,

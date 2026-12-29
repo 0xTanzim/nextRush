@@ -1,0 +1,72 @@
+{
+  "name": "@nextrush/auth",
+  "version": "0.1.0",
+  "description": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "nextrush-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "keywords": [
+    "nextrush",
+    "auth",
+    "identity",
+    "authorization",
+    "rbac",
+    "abac"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/identity/auth"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/auth#readme",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}
