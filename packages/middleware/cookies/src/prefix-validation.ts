@@ -1,7 +1,6 @@
 import { HOST_PREFIX, SECURE_PREFIX } from './constants.js';
 import type { CookieOptions } from './types.js';
-import { SecurityError } from './validation.js';
-import type { ValidationResult } from './validation.js';
+import { SecurityError, type ValidationResult } from './validation-shared.js';
 
 export function validateSecurePrefix(name: string, options: CookieOptions): ValidationResult {
   const errors: string[] = [];

@@ -1,5 +1,5 @@
 import { CRLF_CHARS } from './constants.js';
-import type { ValidationResult } from './validation.js';
+import type { ValidationResult } from './validation-shared.js';
 
 function hasUnsafeEncodedByte(path: string): boolean {
   return /%(?:0[0-9a-f]|1[0-9a-f]|7f|3b|5c)/i.test(path);
