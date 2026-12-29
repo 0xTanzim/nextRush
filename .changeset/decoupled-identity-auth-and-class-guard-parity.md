@@ -2,7 +2,6 @@
 '@nextrush/stage-meta': minor
 '@nextrush/errors': minor
 '@nextrush/class': minor
-'@nextrush/auth': minor
 'nextrush': minor
 ---
 
