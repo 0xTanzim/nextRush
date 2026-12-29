@@ -1,4 +1,5 @@
 import { describeThrown } from '@nextrush/errors';
+import { detectInstallCommand } from './peer-guard';
 
 const MISSING_MODULE_PATTERN = /Cannot find (?:module|package) '(@nextrush\/ax)'/;
 
@@ -8,7 +9,5 @@ export function describeMissingAxPeerError(err: unknown): string | null {
     return null;
   }
 
-  return (
-    '[AX_PEER_MISSING] `nextrush/ax` requires `@nextrush/ax`. Install it with `pnpm add @nextrush/ax`.'
-  );
+  return `[AX_PEER_MISSING] \`nextrush/ax\` requires \`@nextrush/ax\`. Install it with \`${detectInstallCommand()} @nextrush/ax\`.`;
 }

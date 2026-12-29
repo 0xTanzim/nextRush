@@ -456,7 +456,7 @@ export interface ApplicationModelBuildResult {
   readonly hasErrorHandler: boolean;
 }
 
-export function buildApplicationModelInternal(app: Application): ApplicationModelBuildResult {
+function buildApplicationModelUncached(app: Application): ApplicationModelBuildResult {
   const intro = app.introspect();
   const appRec = app as unknown as Record<string | symbol, unknown> & {
     container?: unknown;
@@ -750,6 +750,7 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
       executionTier: compiledRoute.executionTier,
       ...(compiledAuthPolicy !== undefined ? { authPolicy: compiledAuthPolicy } : {}),
       effects: combinedEffects,
+      effectNames: effectBitNames(combinedEffects),
       ...(routeCapabilities.length > 0 ? { securityCapabilities: routeCapabilities } : {}),
       params: compiledRoute.params,
       routeSemanticHash: computeRouteSemanticHash(projected),
@@ -786,6 +787,59 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
   };
 }
 
-export function buildApplicationModel(app: Application): ApplicationModel {
-  return buildApplicationModelInternal(app).model;
+export interface BuildModelOptions {
+  readonly fresh?: boolean;
+}
+
+interface CachedModelEntry {
+  readonly epoch: number;
+  readonly routeCount: number;
+  readonly result: ApplicationModelBuildResult;
+}
+
+const SEALED_MODEL_CACHE = new WeakMap<Application, CachedModelEntry>();
+
+function readAppCacheKey(app: Application): { readonly ready: boolean; readonly epoch: number; readonly routeCount: number } {
+  const appRec = app as unknown as {
+    readonly isReady?: boolean;
+    readonly _lifecycleEpoch?: number;
+    readonly router?: { readonly getRoutes?: () => readonly unknown[] };
+  };
+  const ready = appRec.isReady === true;
+  const epoch = typeof appRec._lifecycleEpoch === 'number' ? appRec._lifecycleEpoch : 0;
+  const routeCount = typeof appRec.router?.getRoutes === 'function' ? appRec.router.getRoutes().length : -1;
+  return { ready, epoch, routeCount };
+}
+
+export function buildApplicationModelInternal(
+  app: Application,
+  options?: BuildModelOptions,
+): ApplicationModelBuildResult {
+  const cacheKey = readAppCacheKey(app);
+  if (cacheKey.ready && options?.fresh !== true) {
+    const cached = SEALED_MODEL_CACHE.get(app);
+    if (
+      cached !== undefined &&
+      cached.epoch === cacheKey.epoch &&
+      cached.routeCount === cacheKey.routeCount
+    ) {
+      return cached.result;
+    }
+  }
+  const built = buildApplicationModelUncached(app);
+  if (cacheKey.ready) {
+    SEALED_MODEL_CACHE.set(app, {
+      epoch: cacheKey.epoch,
+      routeCount: cacheKey.routeCount,
+      result: built,
+    });
+  }
+  return built;
+}
+
+export function buildApplicationModel(
+  app: Application,
+  options?: BuildModelOptions,
+): ApplicationModel {
+  return buildApplicationModelInternal(app, options).model;
 }

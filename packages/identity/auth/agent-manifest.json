@@ -1,0 +1,33 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/auth",
+  "version": "0.1.0",
+  "description": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
+  "source": "packages/identity/auth",
+  "entrypoints": [
+    ".",
+    "./better-auth",
+    "./class",
+    "./cls",
+    "./jwks",
+    "./testing",
+    "./webhook"
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

@@ -46,6 +46,10 @@ export class LazyGuardContext implements GuardContext {
     return this._ctx.state;
   }
 
+  get signal(): AbortSignal | undefined {
+    return this._ctx.signal;
+  }
+
   get metadata(): ReadonlyMap<string | symbol, unknown> {
     return this._meta;
   }

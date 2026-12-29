@@ -1,6 +1,6 @@
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import { INSPECT_PROVIDER, StageKind, classifyStageEffects } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
@@ -147,11 +147,15 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
       caps: 0 as CompiledRouteIR['caps'],
       executionTier: 'tier1-direct',
       stages: [
-        ...e.middlewares.map((fn, idx) => ({
-          kind: StageKind.ONION,
-          name: fn.name || `mw_${idx}`,
-          fn,
-        })),
+        ...e.middlewares.map((fn, idx) => {
+          const effects = classifyStageEffects(fn);
+          return {
+            kind: StageKind.ONION,
+            name: fn.name || `mw_${idx}`,
+            fn,
+            ...(effects !== 0 ? { effects } : {}),
+          };
+        }),
         {
           kind: StageKind.HANDLER,
           name: (e.handler as { name?: string }).name ?? 'handler',

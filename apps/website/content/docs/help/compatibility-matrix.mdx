@@ -14,7 +14,7 @@ A `1.0.0` package is not less mature than a `4.4.0` one: it started its own semv
 See [Versioning](/docs/architecture) for the policy.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>47 public packages</DocHeroPill>
+  <DocHeroPill>48 public packages</DocHeroPill>
   <DocHeroPill>Core group 4.4.0</DocHeroPill>
   <DocHeroPill>Node &gt;= 24</DocHeroPill>
   <DocHeroPill>Mixed semver</DocHeroPill>
@@ -24,7 +24,7 @@ See [Versioning](/docs/architecture) for the policy.
 
 <div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-3">
   <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <p className="text-2xl font-bold text-[var(--text-primary)]">47</p>
+    <p className="text-2xl font-bold text-[var(--text-primary)]">48</p>
     <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">public packages published to npm</p>
   </div>
   <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
@@ -67,7 +67,7 @@ These packages are configured as one fixed group and always release together.
 
 Each of these versions independently: a patch to one does not bump any other package.
 
-<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Independently-versioned packages: 39 packages</p>
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Independently-versioned packages: 40 packages</p>
 
 <div role="region" aria-label="Independently-versioned packages table, scrollable" tabIndex={0} className="compat-matrix-scroll">
 
@@ -78,6 +78,7 @@ Each of these versions independently: a patch to one does not bump any other pac
 | `@nextrush/adapter-edge` | `1.1.3` | Adapter |
 | `@nextrush/adapter-nextjs` | `1.2.1` | Adapter |
 | `@nextrush/adapter-serverless` | `1.2.2` | Adapter |
+| `@nextrush/auth` | `0.1.0` | Identity |
 | `@nextrush/ax` | `1.0.0` | Tooling |
 | `@nextrush/body-parser` | `4.3.0` | Middleware |
 | `@nextrush/class` | `1.2.0` | Class runtime |
@@ -115,7 +116,7 @@ Each of these versions independently: a patch to one does not bump any other pac
 
 </div>
 
-**Total: 47 public packages.** The registry parity check (`pnpm validate:package-registry`) currently discovers 47 real publishable packages under `packages/**`. Private workspace projects, including `@nextrush/adapter-conformance` and deployment-verification fixtures, are not published to npm.
+**Total: 48 public packages.** The registry parity check (`pnpm validate:package-registry`) currently discovers 48 real publishable packages under `packages/**`. Private workspace projects, including `@nextrush/adapter-conformance` and deployment-verification fixtures, are not published to npm.
 
 ---
 
@@ -171,5 +172,5 @@ If your output differs from the table above, the table is stale; please
 - [Changelog](/docs/community/changelog): what changed in each release.
 - [Package Hierarchy](/docs/architecture/package-hierarchy): the dependency chain between
   packages.
-- [Packages directory](/packages): browse all 47 packages with descriptions and category
+- [Packages directory](/packages): browse all 48 packages with descriptions and category
   filters.

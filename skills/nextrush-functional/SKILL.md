@@ -87,6 +87,8 @@ app.route(['/api', '/v1'], usersRouter);
 
 For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security()` from `@nextrush/security` and pass explicit CSRF options: `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'` to opt out). Never call bare `security()`.
 
+For **decoupled authentication, tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, and webhook HMAC**, load [nextrush-auth](../nextrush-auth/SKILL.md) (`@nextrush/auth`).
+
 ## Entrypoint (`src/index.ts`) and Runtime Table
 
 ```typescript

@@ -13,6 +13,7 @@ import { BODY_READER } from '@nextrush/http-codec/symbols';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import type {
   HttpMethod as CoreHttpMethod,
+  RouteAuthPolicy,
   RouteMetadata as CoreRouteMetadata,
   StandardSchemaIssue,
   TeardownContext,
@@ -25,6 +26,7 @@ export type HttpMethod = CoreHttpMethod | 'ALL';
 
 export { BODY_READER, ROUTE_METADATA };
 export type {
+  RouteAuthPolicy,
   StandardSchemaIssue,
   StandardSchemaResult,
   StandardSchemaV1,
@@ -66,12 +68,14 @@ export interface RouteDocMetadata {
   readonly deprecated?: boolean;
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
+  readonly authPolicy?: RouteAuthPolicy;
 }
 
 export interface RouteContext {
   readonly method: string;
   readonly path: string;
   readonly url?: string;
+  readonly signal?: AbortSignal | undefined;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -138,6 +142,7 @@ export interface GuardContext {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly body: unknown;
   readonly state: Record<string, unknown>;
+  readonly signal?: AbortSignal | undefined;
   readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
   getMetadata(key: string | symbol): unknown;
@@ -235,6 +240,7 @@ export interface RouteMetadata {
   readonly middlewares: readonly MiddlewareFn[];
   readonly filters: readonly FilterInput[];
   readonly validations: readonly RouteValidationConfig[];
+  readonly authPolicy?: RouteAuthPolicy;
   readonly doc?: RouteDocMetadata;
   readonly metadata?: ReadonlyMap<string | symbol, unknown>;
 }
@@ -248,6 +254,7 @@ export interface ControllerMetadata {
   readonly middlewares: readonly MiddlewareFn[];
   readonly filters: readonly FilterInput[];
   readonly tags?: readonly string[];
+  readonly authPolicy?: RouteAuthPolicy;
   readonly metadata?: ReadonlyMap<string | symbol, unknown>;
 }
 
@@ -312,6 +319,7 @@ export interface RouteDefinitionInput<TInstance extends object> {
   readonly filters?: readonly FilterInput[];
   readonly validate?: ValidationInput;
   readonly validateOptions?: ValidateOptions;
+  readonly authPolicy?: RouteAuthPolicy;
   readonly endpoint?: RouteDocMetadata;
   readonly returns?: Readonly<Record<number, StandardSchemaV1>>;
   readonly metadata?: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>;
@@ -325,6 +333,7 @@ export interface ControllerDefinitionInput<TInstance extends object> {
   readonly middlewares?: readonly MiddlewareFn[];
   readonly filters?: readonly FilterInput[];
   readonly tags?: readonly string[];
+  readonly authPolicy?: RouteAuthPolicy;
   readonly metadata?: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>;
   readonly routes: readonly RouteDefinitionInput<TInstance>[];
 }

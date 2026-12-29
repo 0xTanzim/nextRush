@@ -1,5 +1,16 @@
-import { ForbiddenError, toErrorEnvelope } from '@nextrush/errors';
+import { ForbiddenError, UnauthorizedError, toErrorEnvelope } from '@nextrush/errors';
 import { isThenable } from '@nextrush/http-codec/thenable';
+import {
+  GUARD_DENY_STATUS_KEY,
+  StageEffects,
+  classifySecurityCapabilities,
+  classifyStageEffects,
+} from '@nextrush/stage-meta';
+import type {
+  Middleware as CoreMiddleware,
+  SecurityCapability,
+  StageEffectsMask,
+} from '@nextrush/types';
 import type {
   CompiledContainer,
   CompiledRoutePlan,
@@ -37,11 +48,73 @@ export const DEFAULT_FORBIDDEN_BODY = Object.freeze(
   toErrorEnvelope(new ForbiddenError('Forbidden')),
 );
 
+export const DEFAULT_UNAUTHORIZED_BODY = Object.freeze(
+  toErrorEnvelope(new UnauthorizedError('Unauthorized')),
+);
+
 export class GuardForbiddenError extends ForbiddenError {
   constructor(message = 'Forbidden') {
     super(message);
     this.name = 'GuardForbiddenError';
   }
+}
+
+export class GuardUnauthorizedError extends UnauthorizedError {
+  constructor(message = 'Unauthorized') {
+    super(message);
+    this.name = 'GuardUnauthorizedError';
+  }
+}
+
+export function denyGuardResponse(
+  ctx: RouteContext,
+  denyStatus: 401 | 403,
+  shortCircuit: boolean,
+): unknown {
+  if (shortCircuit) {
+    return denyStatus === 401
+      ? ctx.json(DEFAULT_UNAUTHORIZED_BODY, 401)
+      : ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+  }
+  throw denyStatus === 401 ? new GuardUnauthorizedError() : new GuardForbiddenError();
+}
+
+const EMPTY_SECURITY_CAPS: readonly SecurityCapability[] = Object.freeze([]);
+
+interface GuardSecurityMeta {
+  readonly effects: StageEffectsMask;
+  readonly securityCapabilities: readonly SecurityCapability[];
+  readonly denyStatus: 401 | 403;
+}
+
+function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMeta {
+  let effects: StageEffectsMask = StageEffects.NONE;
+  let caps: Set<SecurityCapability> | undefined;
+  let explicitDenyStatus: 401 | 403 | undefined;
+  for (const source of sources) {
+    if (source === undefined || source === null) continue;
+    if (typeof source !== 'function' && typeof source !== 'object') continue;
+    const mw = source as CoreMiddleware;
+    effects |= classifyStageEffects(mw);
+    const srcCaps = classifySecurityCapabilities(mw);
+    if (srcCaps.length > 0) {
+      caps ??= new Set();
+      for (const cap of srcCaps) caps.add(cap);
+    }
+    const rawDeny = (source as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY];
+    if (rawDeny === 401 || rawDeny === 403) explicitDenyStatus = rawDeny;
+  }
+  const denyStatus: 401 | 403 =
+    explicitDenyStatus ??
+    ((effects & StageEffects.ENFORCES_AUTHN) !== 0 && (effects & StageEffects.ENFORCES_AUTHZ) === 0
+      ? 401
+      : 403);
+  return {
+    effects,
+    securityCapabilities:
+      caps !== undefined ? Object.freeze(Array.from(caps).sort()) : EMPTY_SECURITY_CAPS,
+    denyStatus,
+  };
 }
 
 type CompiledGuard = (
@@ -62,6 +135,9 @@ export interface CompiledGuardEntry {
   readonly singleton?: CanActivate;
   readonly resolver?: RouteScopedResolver<CanActivate>;
   readonly needsSlots: boolean;
+  readonly effects: StageEffectsMask;
+  readonly securityCapabilities: readonly SecurityCapability[];
+  readonly denyStatus: 401 | 403;
 }
 
 export interface CompiledInterceptorEntry {
@@ -107,27 +183,44 @@ export function compileGuards(
   return rawGuards.map((g, idx): CompiledGuardEntry => {
     if (isGuardClass(g)) {
       const name = g.name || `guard#${String(idx)}`;
+      const protoCanActivate = (g.prototype as { canActivate?: unknown } | undefined)?.canActivate;
       if (compiled.effectiveScopeOf(g) === 'singleton') {
         const inst = compiled.getSingleton<CanActivate>(g);
-        return { name, fn: (guardCtx) => inst.canActivate(guardCtx), singleton: inst, needsSlots: false };
+        const meta = extractGuardSecurityMeta([g, protoCanActivate, inst]);
+        return {
+          name,
+          fn: (guardCtx) => inst.canActivate(guardCtx),
+          singleton: inst,
+          needsSlots: false,
+          ...meta,
+        };
       }
       const resolver = plan.getResolver<CanActivate>(g);
+      const meta = extractGuardSecurityMeta([g, protoCanActivate]);
       return {
         name,
         fn: (guardCtx, slots, ctx) => resolver(slots, ctx).canActivate(guardCtx),
         resolver,
         needsSlots: true,
+        ...meta,
       };
     }
     if (typeof g === 'function') {
-      return { name: g.name || `guard#${String(idx)}`, fn: g, needsSlots: false };
+      const meta = extractGuardSecurityMeta([g]);
+      return { name: g.name || `guard#${String(idx)}`, fn: g, needsSlots: false, ...meta };
     }
-    const instName = g.constructor.name;
+    const ctor: unknown = g.constructor;
+    const instName = typeof ctor === 'function' ? ctor.name : '';
+    const ctorSource =
+      typeof ctor === 'function' && ctor !== Object && ctor !== Function ? ctor : undefined;
+    const canActivateMethod: unknown = Reflect.get(g, 'canActivate');
+    const meta = extractGuardSecurityMeta([ctorSource, canActivateMethod, g]);
     return {
       name: instName && instName !== 'Object' ? instName : `guard#${String(idx)}`,
       fn: (guardCtx) => g.canActivate(guardCtx),
       singleton: g,
       needsSlots: false,
+      ...meta,
     };
   });
 }
@@ -254,11 +347,11 @@ function continueGuardAsync1(
   slots: unknown[] | undefined,
   nextStage: PipelineFn,
   shortCircuitForbidden: boolean,
+  denyStatus: 401 | 403,
 ): PromiseLike<unknown> {
   return pending.then((ok) => {
     if ((ok as unknown) !== true) {
-      if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-      throw new GuardForbiddenError();
+      return denyGuardResponse(ctx, denyStatus, shortCircuitForbidden);
     }
     return nextStage(ctx, slots);
   });
@@ -270,10 +363,10 @@ function finishGuardOutcome(
   slots: unknown[] | undefined,
   nextStage: PipelineFn,
   shortCircuitForbidden: boolean,
+  denyStatus: 401 | 403,
 ): unknown {
   if (allowed === false) {
-    if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-    throw new GuardForbiddenError();
+    return denyGuardResponse(ctx, denyStatus, shortCircuitForbidden);
   }
   if (isThenable(allowed)) {
     return continueGuardAsync1(
@@ -282,11 +375,11 @@ function finishGuardOutcome(
       slots,
       nextStage,
       shortCircuitForbidden,
+      denyStatus,
     );
   }
   if (allowed !== true) {
-    if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-    throw new GuardForbiddenError();
+    return denyGuardResponse(ctx, denyStatus, shortCircuitForbidden);
   }
   return nextStage(ctx, slots);
 }
@@ -424,20 +517,21 @@ export function composeGuards(
 
   if (guardLen === 1) {
     const entry0 = compiledGuards[0]!;
+    const denyStatus0 = entry0.denyStatus;
     if (!entry0.needsSlots) {
       if (entry0.singleton !== undefined) {
         const inst0 = entry0.singleton;
         return (ctx, slots) => {
           const allowed = inst0.canActivate(new LazyGuardContext(ctx, routeMetadata));
           if (allowed === true) return nextStage(ctx, slots);
-          return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
+          return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors, denyStatus0);
         };
       }
       const g0 = entry0.fn;
       return (ctx, slots) => {
         const allowed = g0(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return nextStage(ctx, slots);
-        return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
+        return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors, denyStatus0);
       };
     }
 
@@ -448,14 +542,14 @@ export function composeGuards(
           new LazyGuardContext(ctx, routeMetadata),
         );
         if (allowed === true) return nextStage(ctx, slots);
-        return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
+        return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors, denyStatus0);
       };
     }
     const g0 = entry0.fn;
     return (ctx, slots) => {
       const allowed = g0(new LazyGuardContext(ctx, routeMetadata), slots, ctx);
       if (allowed === true) return nextStage(ctx, slots);
-      return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
+      return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors, denyStatus0);
     };
   }
 
@@ -467,13 +561,11 @@ export function composeGuards(
     slots?: unknown[],
   ): Promise<unknown> => {
     if (((await pending) as unknown) !== true) {
-      if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-      throw new GuardForbiddenError();
+      return denyGuardResponse(ctx, compiledGuards[startIdx]!.denyStatus, shortCircuitErrors);
     }
     for (let i = startIdx + 1; i < guardLen; i++) {
       if (((await compiledGuards[i]!.fn(guardCtx, slots, ctx)) as unknown) !== true) {
-        if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-        throw new GuardForbiddenError();
+        return denyGuardResponse(ctx, compiledGuards[i]!.denyStatus, shortCircuitErrors);
       }
     }
     return nextStage(ctx, slots);
@@ -482,17 +574,16 @@ export function composeGuards(
   return (ctx, slots) => {
     const guardCtx = new LazyGuardContext(ctx, routeMetadata);
     for (let i = 0; i < guardLen; i++) {
-      const allowed: unknown = compiledGuards[i]!.fn(guardCtx, slots, ctx);
+      const entry = compiledGuards[i]!;
+      const allowed: unknown = entry.fn(guardCtx, slots, ctx);
       if (allowed === true) continue;
       if (allowed === false) {
-        if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-        throw new GuardForbiddenError();
+        return denyGuardResponse(ctx, entry.denyStatus, shortCircuitErrors);
       }
       if (isThenable(allowed)) {
         return continueGuardsAsync(i, allowed as PromiseLike<boolean>, guardCtx, ctx, slots);
       }
-      if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-      throw new GuardForbiddenError();
+      return denyGuardResponse(ctx, entry.denyStatus, shortCircuitErrors);
     }
     return nextStage(ctx, slots);
   };
@@ -539,6 +630,11 @@ export function collectMatchingFilters(
 }
 
 export function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
+  if (error instanceof GuardUnauthorizedError) {
+    return error.message === 'Unauthorized'
+      ? ctx.json(DEFAULT_UNAUTHORIZED_BODY, 401)
+      : ctx.json(toErrorEnvelope(new GuardUnauthorizedError(error.message)), 401);
+  }
   if (error instanceof GuardForbiddenError) {
     return error.message === 'Forbidden'
       ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)

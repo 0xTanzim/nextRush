@@ -4,6 +4,7 @@ import { BODY_READER } from '@nextrush/http-codec/symbols';
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { isStandardSchema } from '@nextrush/schema';
 import {
+  forwardStageMeta,
   ROUTE_METADATA,
   StageEffects,
   stampMiddlewareMeta,
@@ -18,7 +19,14 @@ import type {
   StandardSchemaV1,
 } from '@nextrush/types';
 import { runSchemaSyncOrAsync } from './run-schema.js';
-import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
+import type {
+  InferValidated,
+  RequestSchemas,
+  ValidateOptions,
+  ValidatedAccessor,
+  ValidatedInput,
+  ValidationTarget,
+} from './types.js';
 
 const VALIDATED_STATE_KEY = 'validated';
 
@@ -46,8 +54,17 @@ export function validate(
   const bodySchema = schemas.body;
   const querySchema = schemas.query;
   const paramsSchema = schemas.params;
-  const singleBodyOnly = bodySchema !== undefined && querySchema === undefined && paramsSchema === undefined;
-  const singleQueryOnly = bodySchema === undefined && querySchema !== undefined && paramsSchema === undefined;
+  const headersSchema = schemas.headers;
+  const singleBodyOnly =
+    bodySchema !== undefined &&
+    querySchema === undefined &&
+    paramsSchema === undefined &&
+    headersSchema === undefined;
+  const singleQueryOnly =
+    bodySchema === undefined &&
+    querySchema !== undefined &&
+    paramsSchema === undefined &&
+    headersSchema === undefined;
 
   const middleware: Middleware = (ctx: Context, next: Next): Promise<void> => {
     if (singleQueryOnly) {
@@ -56,13 +73,35 @@ export function validate(
         if (isThenable(res)) {
           return Promise.resolve(res).then(
             (coerced) => {
-              commitValidated(ctx, false, undefined, undefined, true, coerced, false, undefined);
+              commitValidated(
+                ctx,
+                false,
+                undefined,
+                undefined,
+                true,
+                coerced,
+                false,
+                undefined,
+                false,
+                undefined
+              );
               return next();
             },
             (err: unknown) => toRejectedValidation(err, errorStatus)
           );
         }
-        commitValidated(ctx, false, undefined, undefined, true, res, false, undefined);
+        commitValidated(
+          ctx,
+          false,
+          undefined,
+          undefined,
+          true,
+          res,
+          false,
+          undefined,
+          false,
+          undefined
+        );
         return next();
       } catch (err) {
         return toRejectedValidation(err, errorStatus);
@@ -87,6 +126,8 @@ export function validate(
           false,
           undefined,
           false,
+          undefined,
+          false,
           undefined
         );
       }
@@ -105,6 +146,8 @@ export function validate(
           false,
           undefined,
           false,
+          undefined,
+          false,
           undefined
         );
       }
@@ -115,13 +158,35 @@ export function validate(
           if (isThenable(res)) {
             return Promise.resolve(res).then(
               (coerced) => {
-                commitValidated(ctx, true, coerced, bodyValue, false, undefined, false, undefined);
+                commitValidated(
+                  ctx,
+                  true,
+                  coerced,
+                  bodyValue,
+                  false,
+                  undefined,
+                  false,
+                  undefined,
+                  false,
+                  undefined
+                );
                 return next();
               },
               (err: unknown) => toRejectedValidation(err, errorStatus)
             );
           }
-          commitValidated(ctx, true, res, bodyValue, false, undefined, false, undefined);
+          commitValidated(
+            ctx,
+            true,
+            res,
+            bodyValue,
+            false,
+            undefined,
+            false,
+            undefined,
+            false,
+            undefined
+          );
           return next();
         } catch (err) {
           return toRejectedValidation(err, errorStatus);
@@ -137,12 +202,17 @@ export function validate(
     let queryValidated = false;
     let coercedParams: unknown;
     let paramsValidated = false;
+    let coercedHeaders: unknown;
+    let headersValidated = false;
 
-    for (let i = 0; i < 3; i++) {
-      const schema = i === 0 ? bodySchema : i === 1 ? querySchema : paramsSchema;
+    for (let i = 0; i < 4; i++) {
+      const schema =
+        i === 0 ? bodySchema : i === 1 ? querySchema : i === 2 ? paramsSchema : headersSchema;
       if (!schema) continue;
-      const target = i === 0 ? 'body' : i === 1 ? 'query' : 'params';
-      const value = i === 0 ? bodyValue : i === 1 ? ctx.query : ctx.params;
+      const target: ValidationTarget =
+        i === 0 ? 'body' : i === 1 ? 'query' : i === 2 ? 'params' : 'headers';
+      const value =
+        i === 0 ? bodyValue : i === 1 ? ctx.query : i === 2 ? ctx.params : ctx.headers;
 
       try {
         const res = runSchemaSyncOrAsync(schema, value, target);
@@ -160,7 +230,9 @@ export function validate(
             bodyValidated,
             coercedBody,
             queryValidated,
-            coercedQuery
+            coercedQuery,
+            paramsValidated,
+            coercedParams
           );
         }
         if (i === 0) {
@@ -169,9 +241,12 @@ export function validate(
         } else if (i === 1) {
           coercedQuery = res;
           queryValidated = true;
-        } else {
+        } else if (i === 2) {
           coercedParams = res;
           paramsValidated = true;
+        } else {
+          coercedHeaders = res;
+          headersValidated = true;
         }
       } catch (err) {
         if (err instanceof ValidationError) {
@@ -195,7 +270,9 @@ export function validate(
       queryValidated,
       coercedQuery,
       paramsValidated,
-      coercedParams
+      coercedParams,
+      headersValidated,
+      coercedHeaders
     );
 
     return next();
@@ -233,7 +310,9 @@ function commitValidated(
   queryValidated: boolean,
   coercedQuery: unknown,
   paramsValidated: boolean,
-  coercedParams: unknown
+  coercedParams: unknown,
+  headersValidated: boolean,
+  coercedHeaders: unknown
 ): void {
   if (bodyValidated && coercedBody !== rawBody) {
     ctx.body = coercedBody;
@@ -246,6 +325,7 @@ function commitValidated(
   if (bodyValidated) validatedInput.body = coercedBody;
   if (queryValidated) validatedInput.query = coercedQuery;
   if (paramsValidated) validatedInput.params = coercedParams;
+  if (headersValidated) validatedInput.headers = coercedHeaders;
   state[VALIDATED_STATE_KEY] = validatedInput;
 }
 
@@ -262,7 +342,9 @@ async function continueValidationAsync(
   bodyValidatedArg: boolean,
   coercedBodyArg: unknown,
   queryValidatedArg: boolean,
-  coercedQueryArg: unknown
+  coercedQueryArg: unknown,
+  paramsValidatedArg: boolean,
+  coercedParamsArg: unknown
 ): Promise<void> {
   let bodyValue = bodyValueArg;
   let issues = issuesArg;
@@ -271,8 +353,10 @@ async function continueValidationAsync(
   let coercedBody = coercedBodyArg;
   let queryValidated = queryValidatedArg;
   let coercedQuery = coercedQueryArg;
-  let paramsValidated = false;
-  let coercedParams: unknown;
+  let paramsValidated = paramsValidatedArg;
+  let coercedParams = coercedParamsArg;
+  let headersValidated = false;
+  let coercedHeaders: unknown;
 
   let i = startIdx;
   if (i === -1) {
@@ -291,11 +375,14 @@ async function continueValidationAsync(
     i = 0;
   }
 
-  for (; i < 3; i++) {
-    const schema = i === 0 ? schemas.body : i === 1 ? schemas.query : schemas.params;
+  for (; i < 4; i++) {
+    const schema =
+      i === 0 ? schemas.body : i === 1 ? schemas.query : i === 2 ? schemas.params : schemas.headers;
     if (!schema) continue;
-    const target = i === 0 ? 'body' : i === 1 ? 'query' : 'params';
-    const value = i === 0 ? bodyValue : i === 1 ? ctx.query : ctx.params;
+    const target: ValidationTarget =
+      i === 0 ? 'body' : i === 1 ? 'query' : i === 2 ? 'params' : 'headers';
+    const value =
+      i === 0 ? bodyValue : i === 1 ? ctx.query : i === 2 ? ctx.params : ctx.headers;
 
     try {
       const validated = await (i === startIdx
@@ -307,9 +394,12 @@ async function continueValidationAsync(
       } else if (i === 1) {
         coercedQuery = validated;
         queryValidated = true;
-      } else {
+      } else if (i === 2) {
         coercedParams = validated;
         paramsValidated = true;
+      } else {
+        coercedHeaders = validated;
+        headersValidated = true;
       }
     } catch (err) {
       if (err instanceof ValidationError) {
@@ -333,10 +423,25 @@ async function continueValidationAsync(
     queryValidated,
     coercedQuery,
     paramsValidated,
-    coercedParams
+    coercedParams,
+    headersValidated,
+    coercedHeaders
   );
 
   return next();
+}
+
+export function validatedHandler<S extends RequestSchemas>(
+  schemas: S,
+  handler: (ctx: Context, input: InferValidated<S>) => unknown,
+  options?: ValidateOptions
+): Middleware {
+  const inner = validate(schemas, options);
+  const mw: Middleware = (ctx: Context) =>
+    inner(ctx, () =>
+      Promise.resolve(handler(ctx, getValidated(ctx) as InferValidated<S>)).then(() => undefined)
+    );
+  return forwardStageMeta(inner, mw);
 }
 
 export function createValidate(defaultOptions: ValidateOptions = {}): typeof validate {
@@ -365,6 +470,7 @@ export const validated: ValidatedAccessor = Object.assign(
     query: (ctx: Context) => getValidated(ctx).query,
     params: (ctx: Context) => getValidated(ctx).params,
     body: (ctx: Context) => getValidated(ctx).body,
+    headers: (ctx: Context) => getValidated(ctx).headers,
   }
 ) as unknown as ValidatedAccessor;
 
@@ -390,7 +496,7 @@ function hasUnparsedBody(ctx: Context): boolean {
   return false;
 }
 
-const VALID_TARGETS: readonly string[] = ['body', 'query', 'params'];
+const VALID_TARGETS: readonly string[] = ['body', 'query', 'params', 'headers'];
 
 function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchemas {
   const candidate: unknown = arg;
@@ -398,7 +504,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
   if (!isPlainMetadataContainer(candidate)) {
     // ax-allow: web-spec
     throw new TypeError(
-      'validate(): expected a Standard Schema or a { body, query, params } schema map. ' +
+      'validate(): expected a Standard Schema or a { body, query, params, headers } schema map. ' +
         `Received: ${describe(candidate)}.`
     );
   }
@@ -411,12 +517,17 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
     throw new TypeError(
       `validate(): unknown schema target${unknown.length > 1 ? 's' : ''} ` +
         `${unknown.map((k) => `"${k}"`).join(', ')}. ` +
-        `Valid targets are: body, query, params. ` +
+        `Valid targets are: body, query, params, headers. ` +
         `(A misspelled target would validate nothing and silently pass every request.)`
     );
   }
 
-  const normalized: { body?: StandardSchemaV1; query?: StandardSchemaV1; params?: StandardSchemaV1 } = {};
+  const normalized: {
+    body?: StandardSchemaV1;
+    query?: StandardSchemaV1;
+    params?: StandardSchemaV1;
+    headers?: StandardSchemaV1;
+  } = {};
   for (const key of keys) {
     const schema = readDataProperty(record, key);
     if (schema === undefined) {
@@ -435,7 +546,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
           `(it must have a "~standard" property). Received: ${describe(schema)}.`
       );
     }
-    normalized[key as 'body' | 'query' | 'params'] = schema;
+    normalized[key as ValidationTarget] = schema;
   }
 
   return normalized;

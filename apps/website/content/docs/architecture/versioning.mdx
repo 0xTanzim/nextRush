@@ -1,6 +1,6 @@
 ---
 title: Versioning & Compatibility
-description: NextRush's mixed-version reality across 47 public packages, Changesets fixed/independent policy, ESM-only rule, and Node >=24 floor.
+description: NextRush's mixed-version reality across 48 public packages, Changesets fixed/independent policy, ESM-only rule, and Node >=24 floor.
 keywords: [architecture, compatibility, nextrush, versioning]
 ---
 
@@ -10,7 +10,7 @@ The real version split verified directly against every package's `package.json`,
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
   <DocHeroPill>8 fixed @ 4.4.0</DocHeroPill>
-  <DocHeroPill>39 independent</DocHeroPill>
+  <DocHeroPill>40 independent</DocHeroPill>
   <DocHeroPill>ESM-only</DocHeroPill>
   <DocHeroPill>Node >=24 floor</DocHeroPill>
 </div>
@@ -18,12 +18,12 @@ The real version split verified directly against every package's `package.json`,
 </DocHero>
 
 <CheckListCard tone="warn" pill="Never cite one framework version">
-  <CheckItem tone="warn" icon="alert">47 public packages span several version lines. Always verify and cite the specific package's `package.json` version rather than a single "NextRush X.Y.Z" number.</CheckItem>
+  <CheckItem tone="warn" icon="alert">48 public packages span several version lines. Always verify and cite the specific package's `package.json` version rather than a single "NextRush X.Y.Z" number.</CheckItem>
 </CheckListCard>
 
 ## The real split from source
 
-`pnpm validate:package-registry` currently discovers 47 publishable packages under `packages/**`. The split is:
+`pnpm validate:package-registry` currently discovers 48 publishable packages under `packages/**`. The split is:
 
 - **8 fixed-group packages** at `4.4.0`
 - **`@nextrush/body-parser`** at `4.3.0`, **`@nextrush/cors`** at `4.2.0`, **`@nextrush/helmet`** at `4.0.2`
@@ -49,7 +49,7 @@ See the [Compatibility Matrix](/docs/help/compatibility-matrix) for the full per
 Two details to keep accurate:
 
 - `@nextrush/class` (`1.2.0`), `@nextrush/body-parser` (`4.3.0`), `@nextrush/compression` (`3.1.1`), `@nextrush/cors` (`4.2.0`), `@nextrush/helmet` (`4.0.2`), and `@nextrush/stream` (`1.2.0`) are **not** in the fixed group.
-- The other 39 public packages have no fixed or linked group (`"linked": []`). With `updateInternalDependencies: "patch"`, dependents receive a patch bump to their declared range when a fixed-group package bumps.
+- The other 40 public packages have no fixed or linked group (`"linked": []`). With `updateInternalDependencies: "patch"`, dependents receive a patch bump to their declared range when a fixed-group package bumps.
 
 ## Semantic versioning policy
 
@@ -78,7 +78,7 @@ NextRush is permanently ESM-only. No `@nextrush/*` package `exports` map will ev
     On Node `>=22.12` (below NextRush's `>=24` floor), CommonJS callers can run `require('nextrush')` natively on synchronous import graphs, or use `const { createApp } = await import('nextrush')`.
   </ConceptCard>
   <ConceptCard title="No doubled maintenance" tone="info">
-    Dual-publishing 47 packages would double verification of `exports`, types, source maps, and runtime behavior on every release.
+    Dual-publishing 48 packages would double verification of `exports`, types, source maps, and runtime behavior on every release.
   </ConceptCard>
   <ConceptCard title="CI-enforced" tone="ok" code="validate:esm-only">
     `pnpm validate:esm-only` (`scripts/validate-esm-only.ts`, part of `pnpm verify`) fails if any published package gains a `require` condition or drops `"type": "module"`.
@@ -104,6 +104,6 @@ Every published package declares `"engines": { "node": ">=24.0.0" }`. This is a 
     The real dependency edges behind this version split.
   </Card>
   <Card title="Packages Directory" href="/packages">
-    Browse all 47 packages with their current version and status badges.
+    Browse all 48 packages with their current version and status badges.
   </Card>
 </Cards>

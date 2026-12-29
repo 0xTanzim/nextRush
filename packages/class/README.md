@@ -153,7 +153,8 @@ You never construct `UserService` or read `ctx` by hand. `@Controller` marks the
 - **Response decorators** — `@HttpCode(status)`, `@Redirect(url, status?)`, `@SetHeader(name, value)`
 
 **Cross-cutting concerns**
-- **Guards** — `@UseGuard(...)` accepts a `GuardFn` or a `CanActivate` class (resolved from DI); a `false` return throws a 403, a thrown `HttpError` keeps its own status
+- **Guards** — `@UseGuard(...)` accepts a `GuardFn` or a `CanActivate` class (resolved from DI). Returning `false` throws `GuardUnauthorizedError` (`401`) for `ENFORCES_AUTHN`-only guards and `GuardForbiddenError` (`403`) for untagged or `ENFORCES_AUTHZ` guards; a thrown `HttpError` keeps its own status
+- **Auth policy metadata** — `@AuthPolicy('public' | 'authenticated' | 'authorized' | 'webhook-hmac')` and `@Public()` (shorthand for `@AuthPolicy('public')`) declare route auth policy for `@nextrush/ax` and auth-aware guards. Precedence is `Base Controller -> Child Controller -> Base Method -> Child Method`; conflicting policies on the same target throw `CLASS_CONFLICTING_AUTH_POLICY` at decoration time. `@Public()` does not bypass unrelated custom `@UseGuard`s
 - **Interceptors** — `@UseInterceptor(...)` wraps the handler (onion / around advice); the return value replaces the result
 - **Exception filters** — `@Catch(...ErrorTypes)` + `@UseFilter(...)` map thrown errors to responses; unmatched errors fall through to the global error middleware
 
@@ -364,7 +365,9 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 | `HttpCode` | `(statusCode: number) => MethodDecorator` | `3.0.0` | Stable ✅ | Set the success status code (overrides the route `statusCode`). |
 | `Redirect` | `(url: string, statusCode?: number) => MethodDecorator` | `3.0.0` | Stable ✅ | Redirect the response (default `302`). |
 | `SetHeader` | `(name: string, value: string) => MethodDecorator` | `3.0.0` | Stable ✅ | Attach a response header (stackable). |
-| `UseGuard` | `(...guards: Guard[]) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Attach guards (`GuardFn` or `CanActivate` class). |
+| `UseGuard` | `(...guards: Guard[]) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Attach guards (`GuardFn` or `CanActivate` class); returns `401` (`GuardUnauthorizedError`) for `ENFORCES_AUTHN`-only guards, `403` (`GuardForbiddenError`) otherwise. |
+| `AuthPolicy` · `Public` | `(policy: RouteAuthPolicy) => ClassDecorator & MethodDecorator` / `() => ...` | next minor | Stable ✅ | Declare `'public' \| 'authenticated' \| 'authorized' \| 'webhook-hmac'` metadata (`@Public()` is `@AuthPolicy('public')`). Conflicting values on the same target throw `CLASS_CONFLICTING_AUTH_POLICY`. |
+| `GuardUnauthorizedError` · `GuardForbiddenError` | `class` | next minor / `3.0.0` | Stable ✅ | Thrown on guard denial (`401` for `ENFORCES_AUTHN`-only guards, `403` for untagged or `ENFORCES_AUTHZ` guards). |
 | `UseInterceptor` | `(...interceptors: InterceptorClass[]) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Wrap the handler with interceptors. |
 | `UseFilter` · `Catch` | `(...filters/errorTypes) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Attach exception filters and declare which errors they catch. |
 | `Module` | `(options?: ModuleOptions) => ClassDecorator` | `3.1.0` | Stable ✅ | Declare a feature module (`imports`/`controllers`/`providers`/`exports`). |

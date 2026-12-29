@@ -1,6 +1,5 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
-import type { LazyGuardContext } from './guard-context.js';
-import { DEFAULT_FORBIDDEN_BODY, type CompiledGuardEntry } from './pipeline-stages.js';
+import { denyGuardResponse } from './pipeline-stages.js';
 import {
   combineWithPrimaryError,
   finishPlain,
@@ -14,14 +13,15 @@ export function finishGuardPlainAsync(
   ctx: RouteContext,
   slots: unknown[] | undefined,
   runDirect: (ctx: RouteContext, slots?: unknown[]) => unknown,
+  denyStatus: 401 | 403 = 403,
 ): unknown {
   if (isThenable(allowed)) {
     return (allowed as PromiseLike<boolean>).then((ok) => {
-      if ((ok as unknown) !== true) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+      if ((ok as unknown) !== true) return denyGuardResponse(ctx, denyStatus, true);
       return finishPlain(ctx, runDirect(ctx, slots));
     });
   }
-  if (allowed !== true) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+  if (allowed !== true) return denyGuardResponse(ctx, denyStatus, true);
   return finishPlain(ctx, runDirect(ctx, slots));
 }
 
@@ -49,24 +49,4 @@ export function disposeAfterPrimaryError(
   }
   if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, err);
   throw err;
-}
-
-export async function continuePreGuardsAsync(
-  guardFns: readonly CompiledGuardEntry['fn'][],
-  startIdx: number,
-  pending: PromiseLike<boolean>,
-  guardCtx: LazyGuardContext,
-  ctx: RouteContext,
-): Promise<void> {
-  if (((await pending) as unknown) !== true) {
-    ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-    return;
-  }
-  const guardCount = guardFns.length;
-  for (let i = startIdx + 1; i < guardCount; i++) {
-    if (((await guardFns[i]!(guardCtx)) as unknown) !== true) {
-      ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-      return;
-    }
-  }
 }

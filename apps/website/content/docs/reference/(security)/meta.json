@@ -2,5 +2,5 @@
   "title": "Security",
   "icon": "ShieldCheck",
   "defaultOpen": false,
-  "pages": ["security", "cors", "helmet", "csrf", "rate-limit"]
+  "pages": ["security", "auth", "cors", "helmet", "csrf", "rate-limit"]
 }

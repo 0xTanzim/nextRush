@@ -1,0 +1,131 @@
+import type { Context } from '@nextrush/types';
+import type {
+  AuthenticatedAuthContext,
+  AuthorizationDecision,
+  PolicyEvaluatorObject,
+  TenantScope,
+} from './types.js';
+
+export interface RolePermissionOptions {
+  readonly mode?: 'any' | 'all';
+}
+
+function toReadonlyList(value: string | readonly string[]): readonly string[] {
+  return typeof value === 'string' ? [value] : value;
+}
+
+export function requireRole(
+  roleOrRoles: string | readonly string[],
+  options?: RolePermissionOptions
+): PolicyEvaluatorObject {
+  const required = toReadonlyList(roleOrRoles);
+  const mode = options?.mode ?? 'any';
+  return {
+    name: 'requireRole',
+    evaluate(_ctx, auth): AuthorizationDecision {
+      if (required.length === 0) {
+        return { allow: false, reasonCode: 'AUTHZ_DENIED', reason: 'No required roles configured' };
+      }
+      const roles = auth.roles;
+      const allowed =
+        mode === 'all'
+          ? required.every((r) => roles.includes(r))
+          : required.some((r) => roles.includes(r));
+      if (allowed) return true;
+      return {
+        allow: false,
+        reasonCode: 'AUTHZ_DENIED',
+        reason: `Missing required role (${mode}: ${required.join(', ')})`,
+      };
+    },
+  };
+}
+
+export function requirePermission(
+  permissionOrPermissions: string | readonly string[],
+  options?: RolePermissionOptions
+): PolicyEvaluatorObject {
+  const required = toReadonlyList(permissionOrPermissions);
+  const mode = options?.mode ?? 'all';
+  return {
+    name: 'requirePermission',
+    evaluate(_ctx, auth): AuthorizationDecision {
+      if (required.length === 0) {
+        return {
+          allow: false,
+          reasonCode: 'AUTHZ_DENIED',
+          reason: 'No required permissions configured',
+        };
+      }
+      const permissions = auth.permissions;
+      const allowed =
+        mode === 'all'
+          ? required.every((p) => permissions.includes(p))
+          : required.some((p) => permissions.includes(p));
+      if (allowed) return true;
+      return {
+        allow: false,
+        reasonCode: 'AUTHZ_DENIED',
+        reason: `Missing required permission (${mode}: ${required.join(', ')})`,
+      };
+    },
+  };
+}
+
+const SCOPE_FIELDS = ['tenantId', 'orgId', 'branchId', 'workspaceId'] as const;
+
+export function requireScope(
+  expected:
+    | Partial<TenantScope>
+    | ((ctx: Context, auth: AuthenticatedAuthContext) => Partial<TenantScope> | undefined)
+): PolicyEvaluatorObject {
+  return {
+    name: 'requireScope',
+    evaluate(ctx, auth): AuthorizationDecision {
+      const target = typeof expected === 'function' ? expected(ctx, auth) : expected;
+      if (target === undefined) {
+        return {
+          allow: false,
+          reasonCode: 'AUTHZ_SCOPE_DENIED',
+          reason: 'Required scope could not be determined',
+        };
+      }
+      const actual = auth.scope;
+      if (actual === undefined) {
+        return {
+          allow: false,
+          reasonCode: 'AUTHZ_SCOPE_DENIED',
+          reason: 'Authenticated context has no canonical tenant scope',
+        };
+      }
+      for (const field of SCOPE_FIELDS) {
+        const expectedValue = target[field];
+        if (expectedValue !== undefined && actual[field] !== expectedValue) {
+          return {
+            allow: false,
+            reasonCode: 'AUTHZ_SCOPE_DENIED',
+            reason: `Scope mismatch on ${field}`,
+            crossTenant: field === 'tenantId',
+          };
+        }
+      }
+      return true;
+    },
+  };
+}
+
+export function forbidImpersonation(): PolicyEvaluatorObject {
+  return {
+    name: 'forbidImpersonation',
+    evaluate(_ctx, auth): AuthorizationDecision {
+      if (auth.impersonation !== undefined) {
+        return {
+          allow: false,
+          reasonCode: 'AUTH_IMPERSONATION_FORBIDDEN',
+          reason: 'Impersonated sessions are forbidden for this endpoint',
+        };
+      }
+      return true;
+    },
+  };
+}

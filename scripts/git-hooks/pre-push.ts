@@ -143,6 +143,23 @@ async function runLocalVerification(): Promise<void> {
   }
 }
 
+async function runChangesetGuardIfApplicable(pushed: readonly PushedRef[]): Promise<void> {
+  const isMainPush = pushed.some((p) => p.remoteRef === 'refs/heads/main');
+  if (isMainPush) return;
+  const first = pushed[0];
+  if (first.localOid === ZERO_OID) return;
+  const baseRef = process.env.NEXTRUSH_BASE_REF ?? 'origin/main';
+  const probe = spawnSync('git', ['rev-parse', '--verify', baseRef], { encoding: 'utf8' });
+  if (probe.status !== 0) return;
+  console.log(`ℹ pre-push: running changeset guard against ${baseRef}...`);
+  try {
+    await runStreaming('pnpm', ['validate:changeset-guard', '--base', baseRef, '--head', first.localOid]);
+  } catch {
+    console.error('❌ pre-push blocked: changeset guard failed (see output above).');
+    throw new Error('changeset guard failed');
+  }
+}
+
 async function main(): Promise<void> {
   if (process.env.CI) {
     console.log('ℹ pre-push: CI detected — skipping hook (CI runs its own verification).');
@@ -153,6 +170,8 @@ async function main(): Promise<void> {
 
   const pushed = await getPushedRefs();
   if (pushed.length === 0) return;
+
+  await runChangesetGuardIfApplicable(pushed);
 
   let changed: string[];
   try {

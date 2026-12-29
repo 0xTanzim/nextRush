@@ -1,8 +1,14 @@
 import type { RouteScopedResolver } from '@nextrush/di';
-import { StageEffects, StageKind } from '@nextrush/stage-meta';
+import {
+  MIDDLEWARE_NAME_KEY,
+  StageEffects,
+  StageKind,
+  tagSecurityCapabilities,
+  tagStage,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
 import type { Middleware as CoreMiddleware } from '@nextrush/types';
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { classifyStageEffects, tagStage, tagStageEffects } from '@nextrush/stage-meta';
 import { LazyGuardContext } from './guard-context.js';
 import {
   buildFusedAction,
@@ -10,12 +16,12 @@ import {
   type MethodFn,
 } from './param-invoker.js';
 import {
-  DEFAULT_FORBIDDEN_BODY,
   buildErrorHandler,
   composeGuards,
   composeInterceptors,
   composeMiddlewares,
   composeValidators,
+  denyGuardResponse,
   type CompiledFilter,
   type CompiledGuardEntry,
   type CompiledInterceptorEntry,
@@ -32,7 +38,6 @@ import {
   waitDisposeAndReturn,
 } from './response-settler.js';
 import {
-  continuePreGuardsAsync,
   disposeAfterPrimaryError,
   finishAsyncValidatedPlain,
   finishGuardPlainAsync,
@@ -57,6 +62,7 @@ const RF_SLOTS_ONLY = RF_SLOTS;
 const RF_SLOTS_AND_DISPOSERS = RF_SLOTS | RF_DISPOSERS;
 const RF_GUARDS_AND_SLOTS = RF_GUARDS | RF_SLOTS;
 const RF_FILTERS_ONLY = RF_FILTERS | RF_ERROR_BOUNDARY;
+const SHARED_GUARD_CTX_KEY = Symbol('nextrush.class.guardCtx');
 
 export interface DirectHandlerCompilerInput {
   readonly allowPreStages: boolean;
@@ -149,53 +155,43 @@ export function compileDirectUnobservedHandler(
     for (const mw of compiledMiddlewares) {
       stagesOut.push(mw);
     }
-    if (guardLen === 1) {
-      const g = compiledGuards[0]!;
+    const reuseGuardCtx = guardLen > 1;
+    for (let i = 0; i < guardLen; i++) {
+      const g = compiledGuards[i]!;
       const guardFn = g.fn;
+      const denyStatus = g.denyStatus;
+      const isFirstGuard = i === 0;
       const guardStage: MiddlewareFn = (ctx) => {
-        const allowed = guardFn(new LazyGuardContext(ctx, routeMetadata));
+        let guardCtx: LazyGuardContext;
+        if (reuseGuardCtx) {
+          const rec = ctx as unknown as Record<symbol, LazyGuardContext>;
+          guardCtx = isFirstGuard
+            ? (rec[SHARED_GUARD_CTX_KEY] = new LazyGuardContext(ctx, routeMetadata))
+            : (rec[SHARED_GUARD_CTX_KEY] ?? new LazyGuardContext(ctx, routeMetadata));
+        } else {
+          guardCtx = new LazyGuardContext(ctx, routeMetadata);
+        }
+        const allowed = guardFn(guardCtx);
         if (allowed === true) return;
         if (isThenable(allowed)) {
           return (allowed as PromiseLike<boolean>).then((ok) => {
-            if ((ok as unknown) !== true) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+            if ((ok as unknown) !== true) denyGuardResponse(ctx, denyStatus, true);
           });
         }
-        ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+        denyGuardResponse(ctx, denyStatus, true);
         return;
       };
+      Object.defineProperty(guardStage, MIDDLEWARE_NAME_KEY, {
+        value: g.name,
+        enumerable: false,
+        configurable: true,
+      });
       tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
-      const guardEffects = classifyStageEffects(
-        (g.singleton ?? guardFn) as unknown as CoreMiddleware,
-      );
-      if (guardEffects !== 0) {
-        tagStageEffects(guardStage as unknown as CoreMiddleware, guardEffects);
+      if (g.effects !== 0) {
+        tagStageEffects(guardStage as unknown as CoreMiddleware, g.effects);
       }
-      stagesOut.push(guardStage);
-    } else if (guardLen > 1) {
-      const guardFns = compiledGuards.map((g) => g.fn);
-      const guardCount = guardFns.length;
-      const guardStage: MiddlewareFn = (ctx) => {
-        const guardCtx = new LazyGuardContext(ctx, routeMetadata);
-        for (let i = 0; i < guardCount; i++) {
-          const allowed = guardFns[i]!(guardCtx);
-          if (allowed === true) continue;
-          if (isThenable(allowed)) {
-            return continuePreGuardsAsync(guardFns, i, allowed, guardCtx, ctx);
-          }
-          ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-          return;
-        }
-        return;
-      };
-      tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
-      let guardEffects = 0;
-      for (const g of compiledGuards) {
-        guardEffects |= classifyStageEffects(
-          (g.singleton ?? g.fn) as unknown as CoreMiddleware,
-        );
-      }
-      if (guardEffects !== 0) {
-        tagStageEffects(guardStage as unknown as CoreMiddleware, guardEffects);
+      if (g.securityCapabilities.length > 0) {
+        tagSecurityCapabilities(guardStage as unknown as CoreMiddleware, g.securityCapabilities);
       }
       stagesOut.push(guardStage);
     }
@@ -239,21 +235,22 @@ export function compileDirectUnobservedHandler(
     }
   } else if (routeFlags === RF_GUARDS && guardLen === 1 && isPlainSettler) {
     const g0 = compiledGuards[0]!;
+    const denyStatus0 = g0.denyStatus;
     if (g0.singleton !== undefined) {
       const inst0 = g0.singleton;
       handler = (ctx: RouteContext) => {
         const allowed = inst0.canActivate(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return finishPlain(ctx, runDirect(ctx));
-        if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
+        if (allowed === false) return denyGuardResponse(ctx, denyStatus0, true);
+        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect, denyStatus0);
       };
     } else {
       const fn0 = g0.fn;
       handler = (ctx: RouteContext) => {
         const allowed = fn0(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return finishPlain(ctx, runDirect(ctx));
-        if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
+        if (allowed === false) return denyGuardResponse(ctx, denyStatus0, true);
+        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect, denyStatus0);
       };
     }
   } else if (
@@ -264,14 +261,15 @@ export function compileDirectUnobservedHandler(
     compiledGuards[0]!.resolver !== undefined
   ) {
     const guardResolver = compiledGuards[0]!.resolver;
+    const denyStatus0 = compiledGuards[0]!.denyStatus;
     handler = (ctx: RouteContext) => {
       const slots = createSlots();
       const allowed = guardResolver(slots, ctx).canActivate(
         new LazyGuardContext(ctx, routeMetadata),
       );
       if (allowed === true) return finishPlain(ctx, runDirect(ctx, slots));
-      if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-      return finishGuardPlainAsync(allowed, ctx, slots, runDirect);
+      if (allowed === false) return denyGuardResponse(ctx, denyStatus0, true);
+      return finishGuardPlainAsync(allowed, ctx, slots, runDirect, denyStatus0);
     };
   } else if (routeFlags === RF_VALIDATORS && valLen === 1 && isPlainSettler) {
     const v0 = compiledValidators[0]!;

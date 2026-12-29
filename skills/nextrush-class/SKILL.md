@@ -97,7 +97,7 @@ app.use(bodyParser());
 registerModule(app, AppModule, { prefix: '/api' });
 ```
 
-For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
+For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. For **decoupled auth (`@nextrush/auth/class`, `createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`, `@Public`, `@AuthPolicy`)**, load [nextrush-auth](../nextrush-auth/SKILL.md). Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
 
 ## Runtime Entrypoints
 

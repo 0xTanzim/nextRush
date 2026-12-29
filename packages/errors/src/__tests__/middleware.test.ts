@@ -1,5 +1,7 @@
+import * as fc from 'fast-check';
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
+import { HttpError } from '../base';
 import { BadRequestError, InternalServerError, NotFoundError } from '../http-errors';
 import { errorHandler, notFoundHandler } from '../middleware';
 import { ValidationError } from '../validation';
@@ -621,5 +623,96 @@ describe('Integration scenarios', () => {
     expect(logger).toHaveBeenCalledTimes(1);
     expect(ctx.status).toBe(200);
     expect(ctx.json).not.toHaveBeenCalled();
+  });
+
+  describe('logMinStatus', () => {
+    it.each([99, 600, 400.5, Number.NaN, Number.POSITIVE_INFINITY, -1])(
+      'rejects invalid logMinStatus (%s) with RangeError',
+      (invalid) => {
+        expect(() => errorHandler({ logMinStatus: invalid })).toThrow(RangeError);
+      }
+    );
+
+    it('suppresses custom and default logger below logMinStatus while still writing response', async () => {
+      const logger = vi.fn();
+      const errHandler = errorHandler({ logger, logMinStatus: 500 });
+      const ctx404 = createMockContext();
+
+      await errHandler(ctx404, async () => {
+        throw new NotFoundError('missing');
+      });
+
+      expect(logger).not.toHaveBeenCalled();
+      expect(ctx404.status).toBe(404);
+      expect(ctx404.json).toHaveBeenCalledTimes(1);
+
+      const ctx500 = createMockContext();
+      await errHandler(ctx500, async () => {
+        throw new InternalServerError('boom');
+      });
+
+      expect(logger).toHaveBeenCalledTimes(1);
+      expect(ctx500.status).toBe(500);
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const defaultFiltered = errorHandler({ logMinStatus: 500 });
+        await defaultFiltered(createMockContext(), async () => {
+          throw new BadRequestError('bad');
+        });
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('applies validationErrorStatus override before evaluating logMinStatus', async () => {
+      const logger = vi.fn();
+      const handler422 = errorHandler({
+        logger,
+        validationErrorStatus: 422,
+        logMinStatus: 422,
+      });
+      await handler422(createMockContext(), async () => {
+        throw new ValidationError([{ path: 'email', message: 'invalid' }]);
+      });
+      expect(logger).toHaveBeenCalledTimes(1);
+
+      const loggerSuppressed = vi.fn();
+      const handler423 = errorHandler({
+        logger: loggerSuppressed,
+        validationErrorStatus: 422,
+        logMinStatus: 423,
+      });
+      await handler423(createMockContext(), async () => {
+        throw new ValidationError([{ path: 'email', message: 'invalid' }]);
+      });
+      expect(loggerSuppressed).not.toHaveBeenCalled();
+    });
+
+    it('property: logs if and only if effective HTTP status >= logMinStatus', async () => {
+      await fc.assert(
+        fc.property(
+          fc.integer({ min: 100, max: 599 }),
+          fc.integer({ min: 100, max: 599 }),
+          async (errStatus, threshold) => {
+            const logger = vi.fn();
+            const errHandler = errorHandler({ logger, logMinStatus: threshold });
+            const ctx = createMockContext();
+
+            await errHandler(ctx, async () => {
+              throw new HttpError(errStatus, 'status error');
+            });
+
+            expect(logger).toHaveBeenCalledTimes(errStatus >= threshold ? 1 : 0);
+            expect(ctx.status).toBe(errStatus);
+          }
+        ),
+        { seed: 20261229, numRuns: 50 }
+      );
+    });
   });
 });

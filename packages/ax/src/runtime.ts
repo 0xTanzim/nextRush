@@ -38,6 +38,9 @@ export interface TraceOptions {
   readonly showSecrets?: boolean;
   readonly maxEvents?: number;
   readonly timeoutMs?: number;
+  readonly readOnly?: boolean;
+  readonly blockMethods?: readonly string[];
+  readonly redactPatterns?: readonly (string | RegExp)[];
 }
 
 export interface BatchOptions {
@@ -45,6 +48,9 @@ export interface BatchOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly compact?: boolean;
   readonly baseUrl?: string;
+  readonly readOnly?: boolean;
+  readonly blockMethods?: readonly string[];
+  readonly redactPatterns?: readonly (string | RegExp)[];
 }
 
 export interface SnapshotOptions {
@@ -279,12 +285,96 @@ export async function trace(
   return report;
 }
 
+const MUTATING_TRACE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function assertMethodAllowed(method: string, opts: TraceOptions): void {
+  if (opts.readOnly === true && MUTATING_TRACE_METHODS.has(method)) {
+    throw new NextRushError(
+      `Method "${method}" is blocked because trace/batch is running with readOnly: true.`,
+      {
+        code: 'NR_AX_READONLY_BLOCKED',
+        status: 403,
+        fix: 'Remove readOnly: true only when intentionally exercising mutating routes.',
+      },
+    );
+  }
+  if (opts.blockMethods !== undefined && opts.blockMethods.length > 0) {
+    const blocked = opts.blockMethods.some((m) => m.toUpperCase() === method);
+    if (blocked) {
+      throw new NextRushError(
+        `Method "${method}" is blocked by blockMethods policy.`,
+        {
+          code: 'NR_AX_METHOD_BLOCKED',
+          status: 403,
+          fix: `Remove "${method}" from blockMethods to allow executing this request.`,
+        },
+      );
+    }
+  }
+}
+
+function redactStringWithPatterns(
+  input: string,
+  patterns: readonly (string | RegExp)[],
+): { readonly value: string; readonly redacted: boolean } {
+  let out = input;
+  let redacted = false;
+  for (const pat of patterns) {
+    if (typeof pat === 'string') {
+      if (pat.length > 0 && out.includes(pat)) {
+        out = out.replaceAll(pat, '[REDACTED]');
+        redacted = true;
+      }
+    } else {
+      const re = pat.global ? new RegExp(pat.source, pat.flags) : new RegExp(pat.source, `${pat.flags}g`);
+      if (re.test(out)) {
+        re.lastIndex = 0;
+        out = out.replace(re, '[REDACTED]');
+        redacted = true;
+      }
+    }
+  }
+  return { value: out, redacted };
+}
+
+function redactBodyPatterns(
+  value: unknown,
+  patterns: readonly (string | RegExp)[],
+  seen = new WeakSet<object>(),
+): { readonly value: unknown; readonly redacted: boolean } {
+  if (typeof value === 'string') {
+    return redactStringWithPatterns(value, patterns);
+  }
+  if (value === null || typeof value !== 'object') {
+    return { value, redacted: false };
+  }
+  if (seen.has(value)) return { value, redacted: false };
+  seen.add(value);
+  let redacted = false;
+  if (Array.isArray(value)) {
+    const out = value.map((item) => {
+      const next = redactBodyPatterns(item, patterns, seen);
+      if (next.redacted) redacted = true;
+      return next.value;
+    });
+    return { value: out, redacted };
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const next = redactBodyPatterns(v, patterns, seen);
+    if (next.redacted) redacted = true;
+    out[k] = next.value;
+  }
+  return { value: out, redacted };
+}
+
 async function traceInternal(
   app: Application,
   pathOrUrl: string,
   opts: TraceOptions = {},
 ): Promise<{ readonly report: RequestTraceReport; readonly rawHeaders: Headers }> {
   const method = (opts.method ?? 'GET').toUpperCase();
+  assertMethodAllowed(method, opts);
   const rawMaxBytes = opts.maxBodyBytes ?? opts.maxBytes;
   const maxBytes = typeof rawMaxBytes === 'number' && Number.isFinite(rawMaxBytes) ? Math.max(0, rawMaxBytes) : 16_384;
   const showSecrets = opts.showSecrets === true;
@@ -367,7 +457,14 @@ async function traceInternal(
       eventsCaptured = lines.length;
     }
   }
-  const body = parseBody(boundedText, contentType);
+  const rawBody = parseBody(boundedText, contentType);
+  let body = rawBody;
+  let bodySecretsRedacted = false;
+  if (!showSecrets && opts.redactPatterns !== undefined && opts.redactPatterns.length > 0) {
+    const red = redactBodyPatterns(rawBody, opts.redactPatterns);
+    body = red.value;
+    bodySecretsRedacted = red.redacted;
+  }
 
   let headers: Record<string, string>;
   let resSecretsRedacted = false;
@@ -460,7 +557,7 @@ async function traceInternal(
       streaming,
       ...(streaming ? { ttfbMs, eventsCaptured } : {}),
       overridesUsed,
-      secretsRedacted: reqSecretsRedacted || resSecretsRedacted || hopSecretsRedacted,
+      secretsRedacted: reqSecretsRedacted || resSecretsRedacted || hopSecretsRedacted || bodySecretsRedacted,
       hops,
       logs: [],
       ...(attribution !== undefined ? { attribution } : {}),
@@ -652,10 +749,21 @@ export async function batch(
     let report: RequestTraceReport;
     let rawHeaders: Headers;
     try {
-      const traced = await traceInternal(app, path, { method, headers, body });
+      const traced = await traceInternal(app, path, {
+        method,
+        headers,
+        body,
+        ...(opts.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
+        ...(opts.blockMethods !== undefined ? { blockMethods: opts.blockMethods } : {}),
+        ...(opts.redactPatterns !== undefined ? { redactPatterns: opts.redactPatterns } : {}),
+      });
       report = traced.report;
       rawHeaders = traced.rawHeaders;
     } catch (err) {
+      const codePrefix =
+        err instanceof NextRushError && typeof err.code === 'string' && err.code.length > 0
+          ? `[${err.code}] `
+          : '';
       results.push({
         index: i,
         method,
@@ -664,7 +772,7 @@ export async function batch(
         status: 0,
         body: null,
         truncated: false,
-        diffs: [`request: ${describeThrown(err)}`],
+        diffs: [`request: ${codePrefix}${describeThrown(err)}`],
       });
       continue;
     }

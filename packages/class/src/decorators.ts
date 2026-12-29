@@ -1,7 +1,7 @@
 import type { Constructor } from '@nextrush/di';
 import { joinNormalizedPath } from '@nextrush/http-codec/text';
 import { acceptQuery } from '@nextrush/router';
-import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY, isRouteAuthPolicy } from '@nextrush/stage-meta';
 import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
 import {
@@ -21,6 +21,7 @@ import {
   type ParamDescriptor,
   type ParamSource,
   type RedirectMetadata,
+  type RouteAuthPolicy,
   type RouteContext,
   type RouteDocMetadata,
   type RouteMetadata,
@@ -45,6 +46,7 @@ interface MutableRouteMeta {
   middlewares: MiddlewareFn[];
   filters: FilterInput[];
   validations: RouteValidationConfig[];
+  authPolicy?: RouteAuthPolicy;
   doc?: RouteDocMetadata;
   metadata?: Map<string | symbol, unknown>;
 }
@@ -57,6 +59,7 @@ interface MutableControllerMeta {
   middlewares: MiddlewareFn[];
   filters: FilterInput[];
   tags?: string[];
+  authPolicy?: RouteAuthPolicy;
   metadata?: Map<string | symbol, unknown>;
   routes: Map<string | symbol, MutableRouteMeta>;
 }
@@ -136,6 +139,7 @@ function mergeRouteDoc(
     deprecated: next.deprecated ?? base.deprecated,
     visibility: next.visibility ?? base.visibility,
     acceptQuery: mergeTags(base.acceptQuery, next.acceptQuery),
+    authPolicy: next.authPolicy ?? base.authPolicy,
     request:
       base.request || next.request
         ? { ...base.request, ...next.request }
@@ -149,6 +153,33 @@ function mergeRouteDoc(
         ? { ...base.responseDescriptions, ...next.responseDescriptions }
         : undefined,
   };
+}
+
+function invalidAuthPolicyError(policy: unknown, targetLabel?: string): ClassError {
+  return new ClassError(
+    `Invalid auth policy "${String(policy)}"${targetLabel ? ` on ${targetLabel}` : ''}.`,
+    'CLASS_INVALID_AUTH_POLICY',
+    {
+      fix: "Pass 'public', 'authenticated', 'authorized', or 'webhook-hmac' to @AuthPolicy().",
+    },
+  );
+}
+
+function assignAuthPolicy(
+  dest: { authPolicy?: RouteAuthPolicy },
+  policy: RouteAuthPolicy,
+  targetLabel: string,
+): void {
+  if (dest.authPolicy !== undefined && dest.authPolicy !== policy) {
+    throw new ClassError(
+      `Conflicting auth policies ("${dest.authPolicy}" vs "${policy}") on ${targetLabel}.`,
+      'CLASS_CONFLICTING_AUTH_POLICY',
+      {
+        fix: `Keep a single @AuthPolicy() or @Public() on ${targetLabel}.`,
+      },
+    );
+  }
+  dest.authPolicy = policy;
 }
 
 function mergeStage3MetaInto(target: object, metadataObj: object | undefined): void {
@@ -196,6 +227,9 @@ function mergeStage3MetaInto(target: object, metadataObj: object | undefined): v
     if (sRoute.middlewares.length > 0) dest.middlewares.push(...sRoute.middlewares);
     if (sRoute.filters.length > 0) dest.filters.push(...sRoute.filters);
     if (sRoute.validations.length > 0) dest.validations.push(...sRoute.validations);
+    if (sRoute.authPolicy !== undefined) {
+      assignAuthPolicy(dest, sRoute.authPolicy, `method "${String(handlerName)}"`);
+    }
     if (sRoute.doc) dest.doc = mergeRouteDoc(dest.doc, sRoute.doc);
     if (sRoute.metadata && sRoute.metadata.size > 0) {
       dest.metadata ??= new Map();
@@ -462,6 +496,38 @@ export function Tags(...tags: string[]): DualClassAndMethodDecorator {
   }) as DualClassAndMethodDecorator;
 }
 
+export function AuthPolicy(policy: RouteAuthPolicy): DualClassAndMethodDecorator {
+  if (!isRouteAuthPolicy(policy)) throw invalidAuthPolicyError(policy);
+  return ((
+    target: object,
+    propertyKey?: string | symbol | Stage3DecoratorContext,
+  ) => {
+    if (isStage3Context(propertyKey)) {
+      if (propertyKey.kind === 'class') {
+        const ctrl = getOrCreateControllerMeta(target);
+        mergeStage3MetaInto(target, propertyKey.metadata);
+        assignAuthPolicy(ctrl, policy, `controller "${propertyKey.name ? String(propertyKey.name) : '<Anonymous>'}"`);
+      } else {
+        const route = resolveMethodRouteTarget(target, propertyKey);
+        assignAuthPolicy(route, policy, `method "${String(propertyKey.name)}"`);
+      }
+      return;
+    }
+    if (propertyKey === undefined) {
+      const ctrl = getOrCreateControllerMeta(target);
+      const name = typeof target === 'function' ? target.name || '<Anonymous>' : '<Anonymous>';
+      assignAuthPolicy(ctrl, policy, `controller "${name}"`);
+    } else {
+      const route = getOrCreateRouteMeta(target.constructor, propertyKey);
+      assignAuthPolicy(route, policy, `method "${String(propertyKey)}"`);
+    }
+  }) as DualClassAndMethodDecorator;
+}
+
+export function Public(): DualClassAndMethodDecorator {
+  return AuthPolicy('public');
+}
+
 export function UseMiddleware(
   ...middlewares: MiddlewareFn[]
 ): DualClassAndMethodDecorator {
@@ -699,6 +765,13 @@ export function defineController<TInstance extends object>(
   ctrl.isController = true;
   ctrl.prefix = definition.prefix ?? '';
   if (definition.tags) ctrl.tags = [...definition.tags];
+  if (definition.authPolicy !== undefined) {
+    const label = `controller "${target.name || '<Anonymous>'}"`;
+    if (!isRouteAuthPolicy(definition.authPolicy)) {
+      throw invalidAuthPolicyError(definition.authPolicy, label);
+    }
+    assignAuthPolicy(ctrl, definition.authPolicy, label);
+  }
   if (definition.guards) ctrl.guards.push(...definition.guards);
   if (definition.interceptors) ctrl.interceptors.push(...definition.interceptors);
   if (definition.middlewares) ctrl.middlewares.push(...definition.middlewares);
@@ -740,6 +813,13 @@ export function defineController<TInstance extends object>(
         spec: normalizeValidationSpec(r.validate),
         options: r.validateOptions,
       });
+    }
+    if (r.authPolicy !== undefined) {
+      const label = `method "${String(r.handler)}"`;
+      if (!isRouteAuthPolicy(r.authPolicy)) {
+        throw invalidAuthPolicyError(r.authPolicy, label);
+      }
+      assignAuthPolicy(route, r.authPolicy, label);
     }
     if (r.endpoint) {
       route.doc = mergeRouteDoc(route.doc, r.endpoint);
@@ -783,6 +863,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
   const middlewares: MiddlewareFn[] = [];
   const filters: FilterInput[] = [];
   let tags: string[] | undefined;
+  let authPolicy: RouteAuthPolicy | undefined;
   let ctrlMetadata: Map<string | symbol, unknown> | undefined;
   const mergedRoutes = new Map<string | symbol, MutableRouteMeta>();
 
@@ -793,6 +874,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
     if (m.middlewares.length > 0) middlewares.push(...m.middlewares);
     if (m.filters.length > 0) filters.unshift(...m.filters);
     if (m.tags) tags = mergeTags(tags, m.tags) as string[];
+    if (m.authPolicy !== undefined) authPolicy = m.authPolicy;
     if (m.metadata && m.metadata.size > 0) {
       ctrlMetadata ??= new Map();
       for (const [k, v] of m.metadata) ctrlMetadata.set(k, v);
@@ -813,6 +895,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
           middlewares: [...r.middlewares],
           filters: [...r.filters],
           validations: [...r.validations],
+          authPolicy: r.authPolicy,
           doc: r.doc,
           metadata: r.metadata ? new Map(r.metadata) : undefined,
         });
@@ -828,6 +911,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
         if (r.middlewares.length > 0) prev.middlewares.push(...r.middlewares);
         if (r.filters.length > 0) prev.filters.unshift(...r.filters);
         if (r.validations.length > 0) prev.validations.push(...r.validations);
+        if (r.authPolicy !== undefined) prev.authPolicy = r.authPolicy;
         if (r.doc) prev.doc = mergeRouteDoc(prev.doc, r.doc);
         if (r.metadata && r.metadata.size > 0) {
           prev.metadata ??= new Map();
@@ -860,6 +944,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
         middlewares: freezeOrEmpty(r.middlewares),
         filters: freezeOrEmpty(r.filters),
         validations: freezeOrEmpty(r.validations),
+        ...(r.authPolicy !== undefined ? { authPolicy: r.authPolicy } : {}),
         doc: mergedDoc ? Object.freeze(mergedDoc) : undefined,
         metadata: r.metadata && r.metadata.size > 0 ? Object.freeze(r.metadata) : undefined,
       }),
@@ -875,6 +960,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
     middlewares: freezeOrEmpty(middlewares),
     filters: freezeOrEmpty(filters),
     tags: tags ? Object.freeze(tags) : undefined,
+    ...(authPolicy !== undefined ? { authPolicy } : {}),
     metadata: ctrlMetadata && ctrlMetadata.size > 0 ? Object.freeze(ctrlMetadata) : undefined,
   });
 }

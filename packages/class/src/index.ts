@@ -48,6 +48,7 @@ export type {
 export {
   AcceptQuery,
   All,
+  AuthPolicy,
   Body,
   Catch,
   Controller,
@@ -65,6 +66,7 @@ export {
   Param,
   Patch,
   Post,
+  Public,
   Put,
   Query,
   Redirect,
@@ -93,7 +95,7 @@ export {
 
 export { ClassError, ModuleCollisionError } from './errors.js';
 export { LazyGuardContext } from './guard-context.js';
-export { GuardForbiddenError, compileRoute } from './route-compiler.js';
+export { GuardForbiddenError, GuardUnauthorizedError, compileRoute } from './route-compiler.js';
 export {
   DuplicateRouteError,
   isDynamicModule,
@@ -167,6 +169,7 @@ export type {
   RegisterOptions,
   RegisteredApplication,
   RouteContext,
+  RouteAuthPolicy,
   RouteDefinitionInput,
   RouteDocMetadata,
   RouteHandler,

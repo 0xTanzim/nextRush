@@ -59,12 +59,16 @@ export function buildRouteDocMetadata(
 
   const hasRequest = Boolean(reqBody ?? reqQuery ?? reqParams ?? reqHeaders);
   const statusCode = route.statusCode ?? route.doc?.statusCode;
-  if (!route.doc && !hasRequest && !mergedTags && statusCode === undefined) return undefined;
+  const authPolicy = route.authPolicy ?? route.doc?.authPolicy ?? controllerMeta.authPolicy;
+  if (!route.doc && !hasRequest && !mergedTags && statusCode === undefined && authPolicy === undefined) {
+    return undefined;
+  }
 
   return Object.freeze({
     ...route.doc,
     ...(mergedTags ? { tags: mergedTags } : {}),
     ...(statusCode !== undefined ? { statusCode } : {}),
+    ...(authPolicy !== undefined ? { authPolicy } : {}),
     request: hasRequest
       ? Object.freeze({
           ...(reqBody ? { body: reqBody } : {}),

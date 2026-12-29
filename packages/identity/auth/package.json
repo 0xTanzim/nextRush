@@ -1,0 +1,115 @@
+{
+  "name": "@nextrush/auth",
+  "version": "0.1.0",
+  "description": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./better-auth": {
+      "nextrush-source": "./src/better-auth.ts",
+      "types": "./dist/better-auth.d.ts",
+      "import": "./dist/better-auth.js"
+    },
+    "./jwks": {
+      "nextrush-source": "./src/jwks.ts",
+      "types": "./dist/jwks.d.ts",
+      "import": "./dist/jwks.js"
+    },
+    "./webhook": {
+      "nextrush-source": "./src/webhook.ts",
+      "types": "./dist/webhook.d.ts",
+      "import": "./dist/webhook.js"
+    },
+    "./testing": {
+      "nextrush-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./class": {
+      "nextrush-source": "./src/class.ts",
+      "types": "./dist/class.d.ts",
+      "import": "./dist/class.js"
+    },
+    "./cls": {
+      "nextrush-source": "./src/cls.ts",
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
+    }
+  },
+  "files": [
+    "dist",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@nextrush/class": {
+      "optional": true
+    },
+    "@nextrush/cls": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "keywords": [
+    "nextrush",
+    "auth",
+    "identity",
+    "authorization",
+    "rbac",
+    "abac"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/identity/auth"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/auth#readme",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

@@ -67,6 +67,7 @@ export interface ApplicationModel {
     readonly executionTier?: ExecutionTier;
     readonly authPolicy?: RouteAuthPolicy;
     readonly effects?: number;
+    readonly effectNames?: readonly string[];
     readonly securityCapabilities?: readonly SecurityCapability[];
     readonly params?: readonly ParamDescriptorIR[];
     readonly routeSemanticHash?: string;
