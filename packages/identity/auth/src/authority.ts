@@ -112,11 +112,13 @@ export function resolveAuthority(
   resolver: AuthorityResolver | AuthorityResolverFn,
   options?: ResolveAuthorityOptions
 ): Middleware {
-  const resolveFn: AuthorityResolverFn | undefined =
+  const rawResolve =
     typeof resolver === 'function' ? resolver : (resolver as AuthorityResolver | undefined)?.resolve;
-  if (typeof resolveFn !== 'function') {
+  if (typeof rawResolve !== 'function') {
     throw authConfigError('resolveAuthority() requires an AuthorityResolver or resolver function');
   }
+  const resolveFn: AuthorityResolverFn =
+    typeof resolver === 'function' ? rawResolve : rawResolve.bind(resolver);
   assertMandatoryAuditConfig(options);
 
   const extractRequestedScope = options?.extractRequestedScope;

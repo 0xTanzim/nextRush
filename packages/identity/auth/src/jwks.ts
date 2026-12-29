@@ -391,30 +391,32 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     const timer = setTimeout(() => {
       controller.abort();
     }, timeoutMs);
-    let response: Response;
-    try {
-      response = await fetchImpl(jwksUri, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } catch (cause) {
-      throw authProviderFailedError('Failed to fetch JWKS document', { status: 503, cause });
-    } finally {
-      clearTimeout(timer);
-    }
-
-    if (!response.ok) {
-      throw authProviderFailedError(`JWKS endpoint returned HTTP ${String(response.status)}`, {
-        status: 503,
-      });
-    }
-
     let doc: unknown;
     try {
-      doc = await response.json();
-    } catch (cause) {
-      throw authProviderFailedError('Failed to parse JWKS JSON response', { status: 503, cause });
+      let response: Response;
+      try {
+        response = await fetchImpl(jwksUri, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        });
+      } catch (cause) {
+        throw authProviderFailedError('Failed to fetch JWKS document', { status: 503, cause });
+      }
+
+      if (!response.ok) {
+        throw authProviderFailedError(`JWKS endpoint returned HTTP ${String(response.status)}`, {
+          status: 503,
+        });
+      }
+
+      try {
+        doc = await response.json();
+      } catch (cause) {
+        throw authProviderFailedError('Failed to parse JWKS JSON response', { status: 503, cause });
+      }
+    } finally {
+      clearTimeout(timer);
     }
     if (!isPlainObject(doc) || !Array.isArray(doc.keys)) {
       throw authProviderFailedError('JWKS response must be an object with a keys array', {
@@ -447,11 +449,11 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     if (!forceRefresh && snapshotKeys.length > 0 && now < cacheExpiresAt) {
       return;
     }
-    if (forceRefresh && snapshotKeys.length > 0 && now - lastRefreshAttemptAt < minRefreshIntervalMs) {
-      return;
-    }
     if (inFlight !== undefined) {
       await inFlight;
+      return;
+    }
+    if (forceRefresh && snapshotKeys.length > 0 && now - lastRefreshAttemptAt < minRefreshIntervalMs) {
       return;
     }
     // Record attempt time before awaiting so failed refreshes still respect cooldown.
