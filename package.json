@@ -44,7 +44,7 @@
     "verify:release-state": "bun scripts/verify-release-state.ts",
     "check:coverage": "bun scripts/check-coverage.ts",
     "changeset": "changeset",
-    "version": "pnpm validate:changeset-baselines && pnpm verify:release-state && changeset version",
+    "version": "pnpm validate:changeset-baselines && pnpm verify:release-state && changeset version && pnpm artifacts:ax",
     "release:check": "pnpm verify:release-state && pnpm validate:changeset-baselines",
     "release": "turbo run build && changeset publish",
     "release:github": "bun scripts/create-github-release.ts",
