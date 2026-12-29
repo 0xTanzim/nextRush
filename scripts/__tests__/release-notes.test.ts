@@ -315,6 +315,33 @@ describe('assembleReleaseBody', () => {
     expect(body).toContain('pnpm add nextrush@5.0.0-beta.0');
     expect(body).toContain('CHANGELOG.md');
   });
+
+  it('caps oversized Highlights and reserves the truncation note when retaining whole sections', () => {
+    const hugeHighlight = '- ' + 'h'.repeat(130_000);
+    const body = assembleReleaseBody({
+      productVersion: '5.0.0-beta.0',
+      packages: [{ name: 'nextrush', version: '5.0.0-beta.0' }],
+      changes: new Map([['nextrush', '- First change.']]),
+      highlights: [hugeHighlight],
+    });
+    expect(body.length).toBeLessThanOrEqual(120_000);
+    expect(body).toContain('# NextRush v5.0.0-beta.0');
+    expect(body).toContain('pnpm add nextrush@5.0.0-beta.0');
+  });
+
+  it('closes an open Markdown code fence when truncating inside a single oversized section', () => {
+    const fenced =
+      '### Minor Changes\n\n```ts\n' + 'const x = 1;\n'.repeat(12_000) + '```\n';
+    const body = assembleReleaseBody({
+      productVersion: '5.0.0-beta.0',
+      packages: [{ name: 'nextrush', version: '5.0.0-beta.0' }],
+      changes: new Map([['nextrush', fenced]]),
+    });
+    expect(body.length).toBeLessThanOrEqual(120_000);
+    const fenceCount = (body.match(/```/g) ?? []).length;
+    expect(fenceCount % 2).toBe(0);
+    expect(body).toContain('CHANGELOG.md');
+  });
 });
 
 describe('compareSemver', () => {

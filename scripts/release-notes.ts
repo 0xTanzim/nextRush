@@ -110,6 +110,11 @@ export interface AssembleBodyOptions {
 
 export const MAX_GITHUB_RELEASE_BODY_CHARS = 120_000;
 
+function closeOpenCodeFence(markdown: string): string {
+  const fences = markdown.match(/```/g);
+  return fences !== null && fences.length % 2 === 1 ? `${markdown}\n\`\`\`` : markdown;
+}
+
 export function assembleReleaseBody(options: AssembleBodyOptions): string {
   const { productVersion, changes, highlights } = options;
   const packages = [...options.packages].sort((a, b) => {
@@ -118,49 +123,77 @@ export function assembleReleaseBody(options: AssembleBodyOptions): string {
     return a.name.localeCompare(b.name);
   });
 
-  const header: string[] = [];
-  header.push(`# NextRush v${productVersion}`);
-
-  if (highlights && highlights.length > 0) {
-    header.push('', '## Highlights', '');
-    header.push(...highlights);
-  }
-
-  header.push('', '## Packages', '', '| Package | Version |', '| --- | --- |');
-  for (const pkg of packages) {
-    header.push(`| ${pkg.name} | ${pkg.version} |`);
-  }
-
+  const titleBlock = `# NextRush v${productVersion}`;
+  const packagesBlock = `\n\n## Packages\n\n| Package | Version |\n| --- | --- |\n${packages
+    .map((pkg) => `| ${pkg.name} | ${pkg.version} |`)
+    .join('\n')}`;
   const footer = `\n\n## Installation\n\npnpm add nextrush@${productVersion}\n`;
-  const prefix = `${header.join('\n').trimEnd()}`;
+  const changesHeader = '\n\n## Changes\n\n';
+  const truncationNote =
+    '\n\n> *Release notes truncated to stay within GitHub’s 125,000-character limit. See each package’s `CHANGELOG.md` in the repository for full details.*';
+
+  let highlightsBlock = '';
+  let highlightsTruncated = false;
+  if (highlights && highlights.length > 0) {
+    const highlightsHeader = '\n\n## Highlights\n\n';
+    const maxHighlightsBudget = Math.max(
+      0,
+      MAX_GITHUB_RELEASE_BODY_CHARS -
+        titleBlock.length -
+        highlightsHeader.length -
+        packagesBlock.length -
+        changesHeader.length -
+        footer.length -
+        truncationNote.length
+    );
+    const kept: string[] = [];
+    let usedH = 0;
+    for (const line of highlights) {
+      const sep = kept.length > 0 ? 1 : 0;
+      if (usedH + sep + line.length <= maxHighlightsBudget) {
+        kept.push(line);
+        usedH += sep + line.length;
+      } else {
+        highlightsTruncated = true;
+        break;
+      }
+    }
+    if (kept.length > 0) {
+      highlightsBlock = `${highlightsHeader}${kept.join('\n')}`;
+    }
+  }
+
+  const prefix = `${titleBlock}${highlightsBlock}${packagesBlock}`;
 
   if (packages.length === 0) {
     return `${prefix}${footer}`;
   }
 
-  const changesHeader = '\n\n## Changes\n\n';
-  const truncationNote =
-    '\n\n> *Release notes truncated to stay within GitHub’s 125,000-character limit. See each package’s `CHANGELOG.md` in the repository for full details.*';
-  const budget =
-    MAX_GITHUB_RELEASE_BODY_CHARS - prefix.length - changesHeader.length - footer.length;
+  const budget = Math.max(
+    0,
+    MAX_GITHUB_RELEASE_BODY_CHARS - prefix.length - changesHeader.length - footer.length
+  );
 
   const sections: string[] = [];
   let used = 0;
-  let truncated = false;
+  let truncated = highlightsTruncated;
 
-  for (const pkg of packages) {
+  for (let i = 0; i < packages.length; i++) {
+    const pkg = packages[i]!;
     const raw = (changes.get(pkg.name) ?? '').trim();
     const block = `### ${pkg.name}\n\n${raw.length > 0 ? raw : '*Dependency-only update.*'}`;
     const sep = sections.length > 0 ? 2 : 0;
-    const reserve = truncationNote.length;
-    if (used + sep + block.length <= budget) {
+    const isLast = i === packages.length - 1;
+    const reserve = isLast && !highlightsTruncated ? 0 : truncationNote.length;
+    if (used + sep + block.length + reserve <= budget) {
       sections.push(block);
       used += sep + block.length;
     } else {
       truncated = true;
-      const remaining = budget - used - sep - reserve;
+      const remaining = budget - used - sep - truncationNote.length;
       if (sections.length === 0 && remaining > 0) {
-        sections.push(block.slice(0, remaining).trimEnd());
+        const sliced = block.slice(0, Math.max(0, remaining - 4)).trimEnd();
+        sections.push(closeOpenCodeFence(sliced));
       }
       break;
     }
