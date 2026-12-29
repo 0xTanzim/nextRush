@@ -30,7 +30,7 @@ Use the Functional API exclusively (`createApp`, `createRouter`, `app.route`, mi
 8. **Streaming:** use `ctx.sse()`, `ctx.ndjson()`, `ctx.stream()`, or `ctx.sendStream()`. Never call `stream.send()`.
 9. **Portable shared code:** avoid `node:*`, `process`, `Buffer`, `Deno`, and `Bun` imports in `app.ts`, `routes/`, `services/`, and `schemas/`. Check `ctx.platform` instead of `ctx.runtime`.
 10. **Serverless and Next.js:** create `app` and adapter handlers at module scope. Use App Router `route.ts` with `handle(app)` from `nextrush/nextjs` only.
-11. **Tests:** test both happy paths and failure statuses (`400`/`404`) through `await app.fetch(new Request(...))`.
+11. **Tests:** test both happy paths and failure statuses (`400`/`404`) through `toFetchHandler(app)` from `'nextrush/fetch'` (`await fetchHandler(new Request(...))`). Note: `app.fetch` was removed in v5.
 
 ## Defaults and Optional Terminal Checks
 

@@ -24,7 +24,7 @@
 - ✓ **Capability negotiation** — the `capabilitiesFor()` matrix and the named `*Profile` views that describe what each runtime can do
 - ✓ The **cross-runtime request/response primitives** every adapter shares — `WebBodySource`, `WebResponseBuilder`, `resolveClientIp`, `parseQueryString`, `combineAbortSignal`, `headersToRecord`
 - ✓ The **uniform server-startup error** (`ServerStartError` / `normalizeStartupError`) so bind failures look identical across adapters
-- ✓ The **universal fetch engine** (`UniversalWebContext` and `createUniversalFetchHandler`) powering zero-boilerplate `app.fetch` across Web Platform runtimes
+- ✓ The **universal fetch engine** (`UniversalWebContext`, `createUniversalFetchHandler`, and `toFetchHandler`) powering Web Platform runtimes via `@nextrush/runtime/web` / `nextrush/fetch` (`app.fetch` was removed in v5)
 - ✓ The **shared adapter default constants** (timeout / shutdown / keep-alive / methods-without-body)
 
 **This package does NOT own:**

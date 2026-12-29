@@ -8,7 +8,7 @@
 | --- | --- |
 | **Package** | `@nextrush/core` |
 | **Layer** | `core` (above `errors`, below `router`) |
-| **Depends on** | `@nextrush/errors` (default error serializer) · `@nextrush/types` (contracts, erased at build) · `@nextrush/runtime` (universal fetch runner) · `@nextrush/stream` (lazy `import()` of the streaming runners at first `app.fetch` use) — no third-party runtime deps |
+| **Depends on** | `@nextrush/errors` (default error serializer) · `@nextrush/http-codec` · `@nextrush/schema` · `@nextrush/stage` · `@nextrush/stage-meta` · `@nextrush/types` (contracts, erased at build) — no third-party runtime deps (`@nextrush/runtime` and `@nextrush/stream` are devDependencies only; `app.fetch` was removed in v5 in favor of `toFetchHandler(app)` from `nextrush/fetch` / `@nextrush/runtime/web`) |
 | **Depended on by** | `@nextrush/router`, `@nextrush/class`, adapters, the `nextrush` meta package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | Application shell + boot/pipeline + IR compiler modules (`compile-app.ts`, `dispatch-plan.ts`, `pipeline-segments.ts`, `mount-ownership.ts`, `router-options.ts`, `telemetry-envelope.ts`, `inline-contract.ts`). Agent Experience lives in `@nextrush/ax`. |
@@ -23,7 +23,7 @@
 - ✓ The **`Application` object** — middleware registration, router mounting, and the boot/serve/shutdown lifecycle
 - ✓ **Middleware composition** — `compose()`, the Koa-style dispatcher with single-call `next()` semantics
 - ✓ **Multi-prefix mounting** — `app.route(prefix | prefixes[], router)`, rewriting `ctx.path` for a sub-router and restoring it, with deduplication and slash normalization
-- ✓ **Universal Web fetch** — `app.fetch`, instance-bound zero-boilerplate export for Web Platform runtimes (Bun, Cloudflare Workers, Vercel Edge, Deno) with zero overhead on `listen()` servers
+- ✓ **Universal Web fetch (removed in v5)** — `app.fetch` was removed from `Application` in v5 to keep `@nextrush/core` decoupled from runtime/streaming code; use `toFetchHandler(app)` from `nextrush/fetch` (or `@nextrush/runtime/web`) instead
 - ✓ The **extension lifecycle** — `extend()` queueing, `setup()` at `ready()`, `destroy()` at `close()`, decoration collision detection
 - ✓ The **default error path** — catching a thrown error and serializing it through the `@nextrush/errors` contract
 - ✓ **Config freezing** — making `use`/`route`/`extend`/route-shortcuts throw once the app has booted

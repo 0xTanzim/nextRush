@@ -18,7 +18,7 @@ Deep dives: `serverless-edge.md`, `nextjs.md`.
 
 ## Universal Fetch (zero adapter)
 
-Every NextRush app exposes `app.fetch: (req: Request, ...args: unknown[]) => Promise<Response>`:
+Every NextRush app converts into a Web Fetch handler via `toFetchHandler(app)` from `'nextrush/fetch'` (note: `app.fetch` was removed in v5):
 
 ```typescript
 import { createApp } from 'nextrush';
@@ -28,7 +28,7 @@ app.get('/health', (ctx) => ctx.json({ ok: true }));
 
 // Works directly on Bun, Deno, Cloudflare Workers, and Vercel Edge
 export default app;
-// Or: export default { fetch: app.fetch };
+// Or: export default { fetch: toFetchHandler(app) };
 // Or with explicit options/timeout via nextrush/fetch:
 // import { toFetchHandler } from 'nextrush/fetch';
 // export default toFetchHandler(app);

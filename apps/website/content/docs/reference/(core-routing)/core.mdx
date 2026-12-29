@@ -37,7 +37,7 @@ Applications need one place to wire middleware, mount feature routers, boot exte
     A["createApp(options)"]:::input --> B["use() / route() / extend()"]:::input
     B --> C["app.ready()"]:::gate
     C --> D["Run extension setup() in order"]:::gate
-    D --> E["app.start() / app.fetch"]:::ok
+    D --> E["app.start() / toFetchHandler(app)"]:::ok
     E --> F["app.close()"]:::warn
     F --> G["Destroy extensions in reverse order"]:::err`}
   axFallback={`Configure middleware, mounted routers, and extensions on createApp() before calling app.ready(). ready() runs extension setup() in registration order and freezes configuration. close() marks the app stopped and destroys extensions in reverse order with Promise.allSettled.`}
@@ -113,7 +113,7 @@ serve(app, { port: 3000 });
     { name: 'logger', type: 'Logger', defaultValue: 'NOOP_LOGGER', behavior: 'Pluggable logger with error, warn, info, and debug methods. Pass console in development or pino in production.' },
     { name: 'router', type: 'Router', behavior: 'App-owned router for app.get()/app.post(). Injected automatically by the nextrush meta-package; pass explicitly with @nextrush/core.' },
     { name: 'container', type: 'Container', behavior: 'Per-app DI container exposed to extensions via ExtensionContext.container. Injected automatically by nextrush/class.' },
-    { name: 'fetch', type: 'UniversalFetchOptions', behavior: 'Timeout and unhandled error options for universal app.fetch dispatches across Web runtimes.' },
+    { name: 'fetch', type: 'UniversalFetchOptions', behavior: 'Timeout and unhandled error options for universal toFetchHandler(app) dispatches across Web runtimes.' },
     { name: 'maxBodySize', type: 'number', behavior: 'Optional application-wide maximum request body size in bytes, validated at construction.' },
     { name: 'telemetry', type: 'TelemetryAttachment', behavior: 'Attaches a TelemetryObserver (or observer plus shutdown hook) for pipeline tracing.' },
   ]}

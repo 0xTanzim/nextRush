@@ -10,7 +10,7 @@ prerequisites: []
 
 Deno runs TypeScript natively and denies network, filesystem, and environment access until you grant explicit `--allow-*` flags. Your `createApp()`, `createRouter()`, middleware, and route handlers stay identical to Bun and Node.
 
-Import `listen()` from `@nextrush/adapter-deno` to use `Deno.serve()` with a 30-second request timeout, or pass `app.fetch` straight to `Deno.serve(app.fetch)`.
+Import `listen()` from `@nextrush/adapter-deno` to use `Deno.serve()` with a 30-second request timeout, or pass `toFetchHandler(app)` from `nextrush/fetch` straight to `Deno.serve(toFetchHandler(app))`.
 
 <DocHeroPill>Deno 2+ native TS</DocHeroPill>
 <DocHeroPill>Explicit permissions</DocHeroPill>
@@ -63,7 +63,7 @@ app.route('/', router);
 await listen(app, 8080);
 ```
 
-To use Deno's native HTTP server directly without `@nextrush/adapter-deno`, call `Deno.serve(app.fetch);`. Use `listen(app, 8080)` from `@nextrush/adapter-deno` when you want unified lifecycle hooks and the built-in 30-second timeout.
+To use Deno's native HTTP server directly without `@nextrush/adapter-deno`, import `{ toFetchHandler }` from `'nextrush/fetch'` and call `Deno.serve(toFetchHandler(app));`. Use `listen(app, 8080)` from `@nextrush/adapter-deno` when you want unified lifecycle hooks and the built-in 30-second timeout.
 
 <TerminalRun
   command="deno run --allow-net server.ts"

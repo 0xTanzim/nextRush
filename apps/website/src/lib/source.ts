@@ -171,7 +171,7 @@ const VISUAL_LLM_SPECS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /<RuntimeAdapterVisualizer\b[^>]*\/>/g,
-    '> **Visual Contract (Multi-Runtime Adapters):** One portable `app.fetch` core runs across Bun (#1 native `Bun.serve`), Node >= 24 (`serve(app)`), Edge Workers (`export default { fetch: app.fetch }`), AWS Lambda (`createLambdaHandler(app)`), and Deno (#5 `Deno.serve`). L1 core packages contain zero `node:*` imports.',
+    '> **Visual Contract (Multi-Runtime Adapters):** One portable `toFetchHandler(app)` core (`nextrush/fetch`) runs across Bun (#1 native `Bun.serve`), Node >= 24 (`serve(app)`), Edge Workers (`export default { fetch: toFetchHandler(app) }`), AWS Lambda (`createLambdaHandler(app)`), and Deno (#5 `Deno.serve`). L1 core packages contain zero `node:*` imports.',
   ],
   [
     /<InstallPill\b[^>]*\/>/g,

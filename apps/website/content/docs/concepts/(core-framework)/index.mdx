@@ -44,7 +44,7 @@ Pure functions, explicit control flow, zero decorators, and no DI container.
 
 <ConceptCards cols={3}>
   <ConceptCard title="Application" tone="fn" badge="createApp">
-    Owns middleware, routers, extensions, `ready()` freezing, and `app.fetch`. [Read application](/docs/concepts/application).
+    Owns middleware, routers, extensions, `ready()` freezing, and `toFetchHandler(app)` integration. [Read application](/docs/concepts/application).
   </ConceptCard>
   <ConceptCard title="Routing" tone="fn" badge="O(1) / O(k)">
     Static `Map` lookups paired with a segment trie for constrained params and wildcards. [Read routing](/docs/concepts/routing).
@@ -90,7 +90,7 @@ Modular controllers with `static readonly inject` (no `reflect-metadata`), acces
 
 ## Streaming, runtimes, and extensions
 
-See how one `app.fetch` core runs across Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+See how one `toFetchHandler(app)` core runs across Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
 
 <ConceptCards cols={2}>
   <ConceptCard title="Request lifecycle" tone="bun" badge="5 stages">
@@ -102,7 +102,7 @@ See how one `app.fetch` core runs across Bun, Node >= 24, Edge Workers, AWS Lamb
   <ConceptCard title="Runtime compatibility" tone="bun" badge="L1 vs L2">
     Why core packages avoid `node:*` imports and which features need Bun or Node. [Read compatibility](/docs/concepts/runtime-compatibility).
   </ConceptCard>
-  <ConceptCard title="Event mapping" tone="info" badge="app.fetch">
+  <ConceptCard title="Event mapping" tone="info" badge="nextrush/fetch">
     How adapters turn native requests and Lambda events into Web `Request` objects. [Read event mapping](/docs/concepts/event-mapping).
   </ConceptCard>
   <ConceptCard title="Extensions" tone="info" badge="app.extend()">
@@ -119,6 +119,7 @@ Toggle tracks to compare the same health endpoint in Functional (`nextrush`) and
 
 ```ts title="src/app.ts"
 import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
 
 export const app = createApp();
 
@@ -128,7 +129,7 @@ app.get('/health', (ctx) => {
 
 export default {
   port: 8080,
-  fetch: app.fetch,
+  fetch: toFetchHandler(app),
 };
 ```
 
@@ -137,6 +138,7 @@ export default {
 
 ```ts title="src/app.ts"
 import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+import { toFetchHandler } from 'nextrush/fetch';
 
 @Controller('/health')
 class HealthController {
@@ -151,7 +153,7 @@ registerControllers(app, [HealthController]);
 
 export default {
   port: 8080,
-  fetch: app.fetch,
+  fetch: toFetchHandler(app),
 };
 ```
 
@@ -176,7 +178,7 @@ export default {
 
 <Cards>
   <Card title="Application" href="/docs/concepts/application">
-    Explore `createApp()`, `ready()` freezing, and `app.fetch`.
+    Explore `createApp()`, `ready()` freezing, and `toFetchHandler(app)`.
   </Card>
   <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
     Trace all five stages of a single HTTP request.

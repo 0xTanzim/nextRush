@@ -69,11 +69,11 @@ Toggle between **Add** and **Scaffold** below to copy the command for your packa
 
 | Priority | Runtime | Minimum version | Adapter package |
 | --- | --- | --- | --- |
-| **#1 Primary** | **Bun** | `>= 1.2` | `@nextrush/adapter-bun` (or native `Bun.serve` with `app.fetch`) |
+| **#1 Primary** | **Bun** | `>= 1.2` | `@nextrush/adapter-bun` (or native `Bun.serve` with `toFetchHandler(app)`) |
 | **#2** | **Node.js** | `>= 24.0.0` | Bundled in `nextrush` (re-exports `@nextrush/adapter-node`) |
-| **#3** | **Edge Workers** | Cloudflare / Vercel Edge | `@nextrush/adapter-edge` (`app.fetch`) |
+| **#3** | **Edge Workers** | Cloudflare / Vercel Edge | `@nextrush/adapter-edge` (`toFetchHandler(app)`) |
 | **#4** | **AWS Lambda** | Node 24 runtime | `@nextrush/adapter-serverless` |
-| **#5 Last** | **Deno** | `>= 2.0` | Native `Deno.serve` with `app.fetch` |
+| **#5 Last** | **Deno** | `>= 2.0` | Native `Deno.serve` with `toFetchHandler(app)` |
 
 `nextrush` declares `"engines": { "node": ">=24.0.0" }` in `package.json`. Older Node LTS releases are not polyfilled so the core stays aligned with Web Standards.
 

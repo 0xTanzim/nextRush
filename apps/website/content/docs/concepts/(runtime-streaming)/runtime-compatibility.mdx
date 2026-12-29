@@ -28,7 +28,7 @@ When a framework hides a single `node:fs` or `Buffer` import inside its core, yo
   <CheckItem tone="ok"><strong>When</strong> to import dedicated subpaths like `@nextrush/cls/edge` or `@nextrush/form-data/disk`</CheckItem>
 </CheckListCard>
 
-## Plug one `app.fetch` core into five runtimes
+## Plug one `toFetchHandler(app)` core into five runtimes
 
 Click each runtime socket in priority order (Bun, Node &gt;= 24, Edge Workers, AWS Lambda, Deno) to inspect its entrypoint and platform caveats:
 
@@ -126,7 +126,7 @@ Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All five runtim
 
 <DecisionCards variant="stack">
   <DecisionCard verdict="use" title="Bun (default priority #1)" bestFor="Fast startup, native TypeScript, low latency">
-    Plug `app.fetch` directly into `export default { port, fetch: app.fetch }` or `@nextrush/adapter-bun`. Full filesystem, `nodeStreams`, and JSC profiler support.
+    Pass `toFetchHandler(app)` from `nextrush/fetch` into `export default { port, fetch: toFetchHandler(app) }` or use `@nextrush/adapter-bun`. Full filesystem, `nodeStreams`, and JSC profiler support.
   </DecisionCard>
   <DecisionCard verdict="use" title="Node >= 24 (priority #2)" bestFor="Enterprise compatibility, HTTP/2, V8 tooling">
     `nextrush/serve` (and `nextrush/node`) re-exports `createHandler`, `listen`, and `serve` from `@nextrush/adapter-node`. Full `eventLoopDelay`, `v8Profiler`, and `rawRequestTarget` support.

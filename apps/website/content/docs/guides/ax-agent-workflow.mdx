@@ -44,7 +44,7 @@ Run this loop after creating or modifying routes, middleware, guards, or DI bind
     Catch missing `errorHandler()`, shadowed routes, DI scope bubbling, and security warnings.
   </StepFlowItem>
   <StepFlowItem step="03" title="request --trace" tone="fn">
-    Execute an in-memory request against `app.fetch` with hop-by-hop timing and status traces.
+    Execute an in-memory request against `toFetchHandler(app)` with hop-by-hop timing and status traces.
   </StepFlowItem>
   <StepFlowItem step="04" title="batch" tone="info">
     Run declarative multi-step assertions (`steps.json`) against real routes and cookies.

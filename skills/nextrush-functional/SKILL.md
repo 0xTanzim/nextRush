@@ -3,7 +3,7 @@ name: nextrush-functional
 description: >
   Pure Functional track skill for NextRush. Build runtime-independent TypeScript REST APIs, SaaS backends, and
   realtime streams with createApp, createRouter, app.route, :id<int> constraints, errorHandler, bodyParser,
-  @nextrush/validation, helmet/cors/rateLimit, cookie-auth security(), ctx.sse, ctx.ndjson, and app.fetch across Bun,
+  @nextrush/validation, helmet/cors/rateLimit, cookie-auth security(), ctx.sse, ctx.ndjson, and toFetchHandler(app) (nextrush/fetch) across Bun,
   Node >= 24, Deno, Cloudflare Workers, Vercel/Netlify Edge, AWS Lambda, GCF, Azure Functions, and Next.js App Router.
 license: MIT
 compatibility: Bun 1.1+ (recommended), Node.js 24+, Deno, Cloudflare Workers, Vercel/Netlify Edge, AWS Lambda, Next.js App Router. TypeScript 5+.
@@ -102,7 +102,7 @@ await serve(app, { port: 8080 });
 | **Universal Fetch** | `export default app;` (or `import { toFetchHandler } from 'nextrush/fetch'; export default toFetchHandler(app);`) |
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
-| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |
+| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `import { toFetchHandler } from 'nextrush/fetch'; Deno.serve(toFetchHandler(app));`) |
 | **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);` |
 
 Create `app` and adapter handlers at module scope for serverless cold-start reuse. Check `ctx.platform` on edge/serverless hosts instead of `ctx.runtime`.
@@ -147,17 +147,20 @@ import { describe, expect, it } from 'vitest';
 import { app } from './app.js';
 describe('users routes', () => {
   it('returns 201 for a valid user payload', async () => {
-    const res = await app.fetch(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Grace' }) }));
+    const fetchHandler = toFetchHandler(app);
+    const res = await fetchHandler(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Grace' }) }));
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ name: 'Grace' });
   });
   it('returns 400 for an invalid user payload', async () => {
-    const res = await app.fetch(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '' }) }));
+    const fetchHandler = toFetchHandler(app);
+    const res = await fetchHandler(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '' }) }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ schema: 'nextrush.error.v1', status: 400 });
   });
   it('returns 404 when a user does not exist', async () => {
-    const res = await app.fetch(new Request('http://localhost/api/users/999'));
+    const fetchHandler = toFetchHandler(app);
+    const res = await fetchHandler(new Request('http://localhost/api/users/999'));
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ schema: 'nextrush.error.v1', status: 404 });
   });

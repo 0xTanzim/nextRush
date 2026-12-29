@@ -108,7 +108,7 @@ For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `
 | **Universal Fetch** | `export default app;` (or `import { toFetchHandler } from 'nextrush/fetch'; export default toFetchHandler(app);`) |
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
-| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |
+| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `import { toFetchHandler } from 'nextrush/fetch'; Deno.serve(toFetchHandler(app));`) |
 | **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);` |
 
 ## Errors
@@ -129,10 +129,11 @@ describe('users module', () => {
     expect(res.status).toBe(201); expect(res.body).toMatchObject({ name: 'Grace' });
     await ref.close();
   });
-  it('returns 201 and 404 through app.fetch', async () => {
-    const created = await app.fetch(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Linus' }) }));
+  it('returns 201 and 404 through toFetchHandler(app)', async () => {
+    const fetchHandler = toFetchHandler(app);
+    const created = await fetchHandler(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Linus' }) }));
     expect(created.status).toBe(201);
-    const missing = await app.fetch(new Request('http://localhost/api/users/999'));
+    const missing = await fetchHandler(new Request('http://localhost/api/users/999'));
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ schema: 'nextrush.error.v1', status: 404 });
   });

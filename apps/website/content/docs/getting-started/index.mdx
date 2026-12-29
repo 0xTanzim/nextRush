@@ -55,7 +55,7 @@ Every request follows the same path regardless of which runtime accepts the sock
 
 <StepFlow cols={4} label="Request lifecycle">
   <StepFlowItem step="01" title="Runtime ingress" tone="bun">
-    Your runtime forwards a Web `Request` into `app.fetch`.
+    Your runtime forwards a Web `Request` into `toFetchHandler(app)`.
   </StepFlowItem>
   <StepFlowItem step="02" title="Middleware onion" tone="info">
     Runs before `await next()`, then unwinds in reverse order.
@@ -138,7 +138,7 @@ On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-b
 <CheckListCard tone="ok" cols={2} pill="Summary">
   <CheckItem tone="ok">NextRush defaults to Bun (`@nextrush/adapter-bun`) and supports Node >= 24 out of the box via `nextrush`.</CheckItem>
   <CheckItem tone="ok">Pick one pure track per project: `ƒ Functional` (`nextrush`) or `@ Class-Based` (`nextrush/class`).</CheckItem>
-  <CheckItem tone="ok">Every runtime feeds standard Web `Request` objects into `app.fetch`.</CheckItem>
+  <CheckItem tone="ok">Every runtime feeds standard Web `Request` objects into `toFetchHandler(app)`.</CheckItem>
   <CheckItem tone="ok">Core packages contain zero `node:*` imports, keeping portability verified across runtimes.</CheckItem>
 </CheckListCard>
 

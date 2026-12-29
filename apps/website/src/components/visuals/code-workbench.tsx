@@ -88,15 +88,16 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
         label: 'app.ts',
         lines: [
           { n: 1, text: "import { createApp } from 'nextrush';" },
-          { n: 2, text: "import { usersRouter } from './routes/users';" },
+          { n: 2, text: "import { toFetchHandler } from 'nextrush/fetch';" },
+          { n: 3, text: "import { usersRouter } from './routes/users';" },
           {
-            n: 3,
+            n: 4,
             text: "import { onAppError } from './errors';",
             diff: 'add',
           },
-          { n: 4, text: '' },
+          { n: 5, text: '' },
           {
-            n: 5,
+            n: 6,
             text: 'export const app = createApp();',
             peek: {
               symbol: 'createApp',
@@ -104,10 +105,10 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
               note: 'Web-Standard app container with zero node:* dependencies.',
             },
           },
-          { n: 6, text: "app.route('/api/users', usersRouter);" },
-          { n: 7, text: 'app.setErrorHandler(onAppError);', diff: 'add' },
-          { n: 8, text: '' },
-          { n: 9, text: 'export default { port: 8080, fetch: app.fetch };' },
+          { n: 7, text: "app.route('/api/users', usersRouter);" },
+          { n: 8, text: 'app.setErrorHandler(onAppError);', diff: 'add' },
+          { n: 9, text: '' },
+          { n: 10, text: 'export default { port: 8080, fetch: toFetchHandler(app) };' },
         ],
       },
       {
@@ -182,12 +183,13 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
         label: 'app.module.ts',
         lines: [
           { n: 1, text: "import { createApp } from 'nextrush';" },
-          { n: 2, text: "import { registerControllers } from 'nextrush/class';" },
-          { n: 3, text: "import { UsersController } from './users.controller';" },
-          { n: 4, text: '' },
-          { n: 5, text: 'export const app = createApp();' },
+          { n: 2, text: "import { toFetchHandler } from 'nextrush/fetch';" },
+          { n: 3, text: "import { registerControllers } from 'nextrush/class';" },
+          { n: 4, text: "import { UsersController } from './users.controller';" },
+          { n: 5, text: '' },
+          { n: 6, text: 'export const app = createApp();' },
           {
-            n: 6,
+            n: 7,
             text: 'registerControllers(app, [UsersController]);',
             diff: 'add',
             peek: {
@@ -196,7 +198,7 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
               note: 'Zero reflect-metadata needed; uses static readonly inject.',
             },
           },
-          { n: 7, text: 'export default { port: 8080, fetch: app.fetch };' },
+          { n: 8, text: 'export default { port: 8080, fetch: toFetchHandler(app) };' },
         ],
       },
       {

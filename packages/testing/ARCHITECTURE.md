@@ -13,7 +13,7 @@
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 1 file (`test-module.ts`) · ~230 LOC |
 | **On the request hot path?** | no — test-only, never runs in production |
-| **Runtime coupling** | Zero runtime dependencies — drives real `app.fetch()` using Web `Request`/`Response` and works across test runners |
+| **Runtime coupling** | Zero runtime dependencies — drives real `toFetchHandler(app)` from `@nextrush/runtime/web` using Web `Request`/`Response` and works across test runners |
 | **State model** | one fresh container + router per `.compile()` call — nothing shared across compiles |
 
 ## Responsibilities
@@ -160,7 +160,7 @@ sequenceDiagram
     Builder-->>Test: new TestModuleRef(app, router, container)
     Test->>Ref: .get(Token) / .request(method, path, body?) / .close()
     alt .request(...)
-        Ref->>Ref: app.fetch(new Request(...))
+        Ref->>Ref: fetchHandler(new Request(...))
         Ref-->>Test: { status, body }
     else .close()
         Ref->>Test: app.close() runs registered OnShutdown hooks

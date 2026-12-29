@@ -350,7 +350,7 @@ const SETUP_STEPS: readonly PipelineStepItem[] = [
     state: 'active',
     command: 'bun run dev',
     verifyLabel: 'Port 8080',
-    detail: 'Boots app.fetch directly on Bun with zero adapter wrapper and sub-50ms restarts.',
+    detail: 'Boots toFetchHandler(app) directly on Bun with zero adapter wrapper and sub-50ms restarts.',
   },
   {
     id: 'verify',
@@ -427,7 +427,7 @@ const CREATE_APP_API_ROWS: readonly ApiMemberRow[] = [
     name: 'fetch',
     type: 'UniversalFetchOptions',
     required: false,
-    behavior: 'Options for universal app.fetch dispatches (timeouts and unhandled error handling across Web runtimes).',
+    behavior: 'Options for universal toFetchHandler(app) dispatches (timeouts and unhandled error handling across Web runtimes).',
     anchor: 'api-fetch',
   },
   {

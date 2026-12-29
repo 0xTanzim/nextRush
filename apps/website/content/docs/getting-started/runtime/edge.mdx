@@ -1,6 +1,6 @@
 ---
 title: Edge
-description: Run NextRush on Cloudflare Workers or Vercel Edge with @nextrush/adapter-edge or zero-adapter app.fetch, and understand stateless edge constraints.
+description: Run NextRush on Cloudflare Workers or Vercel Edge with @nextrush/adapter-edge or zero-adapter toFetchHandler(app), and understand stateless edge constraints.
 keywords: [edge, getting, nextrush, runtime, started]
 difficulty: beginner
 prerequisites: []
@@ -58,7 +58,7 @@ app.route('/', router);
 export default createCloudflareHandler(app);
 ```
 
-For zero-adapter export when you do not need Cloudflare `env` bindings or `ctx.waitUntil()`, you can export `export default app;` or `export default { fetch: app.fetch };`.
+For zero-adapter export when you do not need Cloudflare `env` bindings or `ctx.waitUntil()`, import `{ toFetchHandler }` from `'nextrush/fetch'` and export `export default { fetch: toFetchHandler(app) };`.
 
 ```toml title="wrangler.toml"
 name = "my-nextrush-worker"
@@ -152,7 +152,7 @@ export default createVercelHandler(app);
     severity="warn"
     title="Using zero-adapter export when you need env bindings"
     symptom="ctx.env is empty or ctx.waitUntil() is missing on Cloudflare Workers."
-    cause="Raw app.fetch receives only the Web Request and not Cloudflare's env or ExecutionContext arguments."
+    cause="Raw toFetchHandler(app) without the adapter does not bind Cloudflare's env or ExecutionContext arguments onto ctx."
     fix="Wrap the app with createCloudflareHandler(app) from @nextrush/adapter-edge."
   />
 </MistakeList>
