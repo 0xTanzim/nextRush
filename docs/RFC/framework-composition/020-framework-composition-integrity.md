@@ -297,8 +297,9 @@ at module-load time, before any request context exists) with a message naming `@
 ### 8.7 Examples
 
 ```ts
-// Functional-only project (AFTER) — unchanged usage, smaller install
-import { createApp, listen } from 'nextrush';
+// Functional-only project (AFTER) — smaller install, Node server helpers from nextrush/serve
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 const app = createApp();
 listen(app, 8080);
 ```
@@ -306,7 +307,8 @@ listen(app, 8080);
 ```ts
 // Class-based project (AFTER) — one explicit extra install
 // pnpm add nextrush @nextrush/class
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { Controller, Get, ControllerRouteMetadata } from 'nextrush/class';
 ```
 
