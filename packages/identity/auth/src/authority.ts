@@ -1,7 +1,7 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { defineMiddleware, StageEffects, StageKind } from '@nextrush/stage-meta';
+import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit } from './audit.js';
+import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
 import {
   freezeStringList,
   normalizePrincipal,
@@ -11,6 +11,7 @@ import {
 } from './context.js';
 import {
   AuthError,
+  authAuthorityFailedError,
   authConfigError,
   authImpersonationExpiredError,
   authImpersonationForbiddenError,
@@ -201,7 +202,7 @@ export function resolveAuthority(
       });
     }
 
-    // Canonical replacement: never merge stale token roles/permissions with live authority.
+    // Canonical replacement: never merge stale token roles/permissions/entitlements/version with live authority.
     const canonicalRoles = freezeStringList(resolution.roles);
     const canonicalPermissions = freezeStringList(resolution.permissions);
     const nextPrincipal = normalizePrincipal(
@@ -212,12 +213,23 @@ export function resolveAuthority(
     );
 
     const nextAuth: AuthenticatedAuthContext = {
-      ...auth,
+      status: 'authenticated',
+      authenticated: true,
       principal: nextPrincipal,
+      provider: auth.provider,
       scope: canonicalScope,
       roles: canonicalRoles,
       permissions: canonicalPermissions,
       authoritySource: 'authority',
+      ...(auth.method !== undefined ? { method: auth.method } : {}),
+      ...(auth.sessionId !== undefined ? { sessionId: auth.sessionId } : {}),
+      ...(auth.impersonation !== undefined ? { impersonation: auth.impersonation } : {}),
+      ...(auth.expiresAt !== undefined ? { expiresAt: auth.expiresAt } : {}),
+      ...(auth.issuedAt !== undefined ? { issuedAt: auth.issuedAt } : {}),
+      ...(auth.raw !== undefined ? { raw: auth.raw } : {}),
+      ...(resolution.entitlements !== undefined
+        ? { entitlements: freezeStringList(resolution.entitlements) }
+        : {}),
       ...(resolution.authorityVersion !== undefined
         ? { authorityVersion: resolution.authorityVersion }
         : {}),
@@ -246,22 +258,58 @@ export function resolveAuthority(
     return afterAudit(auditResult, () => next());
   };
 
+  const handleFailure = (
+    ctx: Context,
+    auth: AuthenticatedAuthContext,
+    cause: unknown
+  ): void | Promise<void> => {
+    const err = cause instanceof AuthError ? cause : authAuthorityFailedError(undefined, { cause });
+    const auditResult = emitAudit(
+      onDecision,
+      mandatory,
+      {
+        timestamp: clock(),
+        stage: 'authority',
+        decision: 'error',
+        reasonCode: err.code,
+        httpStatus: err.status,
+        provider: auth.provider,
+        method: ctx.method,
+        path: ctx.path,
+        principalId: auth.principal.id,
+        tenantId: auth.scope?.tenantId,
+        sessionId: auth.sessionId,
+        impersonatorId: auth.impersonation?.actorId,
+      },
+      minimize
+    );
+    return afterAudit(auditResult, () => {
+      throw err;
+    });
+  };
+
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
     const auth = requireAuth(ctx);
-    if (auth.impersonation !== undefined) {
+    if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, { now: clock() });
     }
     const requested = extractRequestedScope?.(ctx, auth);
-    const result = resolveFn({ ctx, auth, requested, signal: ctx.signal });
+    let result: AuthorityResolution | Promise<AuthorityResolution>;
+    try {
+      result = resolveFn({ ctx, auth, requested, signal: ctx.signal });
+    } catch (cause) {
+      return handleFailure(ctx, auth, cause);
+    }
     if (isThenable(result)) {
-      return Promise.resolve(result).then((resolved) =>
-        handleResolution(ctx, next, auth, requested, resolved)
+      return Promise.resolve(result).then(
+        (resolved) => handleResolution(ctx, next, auth, requested, resolved),
+        (cause: unknown) => handleFailure(ctx, auth, cause)
       );
     }
     return handleResolution(ctx, next, auth, requested, result);
   };
 
-  return defineMiddleware(mw, {
+  return tagAuthMiddleware(mw, {
     name,
     category: 'auth',
     kind: StageKind.GUARD,

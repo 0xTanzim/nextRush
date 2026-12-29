@@ -1,7 +1,8 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { defineMiddleware, StageEffects, StageKind } from '@nextrush/stage-meta';
+import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit } from './audit.js';
+import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
+import { validateImpersonation } from './authority.js';
 import { setAuth } from './context.js';
 import {
   AuthError,
@@ -85,16 +86,32 @@ export function composeProviders(
     name: options?.name ?? `composed(${snapshot.map((p) => p.name).join(',')})`,
     authenticate(ctx: Context, signal?: AbortSignal): AuthResolution | Promise<AuthResolution> {
       if (selectProvider !== undefined) {
-        const selected = selectProvider(ctx);
+        const selected: unknown = selectProvider(ctx);
         if (selected !== undefined) {
-          const target = typeof selected === 'string' ? byName.get(selected) : selected;
+          let target: AuthProvider | undefined;
+          let invalidReason: string | undefined;
+          if (selected === null) {
+            invalidReason = 'Auth provider selection returned null';
+          } else if (typeof selected === 'string') {
+            target = byName.get(selected);
+            if (target === undefined) {
+              invalidReason = `Unknown auth provider "${selected}"`;
+            }
+          } else if (
+            typeof selected === 'object' &&
+            typeof (selected as { authenticate?: unknown }).authenticate === 'function'
+          ) {
+            target = selected as AuthProvider;
+          } else {
+            invalidReason = 'Auth provider selection returned an invalid provider';
+          }
+
           if (target === undefined) {
-            const selectedName = typeof selected === 'string' ? selected : 'unknown';
             return {
               status: 'unauthenticated',
               code: 'AUTH_INVALID_CREDENTIALS',
               statusCode: 401,
-              reason: `Unknown auth provider "${selectedName}"`,
+              reason: invalidReason ?? 'Invalid auth provider selection',
             };
           }
           const res = target.authenticate(ctx, signal);
@@ -145,6 +162,36 @@ export function authenticate(
   ): void | Promise<void> => {
     const res = attachProviderName(raw, provider.name);
     if (res.status === 'authenticated') {
+      if (Object.hasOwn(res.auth, 'impersonation') && res.auth.impersonation !== undefined) {
+        try {
+          validateImpersonation(res.auth.impersonation, { now: clock() });
+        } catch (cause) {
+          const err =
+            cause instanceof AuthError ? cause : authInvalidCredentialsError(undefined, { cause });
+          const auditResult = emitAudit(
+            onDecision,
+            mandatory,
+            {
+              timestamp: clock(),
+              stage: 'authenticate',
+              decision: 'deny',
+              reasonCode: err.code,
+              reason: err.message,
+              httpStatus: err.status,
+              provider: res.auth.provider || provider.name,
+              method: ctx.method,
+              path: ctx.path,
+              principalId: res.auth.principal.id,
+              tenantId: res.auth.scope?.tenantId,
+              sessionId: res.auth.sessionId,
+            },
+            minimize
+          );
+          return afterAudit(auditResult, () => {
+            throw err;
+          });
+        }
+      }
       const stored = setAuth(ctx, res.auth, { replace });
       const auditResult = emitAudit(
         onDecision,
@@ -172,8 +219,8 @@ export function authenticate(
       const err = authInvalidCredentialsError(res.reason ?? 'Invalid or expired credentials', {
         status: res.statusCode ?? 401,
         code: res.code ?? 'AUTH_INVALID_CREDENTIALS',
-        fix: res.fix,
-        cause: res.cause,
+        ...(res.fix !== undefined ? { fix: res.fix } : {}),
+        ...(res.cause !== undefined ? { cause: res.cause } : {}),
       });
       const auditResult = emitAudit(
         onDecision,
@@ -289,7 +336,7 @@ export function authenticate(
   const effects =
     StageEffects.PARSES_IDENTITY | (mode === 'required' ? StageEffects.ENFORCES_AUTHN : StageEffects.NONE);
 
-  return defineMiddleware(mw, {
+  return tagAuthMiddleware(mw, {
     name,
     category: 'auth',
     kind: StageKind.GUARD,

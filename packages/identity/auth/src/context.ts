@@ -46,6 +46,10 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
   return value;
 }
 
+export function cloneAndFreezeValue<T>(value: T): T {
+  return sanitizeValue(value, new WeakSet<object>()) as T;
+}
+
 export function sanitizeClaims(input: unknown): Readonly<Record<string, unknown>> {
   const out = Object.create(null) as Record<string, unknown>;
   if (!isPlainObjectRecord(input)) {
@@ -156,10 +160,10 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
     return Object.freeze(out);
   }
 
-  const roles = freezeStringList(auth.roles.length > 0 ? auth.roles : auth.principal.roles);
-  const permissions = freezeStringList(
-    auth.permissions.length > 0 ? auth.permissions : auth.principal.permissions
-  );
+  const rawRoles = auth.roles as readonly string[] | undefined;
+  const rawPermissions = auth.permissions as readonly string[] | undefined;
+  const roles = freezeStringList(rawRoles ?? auth.principal.roles);
+  const permissions = freezeStringList(rawPermissions ?? auth.principal.permissions);
   const principal = normalizePrincipal(auth.principal, roles, permissions);
   const out: {
     status: 'authenticated';
@@ -171,6 +175,7 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
     scope?: TenantScope;
     roles: readonly string[];
     permissions: readonly string[];
+    entitlements?: readonly string[];
     authoritySource?: 'token' | 'authority';
     authorityVersion?: string | number;
     impersonation?: ImpersonationContext;
@@ -189,9 +194,15 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
   if (auth.method !== undefined) out.method = auth.method;
   if (auth.sessionId !== undefined) out.sessionId = auth.sessionId;
   if (auth.scope !== undefined) out.scope = normalizeScope(auth.scope);
+  if (auth.entitlements !== undefined) out.entitlements = freezeStringList(auth.entitlements);
   if (auth.authoritySource !== undefined) out.authoritySource = auth.authoritySource;
   if (auth.authorityVersion !== undefined) out.authorityVersion = auth.authorityVersion;
-  if (auth.impersonation !== undefined) out.impersonation = normalizeImpersonation(auth.impersonation);
+  if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
+    out.impersonation =
+      (auth.impersonation as unknown) === null
+        ? auth.impersonation
+        : normalizeImpersonation(auth.impersonation);
+  }
   if (auth.expiresAt !== undefined) out.expiresAt = auth.expiresAt;
   if (auth.issuedAt !== undefined) out.issuedAt = auth.issuedAt;
   // Never freeze `raw`: adapters may attach unfrozen Proxy or reactive getter objects.

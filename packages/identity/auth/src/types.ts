@@ -48,6 +48,7 @@ export interface AuthenticatedAuthContext {
   readonly scope?: TenantScope;
   readonly roles: readonly string[];
   readonly permissions: readonly string[];
+  readonly entitlements?: readonly string[];
   readonly authoritySource?: 'token' | 'authority';
   readonly authorityVersion?: string | number;
   readonly impersonation?: ImpersonationContext;
@@ -109,6 +110,7 @@ export type AuthorityResolution =
       readonly scope: TenantScope;
       readonly roles: readonly string[];
       readonly permissions: readonly string[];
+      readonly entitlements?: readonly string[];
       readonly authorityVersion?: string | number;
       readonly claims?: Readonly<Record<string, unknown>>;
     }

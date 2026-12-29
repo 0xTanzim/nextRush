@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GUARD_DENY_STATUS_KEY, MIDDLEWARE_NAME_KEY } from '@nextrush/stage-meta';
 import {
   authenticate,
   authorize,
@@ -10,7 +11,7 @@ import {
   type AuthAuditEvent,
 } from '../index.js';
 import { createTestAuthContext, mockAuthProvider, mockAuthorityResolver } from '../testing.js';
-import { catchMiddlewareError, createMockContext } from './_helpers.js';
+import { catchMiddlewareError, createMockContext, runMiddleware } from './_helpers.js';
 
 describe('createAuth facade parity with composed primitives', () => {
   it('matches primitives on authenticated canonical replacement, roles/perms, and getAuth(ctx)', async () => {
@@ -109,13 +110,14 @@ describe('createAuth facade parity with composed primitives', () => {
     )) as { status: number; code: string };
 
     expect(facadeErr.status).toBe(404);
-    expect(facadeErr.code).toBe('AUTHZ_CROSS_TENANT_DENIED');
+    expect(facadeErr.code).toBe('NOT_FOUND');
     expect(facadeErr.status).toBe(primErr.status);
     expect(facadeErr.code).toBe(primErr.code);
 
     const facadeAuthzEvent = eventsFacade.find((e) => e.stage === 'authorize');
     const primAuthzEvent = eventsPrim.find((e) => e.stage === 'authorize');
     expect(facadeAuthzEvent?.decision).toBe('deny');
+    expect(facadeAuthzEvent?.reasonCode).toBe('AUTHZ_CROSS_TENANT_DENIED');
     expect(facadeAuthzEvent?.reasonCode).toBe(primAuthzEvent?.reasonCode);
     expect(eventsFacade.map((e) => [e.stage, e.decision, e.reasonCode])).toEqual(
       eventsPrim.map((e) => [e.stage, e.decision, e.reasonCode])
@@ -177,5 +179,39 @@ describe('createAuth facade parity with composed primitives', () => {
     expect(() => auth.optional({ mandatoryAudit: true })).toThrow(
       expect.objectContaining({ status: 500, code: 'AUTHZ_AUDIT_REQUIRED' })
     );
+  });
+
+  it('forwards GUARD_DENY_STATUS_KEY and MIDDLEWARE_NAME_KEY, preserves evaluator name, and forbids downgrading defaults.mandatoryAudit', async () => {
+    const provider = mockAuthProvider({
+      status: 'authenticated',
+      auth: createTestAuthContext({ scope: { tenantId: 't-1' } }),
+    });
+    const sink = vi.fn(() => {
+      throw new Error('sink down');
+    });
+    const auth = createAuth({
+      provider,
+      defaults: {
+        crossTenantDenialMode: '404',
+        mandatoryAudit: true,
+        onDecision: sink,
+      },
+    });
+
+    const namedEvaluator = { name: 'admin-only', evaluate: () => true };
+    const protectedMw = auth.protect(namedEvaluator);
+    expect((protectedMw as unknown as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY]).toBe(404);
+    expect((protectedMw as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe(
+      'auth:protect:mock:admin-only'
+    );
+
+    const downgradeAttempt = auth.protect({ mandatoryAudit: false, name: 'custom-protect' });
+    expect((downgradeAttempt as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe(
+      'custom-protect'
+    );
+    await expect(runMiddleware(downgradeAttempt, createMockContext(), async () => {})).rejects.toMatchObject({
+      status: 500,
+      code: 'AUTHZ_AUDIT_FAILED',
+    });
   });
 });

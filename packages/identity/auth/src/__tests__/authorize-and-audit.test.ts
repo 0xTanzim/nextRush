@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MIDDLEWARE_NAME_KEY } from '@nextrush/stage-meta';
 import {
   authorize,
   buildScopedFilter,
@@ -128,7 +129,9 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
       )
     ).rejects.toMatchObject({
       status: 404,
-      code: 'AUTHZ_SCOPE_DENIED',
+      code: 'NOT_FOUND',
+      message: 'Not Found',
+      fix: undefined,
     });
 
     expect(events).toHaveLength(1);
@@ -241,6 +244,83 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
     expect(event.tenantId).not.toBe('tenant-secret-777');
     expect(event.impersonatorId).not.toBe('admin-secret-666');
     expect(event.principalId).toMatch(/^redacted:/);
+    expect(event.reason).toBeUndefined();
+  });
+
+  it('omits free-text reason on deny events when minimizeAuditIdentifiers is true', async () => {
+    const events: AuthAuditEvent[] = [];
+    const ctx = createMockContext();
+    setAuth(ctx, createTestAuthContext());
+
+    await expect(
+      runMiddleware(
+        authorize(() => ({ allow: false, reason: 'user alice@example.com denied on org secret-corp' }), {
+          minimizeAuditIdentifiers: true,
+          onDecision: (e) => void events.push(e),
+        }),
+        ctx,
+        async () => {}
+      )
+    ).rejects.toMatchObject({ status: 403 });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.minimized).toBe(true);
+    expect(events[0]?.reason).toBeUndefined();
+  });
+
+  it('emits deny audit event when validateScopeConstraints rejects evaluator constraints inside authorize()', async () => {
+    const events: AuthAuditEvent[] = [];
+    const ctx = createMockContext();
+    setAuth(ctx, createTestAuthContext());
+
+    const mw = authorize(
+      () => ({
+        allow: true,
+        constraints: [{ field: 'tenantId', op: 'eq', value: 'tenant-evil' }],
+      }),
+      {
+        name: 'constrained-guard',
+        constraintValidation: { allowedFields: ['tenantId', 'status'] },
+        onDecision: (e) => void events.push(e),
+      }
+    );
+    expect((mw as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe('constrained-guard');
+
+    await expect(runMiddleware(mw, ctx, async () => {})).rejects.toMatchObject({
+      status: 403,
+      code: 'AUTHZ_CONSTRAINT_INVALID',
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.decision).toBe('deny');
+    expect(events[0]?.reasonCode).toBe('AUTHZ_CONSTRAINT_INVALID');
+    expect(events[0]?.httpStatus).toBe(403);
+  });
+
+  it('deep-clones and freezes constraint.value and rejects tenantId constraints without canonical scope', () => {
+    const list = ['open', 'pending'];
+    const nested = { inner: ['a'] };
+    const validated = validateScopeConstraints(
+      [
+        { field: 'status', op: 'in', value: list },
+        { field: 'meta', op: 'eq', value: nested },
+      ],
+      { allowedFields: ['status', 'meta'] }
+    );
+    list.push('tampered');
+    nested.inner.push('tampered');
+
+    expect(validated[0]?.value).toEqual(['open', 'pending']);
+    expect(Object.isFrozen(validated[0]?.value)).toBe(true);
+    const metaValue = validated[1]?.value as { inner: string[] } | undefined;
+    expect(metaValue?.inner).toEqual(['a']);
+    expect(Object.isFrozen(metaValue?.inner)).toBe(true);
+
+    expect(() =>
+      validateScopeConstraints([{ field: 'tenantId', op: 'eq', value: 'tenant-x' }], {
+        allowedFields: ['tenantId'],
+      })
+    ).toThrow(expect.objectContaining({ status: 403, code: 'AUTHZ_CONSTRAINT_INVALID' }));
   });
 
   it('supports requireRole, requirePermission, and forbidImpersonation helpers', async () => {

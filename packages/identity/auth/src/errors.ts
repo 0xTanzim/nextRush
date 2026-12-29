@@ -177,6 +177,27 @@ export function authzEvaluationFailedError(
   });
 }
 
+export function authAuthorityFailedError(
+  message = 'Authority resolution failed unexpectedly',
+  options?: AuthErrorOptions
+): AuthError {
+  return new AuthError(message, {
+    status: 500,
+    code: 'AUTHZ_AUTHORITY_FAILED',
+    expose: false,
+    fix: 'Inspect the underlying cause in server logs and ensure the authority resolver returns an AuthorityResolution.',
+    ...options,
+  });
+}
+
+export function authMaskedNotFoundError(): AuthError {
+  return new AuthError('Not Found', {
+    status: 404,
+    code: 'NOT_FOUND',
+    expose: true,
+  });
+}
+
 export function authzConstraintInvalidError(
   message = 'Invalid scope constraint',
   options?: AuthErrorOptions

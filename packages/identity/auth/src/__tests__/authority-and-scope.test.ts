@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
+import { MIDDLEWARE_NAME_KEY } from '@nextrush/stage-meta';
 import {
   authorize,
   requireAuth,
   requirePermission,
   resolveAuthority,
   setAuth,
+  type AuthAuditEvent,
   type AuthorityResolution,
   type ImpersonationContext,
 } from '../index.js';
@@ -301,5 +303,66 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
     expect(store.consume('n3', 500)).toBe(true);
     expect(store.has?.('n1')).toBe(false);
     expect(store.has?.('n3')).toBe(true);
+  });
+
+  it('emits error audit event and wraps unexpected resolver throws/rejections into 500 AuthError', async () => {
+    const events: AuthAuditEvent[] = [];
+    const syncThrower = mockAuthorityResolver(() => {
+      throw new Error('authority db down');
+    });
+    const ctx1 = createMockContext();
+    setAuth(ctx1, createTestAuthContext());
+    await expect(
+      runMiddleware(
+        resolveAuthority(syncThrower, { onDecision: (e) => void events.push(e), mandatoryAudit: true }),
+        ctx1,
+        async () => {}
+      )
+    ).rejects.toMatchObject({ status: 500, code: 'AUTHZ_AUTHORITY_FAILED' });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.stage).toBe('authority');
+    expect(events[0]?.decision).toBe('error');
+    expect(events[0]?.httpStatus).toBe(500);
+
+    events.length = 0;
+    const asyncThrower = mockAuthorityResolver(async () => {
+      throw new Error('authority timeout');
+    });
+    const ctx2 = createMockContext();
+    setAuth(ctx2, createTestAuthContext());
+    await expect(
+      runMiddleware(
+        resolveAuthority(asyncThrower, { onDecision: (e) => void events.push(e) }),
+        ctx2,
+        async () => {}
+      )
+    ).rejects.toMatchObject({ status: 500, code: 'AUTHZ_AUTHORITY_FAILED' });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.decision).toBe('error');
+  });
+
+  it('clears stale authorityVersion and replaces optional entitlements canonically', async () => {
+    const stale = createTestAuthContext({
+      authorityVersion: 99,
+      entitlements: ['enterprise', 'beta'],
+      roles: ['owner'],
+      permissions: ['*'],
+    });
+    const resolver = mockAuthorityResolver({
+      status: 'active',
+      scope: { tenantId: 'tenant-x' },
+      roles: ['viewer'],
+      permissions: ['read'],
+      entitlements: ['free'],
+    });
+    const mw = resolveAuthority(resolver, { name: 'live-authority' });
+    expect((mw as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe('live-authority');
+
+    const ctx = createMockContext();
+    setAuth(ctx, stale);
+    await mw(ctx, async () => {});
+    const resolved = requireAuth(ctx);
+    expect(resolved.authorityVersion).toBeUndefined();
+    expect(resolved.entitlements).toEqual(['free']);
   });
 });

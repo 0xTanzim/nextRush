@@ -1,18 +1,14 @@
 import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { isThenable } from '@nextrush/http-codec/thenable';
-import {
-  defineMiddleware,
-  GUARD_DENY_STATUS_KEY,
-  StageEffects,
-  StageKind,
-} from '@nextrush/stage-meta';
+import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit } from './audit.js';
+import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
 import { validateImpersonation } from './authority.js';
-import { requireAuth } from './context.js';
+import { cloneAndFreezeValue, requireAuth } from './context.js';
 import {
   AuthError,
   authConfigError,
+  authMaskedNotFoundError,
   authzConstraintInvalidError,
   authzDeniedError,
   authzEvaluationFailedError,
@@ -74,14 +70,20 @@ export function validateScopeConstraints(
         `Constraint operator "${op}" on field "${field}" requires an array value`
       );
     }
-    if (authoritativeTenantId !== undefined && field === 'tenantId') {
+    if (field === 'tenantId') {
+      if (authoritativeTenantId === undefined) {
+        throw authzConstraintInvalidError(
+          'Cannot constrain tenantId without a canonical tenant scope'
+        );
+      }
       if (op !== 'eq' || value !== authoritativeTenantId) {
         throw authzConstraintInvalidError(
           'User-supplied constraints must not override the canonical tenantId'
         );
       }
     }
-    out.push(Object.freeze({ field, op, ...(value !== undefined ? { value } : {}) }));
+    const frozenValue = value !== undefined ? cloneAndFreezeValue(value) : undefined;
+    out.push(Object.freeze({ field, op, ...(frozenValue !== undefined ? { value: frozenValue } : {}) }));
   }
   return Object.freeze(out);
 }
@@ -262,10 +264,38 @@ export function authorize(
     const decision = normalizeDecision(raw);
     if (decision.allow) {
       if (decision.constraints !== undefined && constraintValidation !== undefined) {
-        validateScopeConstraints(decision.constraints, {
-          ...constraintValidation,
-          tenantId: auth.scope?.tenantId ?? constraintValidation.tenantId,
-        });
+        try {
+          validateScopeConstraints(decision.constraints, {
+            ...constraintValidation,
+            tenantId: auth.scope?.tenantId ?? constraintValidation.tenantId,
+          });
+        } catch (cause) {
+          const err =
+            cause instanceof AuthError ? cause : authzConstraintInvalidError(undefined, { cause });
+          const denyAudit = emitAudit(
+            onDecision,
+            mandatory,
+            {
+              timestamp: clock(),
+              stage: 'authorize',
+              decision: 'deny',
+              reasonCode: err.code,
+              reason: err.message,
+              httpStatus: err.status,
+              provider: auth.provider,
+              method: ctx.method,
+              path: ctx.path,
+              principalId: auth.principal.id,
+              tenantId: auth.scope?.tenantId,
+              sessionId: auth.sessionId,
+              impersonatorId: auth.impersonation?.actorId,
+            },
+            minimize
+          );
+          return afterAudit(denyAudit, () => {
+            throw err;
+          });
+        }
       }
       const auditResult = emitAudit(
         onDecision,
@@ -292,10 +322,13 @@ export function authorize(
 
     const masked404 = decision.crossTenant && crossTenantDenialMode === '404';
     const httpStatus = masked404 ? 404 : 403;
-    const err = authzDeniedError(masked404 ? 'Not Found' : decision.reason ?? 'Access denied', {
-      status: httpStatus,
-      code: decision.reasonCode,
-    });
+    // Mask cross-tenant denials to generic 404 with no code/fix hint; retain real reasonCode in audit only.
+    const err = masked404
+      ? authMaskedNotFoundError()
+      : authzDeniedError(decision.reason ?? 'Access denied', {
+          status: httpStatus,
+          code: decision.reasonCode,
+        });
     const auditResult = emitAudit(
       onDecision,
       mandatory,
@@ -357,7 +390,7 @@ export function authorize(
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
     const auth = requireAuth(ctx);
-    if (auth.impersonation !== undefined) {
+    if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, {
         now: clock(),
         allowImpersonation,
@@ -379,7 +412,7 @@ export function authorize(
     return handleDecision(ctx, next, auth, result);
   };
 
-  const tagged = defineMiddleware(mw, {
+  const tagged = tagAuthMiddleware(mw, {
     name,
     category: 'auth',
     kind: StageKind.GUARD,

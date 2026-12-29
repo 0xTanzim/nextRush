@@ -1,5 +1,6 @@
 export {
   AuthError,
+  authAuthorityFailedError,
   authConfigError,
   authImpersonationExpiredError,
   authImpersonationForbiddenError,

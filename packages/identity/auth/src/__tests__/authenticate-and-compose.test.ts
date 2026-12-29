@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { StageEffects, StageKind, classifyStageEffects, classifyStageKind } from '@nextrush/stage-meta';
+import { AUTH_CONTEXT_KEY, MIDDLEWARE_NAME_KEY, StageEffects, StageKind, classifyStageEffects, classifyStageKind } from '@nextrush/stage-meta';
 import {
   authenticate,
   composeProviders,
   getAuth,
   requireAuth,
+  type AuthAuditEvent,
   type AuthProvider,
   type AuthResolution,
+  type ImpersonationContext,
 } from '../index.js';
 import { createTestAuthContext, mockAuthProvider } from '../testing.js';
 import { createMockContext, runMiddleware } from './_helpers.js';
@@ -175,10 +177,107 @@ describe('authenticate and composeProviders', () => {
     expect(classifyStageKind(required)).toBe(StageKind.GUARD);
     expect(classifyStageEffects(required) & StageEffects.PARSES_IDENTITY).not.toBe(0);
     expect(classifyStageEffects(required) & StageEffects.ENFORCES_AUTHN).not.toBe(0);
+    expect((required as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe('auth:mock:required');
 
     expect(classifyStageKind(optional)).toBe(StageKind.GUARD);
     expect(classifyStageEffects(optional) & StageEffects.PARSES_IDENTITY).not.toBe(0);
     expect(classifyStageEffects(optional) & StageEffects.ENFORCES_AUTHN).toBe(0);
+    expect((optional as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY]).toBe('auth:mock:optional');
+  });
+
+  it('validates ImpersonationContext inside authenticate() and emits audit deny on expired, invalid, nested, or null impersonation', async () => {
+    const now = 1_700_000_000_000;
+    const events: AuthAuditEvent[] = [];
+    const cases: { name: string; imp: unknown; status: number; code: string }[] = [
+      {
+        name: 'expired',
+        imp: { actorId: 'admin', reason: 'ticket-1', expiresAt: now - 10, allowedActions: ['read'] },
+        status: 401,
+        code: 'AUTH_IMPERSONATION_EXPIRED',
+      },
+      {
+        name: 'blank-reason',
+        imp: { actorId: 'admin', reason: '   ', expiresAt: now + 60_000, allowedActions: ['read'] },
+        status: 401,
+        code: 'AUTH_IMPERSONATION_INVALID',
+      },
+      {
+        name: 'nested',
+        imp: {
+          actorId: 'admin',
+          reason: 'ticket-1',
+          expiresAt: now + 60_000,
+          allowedActions: ['read'],
+          impersonation: { actorId: 'root' },
+        },
+        status: 403,
+        code: 'AUTH_IMPERSONATION_NESTED',
+      },
+      {
+        name: 'null-own-property',
+        imp: null,
+        status: 401,
+        code: 'AUTH_IMPERSONATION_INVALID',
+      },
+    ];
+
+    for (const c of cases) {
+      events.length = 0;
+      const authCtx = createTestAuthContext({
+        impersonation: c.imp as ImpersonationContext,
+      });
+      const provider = mockAuthProvider({ status: 'authenticated', auth: authCtx }, { name: c.name });
+      const ctx = createMockContext();
+      const next = vi.fn(async () => {});
+
+      await expect(
+        runMiddleware(
+          authenticate(provider, { clock: () => now, onDecision: (e) => void events.push(e) }),
+          ctx,
+          next
+        )
+      ).rejects.toMatchObject({ status: c.status, code: c.code });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(Object.getOwnPropertyDescriptor(ctx.state, AUTH_CONTEXT_KEY)).toBeUndefined();
+      expect(events).toHaveLength(1);
+      expect(events[0]?.decision).toBe('deny');
+      expect(events[0]?.reasonCode).toBe(c.code);
+      expect(events[0]?.httpStatus).toBe(c.status);
+    }
+  });
+
+  it('fails closed with 401 when selectProvider returns null or non-provider object', () => {
+    const fallback = mockAuthProvider(
+      { status: 'authenticated', auth: createTestAuthContext({ provider: 'fallback' }) },
+      { name: 'fallback' }
+    );
+    const composed = composeProviders([fallback], {
+      selectProvider(ctx) {
+        const mode = ctx.get('x-mode');
+        if (mode === 'null') return null as unknown as AuthProvider;
+        if (mode === 'bad') return { name: 'broken' } as unknown as AuthProvider;
+        if (mode === 'unknown') return 'nope';
+        return undefined;
+      },
+    });
+
+    for (const mode of ['null', 'bad', 'unknown']) {
+      const res = composed.authenticate(createMockContext({ headers: { 'x-mode': mode } })) as AuthResolution;
+      expect(res.status).toBe('unauthenticated');
+      if (res.status === 'unauthenticated') {
+        expect(res.statusCode ?? 401).toBe(401);
+      }
+    }
+  });
+
+  it('preserves default actionable fix on 401 when provider omits fix', async () => {
+    const provider = mockAuthProvider({ status: 'unauthenticated', reason: 'token expired' });
+    await expect(runMiddleware(authenticate(provider), createMockContext(), async () => {})).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+      fix: expect.stringMatching(/\S+/),
+    });
   });
 
   it('throws synchronously when composeProviders receives empty array or mandatoryAudit lacks onDecision', () => {

@@ -3,6 +3,7 @@ import * as fc from 'fast-check';
 import { AUTH_CONTEXT_KEY } from '@nextrush/stage-meta';
 import {
   getAuth,
+  normalizeAuthContext,
   requireAuth,
   sanitizeClaims,
   setAuth,
@@ -270,5 +271,34 @@ describe('auth context storage, narrowing, and immutability', () => {
     expect(stored.permissions).toEqual(['read']);
     expect(stored.principal.roles).toEqual(['user']);
     expect(stored.principal.claims.team).toBe('core');
+  });
+
+  it('does not resurrect principal roles or permissions when auth.roles or auth.permissions is explicitly empty []', () => {
+    const ctx = createMockContext();
+    const raw: AuthenticatedAuthContext = {
+      status: 'authenticated',
+      authenticated: true,
+      provider: 'jwt',
+      roles: [],
+      permissions: [],
+      principal: {
+        id: 'u-cleared',
+        roles: ['owner', 'admin'],
+        permissions: ['billing:delete'],
+        claims: {},
+      },
+    };
+    const normalized = normalizeAuthContext(raw) as AuthenticatedAuthContext;
+    expect(normalized.roles).toEqual([]);
+    expect(normalized.permissions).toEqual([]);
+    expect(normalized.principal.roles).toEqual([]);
+    expect(normalized.principal.permissions).toEqual([]);
+
+    setAuth(ctx, raw);
+    const stored = requireAuth(ctx);
+    expect(stored.roles).toEqual([]);
+    expect(stored.permissions).toEqual([]);
+    expect(stored.principal.roles).toEqual([]);
+    expect(stored.principal.permissions).toEqual([]);
   });
 });

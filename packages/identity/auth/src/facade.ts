@@ -1,6 +1,6 @@
-import { defineMiddleware, StageEffects, StageKind } from '@nextrush/stage-meta';
+import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig } from './audit.js';
+import { assertMandatoryAuditConfig, tagAuthMiddleware } from './audit.js';
 import { resolveAuthority, type ResolveAuthorityOptions } from './authority.js';
 import { authorize, type AuthorizeOptions } from './authorize.js';
 import { getAuth } from './context.js';
@@ -51,12 +51,26 @@ export interface AuthInstance {
   protect(optionsOrEvaluator?: PolicyEvaluator | AuthProtectOptions): Middleware;
 }
 
+const PROTECT_OPTION_KEYS = new Set<string>([
+  'timeoutMs',
+  'action',
+  'allowImpersonation',
+  'crossTenantDenialMode',
+  'extractRequestedScope',
+  'constraintValidation',
+  'onDecision',
+  'mandatoryAudit',
+  'minimizeAuditIdentifiers',
+  'clock',
+]);
+
 function isPolicyEvaluator(
   value: PolicyEvaluator | AuthProtectOptions | undefined
 ): value is PolicyEvaluator {
   if (value === undefined) return false;
   if (typeof value === 'function') return true;
-  return typeof (value as { evaluate?: unknown }).evaluate === 'function' && Object.keys(value).every((k) => k === 'evaluate' || k === 'name');
+  if (typeof (value as { evaluate?: unknown }).evaluate !== 'function') return false;
+  return Object.keys(value).every((k) => !PROTECT_OPTION_KEYS.has(k));
 }
 
 function mergeAudit(
@@ -65,7 +79,9 @@ function mergeAudit(
 ): AuthAuditOptions {
   return {
     onDecision: overrides?.onDecision ?? defaults?.onDecision,
-    mandatoryAudit: overrides?.mandatoryAudit ?? defaults?.mandatoryAudit,
+    // Route-level options must never downgrade defaults.mandatoryAudit: true.
+    mandatoryAudit:
+      defaults?.mandatoryAudit === true ? true : overrides?.mandatoryAudit,
     minimizeAuditIdentifiers:
       overrides?.minimizeAuditIdentifiers ?? defaults?.minimizeAuditIdentifiers,
     clock: overrides?.clock ?? defaults?.clock,
@@ -121,7 +137,7 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
           return next();
         });
 
-      return defineMiddleware(mw, {
+      return tagAuthMiddleware(mw, {
         name: options?.name ?? `auth:optional:${provider.name}`,
         category: 'auth',
         kind: StageKind.GUARD,
@@ -130,12 +146,15 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
     },
 
     protect(optionsOrEvaluator?: PolicyEvaluator | AuthProtectOptions): Middleware {
-      const evaluator = isPolicyEvaluator(optionsOrEvaluator)
+      const passedEvaluator = isPolicyEvaluator(optionsOrEvaluator);
+      const evaluator = passedEvaluator
         ? optionsOrEvaluator
         : optionsOrEvaluator?.evaluate;
-      const opts: AuthProtectOptions = isPolicyEvaluator(optionsOrEvaluator)
+      const opts: AuthProtectOptions = passedEvaluator
         ? {}
         : (optionsOrEvaluator ?? {});
+      const evaluatorName =
+        typeof evaluator === 'object' && evaluator.name ? evaluator.name : undefined;
 
       const audit = mergeAudit(defaults, opts);
       assertMandatoryAuditConfig(audit);
@@ -181,12 +200,25 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
         StageEffects.ENFORCES_AUTHN |
         (authorityMw !== undefined || authzMw !== undefined ? StageEffects.ENFORCES_AUTHZ : StageEffects.NONE);
 
-      return defineMiddleware(mw, {
-        name: opts.name ?? `auth:protect:${provider.name}`,
+      const tagged = tagAuthMiddleware(mw, {
+        name:
+          opts.name ??
+          (evaluatorName !== undefined
+            ? `auth:protect:${provider.name}:${evaluatorName}`
+            : `auth:protect:${provider.name}`),
         category: 'auth',
         kind: StageKind.GUARD,
         effects,
       });
+
+      if (authzMw !== undefined) {
+        const denyStatus = (authzMw as unknown as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY];
+        if (typeof denyStatus === 'number') {
+          (tagged as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = denyStatus;
+        }
+      }
+
+      return tagged;
     },
   };
 }

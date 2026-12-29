@@ -1,6 +1,25 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
+import {
+  defineMiddleware,
+  MIDDLEWARE_NAME_KEY,
+  type DefineMiddlewareOptions,
+} from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import { authzAuditFailedError, authzAuditRequiredError } from './errors.js';
 import type { AuthAuditEvent, AuthAuditHook, AuthAuditOptions } from './types.js';
+
+export function tagAuthMiddleware<T extends Middleware>(
+  fn: T,
+  options: DefineMiddlewareOptions
+): T {
+  const tagged = defineMiddleware(fn, options);
+  Object.defineProperty(tagged, MIDDLEWARE_NAME_KEY, {
+    value: options.name,
+    enumerable: false,
+    configurable: true,
+  });
+  return tagged;
+}
 
 export function assertMandatoryAuditConfig(options: AuthAuditOptions | undefined): void {
   if (options?.mandatoryAudit === true && typeof options.onDecision !== 'function') {
@@ -9,7 +28,7 @@ export function assertMandatoryAuditConfig(options: AuthAuditOptions | undefined
 }
 
 function hashIdentifier(value: string): string {
-  // Deterministic FNV-1a 32-bit pseudonymization — portable, zero node:crypto import.
+  // Deterministic FNV-1a 32-bit pseudonymization for portable runtime builds.
   let hash = 0x811c9dc5;
   for (let i = 0; i < value.length; i++) {
     hash ^= value.charCodeAt(i);
@@ -49,7 +68,6 @@ export function buildAuditEvent(
     httpStatus: base.httpStatus,
     minimized: true,
   };
-  if (base.reason !== undefined) out.reason = base.reason;
   if (base.provider !== undefined) out.provider = base.provider;
   if (base.method !== undefined) out.method = base.method;
   if (base.path !== undefined) out.path = base.path;
