@@ -1,0 +1,215 @@
+---
+title: Authentication providers
+description: Compose auth providers with downgrade prevention, integrate Better Auth, and verify OIDC JWTs via JWKS.
+keywords: [providers, composeProviders, selectProvider, betterAuthProvider, mountBetterAuth, jwksAuthProvider, keycloak, okta, auth0, clerk, nextrush]
+---
+
+<DocHero eyebrow="Composition, sessions, and JWKS">
+
+APIs often accept both browser cookies and OIDC bearer tokens. `@nextrush/auth` unifies them under one `AuthProvider` contract returning `authenticated`, `unauthenticated`, or `abstain`.
+
+This guide covers `composeProviders`, `selectProvider`, Better Auth (`@nextrush/auth/better-auth`), and JWKS/OIDC verification (`@nextrush/auth/jwks`) with built-in claim mappers for Keycloak, Okta, Auth0, and Clerk.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>3-way resolution</DocHeroPill>
+  <DocHeroPill>Downgrade prevention</DocHeroPill>
+  <DocHeroPill>trustProxy: false default</DocHeroPill>
+  <DocHeroPill>RS256, ES256, EdDSA</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you will configure">
+  <CheckItem tone="ok">Combine providers with `composeProviders()` and explicit `selectProvider` routing</CheckItem>
+  <CheckItem tone="ok">Stop credential downgrade when a provider returns `unauthenticated`</CheckItem>
+  <CheckItem tone="ok">Separate `betterAuthProvider()` session reading from `mountBetterAuth()` HTTP mounting</CheckItem>
+  <CheckItem tone="ok">Verify OIDC access tokens with 30s JWKS refresh cooldown, `crit` checks, and vendor claim mappers</CheckItem>
+</CheckListCard>
+
+## Provider waterfall and downgrade prevention
+
+Only `abstain` advances the waterfall to the next provider. Returning `unauthenticated` halts immediately so a bad Bearer token cannot fall through to a session cookie.
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="composeProviders 3-way waterfall and selectProvider routing"
+  caption="Only abstain continues the waterfall; unauthenticated stops immediately to prevent credential downgrade."
+  legend={[
+    { label: 'Request / selector', tone: 'muted' },
+    { label: 'Provider check', tone: 'gate' },
+    { label: 'Authenticated', tone: 'ok' },
+    { label: 'Stop with 401', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Req["Request"]:::input --> Sel{"selectProvider(ctx)?"}:::gate
+    Sel -->|provider / name| One["Run selected only"]:::gate
+    Sel -->|undefined| P1["Provider 1: jwks"]:::gate
+    Sel -->|null / unknown| E0["401 AUTH_INVALID_CREDENTIALS"]:::err
+    One -->|authenticated| Ok["AuthenticatedAuth"]:::ok
+    One -->|unauthenticated| E1["401 stop (no fallback)"]:::err
+    P1 -->|authenticated| Ok
+    P1 -->|unauthenticated| E1
+    P1 -->|abstain| P2["Provider 2: better-auth"]:::gate
+    P2 -->|authenticated| Ok
+    P2 -->|unauthenticated| E1
+    P2 -->|abstain| Done["abstain -> 401 or optional"]:::err`}
+  axFallback={`composeProviders decision flow: if selectProvider(ctx) returns a provider or registered name, only that provider runs with no fallback; returning null or an unknown name returns 401 AUTH_INVALID_CREDENTIALS; returning undefined enters the sequential waterfall. In the waterfall, each provider returns authenticated (stops with AuthenticatedAuth), unauthenticated (stops with 401 to prevent credential downgrade), or abstain (continues to the next provider). If every provider abstains, authenticate() throws 401 AUTH_REQUIRED in required mode or proceeds unauthenticated in optional mode.`}
+/>
+
+```typescript title="src/providers.ts"
+import { composeProviders } from '@nextrush/auth';
+import { betterAuthProvider } from '@nextrush/auth/better-auth';
+import { jwksAuthProvider, keycloakClaimMapper } from '@nextrush/auth/jwks';
+import { betterAuth } from './better-auth-instance';
+
+const oidc = jwksAuthProvider({
+  name: 'keycloak',
+  jwksUri: process.env.KEYCLOAK_JWKS_URI!,
+  issuer: process.env.KEYCLOAK_ISSUER!,
+  audience: process.env.KEYCLOAK_AUDIENCE!,
+  algorithms: ['RS256', 'ES256', 'EdDSA'],
+  expectedTokenUse: 'access',
+  maxTokenAgeMs: 60 * 60 * 1000,
+  clockSkewSeconds: 30,
+  minRefreshIntervalMs: 30_000,
+  mapClaims: keycloakClaimMapper({ clientId: 'billing-api' }),
+});
+
+const sessions = betterAuthProvider(betterAuth, {
+  name: 'better-auth',
+  credentialHeaders: ['cookie', 'authorization'],
+  requireCredentialHeader: true,
+});
+
+export const provider = composeProviders([oidc, sessions], {
+  name: 'api-auth',
+  selectProvider(ctx) {
+    if (ctx.get('x-auth-mode') === 'session') return 'better-auth';
+    if (ctx.get('x-auth-mode') === 'oidc') return 'keycloak';
+    return undefined;
+  },
+});
+```
+
+When `selectProvider(ctx)` returns a provider or name string, only that provider runs with no fallback. Returning `null`, an unknown string, or an invalid object fails closed with HTTP 401 `AUTH_INVALID_CREDENTIALS`.
+
+## Better Auth: separate reading from mounting
+
+`betterAuthProvider()` reads sessions through `auth.api.getSession()`. `mountBetterAuth()` mounts Better Auth HTTP endpoints on a prefix (default `'/api/auth'`). Keeping them separate lets you mount endpoints on one router and verify cookies anywhere.
+
+<TrackCodeTabs title="Mount Better Auth endpoints and verify sessions" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/app.ts"
+import { createApp } from 'nextrush';
+import { createAuth, getAuth } from '@nextrush/auth';
+import { mountBetterAuth } from '@nextrush/auth/better-auth';
+import { betterAuth } from './better-auth-instance';
+import { provider } from './providers';
+
+const app = createApp();
+mountBetterAuth(app, betterAuth, '/api/auth', { trustProxy: false });
+
+const auth = createAuth({ provider });
+app.get('/profile', auth.protect(), (ctx) => {
+  const current = getAuth(ctx);
+  if (current?.status !== 'authenticated') return;
+  ctx.json({ user: current.principal });
+});
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/bootstrap.ts"
+import { createApp } from 'nextrush';
+import { registerModule } from 'nextrush/class';
+import { mountBetterAuth } from '@nextrush/auth/better-auth';
+import { betterAuth } from './better-auth-instance';
+import { AppModule } from './app.module';
+
+export const app = createApp();
+mountBetterAuth(app, betterAuth, '/api/auth', { trustProxy: false });
+registerModule(app, AppModule);
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+<CheckListCard tone="warn" pill="Header and proxy safety">
+  <CheckItem tone="warn" icon="alert">`mountBetterAuth()` defaults `trustProxy` to `false`. It ignores `x-forwarded-proto` and uses `http` unless you enable `trustProxy: true` behind a proxy that overwrites forwarded headers.</CheckItem>
+  <CheckItem tone="warn" icon="alert">`betterAuthProvider()` strips `\r`, `\n`, and `\0` control chars, validates `host`, and preserves multi-value `set-cookie` headers via `getSetCookie()`.</CheckItem>
+</CheckListCard>
+
+## JWKS/OIDC verification rules
+
+`jwksAuthProvider()` uses Web Crypto (`crypto.subtle`) with single-flight fetch deduplication and an LRU key cache. An unknown `kid` triggers a refresh only after `minRefreshIntervalMs` (default 30,000 ms) has elapsed since the previous attempt, including failed attempts.
+
+<ApiTable
+  title="jwksAuthProvider and createJwksVerifier options"
+  track="shared"
+  rows={[
+    { name: 'algorithms', type: "readonly ('RS256' | 'ES256' | 'EdDSA')[]", defaultValue: "['RS256', 'ES256', 'EdDSA']", behavior: 'Rejects none, HS256, and unlisted algorithms with 401. Enforces 64-byte signatures for ES256 and EdDSA.' },
+    { name: 'expectedTokenUse', type: 'string', behavior: "Requires exact payload.token_use match. When 'access', rejects tokens containing nonce (blocks ID tokens)." },
+    { name: 'understoodCritHeaders', type: 'readonly string[]', defaultValue: '[]', behavior: 'RFC 7515 crit check. Rejects empty arrays, duplicates, reserved JOSE params (alg, kid, typ, jku, jwk, x5u, x5c, x5t, cty), missing headers, and unlisted names.' },
+    { name: 'requireExp', type: 'boolean', defaultValue: 'true', behavior: 'Requires a finite numeric exp claim.' },
+    { name: 'clockSkewSeconds', type: 'number', defaultValue: '0', behavior: 'Allowed skew in seconds for exp, nbf, iat, and maxTokenAgeMs.' },
+    { name: 'maxTokenAgeMs', type: 'number', behavior: 'Requires finite iat and rejects tokens older than maxTokenAgeMs + clockSkewSeconds * 1000.' },
+    { name: 'minRefreshIntervalMs', type: 'number', defaultValue: '30_000', behavior: 'Cooldown before an unknown kid can trigger a forced JWKS fetch. Failed refreshes also start the cooldown.' },
+    { name: 'ttlMs', type: 'number', defaultValue: '300_000', behavior: 'JWKS cache lifetime (5 minutes).' },
+    { name: 'maxKeys', type: 'number', defaultValue: '64', behavior: 'LRU limit for imported CryptoKey entries.' },
+    { name: 'timeoutMs', type: 'number', defaultValue: '5_000', behavior: 'JWKS fetch timeout. Failures return HTTP 503 AUTH_PROVIDER_FAILED.' },
+  ]}
+/>
+
+### Built-in claim mappers
+
+| Mapper (`@nextrush/auth/jwks`) | Roles claim | Permissions claim | Tenant scope claims |
+|---|---|---|---|
+| `keycloakClaimMapper({ clientId? })` | `realm_access.roles`, `resource_access[clientId].roles` | Space-delimited `scope` | `tenant_id`, `org_id` |
+| `oktaClaimMapper({ rolesClaim, permissionsClaim })` | `groups` (configurable) | `scp` or `scope` | `tenant_id`, `org_id` |
+| `auth0ClaimMapper({ namespace })` | `${namespace}roles` or `roles` | `permissions` and `scope` | `${namespace}org_id`, `org_id`, `${namespace}tenant_id`, `tenant_id` |
+| `clerkClaimMapper()` | `org_role` and `roles` | `org_permissions` and `permissions` | `org_id`, `tenant_id` |
+
+## Anti-patterns and troubleshooting
+
+<PatternCompare
+  title="Preventing credential downgrade in custom providers"
+  track="shared"
+  avoid={{
+    label: 'Abstain on malformed Bearer header',
+    code: `if (!validJwt(token)) return { status: 'abstain' };`,
+    consequence: 'A broken JWT falls through to the next provider (such as an ambient cookie) instead of failing with 401.',
+  }}
+  use={{
+    label: 'Unauthenticated when credentials are invalid',
+    code: `if (!validJwt(token)) {\n  return { status: 'unauthenticated', code: 'AUTH_INVALID_CREDENTIALS', statusCode: 401 };\n}`,
+    consequence: 'composeProviders() halts the waterfall immediately and returns HTTP 401.',
+  }}
+/>
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Setting trustProxy: true on an internet-facing server"
+    symptom="Clients spoof x-forwarded-proto: https to alter callback URLs."
+    cause="Without a proxy stripping client headers, forwarded headers are attacker-controlled."
+    fix="Keep trustProxy: false unless your reverse proxy overwrites x-forwarded-proto."
+  />
+  <Mistake
+    severity="warn"
+    title="Accepting ID tokens on API endpoints"
+    symptom="OIDC ID tokens with a nonce claim pass signature checks."
+    cause="Default validation checks issuer and audience, not token_use."
+    fix="Set expectedTokenUse: 'access' in jwksAuthProvider() to reject ID tokens with 401."
+  />
+</MistakeList>
+
+## Next steps
+
+<Cards>
+  <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/guides/authentication/authentication" />
+  <Card title="Multi-tenant authorization" description="Replace token claims with live tenant membership, timeouts, and CLS." href="/docs/guides/authentication/multi-tenant-authorization" />
+  <Card title="Security best practices" description="Combine rate limiting, Helmet, CORS, and CSRF around auth routes." href="/docs/guides/security/security" />
+</Cards>

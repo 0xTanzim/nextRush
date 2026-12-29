@@ -1,0 +1,252 @@
+---
+title: Multi-tenant authorization
+description: Resolve canonical tenant membership, enforce policy timeouts and 404 masking, validate query constraints, audit decisions, and propagate CLS.
+keywords: [multi-tenant, authorization, resolveAuthority, TenantScope, authorize, crossTenantDenialMode, ScopeConstraint, buildScopedFilter, ImpersonationContext, mandatoryAudit, cls, nextrush]
+---
+
+<DocHero eyebrow="Authority, policies, and isolation">
+
+Tokens turn stale when a user leaves an organization or loses a role. `@nextrush/auth` runs `resolveAuthority()` after authentication so live membership replaces token claims before any policy runs.
+
+This guide covers canonical `TenantScope` replacement, untrusted `requested` hints, `authorize()` timeouts, `crossTenantDenialMode: '404'`, `buildScopedFilter()`, `ImpersonationContext`, `mandatoryAudit`, and CLS propagation (`@nextrush/auth/cls`).
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Canonical replacement</DocHeroPill>
+  <DocHeroPill>404 tenant masking</DocHeroPill>
+  <DocHeroPill>Bounded policy timeouts</DocHeroPill>
+  <DocHeroPill>Fail-closed audit</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you will enforce">
+  <CheckItem tone="ok">Replace token `roles`, `permissions`, `entitlements`, and `authorityVersion` inside `resolveAuthority()`</CheckItem>
+  <CheckItem tone="ok">Validate untrusted `requested` scope hints against the canonical `TenantScope`</CheckItem>
+  <CheckItem tone="ok">Bound `authorize()` with `AbortSignal`, `timeoutMs`, and `crossTenantDenialMode: '404'`</CheckItem>
+  <CheckItem tone="ok">Anchor queries with `buildScopedFilter()`, enforce `ImpersonationContext`, `mandatoryAudit`, and `@nextrush/auth/cls`</CheckItem>
+</CheckListCard>
+
+## Authority resolution and policy pipeline
+
+`resolveAuthority()` replaces the auth context using `setAuth(ctx, nextAuth, { replace: true })`. `authorize()` then runs with a linked `AbortSignal`, enforces impersonation and constraint rules, and emits an audit event.
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="Canonical authority replacement and authorization flow"
+  caption="Stale token claims are discarded when resolveAuthority returns active membership."
+  legend={[
+    { label: 'Untrusted input', tone: 'muted' },
+    { label: 'Authority / policy gate', tone: 'gate' },
+    { label: 'Allowed / CLS', tone: 'ok' },
+    { label: 'Denied / timeout', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Auth["AuthenticatedAuth"]:::input --> Res["resolveAuthority()"]:::gate
+    Hint["requested hint"]:::input --> Res
+    Res -->|inactive / mismatch| Deny1["403 AUTHZ_SCOPE_DENIED"]:::err
+    Res -->|active: replace| Pol["authorize(evaluator, timeoutMs)"]:::gate
+    Pol -->|timeout| Tmo["503 AUTHZ_EVALUATOR_TIMEOUT"]:::err
+    Pol -->|throws| Fail["500 AUTHZ_EVALUATION_FAILED"]:::err
+    Pol -->|crossTenant + '404'| Mask["404 NOT_FOUND"]:::err
+    Pol -->|allow| Aud{"mandatoryAudit"}:::gate
+    Aud -->|sink error| Aerr["500 AUTHZ_AUDIT_FAILED"]:::err
+    Aud -->|ok| Cls["authClsMiddleware -> handler"]:::ok`}
+  axFallback={`Multi-tenant authorization flow: AuthenticatedAuth and untrusted requested scope hints enter resolveAuthority(). If membership is inactive, not_member, or requested scope mismatches canonical scope, it throws 403 AUTHZ_SCOPE_DENIED. If active, it replaces roles, permissions, entitlements, authorityVersion, and scope canonically. authorize() runs the evaluator with an AbortSignal and timeoutMs, returning 503 AUTHZ_EVALUATOR_TIMEOUT on timeout, 500 AUTHZ_EVALUATION_FAILED on unexpected throws, or generic 404 NOT_FOUND when crossTenant is true and crossTenantDenialMode is '404' (audit retains the real reasonCode). If mandatoryAudit is enabled and the audit sink fails, it fails closed with 500 AUTHZ_AUDIT_FAILED. Allowed requests proceed through authClsMiddleware to handlers and services.`}
+/>
+
+## Canonical replacement, timeouts, and CLS
+
+Configure `authority` and `defaults` once on `createAuth()`. Route options can never downgrade `defaults.mandatoryAudit: true`.
+
+```typescript title="src/auth.ts"
+import { createAuth, type AuthorityResolver } from '@nextrush/auth';
+import { createAuthClsStore } from '@nextrush/auth/cls';
+import { jwksAuthProvider } from '@nextrush/auth/jwks';
+import { db } from './db';
+
+export const authCls = createAuthClsStore();
+
+const tenantAuthority: AuthorityResolver = {
+  name: 'tenant-membership',
+  async resolve({ auth, requested, signal }) {
+    const m = await db.memberships.findActive(auth.principal.id, requested?.tenantId, signal);
+    if (!m) return { status: 'not_member', reason: 'No active tenant membership' };
+    return {
+      status: 'active',
+      scope: { tenantId: m.tenantId, orgId: m.orgId, workspaceId: m.workspaceId },
+      roles: m.roles,
+      permissions: m.permissions,
+      entitlements: m.entitlements,
+      authorityVersion: m.version,
+    };
+  },
+};
+
+export const auth = createAuth({
+  provider: jwksAuthProvider({
+    jwksUri: process.env.OIDC_JWKS_URI!,
+    issuer: process.env.OIDC_ISSUER!,
+    audience: process.env.OIDC_AUDIENCE!,
+    expectedTokenUse: 'access',
+  }),
+  authority: tenantAuthority,
+  defaults: {
+    crossTenantDenialMode: '404',
+    timeoutMs: 1_500,
+    extractRequestedScope: (ctx) => {
+      const tenantId = ctx.get('x-tenant-id');
+      return tenantId ? { tenantId } : undefined;
+    },
+    mandatoryAudit: true,
+    minimizeAuditIdentifiers: true,
+    onDecision: async (event) => {
+      await db.auditLog.insert(event);
+    },
+  },
+});
+```
+
+`requested` is an untrusted lookup hint. `resolveAuthority()` checks `tenantId`, `orgId`, `branchId`, and `workspaceId` in `requested` against the returned canonical `scope`. Any mismatch throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`.
+
+<TrackCodeTabs title="Evaluate policies and anchor tenant queries" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/invoices.ts"
+import { createApp } from 'nextrush';
+import { buildScopedFilter, getAuth, type AuthenticatedAuth, type PolicyEvaluatorFn, type ScopeConstraint } from '@nextrush/auth';
+import { authClsMiddleware } from '@nextrush/auth/cls';
+import { auth, authCls } from './auth';
+
+const canReadInvoice: PolicyEvaluatorFn = async (ctx, current, _signal) => {
+  if (ctx.params.tenantId !== current.scope?.tenantId) {
+    return { allow: false, crossTenant: true, reasonCode: 'AUTHZ_CROSS_TENANT_DENIED' };
+  }
+  return current.permissions.includes('invoices:read');
+};
+
+export const app = createApp();
+app.post(
+  '/tenants/:tenantId/invoices/search',
+  auth.protect({ evaluate: canReadInvoice, action: 'invoices:search', timeoutMs: 1_000, allowImpersonation: false }),
+  authClsMiddleware(authCls),
+  (ctx) => {
+    const current = getAuth(ctx) as AuthenticatedAuth;
+    const raw = (ctx.body as { constraints?: ScopeConstraint[] })?.constraints ?? [];
+    const filter = buildScopedFilter(current.scope!, raw, {
+      allowedFields: ['status', 'currency', 'tenantId'],
+      allowedOps: ['eq', 'in'],
+    });
+    ctx.json({ tenantId: current.scope!.tenantId, filter });
+  },
+);
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/invoices.controller.ts"
+import { Controller, Get, UseGuard } from 'nextrush/class';
+import { createClassAuthGuard, CurrentScope } from '@nextrush/auth/class';
+import type { PolicyEvaluatorObject, TenantScope } from '@nextrush/auth';
+import { auth, authCls } from './auth';
+
+const readInvoicePolicy: PolicyEvaluatorObject = {
+  name: 'read-invoice',
+  evaluate(ctx, current, _signal) {
+    if (ctx.params.tenantId !== current.scope?.tenantId) {
+      return { allow: false, crossTenant: true, reasonCode: 'AUTHZ_CROSS_TENANT_DENIED' };
+    }
+    return current.permissions.includes('invoices:read');
+  },
+};
+
+const ReadInvoiceGuard = createClassAuthGuard(auth, {
+  evaluate: readInvoicePolicy,
+  action: 'invoices:read',
+  crossTenantDenialMode: '404',
+});
+
+@Controller('/tenants/:tenantId/invoices')
+export class InvoicesController {
+  @UseGuard(ReadInvoiceGuard)
+  @Get('/')
+  list(@CurrentScope() scope: TenantScope) {
+    return { tenantId: scope.tenantId, clsActive: authCls.isActive() };
+  }
+}
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Options, error codes, and impersonation
+
+`authorize()` accepts either a plain function `(ctx, auth, signal) => ...` or an object `{ name?, evaluate }`. `validateImpersonation()` runs inside `authenticate()`, `resolveAuthority()`, and `authorize()` whenever `auth.impersonation` is set.
+
+<ApiTable
+  title="Authorization, impersonation, and audit contracts"
+  track="shared"
+  rows={[
+    { name: 'crossTenantDenialMode', type: "'403' | '404'", defaultValue: "'403'", behavior: "When '404' and decision.crossTenant is true, throws generic 404 NOT_FOUND with no code or fix hint; audit retains reasonCode." },
+    { name: 'timeoutMs', type: 'number', behavior: 'Finite positive ms. Aborts the linked AbortSignal and throws 503 AUTHZ_EVALUATOR_TIMEOUT (retryable: true).' },
+    { name: 'AUTHZ_EVALUATION_FAILED', type: 'HTTP 500', behavior: 'Returned when a policy evaluator throws unexpectedly (expose: false). Return { allow: false, reasonCode } for denials.' },
+    { name: 'buildScopedFilter()', type: '(scope, constraints, opts) => readonly ScopeConstraint[]', behavior: "Validates ops ('eq', 'neq', 'in', 'not_in', 'exists'), blocks prototype keys and tenantId overrides (403 AUTHZ_CONSTRAINT_INVALID), and prepends the canonical tenantId eq anchor." },
+    { name: 'ImpersonationContext', type: '{ actorId, reason, expiresAt, allowedActions, sessionId?, ticketId? }', behavior: 'Blocks nested impersonation (403 AUTH_IMPERSONATION_NESTED), expired expiresAt (401 AUTH_IMPERSONATION_EXPIRED), invalid actorId/reason (401), and disallowed actions (403 AUTH_IMPERSONATION_FORBIDDEN).' },
+    { name: 'mandatoryAudit', type: 'boolean', defaultValue: 'false', behavior: 'Throws 500 AUTHZ_AUDIT_REQUIRED without onDecision and 500 AUTHZ_AUDIT_FAILED if the hook throws. Defaults cannot be downgraded.' },
+    { name: 'minimizeAuditIdentifiers', type: 'boolean', defaultValue: 'false', behavior: 'Hashes principalId, tenantId, sessionId, and impersonatorId with FNV-1a 32-bit (redacted:<hex>), drops reason and metadata, sets minimized: true.' },
+    { name: 'authCls.requireScope()', type: '() => TenantScope', behavior: 'Reads canonical TenantScope in CLS. Throws 500 AUTH_CLS_CONTEXT_NOT_ACTIVE outside authClsMiddleware() or store.run().' },
+  ]}
+/>
+
+## Canonical replacement vs claim merging
+
+<PatternCompare
+  title="Handling token roles during authority resolution"
+  track="shared"
+  avoid={{
+    label: 'Merge token roles with database roles',
+    code: `roles: [...auth.roles, ...m.roles],\npermissions: [...auth.permissions, ...m.permissions],`,
+    consequence: 'Revoked permissions remain active until the JWT expires.',
+  }}
+  use={{
+    label: 'Return live canonical authority only',
+    code: `return {\n  status: 'active', scope: m.scope, roles: m.roles,\n  permissions: m.permissions, entitlements: m.entitlements, authorityVersion: m.version,\n};`,
+    consequence: 'resolveAuthority() replaces roles, permissions, entitlements, authorityVersion, and principal claims via setAuth(..., { replace: true }).',
+  }}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Ignoring AbortSignal inside an async evaluator"
+    symptom="HTTP returns 503 AUTHZ_EVALUATOR_TIMEOUT while the database call keeps running."
+    cause="Promise.race returns early, but JavaScript cannot cancel an unlinked promise."
+    fix="Pass the third evaluator argument (signal) into fetch() or database calls."
+  />
+  <Mistake
+    severity="error"
+    title="Letting user filters include tenantId"
+    symptom="Clients submit { field: 'tenantId', op: 'eq', value: 'other' }."
+    cause="Unvalidated query constraints override the request scope."
+    fix="Pass user constraints through buildScopedFilter(current.scope, raw, { allowedFields, allowedOps })."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling authCls.require() outside an active CLS scope"
+    symptom="Background jobs throw HTTP 500 AUTH_CLS_CONTEXT_NOT_ACTIVE."
+    cause="authClsMiddleware() was not mounted or execution ran outside authCls.run(auth, fn)."
+    fix="Mount authClsMiddleware(authCls) after auth.protect(), or wrap jobs in authCls.run(auth, fn)."
+  />
+</MistakeList>
+
+## Next steps
+
+<Cards>
+  <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/guides/authentication/authentication" />
+  <Card title="Authentication providers" description="Compose Better Auth and JWKS/OIDC providers without downgrade." href="/docs/guides/authentication/providers" />
+  <Card title="Webhook verification" description="Authenticate machine-to-machine HMAC callbacks separately." href="/docs/guides/authentication/webhooks" />
+  <Card title="CLS reference" description="AsyncLocalStorage propagation details for @nextrush/cls." href="/docs/reference/class/cls" />
+</Cards>

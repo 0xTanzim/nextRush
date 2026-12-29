@@ -163,7 +163,7 @@ NextRush will **not** build an Identity Provider or a full IAM platform — Bett
 
 - Zero workspace dependency cycles (including `devDependencies`).
 - All `Symbol.for(...)` keys owned exclusively in `packages/stage-meta/src/symbols.ts`.
-- `'packages/auth/src'` must be registered in `PORTABLE_DIRS` in `scripts/validate-v5-invariants.ts`.
+- `'packages/identity/auth/src'` must be registered in `PORTABLE_DIRS` in `scripts/validate-v5-invariants.ts`.
 - Zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun` in `@nextrush/auth` source or `dist/`.
 
 ---
@@ -187,7 +187,7 @@ NextRush will **not** build an Identity Provider or a full IAM platform — Bett
 
 ### 5.3 Documentation impact
 
-- New `packages/auth/README.md` (ASCII-only) and `packages/auth/ARCHITECTURE.md` (Mermaid).
+- New `packages/identity/auth/README.md` (ASCII-only) and `packages/identity/auth/ARCHITECTURE.md` (Mermaid).
 - New standalone Agent Skill: `skills/nextrush-auth/SKILL.md` (cross-linked from `skills/nextrush/SKILL.md`, `skills/nextrush-functional/SKILL.md`, and `skills/nextrush-class/SKILL.md`).
 - Update `packages/class/README.md` (document `@Public`, `@AuthPolicy` precedence/inheritance/conflict rules, `GuardUnauthorizedError`) and `docs/engineering/journey/engineering-journey.md`.
 
@@ -317,7 +317,7 @@ Separating the four contracts (`AuthProvider`, `AuthorityResolver`, `Authorizati
 
 ### 8.1 Public API / contract
 
-*Proposed* (`packages/auth/src/types.ts`):
+*Proposed* (`packages/identity/auth/src/types.ts`):
 
 ```ts
 export type AuthScheme = 'session' | 'bearer' | 'api-key' | 'custom';
@@ -573,7 +573,7 @@ export interface WebhookVerificationContext {
    - `direct-handler-compiler.ts`: single per-guard loop emitting named `StageKind.GUARD` stages (`MIDDLEWARE_NAME_KEY`, `effects`, `securityCapabilities`); delete dead `continuePreGuardsAsync` in `route-async-helpers.ts`.
    - `route-compiler.ts`: forward both `compiledGuards` and `compiledMiddlewares` effects + `SecurityCapabilities` on the `!lowerToStageIr` path.
    - Shared `denyGuardResponse(ctx, denyStatus, shortCircuit)` across all 4 mirrored sites (`direct-handler-compiler.ts`, `route-async-helpers.ts`, `pipeline-stages.ts`, and `telemetry-stages.ts` capturing `deniedStatus = g.denyStatus` before `break`).
-4. **`packages/auth/src/`** (`M-02`–`M-04`):
+4. **`packages/identity/auth/src/`** (`M-02`–`M-04`):
    - `.` (core): `types.ts`, `context.ts`, `errors.ts`, `provider.ts` (`composeProviders` waterfall + tenant-aware `selectProvider`), `authority.ts` (`resolveAuthority`), `authorize.ts` (`authorize`, `requireRole`, `requirePermission`, `requireScope`, `forbidImpersonation`), `index.ts`.
    - `./class`: thin `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `@CurrentAuth`, `@CurrentScope` (zero duplication — delegates to core functions).
    - `./cls`: opt-in `@nextrush/cls` `AsyncLocalStorage` mirror (`clsStore.run(...)`, fails closed outside active scope).
@@ -728,7 +728,7 @@ Rejected: Leaves 5 verified `@nextrush/class` guard/AX bugs open and forces mult
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | `class-di` crosses `251,000 B` during `M-01` | Medium | Medium | Delete dead `continuePreGuardsAsync` and share `denyGuardResponse()` first; if readable security code legitimately needs `+1–3 KB`, record measured bump in `ADR-0049` rather than code-golfing security paths. |
-| L1 `node:*` import leaks into `@nextrush/auth` | Low | High | Register `'packages/auth/src'` in `PORTABLE_DIRS` (`scripts/validate-v5-invariants.ts`). |
+| L1 `node:*` import leaks into `@nextrush/auth` | Low | High | Register `'packages/identity/auth/src'` in `PORTABLE_DIRS` (`scripts/validate-v5-invariants.ts`). |
 | JWKS thundering herd or `alg: none` bypass | Low | Critical | Strict algorithm allowlist, mandatory `iss`/`aud`/`exp`/`nbf`, single-flight bounded cache, adversarial JWT tests. |
 | Developers misunderstand `@Public()` as bypassing custom `@UseGuard` | Medium | High | Explicit contract in RFC, ADR, `packages/class/README.md`, and `skills/nextrush-auth/SKILL.md`, plus conflict-throw tests. |
 

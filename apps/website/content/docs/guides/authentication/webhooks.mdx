@@ -1,0 +1,228 @@
+---
+title: Webhook verification
+description: Verify HMAC-SHA256 and HMAC-SHA512 webhooks before body parsing with secret rotation, atomic ReplayStore claims, and WEBHOOK_CONTEXT_KEY.
+keywords: [webhooks, verifyWebhook, hmac, sha256, sha512, replayStore, WEBHOOK_CONTEXT_KEY, webhook-hmac, rotation, nextrush]
+---
+
+<DocHero eyebrow="Machine callbacks and replay protection">
+
+Webhooks are machine-to-machine deliveries signed with a shared secret. They are not user sessions, so `@nextrush/auth/webhook` stores verified deliveries under `WEBHOOK_CONTEXT_KEY` instead of `AUTH_CONTEXT_KEY`.
+
+This guide mounts `verifyWebhook()` before `bodyParser()`, rotates secrets without downtime, enforces atomic `ReplayStore.claim()` deduplication, and documents the `'webhook-hmac'` AX capability.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Mount before bodyParser</DocHeroPill>
+  <DocHeroPill>Constant-time HMAC</DocHeroPill>
+  <DocHeroPill>Multi-secret rotation</DocHeroPill>
+  <DocHeroPill>Atomic replay claims</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you will build">
+  <CheckItem tone="ok">Verify raw bytes with HMAC-SHA256 or HMAC-SHA512 before JSON parsing</CheckItem>
+  <CheckItem tone="ok">Rotate signing keys with `secrets: [current, previous]`</CheckItem>
+  <CheckItem tone="ok">Reject duplicates with HTTP 409 `AUTH_WEBHOOK_REPLAYED` via atomic `ReplayStore.claim()`</CheckItem>
+  <CheckItem tone="ok">Isolate deliveries from user `AuthContext` via `requireWebhookContext(ctx)`</CheckItem>
+</CheckListCard>
+
+## Verification sequence
+
+`verifyWebhook()` reads unconsumed `ctx.bodySource`, validates the timestamp window, checks every configured secret in constant time without exiting early, and claims the delivery ID atomically. It also tags middleware with `capabilities: ['webhook-hmac']` and `effects: StageEffects.READS_BODY`.
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="verifyWebhook HMAC and replay verification flow"
+  caption="Mount verifyWebhook() before bodyParser() so raw bytes match the sender signature."
+  legend={[
+    { label: 'Webhook delivery', tone: 'muted' },
+    { label: 'Verification step', tone: 'gate' },
+    { label: 'Verified context', tone: 'ok' },
+    { label: 'Rejected delivery', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Wh["POST /webhooks/billing"]:::input --> Ts{"Timestamp valid?"}:::gate
+    Ts -->|invalid / expired| E1["401 AUTH_WEBHOOK_TIMESTAMP_*"]:::err
+    Ts -->|ok| Raw["Read ctx.bodySource"]:::gate
+    Raw -->|consumed| E2["500 AUTH_WEBHOOK_BODY_CONSUMED"]:::err
+    Raw -->|raw bytes| Hmac["HMAC all secrets (constant-time)"]:::gate
+    Hmac -->|no match| E3["401 AUTH_WEBHOOK_SIGNATURE_INVALID"]:::err
+    Hmac -->|keyIndex| Rep{"replayStore.claim()"}:::gate
+    Rep -->|false| E4["409 AUTH_WEBHOOK_REPLAYED"]:::err
+    Rep -->|error| E5["500 AUTH_WEBHOOK_REPLAY_STORE_FAILED"]:::err
+    Rep -->|true| Ctx["WEBHOOK_CONTEXT_KEY -> next()"]:::ok`}
+  axFallback={`verifyWebhook sequence: (1) validate timestamp header as Unix epoch seconds within toleranceSeconds (default 300s), else 401 AUTH_WEBHOOK_TIMESTAMP_INVALID or AUTH_WEBHOOK_TIMESTAMP_EXPIRED; (2) decode signature header and read unconsumed ctx.bodySource (or getRawBody), else 500 AUTH_WEBHOOK_BODY_CONSUMED; (3) compute HMAC-SHA256/512 over "<timestamp>.<rawBody>" across every configured secret using constantTimeEqualBytes without early break, else 401 AUTH_WEBHOOK_SIGNATURE_INVALID; (4) when replayStore is set, require deliveryIdHeader (401 AUTH_WEBHOOK_DELIVERY_ID_MISSING) and call atomic replayStore.claim({ provider, deliveryId, expiresAt }), throwing 409 AUTH_WEBHOOK_REPLAYED on false or 500 AUTH_WEBHOOK_REPLAY_STORE_FAILED on error; (5) attach frozen WebhookVerificationContext to non-enumerable WEBHOOK_CONTEXT_KEY on ctx.state (never AUTH_CONTEXT_KEY).`}
+/>
+
+## Mount `verifyWebhook()` before `bodyParser()`
+
+```typescript title="src/replay-store.ts"
+import type { WebhookReplayStore } from '@nextrush/auth/webhook';
+import type { ReplayClaimInput } from '@nextrush/auth';
+
+interface RedisSetClient {
+  set(key: string, value: string, mode: 'PX', ttlMs: number, nx: 'NX'): Promise<'OK' | null>;
+}
+
+export function createRedisReplayStore(redis: RedisSetClient): WebhookReplayStore {
+  return {
+    async claim({ provider, deliveryId, expiresAt }: ReplayClaimInput): Promise<boolean> {
+      const ttlMs = expiresAt - Date.now();
+      if (ttlMs <= 0) return false;
+      const result = await redis.set(`wh:${provider}:${deliveryId}`, '1', 'PX', ttlMs, 'NX');
+      return result === 'OK';
+    },
+  };
+}
+```
+
+<TrackCodeTabs title="Verify webhooks and read WebhookVerificationContext" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/webhooks.ts"
+import { createApp } from 'nextrush';
+import { bodyParser } from '@nextrush/body-parser';
+import { requireWebhookContext, verifyWebhook } from '@nextrush/auth/webhook';
+import { createRedisReplayStore } from './replay-store';
+import { redis } from './redis';
+
+export const app = createApp();
+
+app.post(
+  '/webhooks/billing',
+  verifyWebhook({
+    provider: 'billing',
+    secrets: [process.env.WEBHOOK_SECRET_CURRENT!, process.env.WEBHOOK_SECRET_PREVIOUS!],
+    replayStore: createRedisReplayStore(redis),
+  }),
+  (ctx) => {
+    const wh = requireWebhookContext(ctx);
+    const payload = JSON.parse(new TextDecoder().decode(wh.rawBody)) as { type: string };
+    ctx.json({ received: true, provider: wh.provider, keyIndex: wh.keyIndex, eventType: payload.type });
+  },
+);
+
+app.use(bodyParser());
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/webhooks.controller.ts"
+import { createApp } from 'nextrush';
+import { Controller, Ctx, Post, registerControllers } from 'nextrush/class';
+import type { Context } from 'nextrush';
+import { requireWebhookContext, verifyWebhook } from '@nextrush/auth/webhook';
+import { createRedisReplayStore } from './replay-store';
+import { redis } from './redis';
+
+@Controller('/webhooks')
+export class WebhooksController {
+  @Post('/billing')
+  handleBilling(@Ctx() ctx: Context) {
+    const wh = requireWebhookContext(ctx);
+    const payload = JSON.parse(new TextDecoder().decode(wh.rawBody)) as { type: string };
+    return { received: true, provider: wh.provider, keyIndex: wh.keyIndex, eventType: payload.type };
+  }
+}
+
+export const app = createApp();
+app.use('/webhooks/billing', verifyWebhook({
+  provider: 'billing',
+  secrets: [process.env.WEBHOOK_SECRET_CURRENT!, process.env.WEBHOOK_SECRET_PREVIOUS!],
+  replayStore: createRedisReplayStore(redis),
+}));
+registerControllers(app, [WebhooksController]);
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+`createMemoryReplayStore()` in `@nextrush/auth/testing` uses a single-process `Map` capped at 10,000 entries. Reserve it for tests, never multi-instance production deployments.
+
+## Test a signed delivery locally
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Sign '<timestamp>.<rawBody>' with HMAC-SHA256 and send twice to observe 200 then 409."
+  outputs={[
+    {
+      label: 'First delivery (valid signature)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: `TS=$(date +%s); BODY='{"type":"invoice.paid"}'; SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET_CURRENT" -hex | awk '{print $2}'); curl -s -X POST http://localhost:3000/webhooks/billing -H "Content-Type: application/json" -H "x-webhook-timestamp: $TS" -H "x-webhook-delivery-id: del_123" -H "x-webhook-signature: $SIG" -d "$BODY"`,
+      json: '{"received":true,"provider":"billing","keyIndex":0,"eventType":"invoice.paid"}',
+    },
+    {
+      label: 'Duplicate delivery',
+      status: '409 Conflict',
+      statusTone: 'err',
+      request: 'curl -i -X POST http://localhost:3000/webhooks/billing ...',
+      json: '{"error":"AuthError","message":"Webhook delivery has already been processed","code":"AUTH_WEBHOOK_REPLAYED","status":409}',
+    },
+  ]}
+/>
+
+## `verifyWebhook()` options and defaults
+
+<ApiTable
+  title="VerifyWebhookOptions"
+  track="shared"
+  rows={[
+    { name: 'provider', type: 'string', required: true, behavior: 'Identifier stored in WebhookVerificationContext and passed to ReplayStore.claim().' },
+    { name: 'secrets', type: 'readonly string[]', required: true, behavior: 'Non-empty key list checked in constant time; returns matched keyIndex for rotation.' },
+    { name: 'algorithm', type: "'SHA-256' | 'SHA-512'", defaultValue: "'SHA-256'", behavior: 'Web Crypto HMAC hash algorithm.' },
+    { name: 'signatureHeader', type: 'string', defaultValue: "'x-webhook-signature'", behavior: 'Header carrying the HMAC digest.' },
+    { name: 'signatureEncoding', type: "'hex' | 'base64' | 'base64url'", defaultValue: "'hex'", behavior: 'Digest encoding after stripping signaturePrefix.' },
+    { name: 'signaturePrefix', type: 'string', behavior: "Optional literal prefix (such as 'sha256=')." },
+    { name: 'timestampHeader', type: 'string', defaultValue: "'x-webhook-timestamp'", behavior: 'Header carrying Unix epoch seconds.' },
+    { name: 'deliveryIdHeader', type: 'string', defaultValue: "'x-webhook-delivery-id'", behavior: 'Required with replayStore; missing values throw 401 AUTH_WEBHOOK_DELIVERY_ID_MISSING.' },
+    { name: 'toleranceSeconds', type: 'number', defaultValue: '300', behavior: 'Allowed clock skew used to validate timestamp and compute expiresAt.' },
+    { name: 'replayStore', type: 'WebhookReplayStore', behavior: 'Atomic claim({ provider, deliveryId, expiresAt }). False throws 409 AUTH_WEBHOOK_REPLAYED.' },
+    { name: 'buildSignedPayload', type: '(timestamp, rawBody) => Uint8Array', defaultValue: '`<timestamp>.<rawBody>`', behavior: 'Override for custom sender signing formats.' },
+    { name: 'getRawBody', type: '(ctx) => Uint8Array | string | Promise<...>', behavior: 'Custom raw-body loader if raw bytes are buffered separately.' },
+  ]}
+/>
+
+## Replay store and context mistakes
+
+<PatternCompare
+  title="Choosing a replay store"
+  track="shared"
+  avoid={{
+    label: 'In-memory store in production',
+    code: `import { createMemoryReplayStore } from '@nextrush/auth/testing';\nconst replayStore = createMemoryReplayStore();`,
+    consequence: 'Separate instances do not share claimed IDs, and restarts wipe the Map.',
+  }}
+  use={{
+    label: 'Atomic Redis ReplayStore.claim()',
+    code: `const result = await redis.set(\`wh:\${provider}:\${deliveryId}\`, '1', 'PX', ttlMs, 'NX');\nreturn result === 'OK';`,
+    consequence: 'Concurrent deliveries race on one atomic SET NX key across instances with TTL expiry.',
+  }}
+/>
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Mounting bodyParser() before verifyWebhook()"
+    symptom="Deliveries fail with HTTP 500 AUTH_WEBHOOK_BODY_CONSUMED."
+    cause="bodyParser() already drained ctx.bodySource."
+    fix="Mount verifyWebhook() before global bodyParser(), or supply getRawBody()."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling getAuth(ctx) inside a webhook handler"
+    symptom="getAuth(ctx) returns undefined after verifyWebhook() succeeds."
+    cause="verifyWebhook() writes only to WEBHOOK_CONTEXT_KEY, never AUTH_CONTEXT_KEY."
+    fix="Read deliveries with getWebhookContext(ctx) or requireWebhookContext(ctx)."
+  />
+</MistakeList>
+
+## Next steps
+
+<Cards>
+  <Card title="Authentication overview" description="Separate user identity, tenant authority, and policy evaluation." href="/docs/guides/authentication/authentication" />
+  <Card title="Authentication providers" description="Configure Better Auth and OIDC/JWKS providers." href="/docs/guides/authentication/providers" />
+  <Card title="Security best practices" description="Apply rate limiting and header hardening around webhook routes." href="/docs/guides/security/security" />
+</Cards>

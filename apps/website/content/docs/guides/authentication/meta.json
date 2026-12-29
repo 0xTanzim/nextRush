@@ -1,7 +1,21 @@
 {
   "title": "Authentication",
-  "description": "Authentication and authorization strategies for NextRush applications.",
-  "pages": ["authentication"],
-  "learningPath": ["authentication"],
-  "references": ["../security", "../api-development", "../../recipes/authentication"]
+  "description": "Authentication, provider composition, multi-tenant authorization, and webhook verification for NextRush applications.",
+  "pages": [
+    "authentication",
+    "providers",
+    "multi-tenant-authorization",
+    "webhooks"
+  ],
+  "learningPath": [
+    "authentication",
+    "providers",
+    "multi-tenant-authorization",
+    "webhooks"
+  ],
+  "references": [
+    "../security",
+    "../api-development",
+    "../../recipes/authentication"
+  ]
 }

@@ -85,7 +85,7 @@
 | `class-di` `3 B` headroom (`250,997 / 251,000 B`) | Hard | `pnpm validate:bundle-size --json` | Keeps `@nextrush/core` at `+0 B`; isolates auth in `@nextrush/auth`. |
 | `LazyGuardContext` exposes only `state` | Hard | `packages/class/src/guard-context.ts:5-68` | Mandates storing `AUTH_CONTEXT_KEY` non-enumerably on `ctx.state`. |
 | Better Auth & Keycloak already own IAM/IdP | Hard | Official Better Auth & Keycloak docs | Cuts custom API-key store, built-in ReBAC engine, and decision cache from `@nextrush/auth` core. |
-| Canonical `Symbol.for` registry & L1 purity | Hard | `scripts/validate-v5-invariants.ts` | Owns 2 symbols in `packages/stage-meta/src/symbols.ts`; registers `'packages/auth/src'` in `PORTABLE_DIRS`. |
+| Canonical `Symbol.for` registry & L1 purity | Hard | `scripts/validate-v5-invariants.ts` | Owns 2 symbols in `packages/stage-meta/src/symbols.ts`; registers `'packages/identity/auth/src'` in `PORTABLE_DIRS`. |
 | `createGuard` `void`-throw compatibility | Hard | `packages/core/src/guard.ts` & `school-os-platform` | Leaves `@nextrush/core` `createGuard` untouched. |
 
 ### 2.4 Existing contracts and expectations
@@ -135,7 +135,7 @@
 
 | ID | Requirement / invariant | Priority | Source | How it will be verified |
 | --- | --- | --- | --- | --- |
-| `REQ-01` | `@nextrush/core` `+0 B`; `'packages/auth/src'` L1 pure | Must | `validate:bundle-size`, `validate:v5-invariants` | Automated CI validators |
+| `REQ-01` | `@nextrush/core` `+0 B`; `'packages/identity/auth/src'` L1 pure | Must | `validate:bundle-size`, `validate:v5-invariants` | Automated CI validators |
 | `REQ-02` | Frozen normalized `AuthContext` at non-enumerable `ctx.state[AUTH_CONTEXT_KEY]`, unfrozen `raw`, explicit `{ replace: true }` | Must | `LazyGuardContext` + safety audit | Unit + `fast-check` + proxy `raw` tests |
 | `REQ-03` | 4 separated contracts: `AuthProvider` (`abstain` vs `unauthenticated`), optional `AuthorityResolver` (`active`/`inactive`/`not_member`), `AuthorizationEvaluator` (local + async external, denial vs error), Enforcement (`401`/`403`/`404`) | Must | Principal architecture review | Property + adversarial + differential tests |
 | `REQ-04` | Hardened `./better-auth` (session vs mount split), `./jwks` (full JWT/OIDC + rotation), `./webhook` (HMAC + replay + timestamp + secret rotation + non-user context) | Must | Security review | Adversarial JWT + webhook suites on Node & Bun |
@@ -328,7 +328,7 @@ Reversible per milestone commit with zero persistent state migration.
 | Risk | Mitigation |
 | --- | --- |
 | `class-di` crosses `251,000 B` in `M-01` | Delete `continuePreGuardsAsync` and share `denyGuardResponse()` first; if readable security code legitimately needs a small cap bump, record measured before/after bytes here. |
-| L1 `node:*` import regression | Register `'packages/auth/src'` in `PORTABLE_DIRS` (`validate:v5-invariants`). |
+| L1 `node:*` import regression | Register `'packages/identity/auth/src'` in `PORTABLE_DIRS` (`validate:v5-invariants`). |
 | Fallback downgrade on invalid credentials | 3-way `AuthResolution`: only `'abstain'` falls through; `'unauthenticated'` fails `401`. |
 | Confused `@Public()` security expectations | Explicit contract + decoration-time conflict error + clear docs/skill warnings. |
 
