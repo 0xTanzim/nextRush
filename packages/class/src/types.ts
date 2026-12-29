@@ -163,6 +163,7 @@ export type InterceptorInput = Constructor<Interceptor> | Interceptor | Intercep
 export type ErrorConstructor<E extends Error = Error> = abstract new (...args: never[]) => E;
 
 export interface ExceptionFilter<TError = unknown> {
+  readonly catches?: readonly ErrorConstructor[];
   catch(error: TError, ctx: RouteContext): unknown;
 }
 

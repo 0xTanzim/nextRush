@@ -306,6 +306,17 @@ class ItemController {
 }
 ```
 
+For plain object-literal filters, declare `catches` to scope them (omitting `catches` or passing `catches: []` creates a catch-all fallback, which runs after typed filters):
+
+```ts
+const notFoundFilter: ExceptionFilter<EntityNotFoundError> = {
+  catches: [EntityNotFoundError],
+  catch(_error, ctx) {
+    ctx.json({ error: 'Resource not found' }, 404);
+  },
+};
+```
+
 ### Group features with a module
 
 ```ts

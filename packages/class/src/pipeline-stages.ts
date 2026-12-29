@@ -7,6 +7,7 @@ import type {
   RouteScopedResolver,
 } from '@nextrush/di';
 import { getCatchErrors } from './decorators.js';
+import { ClassError } from './errors.js';
 import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
 import type { PipelineFn } from './param-invoker.js';
 import {
@@ -163,6 +164,45 @@ export function compileInterceptors(
   });
 }
 
+const EMPTY_CATCH_TYPES: readonly ErrorConstructor[] = Object.freeze([]);
+
+function resolveFilterCatchTypes(
+  filter: ExceptionFilter,
+  filterName: string,
+): readonly ErrorConstructor[] {
+  const rawCatches: unknown = filter.catches;
+  if (rawCatches !== undefined) {
+    if (!Array.isArray(rawCatches)) {
+      throw new ClassError(
+        `Exception filter "${filterName}" has an invalid "catches" property (expected an array of error constructors).`,
+        'CLASS_INVALID_FILTER_CATCHES',
+        {
+          fix: 'Pass "catches: [YourError]" with error constructors, or "catches: []" for an explicit catch-all filter.',
+        },
+      );
+    }
+    const len = rawCatches.length;
+    if (len === 0) return EMPTY_CATCH_TYPES;
+    const validated: ErrorConstructor[] = [];
+    for (let i = 0; i < len; i++) {
+      const entry: unknown = rawCatches[i];
+      if (typeof entry !== 'function') {
+        throw new ClassError(
+          `Exception filter "${filterName}" has a non-constructor entry in "catches" at index ${String(i)}.`,
+          'CLASS_INVALID_FILTER_CATCHES',
+          {
+            fix: 'Ensure every entry in "catches" is an Error constructor function (e.g. [NotFoundError]).',
+          },
+        );
+      }
+      validated.push(entry as ErrorConstructor);
+    }
+    return Object.freeze(validated);
+  }
+  const ctor: unknown = filter.constructor;
+  return typeof ctor === 'function' ? getCatchErrors(ctor) : EMPTY_CATCH_TYPES;
+}
+
 export function compileFilters(
   rawFilters: readonly FilterInput[],
   compiled: CompiledContainer,
@@ -184,10 +224,12 @@ export function compileFilters(
         needsSlots: true,
       };
     }
-    const instName = f.constructor.name;
+    const ctor: unknown = f.constructor;
+    const instName = typeof ctor === 'function' ? ctor.name : '';
+    const name = instName && instName !== 'Object' ? instName : `filter#${String(idx)}`;
     return {
-      name: instName && instName !== 'Object' ? instName : `filter#${String(idx)}`,
-      catchTypes: getCatchErrors(f.constructor),
+      name,
+      catchTypes: resolveFilterCatchTypes(f, name),
       invoke: (err, ctx) => f.catch(err, ctx),
       needsSlots: false,
     };
