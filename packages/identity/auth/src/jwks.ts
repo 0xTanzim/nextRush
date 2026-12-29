@@ -90,12 +90,48 @@ export interface JwksAuthProviderOptions extends JwksVerifierOptions {
 }
 
 const SUPPORTED_ALGS = new Set<string>(['RS256', 'ES256', 'EdDSA']);
+const RESERVED_JOSE_PARAMS = new Set<string>([
+  'alg',
+  'kid',
+  'typ',
+  'crit',
+  'jku',
+  'jwk',
+  'x5u',
+  'x5c',
+  'x5t',
+  'x5t#S256',
+  'cty',
+]);
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 interface CachedKeyEntry {
   readonly key: CryptoKey;
-  readonly jwk: JwksKey;
+  readonly fingerprint: string;
+}
+
+function fingerprintJwk(jwk: JwksKey): string {
+  const keys = Object.keys(jwk).sort();
+  return JSON.stringify(jwk, keys);
+}
+
+function assertFiniteNumber(
+  name: string,
+  value: number,
+  options: { readonly min: number; readonly exclusiveMin?: boolean; readonly integer?: boolean }
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw authConfigError(`${name} must be a finite number`);
+  }
+  if (options.integer && !Number.isInteger(value)) {
+    throw authConfigError(`${name} must be an integer`);
+  }
+  if (options.exclusiveMin ? value <= options.min : value < options.min) {
+    const cmp = options.exclusiveMin ? '>' : '>=';
+    throw authConfigError(`${name} must be ${cmp} ${String(options.min)}`);
+  }
+  return value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -175,6 +211,9 @@ function validateCritHeader(
     if (typeof entry !== 'string' || entry.length === 0 || seen.has(entry)) {
       throw authInvalidCredentialsError('JWT crit header contains an invalid or duplicate entry');
     }
+    if (RESERVED_JOSE_PARAMS.has(entry)) {
+      throw authInvalidCredentialsError(`JWT crit header must not include reserved parameter "${entry}"`);
+    }
     seen.add(entry);
     if (!Object.hasOwn(header, entry) || !understood.has(entry)) {
       throw authInvalidCredentialsError(`Unsupported critical JWT header parameter: "${entry}"`);
@@ -198,11 +237,13 @@ function assertClaimsValid(
   const skew = options.clockSkewSeconds;
 
   if (options.expectedTokenUse !== undefined) {
-    if (payload.token_use !== undefined && payload.token_use !== options.expectedTokenUse) {
+    if (payload.token_use !== options.expectedTokenUse) {
       const actualUse =
-        typeof payload.token_use === 'string'
-          ? payload.token_use
-          : JSON.stringify(payload.token_use);
+        payload.token_use === undefined
+          ? 'missing'
+          : typeof payload.token_use === 'string'
+            ? payload.token_use
+            : typeof payload.token_use;
       throw authInvalidCredentialsError(
         `Unexpected token_use "${actualUse}", expected "${options.expectedTokenUse}"`
       );
@@ -252,13 +293,19 @@ function assertClaimsValid(
     }
   }
 
-  if (options.maxTokenAgeMs !== undefined) {
-    const iat = payload.iat;
+  const iat = payload.iat;
+  if (iat !== undefined) {
     if (typeof iat !== 'number' || !Number.isFinite(iat)) {
-      throw authInvalidCredentialsError('JWT is missing required finite iat claim for maxTokenAgeMs');
+      throw authInvalidCredentialsError('JWT iat claim must be a finite number');
     }
     if (iat > nowSec + skew) {
       throw authInvalidCredentialsError('JWT iat claim is in the future');
+    }
+  }
+
+  if (options.maxTokenAgeMs !== undefined) {
+    if (typeof iat !== 'number') {
+      throw authInvalidCredentialsError('JWT is missing required finite iat claim for maxTokenAgeMs');
     }
     if (options.nowMs - iat * 1000 > options.maxTokenAgeMs + skew * 1000) {
       throw authInvalidCredentialsError('JWT age exceeds maxTokenAgeMs');
@@ -288,19 +335,34 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
   const expectedTokenUse = options.expectedTokenUse;
   const understoodCrit = new Set<string>(options.understoodCritHeaders ?? []);
   const requireExp = options.requireExp !== false;
-  const clockSkewSeconds = options.clockSkewSeconds ?? 0;
-  const maxTokenAgeMs = options.maxTokenAgeMs;
-  const ttlMs = options.ttlMs ?? 300_000;
-  const maxKeys = Math.max(1, options.maxKeys ?? 64);
-  const timeoutMs = options.timeoutMs ?? 5_000;
-  const minRefreshIntervalMs = options.minRefreshIntervalMs ?? 0;
+  const clockSkewSeconds = assertFiniteNumber('clockSkewSeconds', options.clockSkewSeconds ?? 0, {
+    min: 0,
+  });
+  const maxTokenAgeMs =
+    options.maxTokenAgeMs !== undefined
+      ? assertFiniteNumber('maxTokenAgeMs', options.maxTokenAgeMs, { min: 0 })
+      : undefined;
+  const ttlMs = assertFiniteNumber('ttlMs', options.ttlMs ?? 300_000, { min: 0 });
+  const maxKeys = assertFiniteNumber('maxKeys', options.maxKeys ?? 64, {
+    min: 1,
+    integer: true,
+  });
+  const timeoutMs = assertFiniteNumber('timeoutMs', options.timeoutMs ?? 5_000, {
+    min: 0,
+    exclusiveMin: true,
+  });
+  const minRefreshIntervalMs = assertFiniteNumber(
+    'minRefreshIntervalMs',
+    options.minRefreshIntervalMs ?? 30_000,
+    { min: 0 }
+  );
   const clock = options.clock ?? Date.now;
   const fetchImpl = options.fetch ?? globalThis.fetch;
 
   const keyCache = new Map<string, CachedKeyEntry>();
   let snapshotKeys: JwksKey[] = [];
   let cacheExpiresAt = 0;
-  let lastFetchAt = -Infinity;
+  let lastRefreshAttemptAt = -Infinity;
   let inFlight: Promise<void> | undefined;
 
   const setCacheEntry = (cacheKey: string, entry: CachedKeyEntry): void => {
@@ -361,17 +423,23 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     }
 
     const nextKeys: JwksKey[] = [];
+    const activeFingerprints = new Set<string>();
     for (const item of doc.keys) {
       const candidate: unknown = item;
       if (isPlainObject(candidate) && typeof candidate.kty === 'string') {
-        nextKeys.push(candidate as JwksKey);
+        const jwk = candidate as JwksKey;
+        nextKeys.push(jwk);
+        activeFingerprints.add(fingerprintJwk(jwk));
       }
     }
     const now = clock();
     snapshotKeys = nextKeys;
-    keyCache.clear();
+    for (const [cacheKey, entry] of keyCache) {
+      if (!activeFingerprints.has(entry.fingerprint)) {
+        keyCache.delete(cacheKey);
+      }
+    }
     cacheExpiresAt = now + ttlMs;
-    lastFetchAt = now;
   };
 
   const ensureLoaded = async (forceRefresh: boolean): Promise<void> => {
@@ -379,22 +447,29 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     if (!forceRefresh && snapshotKeys.length > 0 && now < cacheExpiresAt) {
       return;
     }
-    if (forceRefresh && snapshotKeys.length > 0 && now - lastFetchAt < minRefreshIntervalMs) {
+    if (forceRefresh && snapshotKeys.length > 0 && now - lastRefreshAttemptAt < minRefreshIntervalMs) {
       return;
     }
     if (inFlight !== undefined) {
       await inFlight;
       return;
     }
+    // Record attempt time before awaiting so failed refreshes still respect cooldown.
+    lastRefreshAttemptAt = now;
     inFlight = fetchJwks().finally(() => {
       inFlight = undefined;
     });
     await inFlight;
   };
 
-  const importAndCache = async (jwk: JwksKey, alg: JwksAlgorithm, cacheKey: string): Promise<CryptoKey> => {
+  const importAndCache = async (
+    jwk: JwksKey,
+    alg: JwksAlgorithm,
+    fingerprint: string
+  ): Promise<CryptoKey | undefined> => {
+    const cacheKey = `${alg}\0${jwk.kid ?? ''}\0${fingerprint}`;
     const cached = getCachedKey(cacheKey);
-    if (cached?.jwk === jwk) {
+    if (cached !== undefined) {
       return cached.key;
     }
     let key: CryptoKey;
@@ -402,10 +477,10 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       key = await crypto.subtle.importKey('jwk', jwk as JsonWebKey, importAlgorithm(alg), false, [
         'verify',
       ]);
-    } catch (cause) {
-      throw authInvalidCredentialsError('Failed to import JWK verification key', { cause });
+    } catch {
+      return undefined;
     }
-    setCacheEntry(cacheKey, { key, jwk });
+    setCacheEntry(cacheKey, { key, fingerprint });
     return key;
   };
 
@@ -440,12 +515,15 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     }
 
     const out: { readonly key: CryptoKey; readonly jwk: JwksKey }[] = [];
-    for (let i = 0; i < compatible.length; i++) {
-      const jwk = compatible[i];
-      if (jwk === undefined) continue;
-      const cacheKey = `${alg}\0${jwk.kid ?? `idx:${String(i)}`}`;
-      const key = await importAndCache(jwk, alg, cacheKey);
-      out.push({ key, jwk });
+    for (const jwk of compatible) {
+      const fingerprint = fingerprintJwk(jwk);
+      const key = await importAndCache(jwk, alg, fingerprint);
+      if (key !== undefined) {
+        out.push({ key, jwk });
+      }
+    }
+    if (out.length === 0) {
+      throw authInvalidCredentialsError('Failed to import any compatible JWK verification key');
     }
     return out;
   };
@@ -455,7 +533,7 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       keyCache.clear();
       snapshotKeys = [];
       cacheExpiresAt = 0;
-      lastFetchAt = -Infinity;
+      lastRefreshAttemptAt = -Infinity;
     },
 
     async verify(token: string, signal?: AbortSignal): Promise<JwksVerifyResult> {
@@ -477,7 +555,8 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       const rawHeader = parseJsonObject(decodeBase64Url(encodedHeader), 'header');
       const alg = rawHeader.alg;
       if (typeof alg !== 'string' || !allowedAlgs.has(alg)) {
-        throw authInvalidCredentialsError(`Disallowed JWT algorithm: "${String(alg)}"`);
+        const algLabel = typeof alg === 'string' ? alg : typeof alg;
+        throw authInvalidCredentialsError(`Disallowed JWT algorithm: "${algLabel}"`);
       }
       const typedAlg = alg as JwksAlgorithm;
       validateCritHeader(rawHeader, understoodCrit);
@@ -529,9 +608,10 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
         nowMs: clock(),
       });
 
+      const frozenHeader = sanitizeClaims(rawHeader) as JwtHeader;
       const frozenPayload = sanitizeClaims(payload);
       return {
-        header: Object.freeze({ ...rawHeader, alg: typedAlg }) as JwtHeader,
+        header: frozenHeader,
         payload: frozenPayload,
         ...(kid !== undefined ? { kid } : {}),
       };

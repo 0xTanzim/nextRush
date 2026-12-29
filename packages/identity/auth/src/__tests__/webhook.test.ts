@@ -206,6 +206,31 @@ describe('verifyWebhook (Web Crypto HMAC + ReplayStore + WebhookVerificationCont
       code: 'AUTH_WEBHOOK_TIMESTAMP_EXPIRED',
     });
     expect(replayStore.claim).not.toHaveBeenCalled();
+
+    const futureTs = nowSec + 61;
+    const futureSig = await hmacHex('whsec_test', futureTs, origBody);
+    const futureCtx = createWebhookContext(origBody, {
+      'x-webhook-timestamp': String(futureTs),
+      'x-webhook-signature': futureSig,
+      'x-webhook-delivery-id': 'evt_future',
+    });
+    expect(await catchMiddlewareError(mw, futureCtx, async () => {})).toMatchObject({
+      status: 401,
+      code: 'AUTH_WEBHOOK_TIMESTAMP_EXPIRED',
+    });
+    expect(replayStore.claim).not.toHaveBeenCalled();
+  });
+
+  it('validates toleranceSeconds at startup', () => {
+    expect(() =>
+      verifyWebhook({ provider: 'stripe', secrets: ['s'], toleranceSeconds: -1 })
+    ).toThrow(/toleranceSeconds/);
+    expect(() =>
+      verifyWebhook({ provider: 'stripe', secrets: ['s'], toleranceSeconds: Number.NaN })
+    ).toThrow(/toleranceSeconds/);
+    expect(() =>
+      verifyWebhook({ provider: 'stripe', secrets: ['s'], toleranceSeconds: Number.POSITIVE_INFINITY })
+    ).toThrow(/toleranceSeconds/);
   });
 
   it('rejects replayed deliveryId via atomic ReplayStore.claim() and fails closed (500) if claim() throws', async () => {

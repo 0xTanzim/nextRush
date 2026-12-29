@@ -173,6 +173,9 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
   const timestampHeader = (options.timestampHeader ?? 'x-webhook-timestamp').toLowerCase();
   const deliveryIdHeader = (options.deliveryIdHeader ?? 'x-webhook-delivery-id').toLowerCase();
   const toleranceSeconds = options.toleranceSeconds ?? 300;
+  if (typeof toleranceSeconds !== 'number' || !Number.isFinite(toleranceSeconds) || toleranceSeconds < 0) {
+    throw authConfigError('verifyWebhook(): toleranceSeconds must be a finite number >= 0');
+  }
   const buildSignedPayload = options.buildSignedPayload ?? defaultSignedPayload;
   const getRawBody = options.getRawBody;
   const clock = options.clock ?? Date.now;

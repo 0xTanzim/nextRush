@@ -332,7 +332,8 @@ describe('jwks pure Web Crypto verification', () => {
     expect(results).toHaveLength(100);
     expect(fetchCalls).toBe(1);
 
-    // Key rotation: unknown kid triggers refresh
+    // Key rotation: unknown kid triggers refresh once cooldown has elapsed
+    nowMs += 30_000;
     currentKeys = [key1.publicJwk, key2.publicJwk];
     const tok2 = await signJwt('ES256', key2.privateKey, { sub: 'u2', exp: nowMs / 1000 + 300 }, { kid: 'kid-2' });
     const rotated = await verifier.verify(tok2);
@@ -347,6 +348,187 @@ describe('jwks pure Web Crypto verification', () => {
     nowMs += 61_000;
     await verifier.verify(tok2);
     expect(fetchCalls).toBe(3);
+  });
+
+  it('rate-limits unknown-kid refreshes with default 30s cooldown including failed fetches, and preserves valid CryptoKeys across refresh', async () => {
+    let nowMs = 1_700_000_000_000;
+    const key1 = await generateEcKeyPair('kid-keep');
+    const key2 = await generateEcKeyPair('kid-new');
+    let failRefresh = false;
+    let fetchCalls = 0;
+
+    const importSpy = vi.spyOn(crypto.subtle, 'importKey');
+    const fetchMock = vi.fn(async () => {
+      fetchCalls++;
+      if (failRefresh) {
+        return new Response('rate limited', { status: 429 });
+      }
+      // Return fresh JWK object instances on every fetch to simulate real JSON parsing.
+      const keys =
+        fetchCalls === 1
+          ? [{ ...key1.publicJwk }]
+          : [{ ...key1.publicJwk }, { ...key2.publicJwk }];
+      return new Response(JSON.stringify({ keys }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    try {
+      const verifier = createJwksVerifier({
+        jwksUri: 'https://idp.example.com/jwks',
+        ttlMs: 60_000,
+        clock: () => nowMs,
+        fetch: fetchMock,
+      });
+
+      const tok1 = await signJwt('ES256', key1.privateKey, { sub: 'u1', exp: nowMs / 1000 + 600 }, { kid: 'kid-keep' });
+      const tokUnknown = await signJwt('ES256', key2.privateKey, { sub: 'u2', exp: nowMs / 1000 + 600 }, { kid: 'kid-missing' });
+
+      expect((await verifier.verify(tok1)).payload.sub).toBe('u1');
+      expect(fetchCalls).toBe(1);
+      const importsAfterFirst = importSpy.mock.calls.length;
+
+      // Immediate unknown-kid storm inside default 30s cooldown must NOT trigger extra fetches
+      for (let i = 0; i < 5; i++) {
+        await expect(verifier.verify(tokUnknown)).rejects.toMatchObject({ status: 401 });
+      }
+      expect(fetchCalls).toBe(1);
+
+      // Failed refresh records attempt time BEFORE fetch so retries remain rate-limited inside cooldown
+      nowMs += 30_001;
+      failRefresh = true;
+      await expect(verifier.verify(tokUnknown)).rejects.toMatchObject({ status: 503 });
+      expect(fetchCalls).toBe(2);
+      await expect(verifier.verify(tokUnknown)).rejects.toMatchObject({ status: 401 });
+      expect(fetchCalls).toBe(2);
+
+      // Successful refresh merges/preserves existing key1 CryptoKey without re-importing it
+      nowMs += 30_001;
+      failRefresh = false;
+      await expect(verifier.verify(tokUnknown)).rejects.toMatchObject({ status: 401 });
+      expect(fetchCalls).toBe(3);
+
+      expect((await verifier.verify(tok1)).payload.sub).toBe('u1');
+      expect(importSpy.mock.calls.length).toBe(importsAfterFirst);
+    } finally {
+      importSpy.mockRestore();
+    }
+  });
+
+  it('rejects future iat and non-numeric iat even without maxTokenAgeMs', async () => {
+    const nowSec = 1_700_000_000;
+    const ec = await generateEcKeyPair('ec-iat');
+    const verifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      clockSkewSeconds: 10,
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([ec.publicJwk]),
+    });
+
+    const futureIat = await signJwt(
+      'ES256',
+      ec.privateKey,
+      { sub: 'u1', iat: nowSec + 11, exp: nowSec + 300 },
+      { kid: 'ec-iat' }
+    );
+    await expect(verifier.verify(futureIat)).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+
+    const nonNumericIat = await signJwt(
+      'ES256',
+      ec.privateKey,
+      { sub: 'u1', iat: 'not-a-number', exp: nowSec + 300 },
+      { kid: 'ec-iat' }
+    );
+    await expect(verifier.verify(nonNumericIat)).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+  });
+
+  it('validates numeric verifier options and throws authConfigError for NaN, Infinity, or out-of-range values', () => {
+    const base = { jwksUri: 'https://idp.example.com/jwks' };
+    expect(() => createJwksVerifier({ ...base, clockSkewSeconds: -1 })).toThrow(/clockSkewSeconds/);
+    expect(() => createJwksVerifier({ ...base, clockSkewSeconds: Number.NaN })).toThrow(/clockSkewSeconds/);
+    expect(() => createJwksVerifier({ ...base, maxKeys: 0 })).toThrow(/maxKeys/);
+    expect(() => createJwksVerifier({ ...base, maxKeys: Number.POSITIVE_INFINITY })).toThrow(/maxKeys/);
+    expect(() => createJwksVerifier({ ...base, maxKeys: 1.5 })).toThrow(/maxKeys/);
+    expect(() => createJwksVerifier({ ...base, ttlMs: -10 })).toThrow(/ttlMs/);
+    expect(() => createJwksVerifier({ ...base, timeoutMs: 0 })).toThrow(/timeoutMs/);
+    expect(() => createJwksVerifier({ ...base, maxTokenAgeMs: Number.NaN })).toThrow(/maxTokenAgeMs/);
+    expect(() => createJwksVerifier({ ...base, minRefreshIntervalMs: -5 })).toThrow(/minRefreshIntervalMs/);
+  });
+
+  it('rejects non-primitive alg objects with 401, sanitizes/deep-freezes header, enforces reserved crit and strict expectedTokenUse, and survives unimportable sibling JWKs', async () => {
+    const nowSec = 1_700_000_000;
+    const ec = await generateEcKeyPair('shared-kid');
+    const badSibling: JwksKey = {
+      kty: 'EC',
+      crv: 'P-256',
+      kid: 'shared-kid',
+      use: 'sig',
+      alg: 'ES256',
+      x: '!!!not-valid-base64url!!!',
+      y: '!!!not-valid-base64url!!!',
+    };
+    const verifier = createJwksVerifier({
+      jwksUri: 'https://idp.example.com/jwks',
+      expectedTokenUse: 'access',
+      understoodCritHeaders: ['exp', 'kid', 'https://example.com/ext'],
+      clock: () => nowSec * 1000,
+      fetch: makeJwksFetch([badSibling, ec.publicJwk]),
+    });
+
+    // Non-primitive alg object must return 401 (never TypeError 500)
+    const objAlgToken = `${encodeJson({ alg: { toString: 123, valueOf: 123 }, typ: 'JWT' })}.${encodeJson({ sub: 'x', exp: nowSec + 100 })}.AAAA`;
+    await expect(verifier.verify(objAlgToken)).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+
+    // Reserved JOSE param in crit must be rejected even if listed in understoodCritHeaders
+    const reservedCritToken = await signJwt(
+      'ES256',
+      ec.privateKey,
+      { sub: 'u1', token_use: 'access', exp: nowSec + 100 },
+      { kid: 'shared-kid', crit: ['kid'] }
+    );
+    await expect(verifier.verify(reservedCritToken)).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+
+    // Missing token_use when expectedTokenUse is explicitly configured must be rejected
+    const missingTokenUse = await signJwt(
+      'ES256',
+      ec.privateKey,
+      { sub: 'u1', exp: nowSec + 100 },
+      { kid: 'shared-kid' }
+    );
+    await expect(verifier.verify(missingTokenUse)).rejects.toMatchObject({
+      status: 401,
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+
+    // Valid token succeeds despite unimportable sibling sharing kid, and header is sanitized + deep-frozen
+    const rawHeaderWithNested = JSON.parse(
+      '{"alg":"ES256","typ":"JWT","kid":"shared-kid","nested":{"a":1},"__proto__":{"polluted":true}}'
+    ) as Record<string, unknown>;
+    const headerSeg = encodeJson(rawHeaderWithNested);
+    const payloadSeg = encodeJson({ sub: 'u1', token_use: 'access', exp: nowSec + 100 });
+    const signingInput = `${headerSeg}.${payloadSeg}`;
+    const sig = new Uint8Array(
+      await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ec.privateKey, encoder.encode(signingInput))
+    );
+    const verified = await verifier.verify(`${signingInput}.${base64UrlEncode(sig)}`);
+    expect(verified.payload.sub).toBe('u1');
+    expect(Object.isFrozen(verified.header)).toBe(true);
+    expect(Object.isFrozen(verified.header.nested)).toBe(true);
+    expect(Object.hasOwn(verified.header, '__proto__')).toBe(false);
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
   });
 
   it('bounds cache size via maxKeys LRU eviction and works across Keycloak, Okta, Auth0, and Clerk mappers', async () => {

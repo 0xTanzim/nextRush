@@ -246,6 +246,67 @@ describe('mountBetterAuth', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it('ignores x-forwarded-proto by default and sanitizes spoofed proto, host, and protocol-relative target URLs', async () => {
+    const { target, routes } = createFakeMountTarget();
+    const handler = vi.fn(async (_req: Request) => new Response('ok', { status: 200 }));
+    mountBetterAuth(target, { api: { getSession: async () => null }, handler }, '/api/auth');
+
+    const ctxUntrusted = createMockContext({
+      method: 'GET',
+      url: '//evil.com/api/auth/session',
+      path: '/api/auth/session',
+      headers: {
+        'x-forwarded-proto': 'https://evil.com/foo?',
+        host: 'good.example.com@evil.com',
+      },
+      raw: { req: {}, res: undefined },
+    });
+    await routes.get('/api/auth/*')?.(ctxUntrusted);
+    const req1 = handler.mock.calls[0]?.[0];
+    expect(new URL(req1!.url).protocol).toBe('http:');
+    expect(new URL(req1!.url).host).toBe('localhost');
+    expect(new URL(req1!.url).pathname).toBe('/evil.com/api/auth/session');
+
+    // Explicit trustProxy: true allows strictly 'http' or 'https' only
+    const { target: trustedTarget, routes: trustedRoutes } = createFakeMountTarget();
+    const trustedHandler = vi.fn(async (_req: Request) => new Response('ok', { status: 200 }));
+    mountBetterAuth(
+      trustedTarget,
+      { api: { getSession: async () => null }, handler: trustedHandler },
+      '/api/auth',
+      { trustProxy: true }
+    );
+
+    const ctxTrustedHttps = createMockContext({
+      method: 'GET',
+      url: '/api/auth/session',
+      path: '/api/auth/session',
+      headers: {
+        'x-forwarded-proto': 'https',
+        host: 'app.example.com:8443',
+      },
+      raw: { req: {}, res: undefined },
+    });
+    await trustedRoutes.get('/api/auth/*')?.(ctxTrustedHttps);
+    const req2 = trustedHandler.mock.calls[0]?.[0];
+    expect(req2!.url).toBe('https://app.example.com:8443/api/auth/session');
+
+    const ctxSpoofedProto = createMockContext({
+      method: 'GET',
+      url: '/api/auth/session',
+      path: '/api/auth/session',
+      headers: {
+        'x-forwarded-proto': 'javascript://evil',
+        host: 'app.example.com\r\nX-Injected: 1',
+      },
+      raw: { req: {}, res: undefined },
+    });
+    await trustedRoutes.get('/api/auth/*')?.(ctxSpoofedProto);
+    const req3 = trustedHandler.mock.calls[1]?.[0];
+    expect(new URL(req3!.url).protocol).toBe('http:');
+    expect(new URL(req3!.url).host).toBe('localhost');
+  });
+
   it('rejects missing auth.handler and invalid prefixes at startup', () => {
     const { target } = createFakeMountTarget();
     expect(() =>

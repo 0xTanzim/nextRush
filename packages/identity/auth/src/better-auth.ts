@@ -53,6 +53,10 @@ export interface BetterAuthMountTarget {
   all(path: string, handler: (ctx: Context) => Promise<void> | void): unknown;
 }
 
+export interface MountBetterAuthOptions {
+  readonly trustProxy?: boolean;
+}
+
 const DEFAULT_CREDENTIAL_HEADERS: readonly string[] = Object.freeze([
   'cookie',
   'authorization',
@@ -73,6 +77,9 @@ function toEpochMs(value: unknown): number | undefined {
   return undefined;
 }
 
+const SAFE_HOST_PATTERN = /^[A-Za-z0-9.\-:[\]]+$/;
+const HEADER_CONTROL_CHARS = /[\r\n\0]/;
+
 function buildHeadersFromContext(ctx: Context): Headers {
   const headers = new Headers();
   const raw = ctx.headers;
@@ -80,9 +87,13 @@ function buildHeadersFromContext(ctx: Context): Headers {
     if (!Object.hasOwn(raw, key)) continue;
     const value = raw[key];
     if (typeof value === 'string') {
+      if (HEADER_CONTROL_CHARS.test(value)) continue;
+      if (key.toLowerCase() === 'host' && !SAFE_HOST_PATTERN.test(value.trim())) continue;
       headers.append(key, value);
     } else if (Array.isArray(value)) {
       for (const item of value) {
+        if (HEADER_CONTROL_CHARS.test(item)) continue;
+        if (key.toLowerCase() === 'host' && !SAFE_HOST_PATTERN.test(item.trim())) continue;
         headers.append(key, item);
       }
     }
@@ -242,26 +253,49 @@ function matchesPrefix(path: string, normalizedPrefix: string): boolean {
   return path === normalizedPrefix || path.startsWith(`${normalizedPrefix}/`);
 }
 
-function buildAbsoluteUrl(ctx: Context): string {
+function resolveTrustedProto(ctx: Context, trustProxy: boolean): 'http' | 'https' {
+  if (!trustProxy) return 'http';
+  const raw = ctx.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (raw === 'https' || raw === 'http') return raw;
+  return 'http';
+}
+
+function resolveSafeHost(ctx: Context): string {
+  const raw = ctx.get('host')?.trim();
+  if (raw !== undefined && raw.length > 0 && SAFE_HOST_PATTERN.test(raw)) {
+    return raw;
+  }
+  return 'localhost';
+}
+
+function buildAbsoluteUrl(ctx: Context, trustProxy: boolean): string {
   if (ctx.url.startsWith('http://') || ctx.url.startsWith('https://')) {
     return ctx.url;
   }
-  const protoRaw = ctx.get('x-forwarded-proto')?.split(',')[0]?.trim();
-  const proto = protoRaw && protoRaw.length > 0 ? protoRaw : 'http';
-  const hostRaw = ctx.get('host');
-  const host = hostRaw && hostRaw.length > 0 ? hostRaw : 'localhost';
-  const target = ctx.url.startsWith('/') ? ctx.url : `/${ctx.url}`;
-  return `${proto}://${host}${target}`;
+  const proto = resolveTrustedProto(ctx, trustProxy);
+  const host = resolveSafeHost(ctx);
+  const origin = `${proto}://${host}`;
+  const rawTarget = ctx.url.startsWith('/') ? ctx.url : `/${ctx.url}`;
+  const target = rawTarget.replace(/^\/+/, '/');
+  try {
+    const resolved = new URL(target, origin);
+    if (resolved.origin !== origin) {
+      return `${origin}/`;
+    }
+    return resolved.href;
+  } catch {
+    return `${origin}/`;
+  }
 }
 
-async function toWebRequest(ctx: Context): Promise<Request> {
+async function toWebRequest(ctx: Context, trustProxy: boolean): Promise<Request> {
   const rawReq = (ctx.raw as { req?: unknown } | undefined)?.req;
   if (rawReq instanceof Request) {
     return rawReq;
   }
   const method = ctx.method;
   const headers = buildHeadersFromContext(ctx);
-  const url = buildAbsoluteUrl(ctx);
+  const url = buildAbsoluteUrl(ctx, trustProxy);
   if (method === 'GET' || method === 'HEAD') {
     return new Request(url, { method, headers });
   }
@@ -303,19 +337,21 @@ function copyResponseHeaders(ctx: Context, response: Response): void {
 export function mountBetterAuth(
   app: BetterAuthMountTarget,
   auth: BetterAuthLike,
-  prefix = '/api/auth'
+  prefix = '/api/auth',
+  options: MountBetterAuthOptions = {}
 ): void {
   const handler = (auth as BetterAuthLike | undefined)?.handler;
   if (typeof handler !== 'function') {
     throw authConfigError('mountBetterAuth() requires auth.handler(request) function');
   }
   const normalized = normalizePrefix(prefix);
+  const trustProxy = options.trustProxy === true;
 
   const forward = async (ctx: Context): Promise<void> => {
     if (!matchesPrefix(ctx.path, normalized)) {
       return;
     }
-    const request = await toWebRequest(ctx);
+    const request = await toWebRequest(ctx, trustProxy);
     const response = await handler(request);
     copyResponseHeaders(ctx, response);
     ctx.status = response.status;
