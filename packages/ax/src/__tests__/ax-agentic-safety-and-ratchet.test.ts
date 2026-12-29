@@ -220,5 +220,100 @@ describe('Batch 3: @nextrush/ax agentic safety and CI ratchet', () => {
     expect(mdMatrix.markdown).toContain('| Method | Path |');
     expect(mdMatrix.markdown).toContain('/items');
     expect(mdMatrix.markdown).toContain('/unsafe');
+
+    const scopedMatrix = matrix(app, { scope: '/items', method: 'POST' });
+    expect(scopedMatrix.summary.total).toBe(1);
+    expect(scopedMatrix.rows[0]?.path).toBe('/items');
+    const excludedMatrix = matrix(app, { scope: '/missing' });
+    expect(excludedMatrix.summary.total).toBe(0);
+  });
+
+  it('covers diffModels removed/modified routes, grouped doctor baseline, and array/primitive redaction', async () => {
+    const beforeApp = createSampleApp({ extraProtectedRoute: true, extraUnprotectedMutation: true });
+    await beforeApp.ready();
+    const before = buildApplicationModel(beforeApp, { fresh: true });
+
+    const afterApp = createSampleApp();
+    await afterApp.ready();
+    const after = buildApplicationModel(afterApp, { fresh: true });
+
+    const remDiff = diffModels(before, after);
+    expect(remDiff.changed).toBe(true);
+    expect(remDiff.removedRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(
+      expect.arrayContaining(['GET /admin/stats', 'POST /unsafe']),
+    );
+
+    const syntheticAfter = {
+      ...after,
+      routes: after.routes.map((r) =>
+        r.method === 'POST' && r.path === '/items'
+          ? {
+              ...r,
+              authPolicy: 'authorized' as const,
+              effects: 0,
+              executionTier: 'tier1-direct' as const,
+              routeSemanticHash: 'different',
+              securityCapabilities: ['authn' as const],
+              middleware: ['changedMw'],
+              schemas: { body: { type: 'object' } },
+            }
+          : r,
+      ),
+    };
+    const modDiff = diffModels(after, syntheticAfter);
+    expect(modDiff.modifiedRoutes).toHaveLength(1);
+    expect(modDiff.modifiedRoutes[0]?.changedFields).toEqual(
+      expect.arrayContaining([
+        'authPolicy',
+        'effects',
+        'executionTier',
+        'routeSemanticHash',
+        'securityCapabilities',
+        'middleware',
+        'schemas',
+      ]),
+    );
+
+    const groupedBase = doctor(beforeApp, { profile: 'strict-api', format: 'grouped' });
+    const ratchetFromGrouped = doctor(beforeApp, {
+      profile: 'strict-api',
+      format: 'grouped',
+      baseline: groupedBase,
+      failOn: 'new-warning',
+    });
+    expect(ratchetFromGrouped.ratchet?.ok).toBe(true);
+    expect(ratchetFromGrouped.ratchet?.existingWarnings).toBeGreaterThan(0);
+
+    const ratchetResolved = doctor(afterApp, {
+      profile: 'strict-api',
+      baseline: doctor(beforeApp, { profile: 'strict-api' }),
+      failOn: 'error',
+    });
+    expect(ratchetResolved.ratchet?.resolved).toBeGreaterThan(0);
+
+    const ratchetNoBaseline = doctor(beforeApp, {
+      profile: 'strict-api',
+      failOn: 'new-warning',
+    });
+    expect(ratchetNoBaseline.ratchet?.newWarnings).toBeGreaterThan(0);
+
+    const arrayApp = createTestApp();
+    arrayApp.get('/arr', (ctx) => {
+      ctx.json({ items: ['tok-secret', 42, null], ok: true });
+    });
+    await arrayApp.ready();
+    const arrTrace = await trace(arrayApp, '/arr', {
+      redactPatterns: ['tok-secret', /nonexistent/],
+    });
+    expect(arrTrace.secretsRedacted).toBe(true);
+    expect(arrTrace.body).toEqual({ items: ['[REDACTED]', 42, null], ok: true });
+
+    const arrBatch = await batch(
+      arrayApp,
+      [{ method: 'GET', path: '/arr', expect: { status: 200 } }],
+      { blockMethods: ['DELETE'], redactPatterns: ['tok-secret'] },
+    );
+    expect(arrBatch.ok).toBe(true);
+    expect(arrBatch.steps[0]?.body).toEqual({ items: ['[REDACTED]', 42, null], ok: true });
   });
 });
