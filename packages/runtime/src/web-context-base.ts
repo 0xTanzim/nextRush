@@ -395,13 +395,15 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
           res.commit();
         }
       }
+      this._syncAdoptedHeaders(res);
       if ((flags & (WEB_RES_FLUSHING | WEB_RES_FLUSHED)) !== 0) {
         res.enterFlush();
         if ((flags & WEB_RES_FLUSHED) !== 0) res.finishFlush(true);
       }
       this._res = res;
+    } else {
+      this._syncAdoptedHeaders(res);
     }
-    this._syncAdoptedHeaders(res);
     return res;
   }
 

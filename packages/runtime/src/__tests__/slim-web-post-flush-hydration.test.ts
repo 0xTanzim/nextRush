@@ -56,6 +56,26 @@ describe('SlimWebContext post-flush record hydration', () => {
     expect(enteredLateBranch).toBe(false);
     expect(ctx.status).toBe(200);
   });
+
+  it('preserves adopted Web Response headers when _ensureRecord() runs after getResponse()', () => {
+    const ctx = new TestWebContext(new Request('http://localhost/adopted'));
+    const adopted = ctx._adoptWebResponse(
+      new Response('hello', {
+        status: 201,
+        headers: { 'content-type': 'text/plain', 'x-adopted': 'yes' },
+      })
+    );
+    expect(adopted).toBe(true);
+
+    const res = ctx.getResponse();
+    expect(res.status).toBe(201);
+
+    const record = ctx as unknown as Record<symbol, unknown>;
+    const getHeader = record[GET_RESPONSE_HEADER_KEY] as (name: string) => string | undefined;
+    expect(getHeader.call(ctx, 'content-type')).toBe('text/plain');
+    expect(getHeader.call(ctx, 'x-adopted')).toBe('yes');
+    expect(ctx.responded).toBe(true);
+  });
 });
 
 describe('createNativeRouteHandler scheduler option', () => {

@@ -1,5 +1,5 @@
 import { HttpError, toErrorEnvelope } from '@nextrush/errors';
-import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { isThenable, RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { resolveMountPathEquivalence } from '@nextrush/http-codec/text';
 import { settleHandlerReturn } from '@nextrush/stage/exec';
 import { JSON_FAST_STAGE_KEY, ROUTE_PATH_RESTORE_KEY, StageKind } from '@nextrush/stage-meta';
@@ -85,14 +85,6 @@ const NATIVE_ROUTE_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const NOOP_NEXT_PROMISE = (): Promise<void> => RESOLVED_PROMISE;
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as PromiseLike<unknown>).then === 'function'
-  );
-}
 
 function encodeNativeRoutePattern(pattern: string): string | undefined {
   let hasNonAscii = false;
@@ -252,6 +244,30 @@ function restoreOuterPath(ctx: NativeContext, outerPath: string | undefined): vo
   if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
 }
 
+function nativeFallbackSinks(
+  options: NativeRouteTableOptions,
+  outerPath?: string
+): Pick<
+  DispatchSink<NativeContext, Response>,
+  'onTimeout' | 'onCapacityExceeded' | 'onFatalError'
+> {
+  return {
+    onTimeout: (c) => {
+      restoreOuterPath(c, outerPath);
+      return !c.responded ? jsonErrorResponse(504, 'Gateway Timeout') : finalizeNativeResponse(c);
+    },
+    onCapacityExceeded: (c) => {
+      restoreOuterPath(c, outerPath);
+      return createWebServiceUnavailableResponse();
+    },
+    onFatalError: (handlerErr, originalErr, c) => {
+      restoreOuterPath(c, outerPath);
+      reportFormatterError(options, handlerErr, originalErr);
+      return jsonErrorResponse(500, 'Internal Server Error');
+    },
+  };
+}
+
 function createRouteDispatchSink(
   options: NativeRouteTableOptions,
   usesExecuteRoute: boolean,
@@ -276,19 +292,7 @@ function createRouteDispatchSink(
       restoreOuterPath(c, outerPath);
       return options.onError(err, c);
     },
-    onTimeout: (c) => {
-      restoreOuterPath(c, outerPath);
-      return !c.responded ? jsonErrorResponse(504, 'Gateway Timeout') : finalizeNativeResponse(c);
-    },
-    onCapacityExceeded: (c) => {
-      restoreOuterPath(c, outerPath);
-      return createWebServiceUnavailableResponse();
-    },
-    onFatalError: (handlerErr, originalErr, c) => {
-      restoreOuterPath(c, outerPath);
-      reportFormatterError(options, handlerErr, originalErr);
-      return jsonErrorResponse(500, 'Internal Server Error');
-    },
+    ...nativeFallbackSinks(options, outerPath),
   };
 }
 
@@ -333,13 +337,7 @@ function createJsonDispatchSink(
     },
     onSourceError: (err) => spec.mapError(err),
     onError: (err, c) => options.onError(err, c),
-    onTimeout: (c) =>
-      !c.responded ? jsonErrorResponse(504, 'Gateway Timeout') : finalizeNativeResponse(c),
-    onCapacityExceeded: () => createWebServiceUnavailableResponse(),
-    onFatalError: (handlerErr, originalErr) => {
-      reportFormatterError(options, handlerErr, originalErr);
-      return jsonErrorResponse(500, 'Internal Server Error');
-    },
+    ...nativeFallbackSinks(options),
   };
 }
 
@@ -389,19 +387,7 @@ function settleNativeThrownError(
       reportFormatterError(options, error, err);
       return jsonErrorResponse(500, 'Internal Server Error');
     },
-    onTimeout: (c) => {
-      restoreOuterPath(c, outerPath);
-      return !c.responded ? jsonErrorResponse(504, 'Gateway Timeout') : finalizeNativeResponse(c);
-    },
-    onCapacityExceeded: (c) => {
-      restoreOuterPath(c, outerPath);
-      return createWebServiceUnavailableResponse();
-    },
-    onFatalError: (handlerErr, originalErr, c) => {
-      restoreOuterPath(c, outerPath);
-      reportFormatterError(options, handlerErr, originalErr);
-      return jsonErrorResponse(500, 'Internal Server Error');
-    },
+    ...nativeFallbackSinks(options, outerPath),
   };
 
   const errHooks: DispatchSettleHooks<NativeContext, Response> =

@@ -1,5 +1,5 @@
 import { HttpError } from '@nextrush/errors';
-import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { isThenable, RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { RequestAbortedError } from './body-transport';
 import {
   DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
@@ -65,14 +65,6 @@ let capRej: (r?: unknown) => void = NOOP;
 function capture(resolve: (v: unknown) => void, reject: (r?: unknown) => void): void {
   capRes = resolve;
   capRej = reject;
-}
-
-function isThenable(v: unknown): v is PromiseLike<unknown> {
-  return (
-    (typeof v === 'object' || typeof v === 'function') &&
-    v !== null &&
-    typeof (v as PromiseLike<unknown>).then === 'function'
-  );
 }
 
 function cleanup<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>): void {

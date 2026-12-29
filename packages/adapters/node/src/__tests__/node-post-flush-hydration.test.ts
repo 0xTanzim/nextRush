@@ -37,4 +37,17 @@ describe('NodeContext post-flush record hydration', () => {
     expect(outgoing.contentType).toBe('application/json');
     expect(outgoing.body).toBe('{"ok":true}');
   });
+
+  it('returns content-type from GET_RESPONSE_HEADER_KEY after flush before _ensureRecord()', () => {
+    const ctx = makeNodeContext();
+    ctx.json({ ok: true });
+    ctx.flushResponse();
+
+    const record = ctx as unknown as Record<symbol, unknown>;
+    const getHeader = record[GET_RESPONSE_HEADER_KEY] as (
+      field: string
+    ) => string | number | string[] | undefined;
+    expect(getHeader.call(ctx, 'content-type')).toBe('application/json');
+    expect(ctx.responded).toBe(true);
+  });
 });

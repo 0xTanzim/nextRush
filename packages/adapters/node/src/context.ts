@@ -1263,15 +1263,20 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
     if (rec !== undefined) {
       const val = rec.getHeader(field);
       if (val !== undefined) return val;
-    } else if (this._fastHdrMask !== 0) {
-      const bit = hdrBit(field);
-      if ((this._fastHdrMask & bit) !== 0) {
-        const arr = this._fastHeaders;
-        if (arr !== undefined) {
-          for (let i = 0; i < arr.length; i += 2) {
-            if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+    } else {
+      if (this._fastHdrMask !== 0) {
+        const bit = hdrBit(field);
+        if ((this._fastHdrMask & bit) !== 0) {
+          const arr = this._fastHeaders;
+          if (arr !== undefined) {
+            for (let i = 0; i < arr.length; i += 2) {
+              if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+            }
           }
         }
+      }
+      if ((this._resFlags & NODE_RES_COMMITTED) !== 0 && sameHeaderName(field, 'content-type')) {
+        return kindContentType(this._resFlags);
       }
     }
     return this._res.getHeader(field);

@@ -419,20 +419,19 @@ export async function serve(
         newOptions !== undefined && 'loadShedding' in newOptions;
       const schedulerNeedsRebuild = newOptions?.timeout !== undefined || loadSheddingChanged;
       const nextDeadlines = schedulerNeedsRebuild ? new DeadlineScheduler() : serverDeadlines;
-      const rebuiltBase =
-        newOptions?.timeout !== undefined
-          ? createBunHandler(
-              app,
-              {
-                timeout: nextTimeout,
-                logger,
-                maxBodySize: reloadBodySize ?? limitView.value,
-              },
-              limitView,
-              true,
-              nextDeadlines
-            )
-          : currentBaseHandler;
+      const rebuiltBase = schedulerNeedsRebuild
+        ? createBunHandler(
+            app,
+            {
+              timeout: nextTimeout,
+              logger,
+              maxBodySize: reloadBodySize ?? limitView.value,
+            },
+            limitView,
+            true,
+            nextDeadlines
+          )
+        : currentBaseHandler;
       let nextShedder = shedder;
       if (loadSheddingChanged) {
         nextShedder = nextLoadShedding
