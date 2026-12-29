@@ -3,6 +3,8 @@
 import { spawn } from 'node:child_process';
 
 const RELEASE_RELEVANT = /(^|\/)package\.json$|(^|\/)\.changeset\//;
+const LOCKFILE_RELEVANT = /(^|\/)package\.json$|(^|\/)pnpm-workspace\.yaml$|(^|\/)pnpm-lock\.yaml$/;
+const LINTABLE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 
 function runStreaming(command: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -30,6 +32,28 @@ async function getStagedFiles(): Promise<string[]> {
 async function main(): Promise<void> {
   const staged = await getStagedFiles();
   const touchesReleaseState = staged.some((file) => RELEASE_RELEVANT.test(file));
+  const touchesLockfileState = staged.some((file) => LOCKFILE_RELEVANT.test(file));
+  const lintFiles = staged.filter((file) => LINTABLE_FILE.test(file));
+
+  if (lintFiles.length > 0) {
+    console.log(`ℹ pre-commit: linting ${String(lintFiles.length)} staged file(s) with oxlint...`);
+    try {
+      await runStreaming('pnpm', ['exec', 'oxlint', ...lintFiles]);
+    } catch {
+      console.error('❌ pre-commit blocked: oxlint failed on staged files (see output above).');
+      throw new Error('oxlint failed');
+    }
+  }
+
+  if (touchesLockfileState) {
+    console.log('ℹ pre-commit: checking frozen lockfile parity with pnpm-workspace.yaml...');
+    try {
+      await runStreaming('pnpm', ['install', '--frozen-lockfile', '--lockfile-only', '--ignore-scripts']);
+    } catch {
+      console.error('❌ pre-commit blocked: lockfile/catalog mismatch. Run `pnpm install --no-frozen-lockfile` and stage pnpm-lock.yaml.');
+      throw new Error('frozen lockfile check failed');
+    }
+  }
 
   if (!touchesReleaseState) {
     console.log(
