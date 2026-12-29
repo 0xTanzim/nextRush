@@ -209,7 +209,7 @@ export function resolveAuthority(
       auth.principal,
       canonicalRoles,
       canonicalPermissions,
-      resolution.claims
+      resolution.claims ?? {}
     );
 
     const nextAuth: AuthenticatedAuthContext = {

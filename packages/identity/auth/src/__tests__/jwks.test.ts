@@ -872,8 +872,14 @@ describe('jwks pure Web Crypto verification', () => {
     expect(kc.principal.name).toBe('Full Name');
     expect(kc.roles).toEqual(['r1']);
     expect(kc.permissions).toEqual([]);
-    expect(kc.scope).toEqual({ tenantId: 't-kc', orgId: 't-kc' });
+    expect(kc.scope).toEqual({ tenantId: 't-kc' });
     expect(kc.sessionId).toBe('sid-kc');
+
+    const kcDistinct = keycloakClaimMapper()(
+      { sub: 'k2', tenant_id: 't-real', org_id: 'org-real' },
+      'kc'
+    );
+    expect(kcDistinct.scope).toEqual({ tenantId: 't-real', orgId: 'org-real' });
 
     const okta = oktaClaimMapper({ rolesClaim: 'custom_roles', permissionsClaim: 'custom_scp' })(
       { sub: 'o1', name: 'Okta User', scope: 'read write', org_id: 'org-ok' },
@@ -890,7 +896,13 @@ describe('jwks pure Web Crypto verification', () => {
     expect(auth0Default.principal.email).toBe('a@x.com');
     expect(auth0Default.principal.name).toBe('A0');
     expect(auth0Default.roles).toEqual(['member']);
-    expect(auth0Default.scope).toEqual({ tenantId: 't-a0', orgId: 't-a0' });
+    expect(auth0Default.scope).toEqual({ tenantId: 't-a0' });
+
+    const auth0Distinct = auth0ClaimMapper()(
+      { sub: 'a2', tenant_id: 't-a0-real', org_id: 'org-a0-real' },
+      'auth0'
+    );
+    expect(auth0Distinct.scope).toEqual({ tenantId: 't-a0-real', orgId: 'org-a0-real' });
 
     const clerk = clerkClaimMapper()(
       { sub: 'c1', email: 'c@x.com', name: 'Clk', roles: ['r'], permissions: ['p'], tenant_id: 't-c' },

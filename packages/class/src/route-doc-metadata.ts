@@ -19,9 +19,9 @@ export interface CompileRouteInput {
   readonly appMiddlewares: readonly MiddlewareFn[];
   readonly appFilters: readonly FilterInput[];
   readonly globalPrefix: string;
-  readonly moduleName?: string;
-  readonly telemetryObserver?: TelemetryObserver;
-  readonly isCompilableHost?: boolean;
+  readonly moduleName?: string | undefined;
+  readonly telemetryObserver?: TelemetryObserver | undefined;
+  readonly isCompilableHost?: boolean | undefined;
 }
 
 export function buildRouteDocMetadata(

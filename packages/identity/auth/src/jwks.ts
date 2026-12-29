@@ -642,17 +642,32 @@ function requireSub(payload: Readonly<Record<string, unknown>>): string {
   return sub;
 }
 
-function readOptionalScope(
+function readFirstString(
   payload: Readonly<Record<string, unknown>>,
   keys: readonly string[]
-): TenantScope | undefined {
+): string | undefined {
   for (const key of keys) {
     const value = payload[key];
     if (typeof value === 'string' && value.length > 0) {
-      return { tenantId: value, orgId: value };
+      return value;
     }
   }
   return undefined;
+}
+
+function readOptionalScope(
+  payload: Readonly<Record<string, unknown>>,
+  tenantKeys: readonly string[],
+  orgKeys: readonly string[]
+): TenantScope | undefined {
+  const tenant = readFirstString(payload, tenantKeys);
+  const org = readFirstString(payload, orgKeys);
+  const tenantId = tenant ?? org;
+  if (tenantId === undefined) return undefined;
+  return {
+    tenantId,
+    ...(org !== undefined ? { orgId: org } : {}),
+  };
 }
 
 export function keycloakClaimMapper(options: { readonly clientId?: string } = {}): JwksClaimMapper {
@@ -671,7 +686,7 @@ export function keycloakClaimMapper(options: { readonly clientId?: string } = {}
       }
     }
     const permissions = splitScopeString(payload.scope);
-    const scope = readOptionalScope(payload, ['tenant_id', 'org_id']);
+    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
     return {
       principal: {
         id,
@@ -704,7 +719,7 @@ export function oktaClaimMapper(
     const permissions = Array.isArray(rawPerms)
       ? readStringArray(rawPerms)
       : splitScopeString(rawPerms ?? payload.scope);
-    const scope = readOptionalScope(payload, ['tenant_id', 'org_id']);
+    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
     return {
       principal: {
         id,
@@ -729,7 +744,11 @@ export function auth0ClaimMapper(options: { readonly namespace?: string } = {}):
       ...readStringArray(payload.permissions),
       ...splitScopeString(payload.scope),
     ];
-    const scope = readOptionalScope(payload, [`${ns}org_id`, 'org_id', `${ns}tenant_id`, 'tenant_id']);
+    const scope = readOptionalScope(
+      payload,
+      [`${ns}tenant_id`, 'tenant_id'],
+      [`${ns}org_id`, 'org_id']
+    );
     return {
       principal: {
         id,
@@ -757,7 +776,7 @@ export function clerkClaimMapper(): JwksClaimMapper {
       ...readStringArray(payload.org_permissions),
       ...readStringArray(payload.permissions),
     ];
-    const scope = readOptionalScope(payload, ['org_id', 'tenant_id']);
+    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
     return {
       principal: {
         id,

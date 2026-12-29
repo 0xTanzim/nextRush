@@ -110,7 +110,7 @@
     },
     {
       "name": "@nextrush/class",
-      "version": "2.0.0-beta.0",
+      "version": "2.0.0-beta.2",
       "responsibility": "Class-based API for NextRush - decorators, DI, and controller registration",
       "entrypoints": [
         "."
@@ -495,7 +495,7 @@
     },
     {
       "name": "@nextrush/testing",
-      "version": "2.0.0-beta.0",
+      "version": "2.0.0-beta.2",
       "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
       "entrypoints": [
         "."

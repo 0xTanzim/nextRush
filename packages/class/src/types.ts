@@ -75,6 +75,7 @@ export interface RouteContext {
   readonly method: string;
   readonly path: string;
   readonly url?: string;
+  readonly signal?: AbortSignal | undefined;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -109,7 +110,7 @@ export interface ExtensionLike {
 
 export interface AppLike {
   readonly container?: Container;
-  readonly telemetryObserver?: TelemetryObserver;
+  readonly telemetryObserver?: TelemetryObserver | undefined;
   /** Per-app capability registry used by `registerModule` to resolve observe handles (`OBSERVE_HANDLE_KEY`). */
   readonly capabilities?: {
     // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
@@ -141,6 +142,7 @@ export interface GuardContext {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly body: unknown;
   readonly state: Record<string, unknown>;
+  readonly signal?: AbortSignal | undefined;
   readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
   getMetadata(key: string | symbol): unknown;

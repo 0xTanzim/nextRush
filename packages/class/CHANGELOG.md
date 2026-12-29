@@ -1,5 +1,17 @@
 # @nextrush/class
 
+## 2.0.0-beta.2
+
+### Patch Changes
+
+- [#161](https://github.com/0xTanzim/nextRush/pull/161) [`f7b3149`](https://github.com/0xTanzim/nextRush/commit/f7b31497557f16ff9b18047c8738a44886f1ee5b) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Allow explicit `undefined` on `AppLike.telemetryObserver`, `CompileRouteInput` optional fields (`moduleName`, `telemetryObserver`, `isCompilableHost`), and `ControllerOptions.path` so `registerModule(createApp(), ...)`, `registerModuleAsync`, `registerControllers`, `compileRoute`, and `@Controller({ path: undefined })` typecheck cleanly under `exactOptionalPropertyTypes: true`. Fixes [#160](https://github.com/0xTanzim/nextRush/issues/160).
+
+## 2.0.0-beta.1
+
+### Patch Changes
+
+- [#157](https://github.com/0xTanzim/nextRush/pull/157) [`8e97af8`](https://github.com/0xTanzim/nextRush/commit/8e97af8082cd53d2348c5f5252ab65ee1c328d24) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Accept object-form `@Controller({ path?: string })` (in addition to string `@Controller('/path')`), defaulting omitted `path` to `''` and throwing `CLASS_INVALID_DECORATOR_TARGET` for non-string `path` values. Exports `ControllerOptions` and `ControllerOptionsInput`. Fixes [#155](https://github.com/0xTanzim/nextrush/issues/155).
+
 ## 2.0.0-beta.0
 
 ### Major Changes

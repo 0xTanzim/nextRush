@@ -1,5 +1,19 @@
 # @nextrush/testing
 
+## 2.0.0-beta.2
+
+### Patch Changes
+
+- Updated dependencies [[`f7b3149`](https://github.com/0xTanzim/nextRush/commit/f7b31497557f16ff9b18047c8738a44886f1ee5b)]:
+  - @nextrush/class@2.0.0-beta.2
+
+## 2.0.0-beta.1
+
+### Patch Changes
+
+- Updated dependencies [[`8e97af8`](https://github.com/0xTanzim/nextRush/commit/8e97af8082cd53d2348c5f5252ab65ee1c328d24)]:
+  - @nextrush/class@2.0.0-beta.1
+
 ## 2.0.0-beta.0
 
 ### Major Changes

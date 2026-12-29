@@ -141,7 +141,7 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
         name: options?.name ?? `auth:optional:${provider.name}`,
         category: 'auth',
         kind: StageKind.GUARD,
-        effects: StageEffects.PARSES_IDENTITY,
+        effects: StageEffects.PARSES_IDENTITY | StageEffects.ENFORCES_AUTHZ,
       });
     },
 

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -227,5 +228,18 @@ describe('parseAxArgs and CLI flag handling', () => {
     expect(res.status).toBe(1);
     expect(res.stderr).toContain('Unknown argument: --bogus-flag');
     expect(res.stdout).not.toContain('AX artifacts written');
+  });
+});
+
+describe('release version script keeps AX artifacts synchronized', () => {
+  it('runs pnpm artifacts:ax after changeset version so release PRs cannot fail artifacts:ax:check', () => {
+    const pkgPath = path.resolve(import.meta.dirname, '../../package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { scripts?: Record<string, string> };
+    const versionScript = pkg.scripts?.['version'] ?? '';
+    const changesetIdx = versionScript.indexOf('changeset version');
+    const axIdx = versionScript.indexOf('pnpm artifacts:ax');
+
+    expect(changesetIdx).toBeGreaterThanOrEqual(0);
+    expect(axIdx).toBeGreaterThan(changesetIdx);
   });
 });
