@@ -285,17 +285,31 @@ function drainDeferred(): void {
   deferScheduled = false;
   const batch = deferQueue;
   deferQueue = [];
-  for (const state of batch) {
-    if (state.done) continue;
-    if (state.rem > 1) {
-      state.rem--;
-      deferQueue.push(state);
-    } else {
-      registerDeadlineNow(state, state.sched!, state.hooks?.timeoutMs ?? 0);
-      clearDeferred(state);
+  let firstErr: unknown;
+  let hasErr = false;
+  try {
+    for (const state of batch) {
+      if (state.done) continue;
+      if (state.rem > 1) {
+        state.rem--;
+        deferQueue.push(state);
+      } else {
+        try {
+          registerDeadlineNow(state, state.sched!, state.hooks?.timeoutMs ?? 0);
+        } catch (err: unknown) {
+          if (!hasErr) {
+            firstErr = err;
+            hasErr = true;
+          }
+        } finally {
+          clearDeferred(state);
+        }
+      }
     }
+  } finally {
+    if (deferQueue.length > 0) scheduleDeferred();
   }
-  if (deferQueue.length > 0) scheduleDeferred();
+  if (hasErr) throw firstErr;
 }
 
 function armDeadline<TCtx extends SettleContext, TOut>(

@@ -73,7 +73,7 @@ jobs:
           fi
           git fetch --no-tags --prune --depth=1 origin "${{ github.base_ref }}"
           CHANGED="$(git diff --name-only "origin/${{ github.base_ref }}"..."${{ github.sha }}")"
-          if echo "$CHANGED" | grep -qE '^(packages/|scripts/|tools/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|tsconfig|oxlint\.config\.ts$|\.github/workflows/ci\.yml$|\.github/actions/)'; then
+          if echo "$CHANGED" | grep -qE '^(packages/|apps/benchmark/|examples/|scripts/|tools/|\.changeset/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|tsconfig|oxlint\.config\.ts$|vitest|eslint|\.github/workflows/|\.github/actions/)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
