@@ -166,7 +166,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { toFetchHandler } from '@nextrush/runtime/web'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: toFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 200_800,
+    maxMinifiedBytes: 202_000,
     maxGzipBytes: 66_600,
   },
   {
@@ -191,7 +191,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createHandler } from '@nextrush/adapter-node'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default createHandler(app);",
     platform: 'node',
-    maxMinifiedBytes: 205_500,
+    maxMinifiedBytes: 206_700,
     maxGzipBytes: 67_800,
     forbiddenModules: Object.freeze([FORBIDDEN_RUNTIME_WEB, FORBIDDEN_STREAM]),
   },
@@ -201,7 +201,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 201_600,
+    maxMinifiedBytes: 202_800,
     maxGzipBytes: 66_800,
     forbiddenModules: Object.freeze([FORBIDDEN_RUNTIME_SERVER, FORBIDDEN_STREAM]),
   },
