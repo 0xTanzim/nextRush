@@ -14,14 +14,14 @@
     "./webhook"
   ],
   "dependencies": {
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
-    "@nextrush/class": "workspace:*",
-    "@nextrush/cls": "workspace:*"
+    "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

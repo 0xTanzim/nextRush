@@ -20,6 +20,7 @@ const REPO_ROOT = process.cwd();
 
 const WORKSPACE_PACKAGE_DIRS = [
   'packages',
+  'packages/identity',
   'packages/middleware',
   'packages/extensions',
   'packages/adapters',
@@ -27,9 +28,13 @@ const WORKSPACE_PACKAGE_DIRS = [
 ];
 
 // eslint-disable-next-line no-console
-const log = (message: string): void => console.log(message);
+const log = (message: string): void => {
+  console.log(message);
+};
 // eslint-disable-next-line no-console
-const error = (message: string): void => console.error(message);
+const error = (message: string): void => {
+  console.error(message);
+};
 
 interface ExecError extends Error {
   readonly stderr?: string;
@@ -83,7 +88,7 @@ async function resolveTargetCommit(): Promise<string> {
   }
 }
 
-async function findChangelogPath(packageName: string): Promise<string | null> {
+export async function findChangelogPath(packageName: string): Promise<string | null> {
   for (const glob of WORKSPACE_PACKAGE_DIRS) {
     const dir = path.join(REPO_ROOT, glob);
     let entries;
@@ -106,6 +111,7 @@ async function findChangelogPath(packageName: string): Promise<string | null> {
           return null;
         }
       } catch {
+        // Ignore unreadable or non-JSON directory entries while scanning workspace dirs.
       }
     }
   }

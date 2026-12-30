@@ -8,12 +8,12 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/body-parser": "workspace:*",
-    "@nextrush/class": "workspace:*",
-    "@nextrush/core": "workspace:*",
-    "@nextrush/di": "workspace:*",
-    "@nextrush/router": "workspace:*",
-    "@nextrush/runtime": "workspace:*"
+    "@nextrush/body-parser": "workspace:^",
+    "@nextrush/class": "workspace:^",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/di": "workspace:^",
+    "@nextrush/router": "workspace:^",
+    "@nextrush/runtime": "workspace:^"
   },
   "peerDependencies": {},
   "engines": {

@@ -55,12 +55,6 @@ allowBuilds:
   vue-demi: true
   workerd: true
 
-ignoredBuiltDependencies:
-  - '@swc/core'
-  - esbuild
-  - sharp
-  - unrs-resolver
-
 catalog:
   unused: prune
   entries:

@@ -116,12 +116,12 @@
     "./dist/cls.js"
   ],
   "dependencies": {
-    "@nextrush/adapter-node": "workspace:*",
-    "@nextrush/core": "workspace:*",
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/router": "workspace:*",
-    "@nextrush/runtime": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/adapter-node": "workspace:^",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/router": "workspace:^",
+    "@nextrush/runtime": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",

@@ -11,12 +11,12 @@
     "./restartable"
   ],
   "dependencies": {
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/schema": "workspace:*",
-    "@nextrush/stage": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/schema": "workspace:^",
+    "@nextrush/stage": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},
   "engines": {

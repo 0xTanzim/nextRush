@@ -8,11 +8,11 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*"
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^"
   },
   "peerDependencies": {
-    "@nextrush/di": "workspace:*"
+    "@nextrush/di": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

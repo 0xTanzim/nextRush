@@ -9,8 +9,8 @@ keywords: [architecture, compatibility, nextrush, versioning]
 The real version split verified directly against every package's `package.json`, alongside the release policy in `.changeset/config.json` and the root [README](https://github.com/0xTanzim/nextRush/blob/main/README.md).
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>8 fixed @ 4.4.0</DocHeroPill>
-  <DocHeroPill>40 independent</DocHeroPill>
+  <DocHeroPill>48 independent</DocHeroPill>
+  <DocHeroPill>5-layer DAG</DocHeroPill>
   <DocHeroPill>ESM-only</DocHeroPill>
   <DocHeroPill>Node >=24 floor</DocHeroPill>
 </div>
@@ -23,33 +23,30 @@ The real version split verified directly against every package's `package.json`,
 
 ## The real split from source
 
-`pnpm validate:package-registry` currently discovers 48 publishable packages under `packages/**`. The split is:
+`pnpm validate:package-registry` currently discovers 48 publishable packages under `packages/**`. Every package versions independently inside a strict 5-layer downward-only DAG (`L1` to `L5`):
 
-- **8 fixed-group packages** at `4.4.0`
-- **`@nextrush/body-parser`** at `4.3.0`, **`@nextrush/cors`** at `4.2.0`, **`@nextrush/helmet`** at `4.0.2`
-- **`@nextrush/compression`** at `3.1.1`, **`@nextrush/logger`** at `2.0.1`
-- **`@nextrush/dev`** at `1.1.5`, **`create-nextrush`** at `1.3.3`
-- Remainder between `0.1.2` and `1.3.0`
+- **Layer 1 (6):** Foundation contracts & wire primitives (`@nextrush/types`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/stage`)
+- **Layer 2 (6):** Core engine & runtime fabric (`@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/di`, `@nextrush/stream`, `@nextrush/cls`)
+- **Layer 3 (27):** Platform capabilities (middleware, `@nextrush/auth`, `@nextrush/class`, observability, extensions, interop, `@nextrush/ax`, `@nextrush/testing`)
+- **Layer 4 (6):** Runtime & platform adapters (`@nextrush/adapter-*`)
+- **Layer 5 (3):** Distribution meta & CLI tooling (`nextrush`, `@nextrush/dev`, `create-nextrush`)
 
 See the [Compatibility Matrix](/docs/help/compatibility-matrix) for the full per-package table.
 
-## The `fixed` group
+## Independent versioning policy
 
-`.changeset/config.json` bumps these 8 packages together on every release regardless of which one changed:
+`.changeset/config.json` sets `"fixed": []`, `"linked": []`, and `"updateInternalDependencies": "minor"`:
 
 ```json
-"fixed": [
-  [
-    "@nextrush/types", "@nextrush/errors", "@nextrush/core", "@nextrush/router",
-    "@nextrush/runtime", "@nextrush/di", "@nextrush/adapter-node", "nextrush"
-  ]
-]
+"fixed": [],
+"linked": [],
+"updateInternalDependencies": "minor"
 ```
 
 Two details to keep accurate:
 
-- `@nextrush/class` (`1.2.0`), `@nextrush/body-parser` (`4.3.0`), `@nextrush/compression` (`3.1.1`), `@nextrush/cors` (`4.2.0`), `@nextrush/helmet` (`4.0.2`), and `@nextrush/stream` (`1.2.0`) are **not** in the fixed group.
-- The other 40 public packages have no fixed or linked group (`"linked": []`). With `updateInternalDependencies: "patch"`, dependents receive a patch bump to their declared range when a fixed-group package bumps.
+- Every publishable package uses `workspace:^` for internal `dependencies`, `peerDependencies`, and `optionalDependencies` (never exact-pin `workspace:*`, enforced by `validate:architecture-boundaries`).
+- All 48 public packages release independently: a patch or prerelease fix in `@nextrush/auth` or `@nextrush/core` publishes only that package, while a breaking major bump in a Layer 1 package automatically flags out-of-range dependents.
 
 ## Semantic versioning policy
 
@@ -64,7 +61,7 @@ Applied independently per package:
 
 ## Cross-version compatibility
 
-Every package currently declares its `@nextrush/*` requirements directly against the current `4.4.0` core packages (`workspace:*` in-repo, rewritten to concrete semver ranges on publish). A multi-version compatibility matrix becomes relevant only once multiple major versions are supported concurrently.
+Every publishable package declares internal `@nextrush/*` requirements with `workspace:^` (expanded to SemVer caret ranges such as `^5.0.0-beta.3` on publish), preventing `ERESOLVE` conflicts during independent patch releases while flagging incompatible major upgrades. A multi-version compatibility matrix becomes relevant only once multiple major versions are supported concurrently.
 
 ## Module format: ESM-only, permanently
 

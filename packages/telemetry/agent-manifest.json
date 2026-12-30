@@ -10,14 +10,14 @@
     "./diagnostics"
   ],
   "dependencies": {
-    "@nextrush/core": "workspace:*",
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
-    "@nextrush/cls": "workspace:*"
+    "@nextrush/cls": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

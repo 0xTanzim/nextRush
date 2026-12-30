@@ -18,7 +18,7 @@
     "./time"
   ],
   "dependencies": {
-    "@nextrush/types": "workspace:*"
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},
   "engines": {

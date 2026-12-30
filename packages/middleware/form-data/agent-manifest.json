@@ -9,8 +9,8 @@
     "./disk"
   ],
   "dependencies": {
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

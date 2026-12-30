@@ -9,9 +9,9 @@
     "start": "node src/index.js"
   },
   "dependencies": {
-    "nextrush": "3.1.0"
+    "nextrush": "^5.0.0-beta.3"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   }
 }

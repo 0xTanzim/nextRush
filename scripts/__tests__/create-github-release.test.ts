@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planReleaseCreation } from '../create-github-release.js';
+import { findChangelogPath, planReleaseCreation } from '../create-github-release.js';
 
 const BASE = {
   tag: 'v4.1.0',
@@ -72,5 +72,15 @@ describe('planReleaseCreation', () => {
 
     expect(decision.action).toBe('create');
     expect(decision.ghArgs).not.toContain('--prerelease');
+  });
+});
+
+describe('findChangelogPath', () => {
+  it('resolves changelogs for packages under packages/identity/*', async () => {
+    const changelogPath = await findChangelogPath('@nextrush/auth');
+    expect(changelogPath).not.toBeNull();
+    expect(changelogPath?.replaceAll('\\', '/').endsWith('packages/identity/auth/CHANGELOG.md')).toBe(
+      true
+    );
   });
 });
