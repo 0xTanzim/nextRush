@@ -152,4 +152,43 @@ describe('JSON prototype-key gate without backslashes', () => {
       code: 'JSON_DEPTH_EXCEEDED',
     });
   });
+
+  it('enforces depth, escaped proto keys, and bomb guards across 50KB-100KB post-parse JSON payloads', async () => {
+    const items = Array.from({ length: 600 }, (_, i) => ({
+      id: `ord-${i}`,
+      sku: 'WIDGET-PRO-X9',
+      qty: (i % 9) + 1,
+      meta: { warehouse: 'us-east-1', zone: 'A4' },
+    }));
+    const validLarge = JSON.stringify({ tenant: 'acme', items });
+    expect(validLarge.length).toBeGreaterThan(50_000);
+    expect(validLarge.length).toBeLessThan(131_072);
+
+    const okCtx = createJsonCtx(validLarge);
+    const nextOk = vi.fn().mockResolvedValue(undefined);
+    await json({ limit: '256kb', maxDepth: 32 })(okCtx, nextOk);
+    expect(nextOk).toHaveBeenCalledTimes(1);
+
+    const tailProto = `${validLarge.slice(0, -1)},"tail":{"\\u005f\\u005fproto__":{"admin":true}}}`;
+    await expect(
+      json({ limit: '256kb', maxDepth: 32 })(createJsonCtx(tailProto), vi.fn())
+    ).rejects.toMatchObject({ status: 400, code: 'INVALID_JSON' });
+
+    const tailDeep = `${validLarge.slice(0, -1)},"tail":${'{"a":'.repeat(32)}1${'}'.repeat(32)}}`;
+    await expect(
+      json({ limit: '256kb', maxDepth: 32 })(createJsonCtx(tailDeep), vi.fn())
+    ).rejects.toMatchObject({ status: 400, code: 'JSON_DEPTH_EXCEEDED' });
+
+    const arrayBomb = `${'['.repeat(40_000)}1${']'.repeat(40_000)}`;
+    const t0 = performance.now();
+    await expect(
+      json({ limit: '256kb', maxDepth: 32 })(createJsonCtx(arrayBomb), vi.fn())
+    ).rejects.toMatchObject({ status: 400, code: 'JSON_DEPTH_EXCEEDED' });
+    expect(performance.now() - t0).toBeLessThan(50);
+
+    const objBomb = `${'{"a":'.repeat(16_000)}1${'}'.repeat(16_000)}`;
+    await expect(
+      json({ limit: '256kb', maxDepth: 32 })(createJsonCtx(objBomb), vi.fn())
+    ).rejects.toMatchObject({ status: 400, code: 'JSON_DEPTH_EXCEEDED' });
+  });
 });

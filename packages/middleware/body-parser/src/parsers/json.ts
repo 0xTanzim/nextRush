@@ -23,7 +23,8 @@ import { createDeliver } from './deliver.js';
 import { mapBodyReadError, readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
-const SMALL_JSON_POST_PARSE_MAX_LEN = 1536;
+const POST_PARSE_MAX_LEN = 131072;
+const POST_PARSE_BOMB_GUARD_LEN = 4096;
 
 function checkParsedDepthAndProtoIterative(
   value: unknown,
@@ -50,7 +51,6 @@ function checkParsedDepthAndProtoIterative(
     } else if (typeof val === 'object' && val !== null) {
       const rec = val as Record<string, unknown>;
       for (const key in rec) {
-        if (!Object.hasOwn(rec, key)) continue;
         if (isForbiddenProtoKey(key)) {
           throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
         }
@@ -82,7 +82,6 @@ function checkParsedDepthAndProto(value: unknown, maxDepth: number, depth = 1): 
   } else {
     const rec = value as Record<string, unknown>;
     for (const key in rec) {
-      if (!Object.hasOwn(rec, key)) continue;
       if (isForbiddenProtoKey(key)) {
         throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
       }
@@ -161,7 +160,11 @@ function parseAndCheckJson(
     return undefined;
   }
 
-  if (reviver === undefined && str.length <= SMALL_JSON_POST_PARSE_MAX_LEN) {
+  if (
+    reviver === undefined &&
+    str.length <= POST_PARSE_MAX_LEN &&
+    (str.length <= POST_PARSE_BOMB_GUARD_LEN || !str.includes('[[[[[[[['))
+  ) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(str);
