@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/auth",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "description": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
   "source": "packages/identity/auth",
   "entrypoints": [

@@ -1,5 +1,13 @@
 # @nextrush/schema
 
+## 1.0.0-beta.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+
 ## 1.0.0-beta.2
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @nextrush/cls
 
+## 1.0.3-beta.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/di@5.0.0-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+
 ## 1.0.3-beta.2
 
 ### Patch Changes

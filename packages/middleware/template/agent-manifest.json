@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/template",
-  "version": "1.0.3-beta.2",
+  "version": "1.0.3-beta.3",
   "description": "Modern template engine for NextRush - Mustache-like syntax with helpers, partials, layouts, and streaming",
   "source": "packages/middleware/template",
   "entrypoints": [

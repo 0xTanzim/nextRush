@@ -1,5 +1,17 @@
 # @nextrush/security
 
+## 1.0.3-beta.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/csrf@1.3.1-beta.3
+  - @nextrush/helmet@5.0.0-beta.3
+  - @nextrush/rate-limit@2.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+  - @nextrush/cookies@1.0.3-beta.3
+
 ## 1.0.3-beta.2
 
 ### Patch Changes

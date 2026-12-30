@@ -1,5 +1,18 @@
 # @nextrush/observe
 
+## 1.0.0-beta.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/telemetry@2.0.0-beta.3
+  - @nextrush/errors@5.0.0-beta.3
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/otel@1.1.0-beta.3
+  - @nextrush/profiler@1.0.1-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+
 ## 1.0.0-beta.2
 
 ### Patch Changes

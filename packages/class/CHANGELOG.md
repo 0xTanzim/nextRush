@@ -1,5 +1,19 @@
 # @nextrush/class
 
+## 2.0.0-beta.5
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/di@5.0.0-beta.3
+  - @nextrush/errors@5.0.0-beta.3
+  - @nextrush/router@5.0.0-beta.3
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/stage@1.0.0-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+  - @nextrush/schema@1.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+
 ## 2.0.0-beta.4
 
 ### Patch Changes
