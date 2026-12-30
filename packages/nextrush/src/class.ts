@@ -63,6 +63,7 @@ export type {
 
 export const AcceptQuery = cls.AcceptQuery;
 export const All = cls.All;
+export const AuthPolicy = cls.AuthPolicy;
 export const Body = cls.Body;
 export const Catch = cls.Catch;
 export const ClassError = cls.ClassError;
@@ -83,6 +84,7 @@ export const Get = cls.Get;
 export const getCatchErrors = cls.getCatchErrors;
 export const getControllerMetadata = cls.getControllerMetadata;
 export const GuardForbiddenError = cls.GuardForbiddenError;
+export const GuardUnauthorizedError = cls.GuardUnauthorizedError;
 export const Head = cls.Head;
 export const Header = cls.Header;
 export const HttpCode = cls.HttpCode;
@@ -94,6 +96,7 @@ export const Options = cls.Options;
 export const Param = cls.Param;
 export const Patch = cls.Patch;
 export const Post = cls.Post;
+export const Public = cls.Public;
 export const Put = cls.Put;
 export const Query = cls.Query;
 export const Redirect = cls.Redirect;
@@ -167,6 +170,7 @@ export type {
   RedirectMetadata,
   RegisterOptions,
   RegisteredApplication,
+  RouteAuthPolicy,
   RouteContext,
   RouteDefinitionInput,
   RouteDocMetadata,
