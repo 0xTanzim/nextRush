@@ -109,17 +109,20 @@ const IdSchema = z.string().uuid('Invalid ID format');
 @Controller('/users')
 export class UsersController {
   @Post()
-  async create(@Body({ transform: (data) => CreateUserSchema.parseAsync(data) }) data: z.infer<typeof CreateUserSchema>) {
+  @Validate({ body: CreateUserSchema })
+  async create(@Body() data: z.infer<typeof CreateUserSchema>) {
     return { data };
   }
 
   @Get('/:id')
-  findOne(@Param('id', { transform: (v) => IdSchema.parseAsync(v) }) id: string) {
+  @Validate({ params: z.object({ id: IdSchema }) })
+  findOne(@Param('id') id: string) {
     return { id };
   }
 
   @Get()
-  findAll(@Query({ transform: (q) => PaginationSchema.parseAsync(q) }) query: z.infer<typeof PaginationSchema>) {
+  @Validate({ query: PaginationSchema })
+  findAll(@Query() query: z.infer<typeof PaginationSchema>) {
     return { page: query.page, limit: query.limit };
   }
 }
@@ -254,10 +257,10 @@ describe('CreateUserSchema', () => {
   />
   <Mistake
     severity="warn"
-    title="Using parse() instead of parseAsync() in decorator transforms"
-    symptom="Schemas with async refinements fail at runtime."
-    cause="The controller handler builder awaits transforms, and Zod's sync parse() rejects async refinements."
-    fix="Use schema.parseAsync(data) inside @Body({ transform }), @Param({ transform }), and @Query({ transform })."
+    title="Passing a transform options object to @Body/@Param/@Query"
+    symptom="TypeScript rejects a second options argument (TS2554) on built-in parameter decorators."
+    cause="Built-in parameter decorators are key-only: @Body(key?), @Param(key?), @Query(key?)."
+    fix="Attach schemas with @Validate({ body, query, params, headers }) and read validated input via @Body() / @Param() / @Query() or @Validated()."
   />
   <Mistake
     severity="warn"
