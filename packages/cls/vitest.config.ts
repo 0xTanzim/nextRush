@@ -12,7 +12,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json', 'html'],
+      reporter: process.env.COVERAGE_HTML ? ['text', 'json', 'html'] : ['json-summary'],
       exclude: ['**/*.test.ts', '**/index.ts'],
     },
   },

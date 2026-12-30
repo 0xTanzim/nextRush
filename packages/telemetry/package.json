@@ -35,7 +35,8 @@
     "test": "vitest run",
     "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
-    "clean": "rm -rf dist .turbo"
+    "clean": "rm -rf dist .turbo",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
     "@nextrush/core": "workspace:*",

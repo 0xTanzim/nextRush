@@ -9,7 +9,7 @@ export default defineConfig({
     environment: 'node',
     pool: 'threads',
     minWorkers: 1,
-    maxWorkers: 2,
+    maxWorkers: process.env.CI ? undefined : 2,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
     reporters: ['default'],

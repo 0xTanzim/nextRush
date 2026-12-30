@@ -6,12 +6,12 @@ export default defineConfig({
     environment: 'node',
     pool: 'threads',
     minWorkers: 1,
-    maxWorkers: 2,
+    maxWorkers: process.env.CI ? undefined : 2,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'json', 'html'],
+      reporter: process.env.COVERAGE_HTML ? ['text', 'json', 'html'] : ['json-summary'],
       exclude: ['node_modules/', 'dist/', '**/*.test.ts', '**/*.spec.ts'],
       thresholds: {
         lines: 90,
