@@ -1,0 +1,339 @@
+---
+title: Authentication
+description: Configure @nextrush/auth with createAuth, getAuth, optional and protected routes, and class-based guards.
+keywords: [authentication, auth, createAuth, getAuth, createClassAuthGuard, CurrentAuth, CurrentScope, nextrush]
+---
+
+<DocHero eyebrow="Identity, authority, and policy">
+
+`@nextrush/auth` is not a Better Auth or NextAuth replacement. It does not host login UIs, store passwords, or manage user tables. Instead, it verifies incoming credentials from your existing identity provider, replaces stale token claims with live tenant membership, enforces policy decisions with timeouts and audit hooks, and isolates HMAC webhooks on Web-standard APIs across Bun, Node >= 24, Edge, Lambda, and Deno.
+
+This guide wires `createAuth`, `getAuth`, `auth.optional()`, `auth.protect()`, `createClassAuthGuard`, `@CurrentAuth`, and `@CurrentScope`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Never mints tokens</DocHeroPill>
+  <DocHeroPill>AuthN, Authority, AuthZ</DocHeroPill>
+  <DocHeroPill>Immutable AUTH_CONTEXT_KEY</DocHeroPill>
+  <DocHeroPill>Zero Node imports</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you will build">
+  <CheckItem tone="ok">Separate upstream login and token issuance from NextRush API verification</CheckItem>
+  <CheckItem tone="ok">Initialize `createAuth()` with a provider, optional authority resolver, and audit defaults</CheckItem>
+  <CheckItem tone="ok">Protect routes with `auth.protect()` and allow anonymous access with `auth.optional()`</CheckItem>
+  <CheckItem tone="ok">Reuse the same `AuthInstance` in controllers through `createClassAuthGuard()`, `@CurrentAuth()`, and `@CurrentScope()`</CheckItem>
+</CheckListCard>
+
+## Where your identity provider stops and `@nextrush/auth` starts
+
+`@nextrush/auth` does not mint tokens, host login pages, hash passwords, or store users. Your identity provider (Better Auth, Auth0, Clerk, Keycloak, or Okta) handles sign-in and issues a session cookie or JWT. `@nextrush/auth` runs at the NextRush API boundary after that credential arrives.
+
+Split the request into three jobs so stale token claims never leak into authorization decisions:
+
+- **AuthN (Authentication):** proves who sent the request. Providers return `authenticated`, `unauthenticated` (HTTP 401), or `abstain`.
+- **Authority (Live membership):** loads current tenant membership and replaces stale token roles, permissions, and `TenantScope` via `setAuth(ctx, nextAuth, { replace: true })`.
+- **AuthZ (Authorization):** decides whether that principal may run the route. Policy checks run with a composed `AbortSignal`, optional `timeoutMs` (HTTP 503, 0 automatic retries), masked `404 NOT_FOUND` responses for cross-tenant denials, and audit callbacks via `onDecision`.
+
+<AuthBoundaryVisualizer />
+
+## Responsibility split at a glance
+
+| Capability | Better Auth / Auth0 / Clerk / Keycloak | `@nextrush/auth` |
+|---|---|---|
+| Login UI, passwords, passkeys, MFA | **Owns** | Does not own |
+| OAuth, SAML, SSO, user database | **Owns** | Does not own |
+| Signing and minting sessions or JWTs | **Owns** (issues cookies or tokens) | Does not own (verifies only) |
+| Mounting `/api/auth` routes | Supplies `auth.handler(request)` | **Owns** forwarding via `mountBetterAuth()` (`trustProxy: false` default) |
+| Verifying session cookies and OIDC JWTs | Exposes `getSession()` or `jwksUri` | **Owns** via `betterAuthProvider()` and `jwksAuthProvider()` (`RS256`, `ES256`, `EdDSA`) |
+| Blocking bad Bearer fallback to cookies | Does not coordinate separate issuers | **Owns** (`composeProviders()` stops immediately on `unauthenticated`) |
+| Replacing stale token roles with live tenant membership | Issues claims valid until expiry | **Owns** (`resolveAuthority()` drops stale roles, permissions, and `TenantScope`) |
+| Policy timeouts, `AbortSignal`, and 0 retries | Does not run route-level policies | **Owns** via `authorize()` and `auth.protect()` (HTTP 503 `AUTHZ_EVALUATOR_TIMEOUT`) |
+| Cross-tenant `404` masking and audit trail | Does not mask NextRush route errors | **Owns** (`404 NOT_FOUND` response while keeping `AUTHZ_CROSS_TENANT_DENIED` in `onDecision`) |
+| Immutable identity slot on `ctx.state` | Not part of NextRush request state | **Owns** (deep-freezes `AuthenticatedAuth` on non-enumerable `AUTH_CONTEXT_KEY`) |
+| Incoming webhook HMAC and replay protection | Does not apply to app webhook receivers | **Owns** (`verifyWebhook()` raw-body checks and atomic `ReplayStore.claim()`, HTTP 409) |
+| Functional and Class-Based parity | No NextRush guard integration | **Owns** (shares one `AuthInstance` across `auth.protect()`, `createClassAuthGuard()`, `@CurrentAuth`, `@CurrentScope`) |
+
+## Watch the failure path step by step
+
+After the ownership boundary is clear, step through expired JWTs, suspended members, masked 404 denials, policy timeouts, and replayed webhooks in the interactive pipeline trace.
+
+<AuthPipelineVisualizer />
+
+## Four separated contracts
+
+Each stage owns one job and stores a frozen result in the non-enumerable `AUTH_CONTEXT_KEY` symbol slot on `ctx.state`.
+
+<StepFlow cols={4} label="Authentication stages">
+  <StepFlowItem step="01" title="Authenticate" tone="fn">
+    `AuthProvider` returns `authenticated`, `unauthenticated`, or `abstain`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Resolve authority" tone="bun">
+    Optional `AuthorityResolver` loads membership and replaces token claims.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Authorize" tone="cls">
+    `PolicyEvaluator` checks roles, permissions, or custom rules with an `AbortSignal`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Read context" tone="ok">
+    Read frozen `AuthenticatedAuth` via `getAuth(ctx)`, `requireAuth(ctx)`, or decorators.
+  </StepFlowItem>
+</StepFlow>
+
+## Install `@nextrush/auth`
+
+Subpaths split optional dependencies: `@nextrush/auth/better-auth`, `@nextrush/auth/jwks`, `@nextrush/auth/webhook`, `@nextrush/auth/class`, `@nextrush/auth/cls`, and `@nextrush/auth/testing`.
+
+<TerminalRun
+  command="bun add nextrush@beta @nextrush/auth@beta"
+  note="Install NextRush and the L1 portable auth core together."
+/>
+
+## Create one `AuthInstance` and protect routes
+
+Configure `createAuth<Role, Permission>()` once at startup and share it across functional middleware and class guards. Use `okAuth()`, `unauthenticated()`, and `abstain()` inside custom providers to avoid verbose object literals.
+
+```typescript title="src/auth.ts"
+import {
+  abstain,
+  createAuth,
+  okAuth,
+  requirePermission,
+  unauthenticated,
+  type AuthProvider,
+} from '@nextrush/auth';
+
+export type Role = 'admin' | 'member';
+export type Permission = 'reports:read' | 'reports:write';
+
+const sessionProvider: AuthProvider<Role, Permission> = {
+  name: 'session',
+  authenticate(ctx) {
+    const token = ctx.get('authorization');
+    if (!token) return abstain('No Authorization header');
+    if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+    return okAuth<Role, Permission>({
+      id: 'user-1',
+      method: 'bearer',
+      roles: ['member'],
+      permissions: ['reports:read'],
+    });
+  },
+};
+
+export const auth = createAuth<Role, Permission>({
+  provider: sessionProvider,
+  defaults: { timeoutMs: 2_000, crossTenantDenialMode: '404' },
+});
+
+export const canEditReports = requirePermission<Permission, Role>('reports:write');
+```
+
+<TrackCodeTabs title="Protect routes in Functional and Class-Based apps" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/app.ts"
+import { createApp, forwardStageMeta, type Middleware } from 'nextrush';
+import {
+  abstain,
+  createAuth,
+  getAuth,
+  isAuthenticated,
+  okAuth,
+  requirePermission,
+  unauthenticated,
+  type AuthenticatedAuth,
+} from '@nextrush/auth';
+
+const auth = createAuth({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      const token = ctx.get('authorization');
+      if (!token) return abstain('No Authorization header');
+      if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:read'] });
+    },
+  },
+});
+const canEditReports = requirePermission('reports:write');
+
+export const app = createApp();
+
+function withTiming(inner: Middleware): Middleware {
+  const wrapped: Middleware = async (ctx, next) => {
+    const start = performance.now();
+    try {
+      await inner(ctx, next);
+    } finally {
+      ctx.set('x-auth-ms', String(Math.round(performance.now() - start)));
+    }
+  };
+  return forwardStageMeta(inner, wrapped);
+}
+
+app.get('/public/catalog', auth.optional(), (ctx) => {
+  const current = getAuth(ctx);
+  const viewerId = isAuthenticated(current) ? current.principal.id : 'anonymous';
+  ctx.json({ viewerId, items: [] });
+});
+
+app.get('/me', withTiming(auth.protect()), (ctx) => {
+  const current = getAuth(ctx) as AuthenticatedAuth;
+  ctx.json({ id: current.principal.id, roles: current.roles, scope: current.scope });
+});
+
+app.post('/reports', auth.protect(canEditReports, { timeoutMs: 1_500 }), (ctx) => {
+  const current = getAuth(ctx) as AuthenticatedAuth;
+  ctx.json({ createdBy: current.principal.id }, { status: 201 });
+});
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/reports.controller.ts"
+import { Controller, Get, Post, UseGuard } from 'nextrush/class';
+import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
+import {
+  abstain,
+  createAuth,
+  isAuthenticated,
+  okAuth,
+  requirePermission,
+  unauthenticated,
+  type AuthContext,
+  type AuthenticatedAuth,
+  type TenantScope,
+} from '@nextrush/auth';
+
+const auth = createAuth({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      const token = ctx.get('authorization');
+      if (!token) return abstain('No Authorization header');
+      if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:read'] });
+    },
+  },
+});
+const canEditReports = requirePermission('reports:write');
+
+const OptionalAuthGuard = createClassAuthGuard(auth, { mode: 'optional' });
+const RequiredAuthGuard = createClassAuthGuard(auth);
+const EditReportsGuard = createClassAuthGuard(auth, canEditReports);
+
+@Controller('/reports')
+export class ReportsController {
+  @UseGuard(OptionalAuthGuard)
+  @Get('/preview')
+  preview(@CurrentAuth({ required: false }) current?: AuthContext) {
+    return { authenticated: isAuthenticated(current) };
+  }
+
+  @UseGuard(RequiredAuthGuard)
+  @Get('/me')
+  me(@CurrentAuth() current: AuthenticatedAuth) {
+    return { id: current.principal.id, roles: current.roles };
+  }
+
+  @UseGuard(EditReportsGuard)
+  @Post('/')
+  create(@CurrentAuth() current: AuthenticatedAuth, @CurrentScope() scope: TenantScope) {
+    return { createdBy: current.principal.id, tenantId: scope.tenantId };
+  }
+}
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+<CheckListCard tone="info" pill="Wrapper and TypeScript notes">
+  <CheckItem tone="info">Call `forwardStageMeta(inner, wrapped)` from `'nextrush'` when wrapping auth middleware so `GUARD_DENY_STATUS_KEY`, `STAGE_SECURITY_CAPABILITIES`, and stage metadata stay attached for `@nextrush/ax` and class guard parity.</CheckItem>
+  <CheckItem tone="info">Parameter decorators (`@CurrentAuth`, `@CurrentScope`, `@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`) require `"experimentalDecorators": true` in `tsconfig.json`. Without it, use `defineController()` and call `getAuth(ctx)` or `requireAuth(ctx)`.</CheckItem>
+  <CheckItem tone="info">Class decorators are singular: write `@UseGuard(...)`, never `@UseGuards(...)`.</CheckItem>
+</CheckListCard>
+
+## Run and inspect responses
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Test anonymous, missing-token, and forbidden requests against the Bun server."
+  outputs={[
+    {
+      label: 'GET /public/catalog (no token)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:3000/public/catalog',
+      json: '{"viewerId":"anonymous","items":[]}',
+    },
+    {
+      label: 'GET /me (no token)',
+      status: '401 Unauthorized',
+      statusTone: 'err',
+      request: 'curl -i http://localhost:3000/me',
+      json: '{"error":"UnauthorizedError","message":"Authentication required","code":"AUTH_REQUIRED","status":401}',
+    },
+    {
+      label: 'POST /reports (missing reports:write)',
+      status: '403 Forbidden',
+      statusTone: 'err',
+      request: 'curl -i -X POST http://localhost:3000/reports -H "Authorization: Bearer TOKEN"',
+      json: '{"error":"ForbiddenError","message":"Missing required permission (all: reports:write)","code":"AUTHZ_DENIED","status":403}',
+    },
+  ]}
+/>
+
+## Immutable `AuthContext` vs mutable state
+
+<PatternCompare
+  title="Reading and writing authenticated identity"
+  track="shared"
+  avoid={{
+    label: 'Mutable ctx.state.user bag',
+    code: `ctx.state.user = { id: payload.sub, role: payload.role };`,
+    consequence: 'Any downstream middleware can mutate roles or overwrite an existing principal with no error.',
+  }}
+  use={{
+    label: 'Frozen AUTH_CONTEXT_KEY slot',
+    code: `const current = getAuth(ctx);\nif (current?.status !== 'authenticated') return;\nctx.json({ id: current.principal.id, roles: current.roles });`,
+    consequence: 'setAuth() deep-freezes principal, roles, permissions, claims, and scope. Duplicate writes without { replace: true } throw 500 AUTH_STATE_MUTATION_ERROR.',
+  }}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling setAuth() twice without { replace: true }"
+    symptom="Requests fail with HTTP 500 AUTH_STATE_MUTATION_ERROR."
+    cause="AUTH_CONTEXT_KEY is non-writable to block accidental overwrites."
+    fix="Remove duplicate authenticate() middleware. Only canonical authority resolution passes { replace: true }."
+  />
+  <Mistake
+    severity="warn"
+    title="Passing evaluate inside createClassAuthGuard with mode: 'optional'"
+    symptom="Startup throws AUTH_CONFIG_INVALID."
+    cause="Optional auth admits anonymous traffic, which contradicts a required policy evaluator."
+    fix="Omit mode: 'optional' when passing evaluate, or build separate guards."
+  />
+  <Mistake
+    severity="warn"
+    title="Using @CurrentScope() without a TenantScope"
+    symptom="Authenticated requests fail with HTTP 403 AUTHZ_SCOPE_DENIED."
+    cause="@CurrentScope() defaults to required: true and throws when auth.scope is undefined."
+    fix="Pass an authority resolver in createAuth({ authority }) or use @CurrentScope({ required: false })."
+  />
+</MistakeList>
+
+## Next steps
+
+<Cards>
+  <Card title="Authentication providers" description="Compose Better Auth and JWKS/OIDC providers with downgrade protection." href="/docs/auth/providers" />
+  <Card title="Multi-tenant authorization" description="Resolve canonical tenant membership, timeouts, 404 masking, and CLS." href="/docs/auth/multi-tenant-authorization" />
+  <Card title="Webhook verification" description="Verify HMAC-SHA256/512 deliveries with rotation and atomic replay claims." href="/docs/auth/webhooks" />
+  <Card title="Class guard parity" description="Declare @Public() and @AuthPolicy() with identical 401 and 403 semantics." href="/docs/auth/class-parity" />
+  <Card title="Auth API reference" description="Complete exports, option tables, and error codes for @nextrush/auth." href="/docs/auth/reference" />
+</Cards>

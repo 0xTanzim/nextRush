@@ -7,6 +7,7 @@ export {
   authImpersonationInvalidError,
   authImpersonationNestedError,
   authInvalidCredentialsError,
+  authMaskedNotFoundError,
   authProviderFailedError,
   authRequiredError,
   authScopeDeniedError,
@@ -17,12 +18,14 @@ export {
   authzDeniedError,
   authzEvaluationFailedError,
   authzEvaluatorTimeoutError,
+  isAuthError,
   type AuthErrorOptions,
 } from './errors.js';
 
 export {
   freezeStringList,
   getAuth,
+  isAuthenticated,
   normalizeAuthContext,
   normalizePrincipal,
   normalizeScope,
@@ -33,10 +36,15 @@ export {
 } from './context.js';
 
 export {
+  abstain,
   authenticate,
   composeProviders,
+  okAuth,
+  unauthenticated,
   type AuthenticateOptions,
   type ComposeProvidersOptions,
+  type OkAuthInput,
+  type UnauthenticatedOptions,
 } from './provider.js';
 
 export {

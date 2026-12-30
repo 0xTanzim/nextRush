@@ -1,7 +1,14 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
+import {
+  afterAudit,
+  assertMandatoryAuditConfig,
+  computeDurationMs,
+  emitAudit,
+  readRequestId,
+  tagAuthMiddleware,
+} from './audit.js';
 import {
   freezeStringList,
   normalizePrincipal,
@@ -10,7 +17,6 @@ import {
   setAuth,
 } from './context.js';
 import {
-  AuthError,
   authAuthorityFailedError,
   authConfigError,
   authImpersonationExpiredError,
@@ -18,6 +24,7 @@ import {
   authImpersonationInvalidError,
   authImpersonationNestedError,
   authScopeDeniedError,
+  isPassThroughAuthError,
 } from './errors.js';
 import type {
   AuthAuditOptions,
@@ -90,34 +97,32 @@ function assertRequestedMatchesCanonical(
   }
 }
 
-export interface ResolveAuthorityOptions extends AuthAuditOptions {
+export interface ResolveAuthorityOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthAuditOptions {
   readonly name?: string;
   readonly extractRequestedScope?: (
     ctx: Context,
-    auth: AuthenticatedAuthContext
+    auth: AuthenticatedAuthContext<TRole, TPermission>
   ) => Partial<TenantScope> | undefined;
 }
 
-function afterAudit(
-  auditResult: void | Promise<void>,
-  thenFn: () => void | Promise<void>
-): void | Promise<void> {
-  if (isThenable(auditResult)) {
-    return Promise.resolve(auditResult).then(thenFn);
-  }
-  return thenFn();
-}
-
-export function resolveAuthority(
-  resolver: AuthorityResolver | AuthorityResolverFn,
-  options?: ResolveAuthorityOptions
+export function resolveAuthority<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  resolver: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
+  options?: ResolveAuthorityOptions<TRole, TPermission>
 ): Middleware {
   const rawResolve =
-    typeof resolver === 'function' ? resolver : (resolver as AuthorityResolver | undefined)?.resolve;
+    typeof resolver === 'function'
+      ? resolver
+      : (resolver as AuthorityResolver<TRole, TPermission> | undefined)?.resolve;
   if (typeof rawResolve !== 'function') {
     throw authConfigError('resolveAuthority() requires an AuthorityResolver or resolver function');
   }
-  const resolveFn: AuthorityResolverFn =
+  const resolveFn: AuthorityResolverFn<TRole, TPermission> =
     typeof resolver === 'function' ? rawResolve : rawResolve.bind(resolver);
   assertMandatoryAuditConfig(options);
 
@@ -133,9 +138,10 @@ export function resolveAuthority(
   const handleResolution = (
     ctx: Context,
     next: Next,
-    auth: AuthenticatedAuthContext,
+    auth: AuthenticatedAuthContext<TRole, TPermission>,
     requested: Partial<TenantScope> | undefined,
-    resolution: AuthorityResolution
+    resolution: AuthorityResolution<TRole, TPermission>,
+    startedAt: number
   ): void | Promise<void> => {
     if (resolution.status !== 'active') {
       const err = authScopeDeniedError(
@@ -148,11 +154,16 @@ export function resolveAuthority(
           code: resolution.code ?? 'AUTHZ_SCOPE_DENIED',
         }
       );
+      if (onDecision === undefined) {
+        throw err;
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authority',
           decision: 'deny',
           reasonCode: err.code,
@@ -161,12 +172,14 @@ export function resolveAuthority(
           provider: auth.provider,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
           principalId: auth.principal.id,
           tenantId: requested?.tenantId ?? auth.scope?.tenantId,
           sessionId: auth.sessionId,
           impersonatorId: auth.impersonation?.actorId,
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => {
         throw err;
@@ -177,12 +190,17 @@ export function resolveAuthority(
     try {
       assertRequestedMatchesCanonical(requested, canonicalScope);
     } catch (cause) {
-      const err = cause instanceof AuthError ? cause : authScopeDeniedError();
+      const err = isPassThroughAuthError(cause) ? cause : authScopeDeniedError();
+      if (onDecision === undefined) {
+        throw err;
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authority',
           decision: 'deny',
           reasonCode: err.code,
@@ -191,13 +209,15 @@ export function resolveAuthority(
           provider: auth.provider,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
           principalId: auth.principal.id,
           tenantId: canonicalScope.tenantId,
           sessionId: auth.sessionId,
           impersonatorId: auth.impersonation?.actorId,
           crossTenant: true,
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => {
         throw err;
@@ -205,16 +225,16 @@ export function resolveAuthority(
     }
 
     // Canonical replacement: never merge stale token roles/permissions/entitlements/version with live authority.
-    const canonicalRoles = freezeStringList(resolution.roles);
-    const canonicalPermissions = freezeStringList(resolution.permissions);
+    const canonicalRoles = freezeStringList(resolution.roles) as readonly TRole[];
+    const canonicalPermissions = freezeStringList(resolution.permissions) as readonly TPermission[];
     const nextPrincipal = normalizePrincipal(
       auth.principal,
       canonicalRoles,
       canonicalPermissions,
       resolution.claims ?? {}
-    );
+    ) as AuthenticatedAuthContext<TRole, TPermission>['principal'];
 
-    const nextAuth: AuthenticatedAuthContext = {
+    const nextAuth: AuthenticatedAuthContext<TRole, TPermission> = {
       status: 'authenticated',
       authenticated: true,
       principal: nextPrincipal,
@@ -238,11 +258,16 @@ export function resolveAuthority(
     };
 
     const stored = setAuth(ctx, nextAuth, { replace: true });
+    if (onDecision === undefined) {
+      return next();
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authority',
         decision: 'allow',
         reasonCode: 'AUTHZ_SCOPE_RESOLVED',
@@ -250,27 +275,37 @@ export function resolveAuthority(
         provider: stored.provider,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
         principalId: stored.principal.id,
         tenantId: canonicalScope.tenantId,
         sessionId: stored.sessionId,
         impersonatorId: stored.impersonation?.actorId,
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => next());
   };
 
   const handleFailure = (
     ctx: Context,
-    auth: AuthenticatedAuthContext,
-    cause: unknown
+    auth: AuthenticatedAuthContext<TRole, TPermission>,
+    cause: unknown,
+    startedAt: number
   ): void | Promise<void> => {
-    const err = cause instanceof AuthError ? cause : authAuthorityFailedError(undefined, { cause });
+    const err = isPassThroughAuthError(cause)
+      ? cause
+      : authAuthorityFailedError(undefined, { cause });
+    if (onDecision === undefined) {
+      throw err;
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authority',
         decision: 'error',
         reasonCode: err.code,
@@ -278,12 +313,14 @@ export function resolveAuthority(
         provider: auth.provider,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
         principalId: auth.principal.id,
         tenantId: auth.scope?.tenantId,
         sessionId: auth.sessionId,
         impersonatorId: auth.impersonation?.actorId,
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => {
       throw err;
@@ -291,24 +328,25 @@ export function resolveAuthority(
   };
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
-    const auth = requireAuth(ctx);
+    const startedAt = onDecision !== undefined ? clock() : 0;
+    const auth = requireAuth(ctx) as AuthenticatedAuthContext<TRole, TPermission>;
     if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
-      validateImpersonation(auth.impersonation, { now: clock() });
+      validateImpersonation(auth.impersonation, { now: onDecision !== undefined ? startedAt : clock() });
     }
     const requested = extractRequestedScope?.(ctx, auth);
-    let result: AuthorityResolution | Promise<AuthorityResolution>;
+    let result: AuthorityResolution<TRole, TPermission> | Promise<AuthorityResolution<TRole, TPermission>>;
     try {
       result = resolveFn({ ctx, auth, requested, signal: ctx.signal });
     } catch (cause) {
-      return handleFailure(ctx, auth, cause);
+      return handleFailure(ctx, auth, cause, startedAt);
     }
     if (isThenable(result)) {
       return Promise.resolve(result).then(
-        (resolved) => handleResolution(ctx, next, auth, requested, resolved),
-        (cause: unknown) => handleFailure(ctx, auth, cause)
+        (resolved) => handleResolution(ctx, next, auth, requested, resolved, startedAt),
+        (cause: unknown) => handleFailure(ctx, auth, cause, startedAt)
       );
     }
-    return handleResolution(ctx, next, auth, requested, result);
+    return handleResolution(ctx, next, auth, requested, result, startedAt);
   };
 
   return tagAuthMiddleware(mw, {

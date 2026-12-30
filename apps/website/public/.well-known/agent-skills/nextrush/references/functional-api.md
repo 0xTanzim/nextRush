@@ -29,14 +29,14 @@ app.setErrorHandler(handler: ErrorHandler): this              // replace the err
 app.extend(extension): this                                   // queue an Extension (setup runs at ready())
 app.ready(): Promise<this>                                    // boot extensions + mount router, freeze config
 app.callback(): (ctx: Context) => Promise<void>               // the composed handler (adapters run this)
-app.fetch: (request: Request, ...args: unknown[]) => Promise<Response> // universal Web Fetch entrypoint
+// Universal Web Fetch entrypoint (v5: app.fetch was removed — use toFetchHandler(app) from 'nextrush/fetch')
 app.close(options?): Promise<Error[]>                         // teardown (onShutdown hooks / close hooks)
 ```
 
-> **Universal Fetch (`app.fetch`)**:
-> Any NextRush application instance has a pre-bound `app.fetch` property. This can be directly
-> exported for Bun (`export default app;`), Deno (`Deno.serve(app.fetch)`), Cloudflare Workers (`export default app;`),
-> or used directly in tests (`const res = await app.fetch(new Request('http://localhost/path'))`).
+> **Universal Fetch (`toFetchHandler` from `'nextrush/fetch'`)**:
+> In v5, `app.fetch` was removed. Wrap any NextRush application with `const fetchHandler = toFetchHandler(app)`
+> for Bun (`export default { fetch: fetchHandler }`), Deno (`Deno.serve(fetchHandler)`), Cloudflare Workers,
+> or tests (`const res = await fetchHandler(new Request('http://localhost/path'))`).
 >
 > In low-level Node.js adapters, `app.callback()` returns the middleware execution function.
 
@@ -129,10 +129,10 @@ const combined = compose([middleware1, middleware2, middleware3]);
 app.use(combined);
 ```
 
-## serve() / listen()
+## serve() / listen() (`nextrush/serve` / `nextrush/node`)
 
 ```typescript
-import { serve, listen, type ServeOptions, type ServerInstance } from 'nextrush';
+import { serve, listen, type ServeOptions, type ServerInstance } from 'nextrush/serve';
 
 // serve() — recommended, full control
 const server = await serve(app, {
@@ -147,6 +147,21 @@ listen(app, 8080);
 
 // Shutdown
 server.close();
+```
+
+## toFetchHandler() (`nextrush/fetch`)
+
+```typescript
+import {
+  DEFAULT_UNIVERSAL_TIMEOUT_MS,
+  toFetchHandler,
+  type UniversalFetchHandler,
+  type UniversalFetchOptions,
+  type UniversalWebContext,
+} from 'nextrush/fetch';
+
+// Web/Edge Fetch adapter (Cloudflare Workers, Deno, Bun, Vercel Edge)
+export default toFetchHandler(app);
 ```
 
 ## HTTP Constants

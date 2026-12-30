@@ -26,6 +26,12 @@ This guide covers `composeProviders`, `selectProvider`, Better Auth (`@nextrush/
   <CheckItem tone="ok">Verify OIDC access tokens with 30s JWKS refresh cooldown, `crit` checks, and vendor claim mappers</CheckItem>
 </CheckListCard>
 
+## Choose between `jwksAuthProvider` and `betterAuthProvider`
+
+`jwksAuthProvider()` only verifies incoming JWT bearer tokens against your identity provider's public keys at `jwksUri` (matching `issuer` and `audience`). It never signs, mints, or refreshes tokens; your identity provider (Keycloak, Okta, Auth0, Clerk, or an internal OAuth server) issues them.
+
+If your app uses Better Auth sessions and cookies without an external OIDC token issuer, use `betterAuthProvider()` alone. No `jwksUri`, `issuer`, or `audience` is required. Combine both inside `composeProviders()` only when your API accepts both Better Auth sessions and external bearer tokens.
+
 ## Provider waterfall and downgrade prevention
 
 Only `abstain` advances the waterfall to the next provider. Returning `unauthenticated` halts immediately so a bad Bearer token cannot fall through to a session cookie.
@@ -209,7 +215,8 @@ registerModule(app, AppModule);
 ## Next steps
 
 <Cards>
-  <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/guides/authentication/authentication" />
-  <Card title="Multi-tenant authorization" description="Replace token claims with live tenant membership, timeouts, and CLS." href="/docs/guides/authentication/multi-tenant-authorization" />
+  <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/auth" />
+  <Card title="Multi-tenant authorization" description="Replace token claims with live tenant membership, timeouts, and CLS." href="/docs/auth/multi-tenant-authorization" />
+  <Card title="Class guard parity" description="Declare @Public() and @AuthPolicy() with identical 401 and 403 semantics." href="/docs/auth/class-parity" />
   <Card title="Security best practices" description="Combine rate limiting, Helmet, CORS, and CSRF around auth routes." href="/docs/guides/security/security" />
 </Cards>

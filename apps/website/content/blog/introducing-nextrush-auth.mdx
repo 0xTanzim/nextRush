@@ -1,0 +1,199 @@
+---
+title: 'Introducing @nextrush/auth: decoupled identity and multi-tenant enforcement for NextRush v5'
+description: >
+  @nextrush/auth@0.1.1-beta.0 ships as a runtime-independent L1 verification and enforcement
+  boundary for NextRush v5. It is not a Better Auth or Auth.js clone. Here are the five
+  multi-tenant production bugs it solves and the minimal setup for functional and class tracks.
+author: NextRush Team
+date: '2026-12-30'
+tags:
+  - release
+  - security
+  - auth
+---
+
+`@nextrush/auth` is **not** a NextAuth/Auth.js or Better Auth clone. It never creates user tables,
+renders OAuth login screens, or mints JWTs. It is a thin, L1-portable verification and enforcement
+boundary between your identity provider (Better Auth, Keycloak, Auth0, or Clerk) and your NextRush
+routes. Install the beta packages with Bun:
+
+```bash
+bun add nextrush@beta @nextrush/auth@beta
+```
+
+The package imports zero `node:*` modules, `process`, `Buffer`, `Deno`, or `Bun` globals, so the
+same code runs on Bun, Node `>= 24`, Edge runtimes, AWS Lambda, and Deno. Optional subpaths add
+Better Auth (`@nextrush/auth/better-auth`), WebCrypto JWKS verification (`@nextrush/auth/jwks`),
+webhook HMAC checks (`@nextrush/auth/webhook`), class guards (`@nextrush/auth/class`), CLS
+propagation (`@nextrush/auth/cls`), and test helpers (`@nextrush/auth/testing`).
+
+## How the enforcement pipeline runs
+
+Every protected request runs through three stages: identity verification, canonical authority
+replacement, and policy evaluation. Each stage writes a typed state slot or fails closed with a
+structured `nextrush.error.v1` error code.
+
+<AuthPipelineVisualizer />
+
+## Five multi-tenant bugs that shaped the design
+
+We built `@nextrush/auth` from real multi-tenant SaaS dogfooding. Each stage closes a concrete
+failure mode we hit in production code.
+
+### 1. Expired bearer tokens falling back to a cookie or anonymous access
+
+A naive middleware waterfall treats any failed JWT check as "not logged in" and keeps trying the
+next provider. An expired `Authorization: Bearer` header silently falls through to a stale cookie
+or an anonymous handler.
+
+`AuthProvider.authenticate()` returns a three-way `AuthResolution`: `'authenticated'`,
+`'abstain'`, or `'unauthenticated'`. Only `'abstain'` (no credential present) advances
+`composeProviders()` or passes through `auth.optional()`. Returning `'unauthenticated'` stops the
+waterfall and fails closed with `401`. If `selectProvider()` returns `null` or an unknown provider
+name, it also fails closed with `401 AUTH_INVALID_CREDENTIALS`.
+
+### 2. Stale JWT permissions surviving a tenant suspension
+
+Long-lived tokens carry roles and permissions from when the token was issued. When an admin
+suspends a member or revokes `billing:write`, merging token claims with database records keeps the
+revoked permission alive until expiry.
+
+`resolveAuthority()` replaces token state on every `'active'` lookup. It overwrites `roles`,
+`permissions`, `entitlements`, `authorityVersion`, `scope`, and `claims` via
+`setAuth(ctx, nextAuth, { replace: true })` and sets `authoritySource: 'authority'`. Returning
+`'inactive'` or `'not_member'` throws `403 AUTHZ_SCOPE_DENIED`. If an untrusted header
+(`x-tenant-id`, `x-org-id`, or `x-branch-id`) disagrees with the canonical scope, the stage throws
+`403 AUTHZ_SCOPE_DENIED` and marks `crossTenant: true` in the audit event.
+
+### 3. A hung policy service starving request workers
+
+Calling OPA or Permit.io without a deadline leaves handlers stuck whenever the policy service
+stalls. Client disconnects also waste outbound work unless cancellation reaches `fetch()`.
+
+`authorize()` combines `ctx.signal` with a `timeoutMs` timer into one `AbortSignal` and passes it
+to `evaluate(ctx, auth, signal)` with zero default retries. On timeout, it aborts the signal and
+throws `503 AUTHZ_EVALUATOR_TIMEOUT` (`retryable: true`). Unexpected evaluator errors become
+`500 AUTHZ_EVALUATION_FAILED` without leaking stack traces.
+
+### 4. Replayed webhooks inside the timestamp window
+
+Verifying an HMAC signature and a `toleranceSeconds: 300` window does not stop an attacker from
+replaying a captured webhook inside those five minutes. A non-atomic `get()` then `set()` check
+leaves a race window across concurrent workers.
+
+`verifyWebhook()` validates the timestamp and verifies the HMAC over raw bytes with
+`constantTimeEqualBytes()` before touching the replay store, blocking unauthenticated floods. After
+the signature matches, it requires the delivery ID header (`401 AUTH_WEBHOOK_DELIVERY_ID_MISSING`)
+and calls atomic `replayStore.claim({ provider, deliveryId, expiresAt })`. Returning `false` throws
+`409 AUTH_WEBHOOK_REPLAYED`, and store errors fail closed with
+`500 AUTH_WEBHOOK_REPLAY_STORE_FAILED`.
+
+### 5. Drift between functional routes and class controllers
+
+When functional middleware and class guards drift apart, the same policy returns `401` on one track
+and `403` on the other. Class routes also dropped `ctx.signal`, disagreed on `@Public()` versus
+`@AuthPolicy()` precedence, and emitted opaque AX warnings when auth metadata conflicted.
+
+In `nextrush@5.0.0-beta.1` and `@nextrush/class@2.0.0-beta.3`, both tracks share stage metadata
+from `@nextrush/stage-meta` and `GUARD_DENY_STATUS_KEY`. Guards carrying `ENFORCES_AUTHN` alone deny
+with `401`, while guards carrying `ENFORCES_AUTHZ` deny with `403` (or masked `404` under
+`crossTenantDenialMode: '404'`). `@Public()` and `@AuthPolicy()` reject conflicts at decoration
+time (`CLASS_CONFLICTING_AUTH_POLICY`), and class guards forward `ctx.signal` and `AuthContext`.
+Both decorators record static metadata for `@nextrush/ax` and auth-aware global guards; they do
+not bypass arbitrary custom `@UseGuard` handlers.
+
+## Minimal setup for both tracks
+
+Configure `createAuth()` once in `src/auth.ts`. Setting `mandatoryAudit: true` in `defaults` locks
+auditing so route-level options cannot downgrade it to `false`.
+
+```ts
+import { createAuth, type AuthProvider, type TenantScope } from '@nextrush/auth';
+
+const bearerProvider: AuthProvider = {
+  name: 'session',
+  authenticate(ctx) {
+    const header = ctx.get('authorization');
+    if (!header) return { status: 'abstain', reason: 'Missing Authorization header' };
+    if (header !== 'Bearer demo-token') {
+      return { status: 'unauthenticated', reason: 'Invalid bearer token' };
+    }
+    return {
+      status: 'authenticated',
+      auth: {
+        status: 'authenticated',
+        authenticated: true,
+        provider: 'session',
+        method: 'bearer',
+        roles: ['member'],
+        permissions: ['orders:read'],
+        principal: { id: 'user-1', provider: 'session', roles: ['member'], permissions: ['orders:read'], claims: {} },
+      },
+    };
+  },
+};
+
+export const auth = createAuth({
+  provider: bearerProvider,
+  authority: ({ auth: current }) => ({
+    status: 'active',
+    scope: { tenantId: 'tenant-1' } satisfies TenantScope,
+    roles: current.roles,
+    permissions: current.permissions,
+    authorityVersion: 1,
+  }),
+  defaults: { crossTenantDenialMode: '404', timeoutMs: 250, mandatoryAudit: true, minimizeAuditIdentifiers: true, onDecision: (e) => console.log(JSON.stringify(e)) },
+});
+```
+
+Mount `auth.protect()` on functional routes (`ctx.json()` returns `void`, so call it as a
+standalone statement instead of returning its value):
+
+```ts
+import { createApp, errorHandler } from 'nextrush';
+import { getAuth, requirePermission, type AuthenticatedAuth } from '@nextrush/auth';
+import { auth } from './auth.js';
+
+export const app = createApp();
+app.use(errorHandler({ logMinStatus: 500 }));
+
+app.get('/orders', auth.protect(requirePermission('orders:read')), (ctx) => {
+  const current = getAuth(ctx) as AuthenticatedAuth;
+  ctx.json({ userId: current.principal.id, tenantId: current.scope?.tenantId });
+});
+```
+
+On the class track, wrap the same `auth` instance with `createClassAuthGuard()` and inject the
+verified identity and canonical scope via `@CurrentAuth()` and `@CurrentScope()`:
+
+```ts
+import { Controller, Get, UseGuard } from 'nextrush/class';
+import { requirePermission, type AuthenticatedAuth, type TenantScope } from '@nextrush/auth';
+import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
+import { auth } from './auth.js';
+
+const ordersGuard = createClassAuthGuard(auth, requirePermission('orders:read'));
+
+@Controller('/orders')
+export class OrdersController {
+  @Get()
+  @UseGuard(ordersGuard)
+  list(@CurrentAuth() current: AuthenticatedAuth, @CurrentScope() scope: TenantScope) {
+    return { userId: current.principal.id, tenantId: scope.tenantId };
+  }
+}
+```
+
+## Published versions and next steps
+
+These three prereleases ship together under the npm `@beta` dist-tag:
+
+| Package | Version | Role |
+| --- | --- | --- |
+| `@nextrush/auth` | `0.1.1-beta.0` | L1 auth pipeline, JWKS, Better Auth, webhook HMAC, class and CLS adapters |
+| `@nextrush/class` | `2.0.0-beta.3` | Guard deny status parity and `@Public()` / `@AuthPolicy()` conflict checks |
+| `nextrush` | `5.0.0-beta.1` | Optional `nextrush/auth` re-export and v5 error envelope integration |
+
+Importing `nextrush/auth` without installing `@nextrush/auth` throws `500 AUTH_PEER_MISSING`. Read
+the [auth documentation](/docs/auth) for subpath guides and error codes, or load the
+[nextrush-auth skill](/skills/nextrush-auth) for coding agents.

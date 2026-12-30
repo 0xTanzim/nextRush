@@ -45,18 +45,27 @@ export interface CurrentScopeOptions {
   readonly required?: boolean;
 }
 
-export interface ClassAuthGuardOptionalOptions extends AuthOptionalOptions {
+export interface ClassAuthGuardOptionalOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthOptionalOptions<TRole, TPermission> {
   readonly mode: 'optional';
 }
 
-export interface ClassAuthGuardProtectOptions extends AuthProtectOptions {
+export interface ClassAuthGuardProtectOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthProtectOptions<TRole, TPermission> {
   readonly mode?: 'required';
 }
 
-export type ClassAuthGuardOptions =
-  | PolicyEvaluator
-  | ClassAuthGuardOptionalOptions
-  | ClassAuthGuardProtectOptions;
+export type ClassAuthGuardOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> =
+  | PolicyEvaluator<TRole, TPermission>
+  | ClassAuthGuardOptionalOptions<TRole, TPermission>
+  | ClassAuthGuardProtectOptions<TRole, TPermission>;
 
 function readDenyStatus(
   mw: Middleware,
@@ -124,18 +133,24 @@ function wrapMiddlewareAsGuard(
   return guard as AuthClassGuard;
 }
 
-export function createAuthGuard(
-  provider: AuthProvider,
+export function createAuthGuard<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  provider: AuthProvider<TRole, TPermission>,
   options?: AuthenticateOptions
 ): AuthClassGuard {
   const mw = authenticate(provider, options);
   return wrapMiddlewareAsGuard(mw, options?.name ?? `auth:${provider.name}`, 401);
 }
 
-export function createAuthorityGuard(
-  resolver: AuthorityResolver | AuthorityResolverFn,
-  extractRequested?: ResolveAuthorityOptions['extractRequestedScope'],
-  options?: Omit<ResolveAuthorityOptions, 'extractRequestedScope'>
+export function createAuthorityGuard<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  resolver: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
+  extractRequested?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'],
+  options?: Omit<ResolveAuthorityOptions<TRole, TPermission>, 'extractRequestedScope'>
 ): AuthClassGuard {
   const mw = resolveAuthority(
     resolver,
@@ -151,8 +166,11 @@ export function createAuthorityGuard(
   );
 }
 
-export function createAuthorizeGuard(
-  evaluator: PolicyEvaluator,
+export function createAuthorizeGuard<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  evaluator: PolicyEvaluator<TRole, TPermission>,
   options?: AuthorizeOptions
 ): AuthClassGuard {
   const mw = authorize(evaluator, options);
@@ -160,16 +178,24 @@ export function createAuthorizeGuard(
   return wrapMiddlewareAsGuard(mw, options?.name ?? 'authorize', fallbackDeny);
 }
 
-function isAuthInstance(value: AuthInstance | CreateAuthConfig): value is AuthInstance {
+function isAuthInstance<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  value: AuthInstance<TRole, TPermission> | CreateAuthConfig<TRole, TPermission>
+): value is AuthInstance<TRole, TPermission> {
   return (
     typeof (value as { protect?: unknown }).protect === 'function' &&
     typeof (value as { optional?: unknown }).optional === 'function'
   );
 }
 
-function isOptionalGuardOptions(
-  options: ClassAuthGuardOptions | undefined
-): options is ClassAuthGuardOptionalOptions {
+function isOptionalGuardOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  options: ClassAuthGuardOptions<TRole, TPermission> | undefined
+): options is ClassAuthGuardOptionalOptions<TRole, TPermission> {
   return (
     typeof options === 'object' &&
     'mode' in options &&
@@ -177,9 +203,12 @@ function isOptionalGuardOptions(
   );
 }
 
-export function createClassAuthGuard(
-  authOrConfig: AuthInstance | CreateAuthConfig,
-  options?: ClassAuthGuardOptions
+export function createClassAuthGuard<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  authOrConfig: AuthInstance<TRole, TPermission> | CreateAuthConfig<TRole, TPermission>,
+  options?: ClassAuthGuardOptions<TRole, TPermission>
 ): AuthClassGuard {
   const auth = isAuthInstance(authOrConfig) ? authOrConfig : createAuth(authOrConfig);
 

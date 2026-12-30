@@ -399,8 +399,8 @@ export function analyzeSecurityPolicy(
           target,
           message,
           fix: gateAfter
-            ? "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) and any RATE_LIMITS middleware before the body-reading middleware, or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks."
-            : "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) before the body-reading middleware, or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when intentionally unauthenticated.",
+            ? "Move auth (StageEffects.ENFORCES_AUTHN, e.g. auth.protect()) and RATE_LIMITS middleware before body parsing (mount json() on the protected router after auth, e.g. `api.use(auth.protect()); api.use(json());`), or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks."
+            : "Move auth (StageEffects.ENFORCES_AUTHN, e.g. auth.protect()) before body parsing (mount `api.use(auth.protect()); api.use(json());` instead of global `app.use(json())`), or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when intentionally unauthenticated.",
           retryable: false,
           state: 'observed',
         });

@@ -14,41 +14,62 @@ import type {
   PolicyEvaluator,
 } from './types.js';
 
-export interface AuthDefaults extends AuthAuditOptions {
+export interface AuthDefaults<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthAuditOptions {
   readonly timeoutMs?: number;
   readonly crossTenantDenialMode?: AuthorizeOptions['crossTenantDenialMode'];
   readonly allowImpersonation?: boolean;
-  readonly extractRequestedScope?: ResolveAuthorityOptions['extractRequestedScope'];
+  readonly extractRequestedScope?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'];
   readonly constraintValidation?: AuthorizeOptions['constraintValidation'];
 }
 
-export interface CreateAuthConfig {
-  readonly provider: AuthProvider;
-  readonly authority?: AuthorityResolver | AuthorityResolverFn;
-  readonly defaults?: AuthDefaults;
+export interface CreateAuthConfig<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
+  readonly provider: AuthProvider<TRole, TPermission>;
+  readonly authority?: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>;
+  readonly defaults?: AuthDefaults<TRole, TPermission>;
 }
 
-export interface AuthOptionalOptions extends AuthAuditOptions {
+export interface AuthOptionalOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthAuditOptions {
   readonly name?: string;
-  readonly extractRequestedScope?: ResolveAuthorityOptions['extractRequestedScope'];
+  readonly extractRequestedScope?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'];
 }
 
-export interface AuthProtectOptions extends AuthAuditOptions {
+export interface AuthProtectOptions<
+  TRole extends string = string,
+  TPermission extends string = string,
+> extends AuthAuditOptions {
   readonly name?: string;
-  readonly evaluate?: PolicyEvaluator;
+  readonly evaluate?: PolicyEvaluator<TRole, TPermission>;
   readonly timeoutMs?: number;
   readonly action?: string;
   readonly allowImpersonation?: boolean;
   readonly crossTenantDenialMode?: AuthorizeOptions['crossTenantDenialMode'];
-  readonly extractRequestedScope?: ResolveAuthorityOptions['extractRequestedScope'];
+  readonly extractRequestedScope?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'];
   readonly constraintValidation?: AuthorizeOptions['constraintValidation'];
 }
 
-export interface AuthInstance {
-  readonly provider: AuthProvider;
-  readonly authority?: AuthorityResolver | AuthorityResolverFn;
-  optional(options?: AuthOptionalOptions): Middleware;
-  protect(optionsOrEvaluator?: PolicyEvaluator | AuthProtectOptions): Middleware;
+export interface AuthInstance<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
+  readonly provider: AuthProvider<TRole, TPermission>;
+  readonly authority?: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>;
+  optional(options?: AuthOptionalOptions<TRole, TPermission>): Middleware;
+  protect(
+    optionsOrEvaluator?: PolicyEvaluator<TRole, TPermission> | AuthProtectOptions<TRole, TPermission>
+  ): Middleware;
+  protect(
+    evaluator: PolicyEvaluator<TRole, TPermission>,
+    options: Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>
+  ): Middleware;
 }
 
 const PROTECT_OPTION_KEYS = new Set<string>([
@@ -61,20 +82,28 @@ const PROTECT_OPTION_KEYS = new Set<string>([
   'onDecision',
   'mandatoryAudit',
   'minimizeAuditIdentifiers',
+  'hashIdentifier',
+  'auditHashSalt',
   'clock',
 ]);
 
-function isPolicyEvaluator(
-  value: PolicyEvaluator | AuthProtectOptions | undefined
-): value is PolicyEvaluator {
+function isPolicyEvaluator<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  value: PolicyEvaluator<TRole, TPermission> | AuthProtectOptions<TRole, TPermission> | undefined
+): value is PolicyEvaluator<TRole, TPermission> {
   if (value === undefined) return false;
   if (typeof value === 'function') return true;
   if (typeof (value as { evaluate?: unknown }).evaluate !== 'function') return false;
   return Object.keys(value).every((k) => !PROTECT_OPTION_KEYS.has(k));
 }
 
-function mergeAudit(
-  defaults: AuthDefaults | undefined,
+function mergeAudit<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  defaults: AuthDefaults<TRole, TPermission> | undefined,
   overrides: AuthAuditOptions | undefined
 ): AuthAuditOptions {
   return {
@@ -84,12 +113,17 @@ function mergeAudit(
       defaults?.mandatoryAudit === true ? true : overrides?.mandatoryAudit,
     minimizeAuditIdentifiers:
       overrides?.minimizeAuditIdentifiers ?? defaults?.minimizeAuditIdentifiers,
+    hashIdentifier: overrides?.hashIdentifier ?? defaults?.hashIdentifier,
+    auditHashSalt: overrides?.auditHashSalt ?? defaults?.auditHashSalt,
     clock: overrides?.clock ?? defaults?.clock,
   };
 }
 
-export function createAuth(config: CreateAuthConfig): AuthInstance {
-  const rawProvider: unknown = (config as Partial<CreateAuthConfig> | undefined)?.provider;
+export function createAuth<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(config: CreateAuthConfig<TRole, TPermission>): AuthInstance<TRole, TPermission> {
+  const rawProvider: unknown = (config as Partial<CreateAuthConfig<TRole, TPermission>> | undefined)?.provider;
   if (
     typeof rawProvider !== 'object' ||
     rawProvider === null ||
@@ -106,7 +140,7 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
     provider,
     authority,
 
-    optional(options?: AuthOptionalOptions): Middleware {
+    optional(options?: AuthOptionalOptions<TRole, TPermission>): Middleware {
       const audit = mergeAudit(defaults, options);
       assertMandatoryAuditConfig(audit);
 
@@ -145,14 +179,24 @@ export function createAuth(config: CreateAuthConfig): AuthInstance {
       });
     },
 
-    protect(optionsOrEvaluator?: PolicyEvaluator | AuthProtectOptions): Middleware {
-      const passedEvaluator = isPolicyEvaluator(optionsOrEvaluator);
-      const evaluator = passedEvaluator
-        ? optionsOrEvaluator
-        : optionsOrEvaluator?.evaluate;
-      const opts: AuthProtectOptions = passedEvaluator
-        ? {}
-        : (optionsOrEvaluator ?? {});
+    protect(
+      optionsOrEvaluator?:
+        | PolicyEvaluator<TRole, TPermission>
+        | AuthProtectOptions<TRole, TPermission>,
+      maybeOptions?: Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>
+    ): Middleware {
+      let evaluator: PolicyEvaluator<TRole, TPermission> | undefined;
+      let opts: AuthProtectOptions<TRole, TPermission>;
+      if (maybeOptions !== undefined && optionsOrEvaluator !== undefined) {
+        evaluator = optionsOrEvaluator as PolicyEvaluator<TRole, TPermission>;
+        opts = maybeOptions;
+      } else if (isPolicyEvaluator(optionsOrEvaluator)) {
+        evaluator = optionsOrEvaluator;
+        opts = {};
+      } else {
+        evaluator = optionsOrEvaluator?.evaluate;
+        opts = optionsOrEvaluator ?? {};
+      }
       const evaluatorName =
         typeof evaluator === 'object' && evaluator.name ? evaluator.name : undefined;
 

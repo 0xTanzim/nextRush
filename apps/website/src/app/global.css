@@ -5145,6 +5145,12 @@ details[open] > .ds-mistake-body {
   outline-offset: 2px;
 }
 
+.bg-fd-popover\/60,
+.bg-fd-popover\/80 {
+  background-color: var(--ds-card) !important;
+  backdrop-filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ds-stage-ripple,
   .ds-led-live,

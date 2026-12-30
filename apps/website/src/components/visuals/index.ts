@@ -2,6 +2,8 @@ export { AnatomyCanvas } from './anatomy-canvas';
 export type { AnatomyCallout } from './anatomy-canvas';
 export { ApiTable } from './api-table';
 export type { ApiMemberRow } from './api-table';
+export { AuthBoundaryVisualizer } from './auth-boundary-visualizer';
+export { AuthPipelineVisualizer } from './auth-pipeline-visualizer';
 export { ClassPipelineVisualizer } from './class-pipeline-visualizer';
 export { ClsIsolationVisualizer } from './cls-isolation-visualizer';
 export { CodeWorkbench } from './code-workbench';

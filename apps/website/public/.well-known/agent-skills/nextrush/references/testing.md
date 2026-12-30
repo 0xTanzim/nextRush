@@ -100,7 +100,7 @@ await handler(ctx);
 expect(ctx.json).toHaveBeenCalledWith({ pong: true });
 ```
 
-For real HTTP, use `serve(app, { port: 0 })` (ephemeral port) and `fetch`.
+For real HTTP, use `serve(app, { port: 0 })` from `nextrush/serve` (or `@nextrush/adapter-bun`) (ephemeral port) and `fetch`.
 
 ## Rules
 

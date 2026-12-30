@@ -17,4 +17,13 @@ describe('nextrush/class resolution guard', () => {
 
     expect(describeMissingClassPeerError(unrelated)).toBeNull();
   });
+
+  it('re-exports @nextrush/class auth policy decorators and guard error classes by identity', async () => {
+    const classPkg = await import('@nextrush/class');
+    const nextrushClass = await import('../class.js');
+    expect(nextrushClass.AuthPolicy).toBe(classPkg.AuthPolicy);
+    expect(nextrushClass.Public).toBe(classPkg.Public);
+    expect(nextrushClass.GuardUnauthorizedError).toBe(classPkg.GuardUnauthorizedError);
+    expect(nextrushClass.GuardForbiddenError).toBe(classPkg.GuardForbiddenError);
+  });
 });

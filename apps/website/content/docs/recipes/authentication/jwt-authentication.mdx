@@ -27,7 +27,7 @@ status: stable
 
 <InstallPill pkg="jose" />
 
-You need a `JWT_SECRET` environment variable of at least 32 characters. For guard-based auth with role checks and refresh tokens, read the [Authentication guide](/docs/guides/authentication/authentication).
+You need a `JWT_SECRET` environment variable of at least 32 characters. For guard-based auth with role checks and refresh tokens, read the [Authentication guide](/docs/auth).
 
 ## Three steps to protect routes
 
@@ -209,7 +209,7 @@ app.get('/me', requireAuth, (ctx) => {
 ## Related reading
 
 <Cards>
-  <Card title="Authentication guide" href="/docs/guides/authentication/authentication">
+  <Card title="Authentication guide" href="/docs/auth">
     Full guard-based authentication with refresh tokens and RBAC.
   </Card>
   <Card title="Context" href="/docs/concepts/context">

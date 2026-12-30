@@ -3,6 +3,7 @@ import { AUTH_CONTEXT_KEY } from '@nextrush/stage-meta';
 import { authRequiredError, authStateMutationError } from './errors.js';
 import type {
   AuthContext,
+  AuthenticatedAuth,
   AuthenticatedAuthContext,
   ImpersonationContext,
   Principal,
@@ -13,6 +14,14 @@ import type {
 export interface SetAuthOptions {
   readonly replace?: boolean;
 }
+
+const EMPTY_STRINGS: readonly string[] = Object.freeze([]);
+const NORMALIZED_LISTS = new WeakSet<object>([EMPTY_STRINGS]);
+const NORMALIZED_CLAIMS = new WeakSet<object>();
+const NORMALIZED_SCOPES = new WeakSet<object>();
+const NORMALIZED_IMPERSONATIONS = new WeakSet<object>();
+const NORMALIZED_PRINCIPALS = new WeakSet<object>();
+const NORMALIZED_AUTH_CONTEXTS = new WeakSet<object>();
 
 function isPlainObjectRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -51,9 +60,14 @@ export function cloneAndFreezeValue<T>(value: T): T {
 }
 
 export function sanitizeClaims(input: unknown): Readonly<Record<string, unknown>> {
+  if (typeof input === 'object' && input !== null && NORMALIZED_CLAIMS.has(input)) {
+    return input as Readonly<Record<string, unknown>>;
+  }
   const out = Object.create(null) as Record<string, unknown>;
   if (!isPlainObjectRecord(input)) {
-    return Object.freeze(out);
+    const frozen = Object.freeze(out);
+    NORMALIZED_CLAIMS.add(frozen);
+    return frozen;
   }
   const seen = new WeakSet<object>();
   seen.add(input);
@@ -61,12 +75,18 @@ export function sanitizeClaims(input: unknown): Readonly<Record<string, unknown>
     if (isForbiddenProtoKey(key) || !Object.hasOwn(input, key)) continue;
     out[key] = sanitizeValue(input[key], seen);
   }
-  return Object.freeze(out);
+  const frozen = Object.freeze(out);
+  NORMALIZED_CLAIMS.add(frozen);
+  return frozen;
 }
 
 export function freezeStringList(values: readonly string[] | undefined): readonly string[] {
-  if (!Array.isArray(values) || values.length === 0) {
+  if (values === undefined || !Array.isArray(values) || values.length === 0) {
     return EMPTY_STRINGS;
+  }
+  const list: readonly string[] = values;
+  if (NORMALIZED_LISTS.has(list)) {
+    return list;
   }
   const seen = new Set<string>();
   const out: string[] = [];
@@ -76,12 +96,15 @@ export function freezeStringList(values: readonly string[] | undefined): readonl
       out.push(item);
     }
   }
-  return Object.freeze(out);
+  const frozen = Object.freeze(out);
+  NORMALIZED_LISTS.add(frozen);
+  return frozen;
 }
 
-const EMPTY_STRINGS: readonly string[] = Object.freeze([]);
-
 export function normalizeScope(scope: TenantScope): TenantScope {
+  if (NORMALIZED_SCOPES.has(scope)) {
+    return scope;
+  }
   const out: {
     tenantId: string;
     orgId?: string;
@@ -93,10 +116,15 @@ export function normalizeScope(scope: TenantScope): TenantScope {
   if (scope.branchId !== undefined) out.branchId = scope.branchId;
   if (scope.workspaceId !== undefined) out.workspaceId = scope.workspaceId;
   if (scope.metadata !== undefined) out.metadata = sanitizeClaims(scope.metadata);
-  return Object.freeze(out);
+  const frozen = Object.freeze(out);
+  NORMALIZED_SCOPES.add(frozen);
+  return frozen;
 }
 
 function normalizeImpersonation(imp: ImpersonationContext): ImpersonationContext {
+  if (NORMALIZED_IMPERSONATIONS.has(imp)) {
+    return imp;
+  }
   const rawRecord = imp as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {
     actorId: imp.actorId,
@@ -110,7 +138,9 @@ function normalizeImpersonation(imp: ImpersonationContext): ImpersonationContext
   if (Object.hasOwn(rawRecord, 'impersonation') && rawRecord.impersonation !== undefined) {
     out.impersonation = rawRecord.impersonation;
   }
-  return Object.freeze(out) as unknown as ImpersonationContext;
+  const frozen = Object.freeze(out) as unknown as ImpersonationContext;
+  NORMALIZED_IMPERSONATIONS.add(frozen);
+  return frozen;
 }
 
 export function normalizePrincipal(
@@ -119,9 +149,25 @@ export function normalizePrincipal(
   overridePermissions?: readonly string[],
   overrideClaims?: Readonly<Record<string, unknown>>
 ): Principal {
+  if (
+    overrideRoles === undefined &&
+    overridePermissions === undefined &&
+    overrideClaims === undefined &&
+    NORMALIZED_PRINCIPALS.has(principal)
+  ) {
+    return principal;
+  }
   const roles = freezeStringList(overrideRoles ?? principal.roles);
   const permissions = freezeStringList(overridePermissions ?? principal.permissions);
   const claims = sanitizeClaims(overrideClaims ?? principal.claims);
+  if (
+    NORMALIZED_PRINCIPALS.has(principal) &&
+    principal.roles === roles &&
+    principal.permissions === permissions &&
+    principal.claims === claims
+  ) {
+    return principal;
+  }
   const out: {
     id: string;
     type?: string;
@@ -141,10 +187,15 @@ export function normalizePrincipal(
   if (principal.provider !== undefined) out.provider = principal.provider;
   if (principal.email !== undefined) out.email = principal.email;
   if (principal.name !== undefined) out.name = principal.name;
-  return Object.freeze(out);
+  const frozen = Object.freeze(out);
+  NORMALIZED_PRINCIPALS.add(frozen);
+  return frozen;
 }
 
 export function normalizeAuthContext(auth: AuthContext): AuthContext {
+  if (NORMALIZED_AUTH_CONTEXTS.has(auth)) {
+    return auth;
+  }
   if (auth.status === 'unauthenticated') {
     const out: {
       status: 'unauthenticated';
@@ -157,14 +208,21 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
     };
     if (auth.reason !== undefined) out.reason = auth.reason;
     if (auth.provider !== undefined) out.provider = auth.provider;
-    return Object.freeze(out);
+    const frozen = Object.freeze(out);
+    NORMALIZED_AUTH_CONTEXTS.add(frozen);
+    return frozen;
   }
 
   const rawRoles = auth.roles as readonly string[] | undefined;
   const rawPermissions = auth.permissions as readonly string[] | undefined;
   const roles = freezeStringList(rawRoles ?? auth.principal.roles);
   const permissions = freezeStringList(rawPermissions ?? auth.principal.permissions);
-  const principal = normalizePrincipal(auth.principal, roles, permissions);
+  const principal =
+    NORMALIZED_PRINCIPALS.has(auth.principal) &&
+    auth.principal.roles === roles &&
+    auth.principal.permissions === permissions
+      ? auth.principal
+      : normalizePrincipal(auth.principal, roles, permissions);
   const out: {
     status: 'authenticated';
     authenticated: true;
@@ -208,7 +266,18 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
   // Never freeze `raw`: adapters may attach unfrozen Proxy or reactive getter objects.
   if (auth.raw !== undefined) out.raw = auth.raw;
 
-  return Object.freeze(out);
+  const frozen = Object.freeze(out);
+  NORMALIZED_AUTH_CONTEXTS.add(frozen);
+  return frozen;
+}
+
+export function isAuthenticated<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  auth: AuthContext<TRole, TPermission> | undefined
+): auth is AuthenticatedAuth<TRole, TPermission> {
+  return auth?.status === 'authenticated';
 }
 
 function isAuthContextValue(value: unknown): value is AuthContext {

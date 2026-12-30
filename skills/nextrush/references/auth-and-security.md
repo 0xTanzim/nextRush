@@ -1,8 +1,11 @@
 # Auth and Security Recipes
 
+For **application authentication, multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC verification, and HMAC webhooks**, use **`@nextrush/auth`** and load the dedicated [nextrush-auth](../../nextrush-auth/SKILL.md) skill (`https://nextrush.dev/docs/auth`). `@nextrush/auth` does not replace your identity provider (Better Auth, Auth0, Clerk, Keycloak); it enforces verification, live tenant membership replacement, policies, timeouts, and auditing at your NextRush API boundary.
+
 Install only the security packages your app needs:
 
 ```bash
+bun add @nextrush/auth
 bun add @nextrush/helmet @nextrush/cors @nextrush/rate-limit
 # Add these when your app uses cookie-based sessions:
 bun add @nextrush/cookies @nextrush/csrf

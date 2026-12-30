@@ -11,6 +11,7 @@ const REPO_ROOT = resolve(__dirname, '../../..');
 
 const PACKAGE_GLOB_ROOTS = [
   'packages',
+  'packages/identity',
   'packages/middleware',
   'packages/extensions',
   'packages/adapters',
@@ -139,7 +140,7 @@ function main(): void {
     .map((pkg) => pkg.relativePath);
 
   const documentedPackages = collectDocumentedPackages(
-    join(REPO_ROOT, 'apps/website/content/docs/reference'),
+    join(REPO_ROOT, 'apps/website/content/docs'),
   );
   const missingRefPage = [...realNames]
     .filter((name) => !documentedPackages.has(name))

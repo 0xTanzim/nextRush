@@ -67,6 +67,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'TIMED_OUT_KEY',
       'TRY_SKIP_UNCOMPRESSED',
       'UNMATCHED_ROUTE_ID',
+      'WEBHOOK_CONTEXT_KEY',
       'WRAPPED_STAGE_ORIGINS_KEY',
       'classifySecurityCapabilities',
       'classifyStageEffects',

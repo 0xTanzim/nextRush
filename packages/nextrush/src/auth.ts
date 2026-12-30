@@ -20,6 +20,7 @@ try {
 }
 
 export const AuthError = authPkg.AuthError;
+export const abstain = authPkg.abstain;
 export const authAuthorityFailedError = authPkg.authAuthorityFailedError;
 export const authConfigError = authPkg.authConfigError;
 export const authImpersonationExpiredError = authPkg.authImpersonationExpiredError;
@@ -27,6 +28,7 @@ export const authImpersonationForbiddenError = authPkg.authImpersonationForbidde
 export const authImpersonationInvalidError = authPkg.authImpersonationInvalidError;
 export const authImpersonationNestedError = authPkg.authImpersonationNestedError;
 export const authInvalidCredentialsError = authPkg.authInvalidCredentialsError;
+export const authMaskedNotFoundError = authPkg.authMaskedNotFoundError;
 export const authProviderFailedError = authPkg.authProviderFailedError;
 export const authRequiredError = authPkg.authRequiredError;
 export const authScopeDeniedError = authPkg.authScopeDeniedError;
@@ -45,9 +47,12 @@ export const createAuth = authPkg.createAuth;
 export const forbidImpersonation = authPkg.forbidImpersonation;
 export const freezeStringList = authPkg.freezeStringList;
 export const getAuth = authPkg.getAuth;
+export const isAuthError = authPkg.isAuthError;
+export const isAuthenticated = authPkg.isAuthenticated;
 export const normalizeAuthContext = authPkg.normalizeAuthContext;
 export const normalizePrincipal = authPkg.normalizePrincipal;
 export const normalizeScope = authPkg.normalizeScope;
+export const okAuth = authPkg.okAuth;
 export const requireAuth = authPkg.requireAuth;
 export const requirePermission = authPkg.requirePermission;
 export const requireRole = authPkg.requireRole;
@@ -55,6 +60,7 @@ export const requireScope = authPkg.requireScope;
 export const resolveAuthority = authPkg.resolveAuthority;
 export const sanitizeClaims = authPkg.sanitizeClaims;
 export const setAuth = authPkg.setAuth;
+export const unauthenticated = authPkg.unauthenticated;
 export const validateImpersonation = authPkg.validateImpersonation;
 export const validateScopeConstraints = authPkg.validateScopeConstraints;
 
@@ -85,6 +91,7 @@ export type {
   CreateAuthConfig,
   CrossTenantDenialMode,
   ImpersonationContext,
+  OkAuthInput,
   PolicyEvaluator,
   PolicyEvaluatorFn,
   PolicyEvaluatorObject,
@@ -100,5 +107,6 @@ export type {
   StateCarrier,
   TenantScope,
   UnauthenticatedAuthContext,
+  UnauthenticatedOptions,
   ValidateImpersonationOptions,
 } from '@nextrush/auth';

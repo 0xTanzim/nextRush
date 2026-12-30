@@ -97,18 +97,18 @@ app.use(bodyParser());
 registerModule(app, AppModule, { prefix: '/api' });
 ```
 
-For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
+For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. For **decoupled auth (`@nextrush/auth/class`, `createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`, `@Public`, `@AuthPolicy`)**, load [nextrush-auth](../nextrush-auth/SKILL.md). Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
 
 ## Runtime Entrypoints
 
 | Target | Entrypoint (`src/index.ts` or `route.ts`) |
 |---|---|
 | **Bun** (default) | `import { serve } from '@nextrush/adapter-bun'; await serve(app, { port: 8080 });` |
-| **Node >= 24** | `import { serve } from 'nextrush'; await serve(app, { port: 8080 });` |
-| **Universal Fetch** | `export default app;` |
+| **Node >= 24** | `import { serve } from 'nextrush/serve'; await serve(app, { port: 8080 });` |
+| **Universal Fetch** | `export default app;` (or `import { toFetchHandler } from 'nextrush/fetch'; export default toFetchHandler(app);`) |
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
-| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `Deno.serve(app.fetch)`) |
+| **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `import { toFetchHandler } from 'nextrush/fetch'; Deno.serve(toFetchHandler(app));`) |
 | **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);` |
 
 ## Errors
@@ -129,10 +129,11 @@ describe('users module', () => {
     expect(res.status).toBe(201); expect(res.body).toMatchObject({ name: 'Grace' });
     await ref.close();
   });
-  it('returns 201 and 404 through app.fetch', async () => {
-    const created = await app.fetch(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Linus' }) }));
+  it('returns 201 and 404 through toFetchHandler(app)', async () => {
+    const fetchHandler = toFetchHandler(app);
+    const created = await fetchHandler(new Request('http://localhost/api/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Linus' }) }));
     expect(created.status).toBe(201);
-    const missing = await app.fetch(new Request('http://localhost/api/users/999'));
+    const missing = await fetchHandler(new Request('http://localhost/api/users/999'));
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ schema: 'nextrush.error.v1', status: 404 });
   });

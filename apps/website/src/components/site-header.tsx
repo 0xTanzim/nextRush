@@ -34,6 +34,7 @@ function useIsMac(): boolean {
 
 const NAV_LINKS = [
   { text: 'Documentation', href: '/docs' },
+  { text: 'Auth', href: '/docs/auth' },
   { text: 'Packages', href: '/packages' },
   { text: 'Reference', href: '/docs/reference' },
   { text: 'Blog', href: '/blog' },
@@ -44,7 +45,9 @@ function isActive(pathname: string, href: string): boolean {
   if (href === '/docs') {
     return (
       pathname === '/docs' ||
-      (pathname.startsWith('/docs/') && !pathname.startsWith('/docs/reference'))
+      (pathname.startsWith('/docs/') &&
+        !pathname.startsWith('/docs/reference') &&
+        !pathname.startsWith('/docs/auth'))
     );
   }
   return pathname === href || pathname.startsWith(`${href}/`);
