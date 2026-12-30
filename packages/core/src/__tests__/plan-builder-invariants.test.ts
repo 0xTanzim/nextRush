@@ -669,5 +669,95 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
       'NR_IR_INVARIANT_VIOLATION',
       'IR-INV-08'
     );
+
+    const rateLimitFn = tagSecurityCapabilities(
+      tagStageEffects(tagStage(async (_c, next) => next(), StageKind.BEFORE), StageEffects.RATE_LIMITS),
+      ['rate-limit']
+    );
+    const rateLimitThenBody = createPlanBuilder(
+      makeIr([
+        makeRoute({
+          method: 'POST',
+          pattern: '/rl-before-body',
+          handler: h,
+          stages: [
+            {
+              kind: StageKind.BEFORE,
+              name: 'rateLimit',
+              fn: rateLimitFn,
+              effects: StageEffects.RATE_LIMITS,
+              securityCapabilities: ['rate-limit'],
+            },
+            {
+              kind: StageKind.ONION,
+              name: 'body',
+              fn: bodyFn,
+              effects: StageEffects.READS_BODY,
+            },
+            { kind: StageKind.HANDLER, name: 'h', fn: h },
+          ],
+        }),
+      ]),
+      EMPTY_STACK
+    );
+    expectCode(
+      () =>
+        rateLimitThenBody.addStage(
+          0,
+          {
+            kind: StageKind.GUARD,
+            name: 'lateAuthn',
+            fn: authnFn,
+            effects: StageEffects.ENFORCES_AUTHN,
+            securityCapabilities: ['authn'],
+          },
+          2
+        ),
+      'NR_IR_INVARIANT_VIOLATION',
+      'IR-INV-08'
+    );
+
+    const rateLimitThenAuthn = createPlanBuilder(
+      makeIr([
+        makeRoute({
+          method: 'POST',
+          pattern: '/rl-then-authn',
+          handler: h,
+          stages: [
+            {
+              kind: StageKind.BEFORE,
+              name: 'rateLimit',
+              fn: rateLimitFn,
+              effects: StageEffects.RATE_LIMITS,
+              securityCapabilities: ['rate-limit'],
+            },
+            {
+              kind: StageKind.GUARD,
+              name: 'authn',
+              fn: authnFn,
+              effects: StageEffects.ENFORCES_AUTHN,
+              securityCapabilities: ['authn'],
+            },
+            { kind: StageKind.HANDLER, name: 'h', fn: h },
+          ],
+        }),
+      ]),
+      EMPTY_STACK
+    );
+    expectCode(
+      () =>
+        rateLimitThenAuthn.addStage(
+          0,
+          {
+            kind: StageKind.ONION,
+            name: 'bodyBeforeAuthn',
+            fn: bodyFn,
+            effects: StageEffects.READS_BODY,
+          },
+          1
+        ),
+      'NR_IR_INVARIANT_VIOLATION',
+      'IR-INV-08'
+    );
   });
 });
