@@ -197,10 +197,10 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       timeoutApp.get('/committed-slow', async (ctx) => {
         ctx.json({ acknowledged: true, task: 'background' });
-        await new Promise((resolve) => setTimeout(resolve, 80));
+        await new Promise((resolve) => setTimeout(resolve, 150));
       });
 
-      const res = await fetchFor(timeoutApp, { timeout: 35 })(req('/committed-slow'));
+      const res = await fetchFor(timeoutApp, { timeout: 60 })(req('/committed-slow'));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ acknowledged: true, task: 'background' });
 

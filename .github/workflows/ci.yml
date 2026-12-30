@@ -3,11 +3,16 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'openspec/**'
+      - 'report/**'
+      - '**/*.md'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/deploy-website.yml'
+      - '.github/workflows/docs-pages.yml'
   pull_request:
     branches: [main]
-  # The published-artifact proof is intentionally manual-only. Running the full
-  # Docker/package-manager/runtime matrix nightly launched every CI job and caused
-  # repeated failed runner usage without providing useful signal.
   workflow_dispatch:
 
 # Align JS action runtime with Node 24 (see https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/ )
@@ -25,8 +30,68 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  release-pr-preflight:
+    if: github.event_name == 'pull_request' && github.head_ref == 'changeset-release/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Verify release state & AX artifacts
+        run: |
+          pnpm release:check
+          pnpm artifacts:ax:check
+
+  changes:
     if: "${{ github.head_ref != 'changeset-release/main' && !contains(github.event.head_commit.message, 'changeset-release/main') && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      website: ${{ steps.filter.outputs.website }}
+      nextjs: ${{ steps.filter.outputs.nextjs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "website=false" >> "$GITHUB_OUTPUT"
+            echo "nextjs=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --prune --depth=1 origin "${{ github.base_ref }}"
+          CHANGED="$(git diff --name-only "origin/${{ github.base_ref }}"..."${{ github.sha }}")"
+          if echo "$CHANGED" | grep -qE '^(packages/|scripts/|tools/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|tsconfig|oxlint\.config\.ts$|\.github/workflows/ci\.yml$|\.github/actions/)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$CHANGED" | grep -qE '^(apps/website/|skills/|scripts/docs/|packages/errors/|packages/middleware/openapi/|packages/types/)'; then
+            echo "website=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "website=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$CHANGED" | grep -qE '^(packages/adapters/nextjs/|packages/nextrush/|packages/middleware/body-parser/|packages/adapters/conformance/deploy-verification/nextjs-app-16/)'; then
+            echo "nextjs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nextjs=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  ci:
+    needs: changes
+    if: "${{ needs.changes.outputs.code == 'true' && github.head_ref != 'changeset-release/main' && !contains(github.event.head_commit.message, 'changeset-release/main') && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -76,7 +141,8 @@ jobs:
   # path allowlist either misses a package (a silently un-gated change) or has to
   # list nearly the whole workspace anyway. The whole job is well under a minute.
   request-cost-gate:
-    if: "${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.head_ref != 'changeset-release/main' && !contains(github.event.head_commit.message, 'changeset-release/main') && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
+    needs: changes
+    if: "${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.code == 'true' && github.head_ref != 'changeset-release/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -121,7 +187,8 @@ jobs:
   # `needs: ci` — every `@nextrush/*` dist these runners resolve through is
   # produced by the build, and this job asserts behaviour only, not build order.
   runtime-parity:
-    if: "${{ github.head_ref != 'changeset-release/main' && !contains(github.event.head_commit.message, 'changeset-release/main') && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
+    needs: changes
+    if: "${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.code == 'true' && github.head_ref != 'changeset-release/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -160,9 +227,8 @@ jobs:
   # `pnpm verify` above) into "the generator produces an INSTALLABLE output" — the exact gap
   # that let F-01 ship (report/scaffolding/scaffolding-cli-review.md).
   create-nextrush-install-matrix:
-    # Keep the full generated-install matrix on PRs and explicit manual runs;
-    # the core CI job already validates pushes to main.
-    if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.head_ref != 'changeset-release/main'
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.code == 'true' && github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -183,7 +249,8 @@ jobs:
         run: pnpm --filter create-nextrush test -- src/__tests__/generate-install-matrix.test.ts
 
   website:
-    if: "${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.head_ref != 'changeset-release/main' }}"
+    needs: changes
+    if: "${{ (github.event_name == 'pull_request' && needs.changes.outputs.website == 'true' || github.event_name == 'workflow_dispatch') && github.head_ref != 'changeset-release/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -191,28 +258,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check if website, docs, or website workspace deps changed
-        id: changed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --no-tags --prune --depth=1 origin "${{ github.base_ref }}"
-          if git diff --name-only "origin/${{ github.base_ref }}"..."${{ github.sha }}" | grep -qE '^(apps/website/|skills/|scripts/docs/|packages/errors/|packages/middleware/openapi/|packages/types/)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup toolchain
-        if: steps.changed.outputs.run == 'true'
         uses: ./.github/actions/setup-toolchain
 
       - name: Website typecheck, lint, registry parity, docs verify & build
-        if: steps.changed.outputs.run == 'true'
         run: |
           pnpm --filter website typecheck
           pnpm --filter website lint
@@ -221,7 +270,8 @@ jobs:
           pnpm turbo run build --filter=website...
 
   nextjs-fixture:
-    if: "${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.head_ref != 'changeset-release/main' }}"
+    needs: changes
+    if: "${{ (github.event_name == 'pull_request' && needs.changes.outputs.nextjs == 'true' || github.event_name == 'workflow_dispatch') && github.head_ref != 'changeset-release/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -229,28 +279,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check if Next.js adapter or fixture changed
-        id: changed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --no-tags --prune --depth=1 origin "${{ github.base_ref }}"
-          if git diff --name-only "origin/${{ github.base_ref }}"..."${{ github.sha }}" | grep -qE '^(packages/adapters/nextjs/|packages/nextrush/|packages/middleware/body-parser/|packages/adapters/conformance/deploy-verification/nextjs-app-16/)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup toolchain
-        if: steps.changed.outputs.run == 'true'
         uses: ./.github/actions/setup-toolchain
 
       - name: Build Next.js 16 verification fixture
-        if: steps.changed.outputs.run == 'true'
         run: pnpm turbo run build --filter=nextjs-app-16...
 
   # T004 (close-phase0-ci-matrix-and-metadata-preflight): exercises `@nextrush/dev`'s `dev`

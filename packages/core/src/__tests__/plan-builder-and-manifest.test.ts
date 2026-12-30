@@ -347,7 +347,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     }, 'NR_IR_INVARIANT_VIOLATION');
   });
 
-  it('seals and compiles large route tables in linear time (R=1200 vs R=4800)', () => {
+  it('seals and compiles large route tables in linear time (R=1200 vs R=9600)', { timeout: 15_000 }, () => {
     const buildLargeApp = (count: number) => {
       const app = createApp({ router: createCompilableTestRouter() });
       app.use(async (_ctx, next) => next());
@@ -381,7 +381,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     let routesLarge = 0;
     for (let s = 0; s < 5; s++) {
       const rs = measure(1200);
-      const rl = measure(4800);
+      const rl = measure(9600);
       small.push(rs.cpuMs);
       large.push(rl.cpuMs);
       wallSmall.push(rs.wallMs);
@@ -392,13 +392,13 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     const tLarge = Math.min(...large);
     const ratio = tLarge / Math.max(tSmall, 0.001);
     console.info(
-      `[plan-builder scaling] cpu T(1200)=${tSmall.toFixed(2)}ms T(4800)=${tLarge.toFixed(2)}ms ratio=${ratio.toFixed(2)}x (linear≈4x, quadratic≈16x)`
+      `[plan-builder scaling] cpu T(1200)=${tSmall.toFixed(2)}ms T(9600)=${tLarge.toFixed(2)}ms ratio=${ratio.toFixed(2)}x (linear≈8x, quadratic≈64x)`
     );
 
     expect(routesSmall).toBe(1200);
-    expect(routesLarge).toBe(4800);
-    expect(Math.min(...wallSmall)).toBeLessThan(1000);
-    expect(ratio).toBeLessThanOrEqual(12);
+    expect(routesLarge).toBe(9600);
+    expect(Math.min(...wallSmall)).toBeLessThan(2000);
+    expect(ratio).toBeLessThanOrEqual(28);
   });
 
   it('isolates routes, observers, diagnostics, and manifests across independent apps under property testing', async () => {

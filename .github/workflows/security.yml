@@ -3,6 +3,14 @@ name: Security
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'openspec/**'
+      - 'report/**'
+      - '**/*.md'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/deploy-website.yml'
+      - '.github/workflows/docs-pages.yml'
   pull_request:
     branches: [main]
   schedule:
@@ -37,7 +45,7 @@ jobs:
 
   codeql:
     name: CodeQL (JS/TS)
-    if: github.head_ref != 'changeset-release/main'
+    if: "${{ github.head_ref != 'changeset-release/main' && !contains(github.event.head_commit.message, 'changeset-release/main') && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

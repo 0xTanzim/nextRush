@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
+import { joinPath } from '../issues.js';
 import { runSchema } from '../run-schema.js';
 import { catchErr, fake } from './_helpers.js';
 
@@ -32,6 +33,7 @@ describe('runSchema', () => {
     const schema = fake(() => ({ issues: [{ message: 'bad', path: ['address', 'zip'] }] }));
     const err = await catchErr(runSchema(schema, {}, 'body'));
     expect(err.issues[0]?.path).toBe('body.address.zip');
+    expect(joinPath('body', ['address', 'zip'])).toBe('body.address.zip');
   });
 
   it('renders numeric segments as array indices and {key} segments as keys', async () => {

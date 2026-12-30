@@ -220,3 +220,109 @@ NextRush release and migration documentation SHALL publish a companion-package c
 - **GIVEN** a consumer upgrading `nextrush` from `4.1.0` to `4.4.0` while leaving `@nextrush/adapter-edge`, `@nextrush/logger`, `@nextrush/request-id`, or `@nextrush/helmet` on older `@nextrush/types@4.1.0` / `@nextrush/core@4.1.0` transitive versions
 - **WHEN** they consult the migration / compatibility documentation
 - **THEN** the table SHALL map the affected packages (`nextrush`, `@nextrush/core`, `@nextrush/types`, `@nextrush/errors`, `@nextrush/schema`, `@nextrush/validation`, `@nextrush/logger`, `@nextrush/request-id`, `@nextrush/observe`, `@nextrush/telemetry`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-edge`, `@nextrush/body-parser`, `@nextrush/helmet`) and state that mixed `HttpMethod` / `Application` versions require upgrading companion packages together and replacing `@nextrush/timer` with `@nextrush/telemetry` / `@nextrush/observe`
+
+### Requirement: Identity packages live under `packages/identity/*` with L1 purity and zero core bundle bloat
+The workspace (`pnpm-workspace.yaml`) SHALL group identity packages under `packages/identity/*`, placing `@nextrush/auth` at `packages/identity/auth`. `@nextrush/auth` SHALL declare `"sideEffects": false`, expose tree-shakeable ESM subpaths with optional peers, add `0 B` to `@nextrush/core`, introduce zero dependency cycles (including `devDependencies`), and be enforced as L1-pure via `PORTABLE_DIRS`.
+
+#### Scenario: Installing or bundling core NextRush without importing `@nextrush/auth` incurs zero auth bytes and zero peer install requirements
+- **GIVEN** the workspace after adding `packages/identity/auth` and registering `packages/identity/*`
+- **WHEN** `pnpm validate:v5-invariants`, `pnpm validate:architecture-boundaries`, `pnpm validate:manifest-composition`, `pnpm validate:package-registry`, and `pnpm validate:bundle-size --json` execute
+- **THEN** all validators SHALL pass with `0` violations, `packages/identity/auth/src` and `dist/` SHALL pass `l1-node-import` and `l1-dist-node-import`, `@nextrush/core` (`core-only`) SHALL show `0 B` growth, and zero workspace dependency cycles SHALL exist
+
+---
+
+### Requirement: Optional `nextrush/auth` peer subpath provides runtime-aware missing-peer guidance
+`nextrush` SHALL declare `@nextrush/auth` as an optional peer dependency and expose an optional `./auth` subpath (`nextrush/auth`) with `0 B` root impact. Importing `nextrush/auth` when `@nextrush/auth` is absent SHALL fail with an actionable `NextRushError` naming `@nextrush/auth` and the active package manager's install command (`pnpm`/`bun`/`yarn`/`npm`).
+
+#### Scenario: Missing optional `@nextrush/auth` peer emits runtime-aware install guidance while functional root stays unaffected
+- **GIVEN** a project with `nextrush` installed and `@nextrush/auth` absent under `npm_config_user_agent=bun/1.5.0`
+- **WHEN** code imports `nextrush` root (`.`) and then attempts to import `nextrush/auth`
+- **THEN** `nextrush` root SHALL work normally with zero auth bytes, and `nextrush/auth` SHALL fail with an actionable `NextRushError` naming `@nextrush/auth` and `bun add @nextrush/auth`
+
+---
+
+### Requirement: Better Auth session resolution and endpoint mounting are separate exports
+`@nextrush/auth/better-auth` SHALL separate session-to-`AuthContext` resolution (`betterAuthProvider(auth, options?)`) from mounting Better Auth's own authentication HTTP endpoints (`mountBetterAuth(app, auth, prefix)`), so applications can resolve sessions without coupling route mounting or body-parser lifecycles.
+
+#### Scenario: Session provider resolves Better Auth sessions without mounting auth endpoints
+- **GIVEN** a Better Auth instance passed to `betterAuthProvider(auth)` on a protected API router
+- **WHEN** an authenticated request arrives at `/api/items` without calling `mountBetterAuth`
+- **THEN** `betterAuthProvider` SHALL resolve `auth.api.getSession({ headers })` into a frozen `AuthenticatedAuthContext` without registering `/api/auth/*` routes
+
+### Requirement: Publishable packages adhere to a canonical five-layer downward-only dependency architecture
+Every publishable NextRush package SHALL belong to one of five canonical layers (`L1` Foundation, `L2` Core Engine, `L3` Capabilities, `L4` Adapters, `L5` Meta & CLI). Workspace edges across `dependencies`, `peerDependencies`, `optionalDependencies`, and `devDependencies` MUST point only downward or laterally (`targetLayer <= sourceLayer`) with zero cycles; `@nextrush/types` MUST have zero workspace edges, and middleware MUST NOT depend on `@nextrush/runtime` or `@nextrush/stage`.
+
+#### Scenario: All 48 publishable packages satisfy the five-layer DAG with zero upward edges or cycles
+- **GIVEN** the workspace containing all 48 publishable packages across `packages/**`
+- **WHEN** `pnpm validate:architecture-boundaries` executes
+- **THEN** every publishable package resolves to one of Layers `1`–`5` (`[6, 6, 27, 6, 3]`), zero `layer-direction` or `no-workspace-cycles` violations are reported across `dependencies`, `peerDependencies`, `optionalDependencies`, and `devDependencies`, `@nextrush/types` has `0` workspace edges, and no middleware package depends on `@nextrush/runtime` or `@nextrush/stage`
+
+#### Scenario: An upward dependency or cross-layer `devDependency` cycle is rejected mechanically
+- **GIVEN** a workspace manifest in Layer 2 (e.g. `@nextrush/core`) that adds a `dependencies` or `devDependencies` edge to a Layer 3 or Layer 4 package (e.g. `@nextrush/adapter-node` or `@nextrush/auth`), or a new publishable package omitted from the canonical layer map
+- **WHEN** architecture-boundary validation runs
+- **THEN** validation exits non-zero with a `layer-direction` violation naming the offending package, dependency field, source layer, and target layer (or missing layer registration), and rejects any introduced cycle under `no-workspace-cycles`
+
+---
+
+### Requirement: All publishable packages are independently versioned using caret workspace ranges
+All publishable NextRush packages SHALL be independently versioned (`"fixed": []`, `"linked": []`, `"updateInternalDependencies": "minor"` in `.changeset/config.json`) without downgrading published npm versions. Every publishable package MUST declare internal workspace edges in `dependencies`, `peerDependencies`, and `optionalDependencies` with `workspace:^` — never exact-pin `workspace:*` — enforced by `validate:architecture-boundaries`.
+
+#### Scenario: A single-package patch or prerelease changeset releases only the changed package without cascading to unaffected dependents
+- **GIVEN** a repository state where all 48 publishable packages use `workspace:^` for internal `dependencies`, `peerDependencies`, and `optionalDependencies`, `.changeset/config.json` sets `"fixed": []` and `"updateInternalDependencies": "minor"`, and a single changeset declares `@nextrush/auth: patch` (or `@nextrush/core: patch`)
+- **WHEN** Changesets computes the release plan (`changeset status`)
+- **THEN** the release plan contains only the changed package (`1` release, not a 44-package cascade), untouched packages keep their current versions and Turbo cache hashes, and published peer/runtime ranges remain SemVer caret ranges (`^x.y.z`) that avoid `ERESOLVE` conflicts when peer packages ship independent patches
+
+#### Scenario: A genuine breaking major bump in a Layer 1 foundation package flags out-of-range dependents
+- **GIVEN** Layer 2–5 packages depending on `@nextrush/types` via `workspace:^` (`^5.0.0-beta.3` or `^5.0.0`)
+- **WHEN** a changeset declares a breaking `major` bump for `@nextrush/types` (`6.0.0`)
+- **THEN** SemVer range satisfaction (`^5.0.0` vs `6.0.0`) evaluates to `false`, so Changesets automatically detects and flags out-of-range dependents for compatibility updates rather than silently shipping incompatible major combinations
+
+#### Scenario: An exact-pin `workspace:*` in a publishable package `dependencies` or `peerDependencies` fails validation
+- **GIVEN** a publishable package manifest (for example `@nextrush/auth` or `@nextrush/http-codec`) declaring `"@nextrush/class": "workspace:*"` in `peerDependencies` or `"@nextrush/types": "workspace:*"` in `dependencies`
+- **WHEN** `pnpm validate:architecture-boundaries` runs
+- **THEN** validation fails with a `no-pinned-workspace-star` violation identifying the package, field (`dependencies` / `peerDependencies` / `optionalDependencies`), and offending dependency specifier, while exempting private packages and `devDependencies`
+
+---
+
+### Requirement: Workspace discovery, release changelog aggregation, and documented package counts stay synchronized across all package directories
+Every publishable package directory (including `packages/identity/*`) SHALL be consistently registered in `pnpm-workspace.yaml`, root `package.json` (`workspaces.packages` and `lint:fix`), and `scripts/create-github-release.ts` (`WORKSPACE_PACKAGE_DIRS`). Documentation scanned by `validate:v5-invariants` (`public-package-count`) MUST report the exact publishable (`48`) and independently-versioned (`48`) counts derived from the workspace manifests and `.changeset/config.json`.
+
+#### Scenario: A release including `@nextrush/auth` resolves its changelog and passes manifest/doc count invariants
+- **GIVEN** `packages/identity/*` is registered in `pnpm-workspace.yaml`, root `package.json`, and `scripts/create-github-release.ts`, and release/versioning docs reflect `48` independent publishable packages
+- **WHEN** release-note assembly looks up `@nextrush/auth` (`packages/identity/auth/CHANGELOG.md`) and `pnpm validate:v5-invariants` runs
+- **THEN** `findChangelogPath('@nextrush/auth')` resolves `packages/identity/auth/CHANGELOG.md` (non-null), canonical GitHub Releases are created when `nextrush` is in the published set and cleanly skipped (preserving per-package git tags) on package-only waves, and `pnpm validate:v5-invariants` reports `0` `public-package-count` violations
+
+#### Scenario: Documented independent-package counts drifting from `.changeset/config.json` fail verification
+- **GIVEN** `.changeset/config.json` has `"fixed": []` (`48` independent packages) while a scanned doc still states `40 independent` or `The other 40 public packages`
+- **WHEN** `pnpm validate:v5-invariants` executes
+- **THEN** the validator exits non-zero with a `public-package-count` violation citing the drifted file, claimed count, and manifest-derived expected count (`48`)
+
+---
+
+### Requirement: Repository verification executes single-pass cached coverage and surfaces unmasked failure diagnostics
+`pnpm verify` SHALL execute Vitest at most once per package — running Turbo-cached `test:coverage` for all 30 coverage-enforced packages (`>=90%` lines / `>=85%` branches) and `test` for the remaining non-enforced packages. On any coverage or test failure, `scripts/check-coverage.ts` MUST exit non-zero and print the failing package and full Vitest output without swallowing Turbo stderr or truncating at 500 characters.
+
+#### Scenario: Full verification checks all 30 enforced packages in a single cached Vitest pass
+- **GIVEN** a clean build and warm or cold Turbo cache across the workspace
+- **WHEN** `pnpm verify` runs
+- **THEN** each of the 30 coverage-enforced packages runs Vitest once via `test:coverage` (producing both test pass verification and `coverage/coverage-summary.json`), `scripts/check-coverage.ts` reads the produced/cached summaries and asserts `>=90%` lines and `>=85%` branches for all 30 packages without re-running Vitest on packages that already produced valid summaries
+
+#### Scenario: A failing test during coverage surfaces the failing package and full Vitest output
+- **GIVEN** a test failure in a coverage-enforced package (e.g. `@nextrush/core`) where Vitest exits non-zero before writing `coverage/coverage-summary.json`
+- **WHEN** `scripts/check-coverage.ts` executes
+- **THEN** `scripts/check-coverage.ts` exits non-zero and prints the failing package name alongside the complete captured failure output (test name, assertion diff, and stack trace) rather than swallowing Turbo stderr or cutting the message off at 500 characters
+
+---
+
+### Requirement: CI, Security, Website Deploy, and Release workflows avoid 0-job failures, duplicate deploys, and redundant builds
+GitHub Actions workflows SHALL prevent `0-job` workflow failures on `changeset-release/main` pull requests, gate non-code pull requests via an explicit `changes` job without deadlocking branch protection, skip duplicate website deployments on pure release version-bump commits, and invoke a publish-only script inside `release.yml` without a redundant third `turbo run build`.
+
+#### Scenario: A `changeset-release/main` PR and its merge to `main` pass cleanly without 0-job failures or duplicate website deploys
+- **GIVEN** a `changeset-release/main` pull request titled `chore(release): version packages` followed by merging it into `main` and dispatching `release.yml`
+- **WHEN** `ci.yml`, `security.yml`, `deploy-website.yml`, `docs-pages.yml`, and `release.yml` evaluate their trigger conditions
+- **THEN** on the PR, `ci.yml` runs `release-pr-preflight` (`>0` jobs, green) and `security.yml` runs `dependency-review` while skipping `codeql`; on the merge commit to `main`, `codeql`, `deploy-website.yml`, and `docs-pages.yml` skip cleanly; and on `release.yml` dispatch, `pnpm build` + `pnpm validate:package-exports` + `pnpm release:publish` execute without a redundant third `turbo run build`
+
+#### Scenario: A workflow-only or docs-only PR completes cleanly without triggering full workspace build/test or hanging required checks
+- **GIVEN** a pull request modifying only `.github/workflows/release.yml` or `docs/**`
+- **WHEN** `ci.yml` runs on the pull request
+- **THEN** the `changes` gate job reports `code=false`, heavy workspace jobs (`ci`, `runtime-parity`, `request-cost-gate`, `create-nextrush-install-matrix`) are skipped or short-circuited cleanly while the workflow completes green with `>0` executed jobs

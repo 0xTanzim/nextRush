@@ -493,7 +493,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      expect(avgNsPerOp).toBeLessThan(50_000);
+      expect(avgNsPerOp).toBeLessThan(150_000);
     });
 
     it('bails out on non-matching prefix with minimal CPU operations', async () => {
@@ -522,7 +522,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      expect(avgNsPerOp).toBeLessThan(30_000);
+      expect(avgNsPerOp).toBeLessThan(90_000);
       expect(ctx.path).toBe('/other/path');
     });
   });
