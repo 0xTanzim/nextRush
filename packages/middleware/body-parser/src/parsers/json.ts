@@ -1,5 +1,5 @@
 import { scanJsonDepthAndEscape } from '@nextrush/http-codec/json';
-import { hasForbiddenProtoKeyDeep, isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
+import { hasForbiddenProtoKeyDeep } from '@nextrush/http-codec/metadata';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { JSON_FAST_STAGE_KEY, StageEffects, tagStageEffects } from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
@@ -42,29 +42,32 @@ function checkParsedDepthAndProtoIterative(
     }
 
     if (Array.isArray(val)) {
-      for (const child of val as unknown[]) {
+      const nextDepth = depth + 1;
+      for (let i = 0, len = val.length; i < len; i++) {
+        const child: unknown = val[i];
         if (typeof child === 'object' && child !== null) {
           values.push(child);
-          depths.push(depth + 1);
+          depths.push(nextDepth);
         }
       }
     } else if (typeof val === 'object' && val !== null) {
       const rec = val as Record<string, unknown>;
+      const nextDepth = depth + 1;
       for (const key in rec) {
-        if (isForbiddenProtoKey(key)) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
           throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
         }
         const child = rec[key];
         if (typeof child === 'object' && child !== null) {
           values.push(child);
-          depths.push(depth + 1);
+          depths.push(nextDepth);
         }
       }
     }
   }
 }
 
-function checkParsedDepthAndProto(value: unknown, maxDepth: number, depth = 1): void {
+function checkParsedDepthAndProto(value: unknown, maxDepth: number, depth: number): void {
   if (depth > maxDepth) {
     throw Errors.jsonDepthExceeded(depth, maxDepth);
   }
@@ -73,21 +76,23 @@ function checkParsedDepthAndProto(value: unknown, maxDepth: number, depth = 1): 
     return;
   }
 
+  const nextDepth = depth + 1;
   if (Array.isArray(value)) {
-    for (const child of value as unknown[]) {
+    for (let i = 0, len = value.length; i < len; i++) {
+      const child: unknown = value[i];
       if (typeof child === 'object' && child !== null) {
-        checkParsedDepthAndProto(child, maxDepth, depth + 1);
+        checkParsedDepthAndProto(child, maxDepth, nextDepth);
       }
     }
   } else {
     const rec = value as Record<string, unknown>;
     for (const key in rec) {
-      if (isForbiddenProtoKey(key)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
         throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
       }
       const child = rec[key];
       if (typeof child === 'object' && child !== null) {
-        checkParsedDepthAndProto(child, maxDepth, depth + 1);
+        checkParsedDepthAndProto(child, maxDepth, nextDepth);
       }
     }
   }
