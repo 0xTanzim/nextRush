@@ -11,7 +11,8 @@ interface TextCapableBodySource {
     limit: number,
     transform?: (text: string) => T | PromiseLike<T>,
     onReadError?: (err: unknown) => never,
-    onDeclined?: () => Promise<T>
+    onDeclined?: () => Promise<T>,
+    skipEncodingCheck?: boolean
   ) => Promise<T | undefined>;
 }
 
@@ -164,7 +165,8 @@ export function readBodyTextMapped<T>(
         limit,
         transform,
         onReadError,
-        declineFallback
+        declineFallback,
+        true
       ) as Promise<T>;
     }
     if (typeof capable.readTextIfProvenWithin === 'function') {

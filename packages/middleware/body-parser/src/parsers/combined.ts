@@ -1,5 +1,10 @@
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import { StageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/stage-meta';
+import {
+  JSON_FAST_STAGE_KEY,
+  StageEffects,
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
 import type { Middleware } from '@nextrush/types';
 
 import {
@@ -184,5 +189,18 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     return next ? next() : RESOLVED_PROMISE;
   });
   stampMiddlewareMeta(mw, { name: 'bodyParser', category: 'parsing' }, { configurable: true });
-  return tagStageEffects(mw, lazy ? StageEffects.NONE : StageEffects.READS_BODY);
+  const tagged = tagStageEffects(mw, lazy ? StageEffects.NONE : StageEffects.READS_BODY);
+  if (!lazy && jsonParser !== null) {
+    const fastMeta = (jsonParser.middleware as unknown as Record<symbol, unknown>)[
+      JSON_FAST_STAGE_KEY
+    ];
+    if (fastMeta !== undefined) {
+      Object.defineProperty(tagged, JSON_FAST_STAGE_KEY, {
+        value: fastMeta,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+  }
+  return tagged;
 }

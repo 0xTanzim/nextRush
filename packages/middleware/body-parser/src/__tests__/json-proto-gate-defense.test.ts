@@ -122,4 +122,34 @@ describe('JSON prototype-key gate without backslashes', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(ctx.body).toEqual({ id: 1, name: 'alice', tags: ['a', 'b'] });
   });
+
+  it('enforces maxDepth and iterative deep traversal on small <=1536B post-parse payloads including malformed bombs', async () => {
+    const exactOk = `${'{"a":'.repeat(32)}1${'}'.repeat(32)}`;
+    const ctxOk = createJsonCtx(exactOk);
+    const nextOk = vi.fn().mockResolvedValue(undefined);
+    await json({ maxDepth: 32 })(ctxOk, nextOk);
+    expect(nextOk).toHaveBeenCalledTimes(1);
+
+    const tooDeep = `${'{"a":'.repeat(33)}1${'}'.repeat(33)}`;
+    await expect(json({ maxDepth: 32 })(createJsonCtx(tooDeep), vi.fn())).rejects.toMatchObject({
+      status: 400,
+      code: 'JSON_DEPTH_EXCEEDED',
+    });
+
+    const deep160 = `${'['.repeat(160)}1${']'.repeat(160)}`;
+    const next160 = vi.fn().mockResolvedValue(undefined);
+    await json({ maxDepth: Infinity })(createJsonCtx(deep160), next160);
+    expect(next160).toHaveBeenCalledTimes(1);
+
+    const malformedDeep = `${'['.repeat(40)}broken`;
+    await expect(json({ maxDepth: 32 })(createJsonCtx(malformedDeep), vi.fn())).rejects.toMatchObject({
+      status: 400,
+      code: 'JSON_DEPTH_EXCEEDED',
+    });
+
+    await expect(json({ maxDepth: 0 })(createJsonCtx('{}'), vi.fn())).rejects.toMatchObject({
+      status: 400,
+      code: 'JSON_DEPTH_EXCEEDED',
+    });
+  });
 });
