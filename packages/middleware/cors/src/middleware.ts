@@ -155,6 +155,12 @@ export function cors(options: CorsOptions = {}): Middleware {
   const maxAgeHeader = maxAge !== undefined ? String(maxAge) : undefined;
   const isFunctionOrigin = typeof allowedOrigin === 'function';
   const allowedOriginSet = Array.isArray(allowedOrigin) ? new Set(allowedOrigin) : undefined;
+  if (allowedOriginSet?.has('*')) {
+    throw new CorsConfigError(
+      'CORS_INVALID_WILDCARD_ORIGIN',
+      "[@nextrush/cors] Invalid origin array containing '*'. Origin arrays perform exact matching, not wildcard matching. Use origin: '*' to allow any origin.",
+    );
+  }
   const isRegExpOrigin = allowedOrigin instanceof RegExp;
   const isWildcardOrigin = allowedOrigin === '*';
   const isReflectAllOrigin = allowedOrigin === true;

@@ -141,6 +141,17 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   )[route.handlerName];
 
   if (typeof protoMethod !== 'function') {
+    if (
+      singletonController !== undefined &&
+      typeof (ctrlCtor.prototype as Record<string | symbol, MethodFn | undefined>)[
+        route.handlerName
+      ] === 'function'
+    ) {
+      throw new ClassError(
+        `Controller ${ctrlCtor.name}: instance property "${String(route.handlerName)}" shadows route method "${String(route.handlerName)}". Rename either the injected property or the route method.`,
+        'CLASS_METHOD_SHADOWED',
+      );
+    }
     throw new ClassError(
       `Controller ${ctrlCtor.name} is missing route method "${String(route.handlerName)}".`,
       'CLASS_MISSING_ROUTE_METHOD',

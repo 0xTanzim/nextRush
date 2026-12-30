@@ -67,7 +67,7 @@ interface MutableControllerMeta {
 interface Stage3DecoratorContext {
   readonly kind: 'class' | 'method' | 'getter' | 'setter' | 'field' | 'accessor';
   readonly name: string | symbol;
-  readonly metadata?: Record<PropertyKey, unknown>;
+  readonly metadata?: Record<PropertyKey, unknown> | undefined;
 }
 
 export function isStage3Context(value: unknown): value is Stage3DecoratorContext & Stage3DecoratorContextMeta {
