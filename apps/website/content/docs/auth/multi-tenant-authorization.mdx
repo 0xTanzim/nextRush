@@ -100,6 +100,7 @@ export const auth = createAuth({
     },
     mandatoryAudit: true,
     minimizeAuditIdentifiers: true,
+    auditHashSalt: process.env.AUDIT_HASH_SALT,
     onDecision: async (event) => {
       await db.auditLog.insert(event);
     },
@@ -128,7 +129,7 @@ const canReadInvoice: PolicyEvaluatorFn = async (ctx, current, _signal) => {
 export const app = createApp();
 app.post(
   '/tenants/:tenantId/invoices/search',
-  auth.protect({ evaluate: canReadInvoice, action: 'invoices:search', timeoutMs: 1_000, allowImpersonation: false }),
+  auth.protect(canReadInvoice, { action: 'invoices:search', timeoutMs: 1_000, allowImpersonation: false }),
   authClsMiddleware(authCls),
   (ctx) => {
     const current = getAuth(ctx) as AuthenticatedAuth;
@@ -194,7 +195,10 @@ export class InvoicesController {
     { name: 'buildScopedFilter()', type: '(scope, constraints, opts) => readonly ScopeConstraint[]', behavior: "Validates ops ('eq', 'neq', 'in', 'not_in', 'exists'), blocks prototype keys and tenantId overrides (403 AUTHZ_CONSTRAINT_INVALID), and prepends the canonical tenantId eq anchor." },
     { name: 'ImpersonationContext', type: '{ actorId, reason, expiresAt, allowedActions, sessionId?, ticketId? }', behavior: 'Blocks nested impersonation (403 AUTH_IMPERSONATION_NESTED), expired expiresAt (401 AUTH_IMPERSONATION_EXPIRED), invalid actorId/reason (401), and disallowed actions (403 AUTH_IMPERSONATION_FORBIDDEN).' },
     { name: 'mandatoryAudit', type: 'boolean', defaultValue: 'false', behavior: 'Throws 500 AUTHZ_AUDIT_REQUIRED without onDecision and 500 AUTHZ_AUDIT_FAILED if the hook throws. Defaults cannot be downgraded.' },
-    { name: 'minimizeAuditIdentifiers', type: 'boolean', defaultValue: 'false', behavior: 'Hashes principalId, tenantId, sessionId, and impersonatorId with FNV-1a 32-bit (redacted:<hex>), drops reason and metadata, sets minimized: true.' },
+    { name: 'minimizeAuditIdentifiers', type: 'boolean', defaultValue: 'false', behavior: "Drops reason and metadata, sets minimized: true, preserves durationMs and requestId, and redacts principalId, tenantId, sessionId, and impersonatorId. Precedence: hashIdentifier(), then SHA-256 salted redacted:<32-hex> via auditHashSalt, or '[REDACTED]' by default." },
+    { name: 'auditHashSalt', type: 'string', behavior: 'Optional salt enabling synchronous pure-JS SHA-256 identifier pseudonymization (redacted:<32-hex>, first 128 bits) when minimizeAuditIdentifiers is true.' },
+    { name: 'hashIdentifier', type: '(value: string) => string', behavior: 'Custom identifier redaction callback. Overrides auditHashSalt when minimizeAuditIdentifiers is true.' },
+    { name: 'AuthAuditEvent.durationMs / requestId', type: 'number / string', behavior: 'Records elapsed stage duration in ms (from clock ?? Date.now) and requestId (from ctx.requestId or the x-request-id header) on audit events.' },
     { name: 'authCls.requireScope()', type: '() => TenantScope', behavior: 'Reads canonical TenantScope in CLS. Throws 500 AUTH_CLS_CONTEXT_NOT_ACTIVE outside authClsMiddleware() or store.run().' },
   ]}
 />

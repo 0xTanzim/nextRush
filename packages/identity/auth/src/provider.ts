@@ -1,22 +1,131 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
-import { validateImpersonation } from './authority.js';
-import { setAuth } from './context.js';
 import {
-  AuthError,
+  afterAudit,
+  assertMandatoryAuditConfig,
+  computeDurationMs,
+  emitAudit,
+  readRequestId,
+  tagAuthMiddleware,
+} from './audit.js';
+import { validateImpersonation } from './authority.js';
+import { freezeStringList, normalizeScope, sanitizeClaims, setAuth } from './context.js';
+import {
   authConfigError,
   authInvalidCredentialsError,
   authProviderFailedError,
   authRequiredError,
+  isPassThroughAuthError,
 } from './errors.js';
 import type {
   AuthAuditOptions,
+  AuthenticatedAuthContext,
+  AuthMethod,
   AuthMode,
   AuthProvider,
   AuthResolution,
+  ImpersonationContext,
+  TenantScope,
 } from './types.js';
+
+export interface OkAuthInput<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
+  readonly id: string;
+  readonly roles?: readonly TRole[];
+  readonly permissions?: readonly TPermission[];
+  readonly scope?: TenantScope;
+  readonly method?: AuthMethod;
+  readonly sessionId?: string;
+  readonly entitlements?: readonly string[];
+  readonly impersonation?: ImpersonationContext;
+  readonly claims?: Readonly<Record<string, unknown>>;
+  readonly email?: string;
+  readonly name?: string;
+  readonly type?: string;
+  readonly provider?: string;
+  readonly authorityVersion?: string | number;
+  readonly expiresAt?: number;
+  readonly issuedAt?: number;
+  readonly raw?: unknown;
+}
+
+export interface UnauthenticatedOptions {
+  readonly code?: string;
+  readonly statusCode?: number;
+  readonly fix?: string;
+  readonly cause?: unknown;
+  readonly provider?: string;
+}
+
+export function okAuth<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  input: OkAuthInput<TRole, TPermission>
+): { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission> } {
+  const roles = freezeStringList(input.roles) as readonly TRole[];
+  const permissions = freezeStringList(input.permissions) as readonly TPermission[];
+  const claims = sanitizeClaims(input.claims);
+  const scope = input.scope !== undefined ? normalizeScope(input.scope) : undefined;
+  const entitlements =
+    input.entitlements !== undefined ? freezeStringList(input.entitlements) : undefined;
+  const provider = input.provider ?? '';
+  const auth: AuthenticatedAuthContext<TRole, TPermission> = {
+    status: 'authenticated',
+    authenticated: true,
+    authoritySource: 'token',
+    provider,
+    roles,
+    permissions,
+    principal: {
+      id: input.id,
+      roles,
+      permissions,
+      claims,
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(provider.length > 0 ? { provider } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+    },
+    ...(input.method !== undefined ? { method: input.method } : {}),
+    ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
+    ...(scope !== undefined ? { scope } : {}),
+    ...(entitlements !== undefined ? { entitlements } : {}),
+    ...(input.impersonation !== undefined ? { impersonation: input.impersonation } : {}),
+    ...(input.authorityVersion !== undefined ? { authorityVersion: input.authorityVersion } : {}),
+    ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+    ...(input.issuedAt !== undefined ? { issuedAt: input.issuedAt } : {}),
+    ...(input.raw !== undefined ? { raw: input.raw } : {}),
+  };
+  return { status: 'authenticated', auth };
+}
+
+export function unauthenticated(
+  reason?: string,
+  options?: UnauthenticatedOptions
+): Extract<AuthResolution, { readonly status: 'unauthenticated' }> {
+  return {
+    status: 'unauthenticated',
+    ...(reason !== undefined ? { reason } : {}),
+    ...(options?.code !== undefined ? { code: options.code } : {}),
+    ...(options?.statusCode !== undefined ? { statusCode: options.statusCode } : {}),
+    ...(options?.fix !== undefined ? { fix: options.fix } : {}),
+    ...(options?.cause !== undefined ? { cause: options.cause } : {}),
+    ...(options?.provider !== undefined ? { provider: options.provider } : {}),
+  };
+}
+
+export function abstain(
+  reason?: string
+): Extract<AuthResolution, { readonly status: 'abstain' }> {
+  return {
+    status: 'abstain',
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
 
 export interface ComposeProvidersOptions {
   readonly name?: string;
@@ -29,21 +138,43 @@ export interface AuthenticateOptions extends AuthAuditOptions {
   readonly replace?: boolean;
 }
 
-function attachProviderName(res: AuthResolution, providerName: string): AuthResolution {
+function attachProviderName<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  res: AuthResolution<TRole, TPermission>,
+  providerName: string
+): AuthResolution<TRole, TPermission> {
   if (res.status === 'authenticated') {
-    if (res.auth.provider) return res;
-    return { status: 'authenticated', auth: { ...res.auth, provider: providerName } };
+    const resolvedProvider = res.auth.provider || providerName;
+    const needsAuthProvider = !res.auth.provider;
+    const needsPrincipalProvider =
+      res.auth.principal.provider === undefined && resolvedProvider.length > 0;
+    if (!needsAuthProvider && !needsPrincipalProvider) return res;
+    return {
+      status: 'authenticated',
+      auth: {
+        ...res.auth,
+        provider: resolvedProvider,
+        ...(needsPrincipalProvider
+          ? { principal: { ...res.auth.principal, provider: resolvedProvider } }
+          : {}),
+      },
+    };
   }
   if (res.provider !== undefined) return res;
   return { ...res, provider: providerName };
 }
 
-function runProviderSequence(
-  providers: readonly AuthProvider[],
+function runProviderSequence<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  providers: readonly AuthProvider<TRole, TPermission>[],
   index: number,
   ctx: Context,
   signal?: AbortSignal
-): AuthResolution | Promise<AuthResolution> {
+): AuthResolution<TRole, TPermission> | Promise<AuthResolution<TRole, TPermission>> {
   for (let i = index; i < providers.length; i++) {
     const current = providers[i];
     if (current === undefined) continue;
@@ -61,16 +192,19 @@ function runProviderSequence(
   return { status: 'abstain', reason: 'No authentication provider claimed the request' };
 }
 
-export function composeProviders(
-  providers: readonly AuthProvider[],
+export function composeProviders<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  providers: readonly AuthProvider<TRole, TPermission>[],
   options?: ComposeProvidersOptions
-): AuthProvider {
+): AuthProvider<TRole, TPermission> {
   const rawProviders: unknown = providers;
   if (!Array.isArray(rawProviders) || rawProviders.length === 0) {
     throw authConfigError('composeProviders() requires at least one AuthProvider');
   }
-  const snapshot: readonly AuthProvider[] = Object.freeze([...providers]);
-  const byName = new Map<string, AuthProvider>();
+  const snapshot: readonly AuthProvider<TRole, TPermission>[] = Object.freeze([...providers]);
+  const byName = new Map<string, AuthProvider<TRole, TPermission>>();
   for (let i = 0; i < snapshot.length; i++) {
     const p = snapshot[i];
     if (p === undefined || typeof p.authenticate !== 'function') {
@@ -84,11 +218,14 @@ export function composeProviders(
 
   return {
     name: options?.name ?? `composed(${snapshot.map((p) => p.name).join(',')})`,
-    authenticate(ctx: Context, signal?: AbortSignal): AuthResolution | Promise<AuthResolution> {
+    authenticate(
+      ctx: Context,
+      signal?: AbortSignal
+    ): AuthResolution<TRole, TPermission> | Promise<AuthResolution<TRole, TPermission>> {
       if (selectProvider !== undefined) {
         const selected: unknown = selectProvider(ctx);
         if (selected !== undefined) {
-          let target: AuthProvider | undefined;
+          let target: AuthProvider<TRole, TPermission> | undefined;
           let invalidReason: string | undefined;
           if (selected === null) {
             invalidReason = 'Auth provider selection returned null';
@@ -101,7 +238,7 @@ export function composeProviders(
             typeof selected === 'object' &&
             typeof (selected as { authenticate?: unknown }).authenticate === 'function'
           ) {
-            target = selected as AuthProvider;
+            target = selected as AuthProvider<TRole, TPermission>;
           } else {
             invalidReason = 'Auth provider selection returned an invalid provider';
           }
@@ -128,21 +265,14 @@ export function composeProviders(
   };
 }
 
-function afterAudit(
-  auditResult: void | Promise<void>,
-  thenFn: () => void | Promise<void>
-): void | Promise<void> {
-  if (isThenable(auditResult)) {
-    return Promise.resolve(auditResult).then(thenFn);
-  }
-  return thenFn();
-}
-
-export function authenticate(
-  provider: AuthProvider,
+export function authenticate<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  provider: AuthProvider<TRole, TPermission>,
   options?: AuthenticateOptions
 ): Middleware {
-  if (typeof (provider as AuthProvider | undefined)?.authenticate !== 'function') {
+  if (typeof (provider as AuthProvider<TRole, TPermission> | undefined)?.authenticate !== 'function') {
     throw authConfigError('authenticate() requires a valid AuthProvider');
   }
   assertMandatoryAuditConfig(options);
@@ -158,46 +288,60 @@ export function authenticate(
   const handleResolution = (
     ctx: Context,
     next: Next,
-    raw: AuthResolution
+    raw: AuthResolution<TRole, TPermission>,
+    startedAt: number
   ): void | Promise<void> => {
     const res = attachProviderName(raw, provider.name);
     if (res.status === 'authenticated') {
       if (Object.hasOwn(res.auth, 'impersonation') && res.auth.impersonation !== undefined) {
+        const checkAt = clock();
         try {
-          validateImpersonation(res.auth.impersonation, { now: clock() });
+          validateImpersonation(res.auth.impersonation, { now: checkAt });
         } catch (cause) {
-          const err =
-            cause instanceof AuthError ? cause : authInvalidCredentialsError(undefined, { cause });
-          const auditResult = emitAudit(
-            onDecision,
-            mandatory,
-            {
-              timestamp: clock(),
-              stage: 'authenticate',
-              decision: 'deny',
-              reasonCode: err.code,
-              reason: err.message,
-              httpStatus: err.status,
-              provider: res.auth.provider || provider.name,
-              method: ctx.method,
-              path: ctx.path,
-              principalId: res.auth.principal.id,
-              tenantId: res.auth.scope?.tenantId,
-              sessionId: res.auth.sessionId,
-            },
-            minimize
-          );
+          const err = isPassThroughAuthError(cause)
+            ? cause
+            : authInvalidCredentialsError(undefined, { cause });
+          const auditResult =
+            onDecision !== undefined
+              ? emitAudit(
+                  onDecision,
+                  mandatory,
+                  {
+                    timestamp: checkAt,
+                    durationMs: computeDurationMs(startedAt, checkAt),
+                    stage: 'authenticate',
+                    decision: 'deny',
+                    reasonCode: err.code,
+                    reason: err.message,
+                    httpStatus: err.status,
+                    provider: res.auth.provider || provider.name,
+                    method: ctx.method,
+                    path: ctx.path,
+                    requestId: readRequestId(ctx),
+                    principalId: res.auth.principal.id,
+                    tenantId: res.auth.scope?.tenantId,
+                    sessionId: res.auth.sessionId,
+                  },
+                  minimize,
+                  options
+                )
+              : undefined;
           return afterAudit(auditResult, () => {
             throw err;
           });
         }
       }
       const stored = setAuth(ctx, res.auth, { replace });
+      if (onDecision === undefined) {
+        return next();
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authenticate',
           decision: 'allow',
           reasonCode: 'AUTH_AUTHENTICATED',
@@ -205,12 +349,14 @@ export function authenticate(
           provider: stored.provider,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
           principalId: stored.principal.id,
           tenantId: stored.scope?.tenantId,
           sessionId: stored.sessionId,
           impersonatorId: stored.impersonation?.actorId,
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => next());
     }
@@ -222,11 +368,16 @@ export function authenticate(
         ...(res.fix !== undefined ? { fix: res.fix } : {}),
         ...(res.cause !== undefined ? { cause: res.cause } : {}),
       });
+      if (onDecision === undefined) {
+        throw err;
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authenticate',
           decision: 'deny',
           reasonCode: err.code,
@@ -235,8 +386,10 @@ export function authenticate(
           provider: res.provider ?? provider.name,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => {
         throw err;
@@ -254,11 +407,16 @@ export function authenticate(
         },
         { replace }
       );
+      if (onDecision === undefined) {
+        return next();
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authenticate',
           decision: 'abstain',
           reasonCode: 'AUTH_ABSTAIN',
@@ -267,18 +425,25 @@ export function authenticate(
           provider: res.provider ?? provider.name,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => next());
     }
 
     const err = authRequiredError(res.reason ?? 'Authentication required');
+    if (onDecision === undefined) {
+      throw err;
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authenticate',
         decision: 'deny',
         reasonCode: err.code,
@@ -287,21 +452,30 @@ export function authenticate(
         provider: res.provider ?? provider.name,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => {
       throw err;
     });
   };
 
-  const handleFailure = (ctx: Context, cause: unknown): void | Promise<void> => {
-    const err = cause instanceof AuthError ? cause : authProviderFailedError(undefined, { cause });
+  const handleFailure = (ctx: Context, cause: unknown, startedAt: number): void | Promise<void> => {
+    const err = isPassThroughAuthError(cause)
+      ? cause
+      : authProviderFailedError(undefined, { cause });
+    if (onDecision === undefined) {
+      throw err;
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authenticate',
         decision: 'error',
         reasonCode: err.code,
@@ -309,8 +483,10 @@ export function authenticate(
         provider: provider.name,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => {
       throw err;
@@ -318,19 +494,20 @@ export function authenticate(
   };
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
-    let result: AuthResolution | Promise<AuthResolution>;
+    const startedAt = onDecision !== undefined ? clock() : 0;
+    let result: AuthResolution<TRole, TPermission> | Promise<AuthResolution<TRole, TPermission>>;
     try {
       result = provider.authenticate(ctx, ctx.signal);
     } catch (cause) {
-      return handleFailure(ctx, cause);
+      return handleFailure(ctx, cause, startedAt);
     }
     if (isThenable(result)) {
       return Promise.resolve(result).then(
-        (resolved) => handleResolution(ctx, next, resolved),
-        (cause: unknown) => handleFailure(ctx, cause)
+        (resolved) => handleResolution(ctx, next, resolved, startedAt),
+        (cause: unknown) => handleFailure(ctx, cause, startedAt)
       );
     }
-    return handleResolution(ctx, next, result);
+    return handleResolution(ctx, next, result, startedAt);
   };
 
   const effects =

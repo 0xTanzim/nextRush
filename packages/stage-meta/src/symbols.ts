@@ -64,3 +64,6 @@ export const AUTH_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nextr
 export const GUARD_DENY_STATUS_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.guard.denyStatus'
 );
+export const WEBHOOK_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.webhookContext'
+);

@@ -33,6 +33,7 @@ describe('Public API surface (runtime exports)', () => {
       'acceptQuery',
       'createApp',
       'createGuard',
+      'forwardStageMeta',
       'Application',
       'compose',
       'Router',

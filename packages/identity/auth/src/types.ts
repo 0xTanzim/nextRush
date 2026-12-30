@@ -10,14 +10,17 @@ export type AuthMode = 'required' | 'optional';
 
 export type CrossTenantDenialMode = '403' | '404';
 
-export interface Principal {
+export interface Principal<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly id: string;
   readonly type?: string;
   readonly provider?: string;
   readonly email?: string;
   readonly name?: string;
-  readonly roles: readonly string[];
-  readonly permissions: readonly string[];
+  readonly roles: readonly TRole[];
+  readonly permissions: readonly TPermission[];
   readonly claims: Readonly<Record<string, unknown>>;
 }
 
@@ -38,16 +41,19 @@ export interface ImpersonationContext {
   readonly ticketId?: string;
 }
 
-export interface AuthenticatedAuthContext {
+export interface AuthenticatedAuthContext<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly status: 'authenticated';
   readonly authenticated: true;
-  readonly principal: Principal;
+  readonly principal: Principal<TRole, TPermission>;
   readonly provider: string;
   readonly method?: AuthMethod;
   readonly sessionId?: string;
   readonly scope?: TenantScope;
-  readonly roles: readonly string[];
-  readonly permissions: readonly string[];
+  readonly roles: readonly TRole[];
+  readonly permissions: readonly TPermission[];
   readonly entitlements?: readonly string[];
   readonly authoritySource?: 'token' | 'authority';
   readonly authorityVersion?: string | number;
@@ -64,12 +70,21 @@ export interface UnauthenticatedAuthContext {
   readonly provider?: string;
 }
 
-export type AuthContext = AuthenticatedAuthContext | UnauthenticatedAuthContext;
+export type AuthContext<
+  TRole extends string = string,
+  TPermission extends string = string,
+> = AuthenticatedAuthContext<TRole, TPermission> | UnauthenticatedAuthContext;
 
-export type AuthenticatedAuth = AuthenticatedAuthContext;
+export type AuthenticatedAuth<
+  TRole extends string = string,
+  TPermission extends string = string,
+> = AuthenticatedAuthContext<TRole, TPermission>;
 
-export type AuthResolution =
-  | { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext }
+export type AuthResolution<
+  TRole extends string = string,
+  TPermission extends string = string,
+> =
+  | { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission> }
   | {
       readonly status: 'unauthenticated';
       readonly reason?: string;
@@ -85,9 +100,15 @@ export type AuthResolution =
       readonly provider?: string;
     };
 
-export interface AuthProvider {
+export interface AuthProvider<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly name: string;
-  authenticate(ctx: Context, signal?: AbortSignal): AuthResolution | Promise<AuthResolution>;
+  authenticate(
+    ctx: Context,
+    signal?: AbortSignal
+  ): AuthResolution<TRole, TPermission> | Promise<AuthResolution<TRole, TPermission>>;
 }
 
 export type ScopeConstraintOp = 'eq' | 'neq' | 'in' | 'not_in' | 'exists';
@@ -104,12 +125,15 @@ export interface ScopeConstraintValidationOptions {
   readonly tenantId?: string;
 }
 
-export type AuthorityResolution =
+export type AuthorityResolution<
+  TRole extends string = string,
+  TPermission extends string = string,
+> =
   | {
       readonly status: 'active';
       readonly scope: TenantScope;
-      readonly roles: readonly string[];
-      readonly permissions: readonly string[];
+      readonly roles: readonly TRole[];
+      readonly permissions: readonly TPermission[];
       readonly entitlements?: readonly string[];
       readonly authorityVersion?: string | number;
       readonly claims?: Readonly<Record<string, unknown>>;
@@ -127,20 +151,29 @@ export type AuthorityResolution =
       readonly statusCode?: number;
     };
 
-export interface AuthorityRequest {
+export interface AuthorityRequest<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly ctx: Context;
-  readonly auth: AuthenticatedAuthContext;
+  readonly auth: AuthenticatedAuthContext<TRole, TPermission>;
   readonly requested?: Partial<TenantScope>;
   readonly signal?: AbortSignal;
 }
 
-export type AuthorityResolverFn = (
-  request: AuthorityRequest
-) => AuthorityResolution | Promise<AuthorityResolution>;
+export type AuthorityResolverFn<
+  TRole extends string = string,
+  TPermission extends string = string,
+> = (
+  request: AuthorityRequest<TRole, TPermission>
+) => AuthorityResolution<TRole, TPermission> | Promise<AuthorityResolution<TRole, TPermission>>;
 
-export interface AuthorityResolver {
+export interface AuthorityResolver<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly name?: string;
-  resolve: AuthorityResolverFn;
+  resolve: AuthorityResolverFn<TRole, TPermission>;
 }
 
 export type AuthorizationDecision =
@@ -154,18 +187,27 @@ export type AuthorizationDecision =
       readonly details?: Readonly<Record<string, unknown>>;
     };
 
-export type PolicyEvaluatorFn = (
+export type PolicyEvaluatorFn<
+  TRole extends string = string,
+  TPermission extends string = string,
+> = (
   ctx: Context,
-  auth: AuthenticatedAuthContext,
+  auth: AuthenticatedAuthContext<TRole, TPermission>,
   signal: AbortSignal
 ) => AuthorizationDecision | Promise<AuthorizationDecision>;
 
-export interface PolicyEvaluatorObject {
+export interface PolicyEvaluatorObject<
+  TRole extends string = string,
+  TPermission extends string = string,
+> {
   readonly name?: string;
-  evaluate: PolicyEvaluatorFn;
+  evaluate: PolicyEvaluatorFn<TRole, TPermission>;
 }
 
-export type PolicyEvaluator = PolicyEvaluatorObject | PolicyEvaluatorFn;
+export type PolicyEvaluator<
+  TRole extends string = string,
+  TPermission extends string = string,
+> = PolicyEvaluatorObject<TRole, TPermission> | PolicyEvaluatorFn<TRole, TPermission>;
 
 export interface AuthAuditEvent {
   readonly timestamp: number;
@@ -177,6 +219,7 @@ export interface AuthAuditEvent {
   readonly provider?: string;
   readonly method?: string;
   readonly path?: string;
+  readonly requestId?: string;
   readonly principalId?: string;
   readonly tenantId?: string;
   readonly sessionId?: string;
@@ -193,6 +236,8 @@ export interface AuthAuditOptions {
   readonly onDecision?: AuthAuditHook;
   readonly mandatoryAudit?: boolean;
   readonly minimizeAuditIdentifiers?: boolean;
+  readonly hashIdentifier?: (value: string) => string;
+  readonly auditHashSalt?: string;
   readonly clock?: () => number;
 }
 

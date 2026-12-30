@@ -243,7 +243,10 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
     expect(event.sessionId).not.toBe('sess-secret-888');
     expect(event.tenantId).not.toBe('tenant-secret-777');
     expect(event.impersonatorId).not.toBe('admin-secret-666');
-    expect(event.principalId).toMatch(/^redacted:/);
+    expect(event.principalId).toBe('[REDACTED]');
+    expect(event.tenantId).toBe('[REDACTED]');
+    expect(event.sessionId).toBe('[REDACTED]');
+    expect(event.impersonatorId).toBe('[REDACTED]');
     expect(event.reason).toBeUndefined();
   });
 

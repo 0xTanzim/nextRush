@@ -10,14 +10,17 @@ export interface RolePermissionOptions {
   readonly mode?: 'any' | 'all';
 }
 
-function toReadonlyList(value: string | readonly string[]): readonly string[] {
+function toReadonlyList<T extends string>(value: T | readonly T[]): readonly T[] {
   return typeof value === 'string' ? [value] : value;
 }
 
-export function requireRole(
-  roleOrRoles: string | readonly string[],
+export function requireRole<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  roleOrRoles: NoInfer<TRole> | readonly NoInfer<TRole>[],
   options?: RolePermissionOptions
-): PolicyEvaluatorObject {
+): PolicyEvaluatorObject<TRole, TPermission> {
   const required = toReadonlyList(roleOrRoles);
   const mode = options?.mode ?? 'any';
   return {
@@ -41,10 +44,13 @@ export function requireRole(
   };
 }
 
-export function requirePermission(
-  permissionOrPermissions: string | readonly string[],
+export function requirePermission<
+  TPermission extends string = string,
+  TRole extends string = string,
+>(
+  permissionOrPermissions: NoInfer<TPermission> | readonly NoInfer<TPermission>[],
   options?: RolePermissionOptions
-): PolicyEvaluatorObject {
+): PolicyEvaluatorObject<TRole, TPermission> {
   const required = toReadonlyList(permissionOrPermissions);
   const mode = options?.mode ?? 'all';
   return {
@@ -74,11 +80,17 @@ export function requirePermission(
 
 const SCOPE_FIELDS = ['tenantId', 'orgId', 'branchId', 'workspaceId'] as const;
 
-export function requireScope(
+export function requireScope<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
   expected:
     | Partial<TenantScope>
-    | ((ctx: Context, auth: AuthenticatedAuthContext) => Partial<TenantScope> | undefined)
-): PolicyEvaluatorObject {
+    | ((
+        ctx: Context,
+        auth: AuthenticatedAuthContext<TRole, TPermission>
+      ) => Partial<TenantScope> | undefined)
+): PolicyEvaluatorObject<TRole, TPermission> {
   return {
     name: 'requireScope',
     evaluate(ctx, auth): AuthorizationDecision {
@@ -114,7 +126,10 @@ export function requireScope(
   };
 }
 
-export function forbidImpersonation(): PolicyEvaluatorObject {
+export function forbidImpersonation<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(): PolicyEvaluatorObject<TRole, TPermission> {
   return {
     name: 'forbidImpersonation',
     evaluate(_ctx, auth): AuthorizationDecision {

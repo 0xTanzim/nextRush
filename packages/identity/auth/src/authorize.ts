@@ -2,17 +2,24 @@ import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { isThenable } from '@nextrush/http-codec/thenable';
 import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { assertMandatoryAuditConfig, emitAudit, tagAuthMiddleware } from './audit.js';
+import {
+  afterAudit,
+  assertMandatoryAuditConfig,
+  computeDurationMs,
+  emitAudit,
+  readRequestId,
+  tagAuthMiddleware,
+} from './audit.js';
 import { validateImpersonation } from './authority.js';
 import { cloneAndFreezeValue, requireAuth } from './context.js';
 import {
-  AuthError,
   authConfigError,
   authMaskedNotFoundError,
   authzConstraintInvalidError,
   authzDeniedError,
   authzEvaluationFailedError,
   authzEvaluatorTimeoutError,
+  isPassThroughAuthError,
 } from './errors.js';
 import type {
   AuthAuditOptions,
@@ -144,24 +151,18 @@ function normalizeDecision(decision: AuthorizationDecision): {
   };
 }
 
-function afterAudit(
-  auditResult: void | Promise<void>,
-  thenFn: () => void | Promise<void>
-): void | Promise<void> {
-  if (isThenable(auditResult)) {
-    return Promise.resolve(auditResult).then(thenFn);
-  }
-  return thenFn();
-}
-
-function runWithSignalAndTimeout(
-  fn: PolicyEvaluatorFn,
+function runWithSignalAndTimeout<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  fn: PolicyEvaluatorFn<TRole, TPermission>,
   ctx: Context,
-  auth: AuthenticatedAuthContext,
+  auth: AuthenticatedAuthContext<TRole, TPermission>,
   timeoutMs: number | undefined
 ): AuthorizationDecision | Promise<AuthorizationDecision> {
   const outerSignal = ctx.signal as AbortSignal | undefined;
   if (timeoutMs === undefined) {
+    // Request-scoped fallback AbortSignal prevents process-lifetime listener leaks when ctx.signal is absent.
     return fn(ctx, auth, outerSignal ?? new AbortController().signal);
   }
 
@@ -228,12 +229,17 @@ function runWithSignalAndTimeout(
   );
 }
 
-export function authorize(
-  evaluator: PolicyEvaluator,
+export function authorize<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  evaluator: PolicyEvaluator<TRole, TPermission>,
   options?: AuthorizeOptions
 ): Middleware {
-  const evalFn: PolicyEvaluatorFn | undefined =
-    typeof evaluator === 'function' ? evaluator : (evaluator as PolicyEvaluatorObject | undefined)?.evaluate;
+  const evalFn: PolicyEvaluatorFn<TRole, TPermission> | undefined =
+    typeof evaluator === 'function'
+      ? evaluator
+      : (evaluator as PolicyEvaluatorObject<TRole, TPermission> | undefined)?.evaluate;
   if (typeof evalFn !== 'function') {
     throw authConfigError('authorize() requires a policy evaluator function or { evaluate } object');
   }
@@ -258,8 +264,9 @@ export function authorize(
   const handleDecision = (
     ctx: Context,
     next: Next,
-    auth: AuthenticatedAuthContext,
-    raw: AuthorizationDecision
+    auth: AuthenticatedAuthContext<TRole, TPermission>,
+    raw: AuthorizationDecision,
+    startedAt: number
   ): void | Promise<void> => {
     const decision = normalizeDecision(raw);
     if (decision.allow) {
@@ -270,13 +277,19 @@ export function authorize(
             tenantId: auth.scope?.tenantId ?? constraintValidation.tenantId,
           });
         } catch (cause) {
-          const err =
-            cause instanceof AuthError ? cause : authzConstraintInvalidError(undefined, { cause });
+          const err = isPassThroughAuthError(cause)
+            ? cause
+            : authzConstraintInvalidError(undefined, { cause });
+          if (onDecision === undefined) {
+            throw err;
+          }
+          const now = clock();
           const denyAudit = emitAudit(
             onDecision,
             mandatory,
             {
-              timestamp: clock(),
+              timestamp: now,
+              durationMs: computeDurationMs(startedAt, now),
               stage: 'authorize',
               decision: 'deny',
               reasonCode: err.code,
@@ -285,23 +298,30 @@ export function authorize(
               provider: auth.provider,
               method: ctx.method,
               path: ctx.path,
+              requestId: readRequestId(ctx),
               principalId: auth.principal.id,
               tenantId: auth.scope?.tenantId,
               sessionId: auth.sessionId,
               impersonatorId: auth.impersonation?.actorId,
             },
-            minimize
+            minimize,
+            options
           );
           return afterAudit(denyAudit, () => {
             throw err;
           });
         }
       }
+      if (onDecision === undefined) {
+        return next();
+      }
+      const now = clock();
       const auditResult = emitAudit(
         onDecision,
         mandatory,
         {
-          timestamp: clock(),
+          timestamp: now,
+          durationMs: computeDurationMs(startedAt, now),
           stage: 'authorize',
           decision: 'allow',
           reasonCode: decision.reasonCode,
@@ -310,12 +330,14 @@ export function authorize(
           provider: auth.provider,
           method: ctx.method,
           path: ctx.path,
+          requestId: readRequestId(ctx),
           principalId: auth.principal.id,
           tenantId: auth.scope?.tenantId,
           sessionId: auth.sessionId,
           impersonatorId: auth.impersonation?.actorId,
         },
-        minimize
+        minimize,
+        options
       );
       return afterAudit(auditResult, () => next());
     }
@@ -329,11 +351,16 @@ export function authorize(
           status: httpStatus,
           code: decision.reasonCode,
         });
+    if (onDecision === undefined) {
+      throw err;
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authorize',
         decision: 'deny',
         reasonCode: decision.reasonCode,
@@ -342,13 +369,15 @@ export function authorize(
         provider: auth.provider,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
         principalId: auth.principal.id,
         tenantId: auth.scope?.tenantId,
         sessionId: auth.sessionId,
         impersonatorId: auth.impersonation?.actorId,
         ...(decision.crossTenant ? { crossTenant: true } : {}),
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => {
       throw err;
@@ -357,18 +386,24 @@ export function authorize(
 
   const handleFailure = (
     ctx: Context,
-    auth: AuthenticatedAuthContext,
-    cause: unknown
+    auth: AuthenticatedAuthContext<TRole, TPermission>,
+    cause: unknown,
+    startedAt: number
   ): void | Promise<void> => {
     const err =
-      cause instanceof AuthError && cause.code === 'AUTHZ_EVALUATOR_TIMEOUT'
+      isPassThroughAuthError(cause) && cause.code === 'AUTHZ_EVALUATOR_TIMEOUT'
         ? cause
         : authzEvaluationFailedError(undefined, { cause });
+    if (onDecision === undefined) {
+      throw err;
+    }
+    const now = clock();
     const auditResult = emitAudit(
       onDecision,
       mandatory,
       {
-        timestamp: clock(),
+        timestamp: now,
+        durationMs: computeDurationMs(startedAt, now),
         stage: 'authorize',
         decision: 'error',
         reasonCode: err.code,
@@ -376,12 +411,14 @@ export function authorize(
         provider: auth.provider,
         method: ctx.method,
         path: ctx.path,
+        requestId: readRequestId(ctx),
         principalId: auth.principal.id,
         tenantId: auth.scope?.tenantId,
         sessionId: auth.sessionId,
         impersonatorId: auth.impersonation?.actorId,
       },
-      minimize
+      minimize,
+      options
     );
     return afterAudit(auditResult, () => {
       throw err;
@@ -389,10 +426,11 @@ export function authorize(
   };
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
-    const auth = requireAuth(ctx);
+    const startedAt = onDecision !== undefined ? clock() : 0;
+    const auth = requireAuth(ctx) as AuthenticatedAuthContext<TRole, TPermission>;
     if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, {
-        now: clock(),
+        now: onDecision !== undefined ? startedAt : clock(),
         allowImpersonation,
         requiredAction: action,
       });
@@ -401,15 +439,15 @@ export function authorize(
     try {
       result = runWithSignalAndTimeout(evalFn, ctx, auth, timeoutMs);
     } catch (cause) {
-      return handleFailure(ctx, auth, cause);
+      return handleFailure(ctx, auth, cause, startedAt);
     }
     if (isThenable(result)) {
       return Promise.resolve(result).then(
-        (decision) => handleDecision(ctx, next, auth, decision),
-        (cause: unknown) => handleFailure(ctx, auth, cause)
+        (decision) => handleDecision(ctx, next, auth, decision, startedAt),
+        (cause: unknown) => handleFailure(ctx, auth, cause, startedAt)
       );
     }
-    return handleDecision(ctx, next, auth, result);
+    return handleDecision(ctx, next, auth, result, startedAt);
   };
 
   const tagged = tagAuthMiddleware(mw, {

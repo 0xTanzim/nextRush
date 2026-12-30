@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GUARD_DENY_STATUS_KEY,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   ROUTE_METADATA,
+  STAGE_SECURITY_CAPABILITIES,
   StageEffects,
   StageKind,
   classifySecurityCapabilities,
@@ -69,5 +71,34 @@ describe('forwardStageMeta', () => {
     });
     expect(classifyStageEffects(target)).toBe(StageEffects.NONE);
     expect(stageWrapsOrigin(target, source)).toBe(true);
+  });
+
+  it('forwards GUARD_DENY_STATUS_KEY (401/404) and non-effect STAGE_SECURITY_CAPABILITIES (webhook-hmac)', () => {
+    const authnSource: Middleware = async (_ctx, next) => next();
+    Object.defineProperty(authnSource, GUARD_DENY_STATUS_KEY, { value: 401, enumerable: false });
+    tagSecurityCapabilities(authnSource, ['webhook-hmac']);
+
+    const authnTarget: Middleware = async (_ctx, next) => next();
+    forwardStageMeta(authnSource, authnTarget);
+
+    expect((authnTarget as unknown as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY]).toBe(401);
+    expect(classifySecurityCapabilities(authnTarget)).toEqual(['webhook-hmac']);
+
+    const maskedSource: Middleware = async (_ctx, next) => next();
+    Object.defineProperty(maskedSource, GUARD_DENY_STATUS_KEY, { value: 404, enumerable: false });
+    const maskedTarget: Middleware = async (_ctx, next) => next();
+    Object.defineProperty(maskedTarget, GUARD_DENY_STATUS_KEY, { value: 403, enumerable: false });
+
+    forwardStageMeta(maskedSource, maskedTarget);
+    expect((maskedTarget as unknown as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY]).toBe(403);
+
+    const dirtySource: Middleware = async (_ctx, next) => next();
+    (dirtySource as unknown as Record<symbol, unknown>)[STAGE_SECURITY_CAPABILITIES] = [
+      'webhook-hmac',
+      'invalid-capability',
+    ];
+    const cleanTarget: Middleware = async (_ctx, next) => next();
+    expect(() => forwardStageMeta(dirtySource, cleanTarget)).not.toThrow();
+    expect(classifySecurityCapabilities(cleanTarget)).toEqual(['webhook-hmac']);
   });
 });

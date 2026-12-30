@@ -16,6 +16,7 @@ import {
   StageKind,
 } from './constants.js';
 import {
+  GUARD_DENY_STATUS_KEY,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   ROUTE_METADATA,
@@ -199,6 +200,20 @@ export function forwardStageMeta<T extends Middleware>(source: Middleware, targe
   const srcEffects = src[STAGE_EFFECTS];
   if (isValidStageEffectsMask(srcEffects) && srcEffects !== StageEffects.NONE) {
     tagStageEffects(target, srcEffects);
+  }
+  const srcCaps = readStoredSecurityCapabilities(source);
+  if (srcCaps.length > 0) {
+    tagSecurityCapabilities(target, srcCaps);
+  }
+  if (
+    typeof src[GUARD_DENY_STATUS_KEY] === 'number' &&
+    dst[GUARD_DENY_STATUS_KEY] === undefined
+  ) {
+    Object.defineProperty(target, GUARD_DENY_STATUS_KEY, {
+      value: src[GUARD_DENY_STATUS_KEY],
+      enumerable: false,
+      configurable: true,
+    });
   }
   if (src[SKIP_ON_BODYLESS] === true && dst[SKIP_ON_BODYLESS] === undefined) {
     dst[SKIP_ON_BODYLESS] = true;

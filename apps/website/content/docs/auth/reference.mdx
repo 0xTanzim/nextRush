@@ -59,9 +59,14 @@ Authentication, tenant authority, and policy authorization fail when routes mix 
   title="@nextrush/auth exports"
   track="fn"
   rows={[
-    { name: 'createAuth(config)', type: '(config: CreateAuthConfig) => AuthInstance', required: true, behavior: 'Builds an AuthInstance holding provider, optional authority resolver, and defaults. Exposes optional(options?) and protect(optionsOrEvaluator?). Route options cannot downgrade defaults.mandatoryAudit: true.' },
+    { name: 'createAuth<TRole, TPermission>(config)', type: '(config: CreateAuthConfig<TRole, TPermission>) => AuthInstance<TRole, TPermission>', required: true, behavior: 'Builds a typed AuthInstance holding provider, optional authority resolver, and defaults. Exposes optional(options?), protect(optionsOrEvaluator?), and 2-arg protect(evaluator, options). Route options cannot downgrade defaults.mandatoryAudit: true.' },
+    { name: 'okAuth(input)', type: '<TRole, TPermission>(input: OkAuthInput<TRole, TPermission>) => { status: "authenticated"; auth: AuthenticatedAuthContext<TRole, TPermission> }', behavior: 'Builds a normalized authenticated AuthResolution from { id, roles?, permissions?, scope?, method?, ... } with authenticated: true and authoritySource: "token".' },
+    { name: 'unauthenticated(reason?, options?)', type: '(reason?: string, options?: UnauthenticatedOptions) => Extract<AuthResolution, { status: "unauthenticated" }>', behavior: 'Builds a fail-closed unauthenticated AuthResolution with optional code, statusCode, fix, cause, and provider.' },
+    { name: 'abstain(reason?)', type: '(reason?: string) => Extract<AuthResolution, { status: "abstain" }>', behavior: 'Builds an abstain AuthResolution so composeProviders() advances or optional mode proceeds anonymously.' },
+    { name: 'isAuthenticated(auth)', type: '(auth: AuthContext<TRole, TPermission> | undefined) => auth is AuthenticatedAuth<TRole, TPermission>', behavior: 'Type guard narrowing AuthContext | undefined to AuthenticatedAuth.' },
+    { name: 'isAuthError(err)', type: '(err: unknown) => err is HttpError', behavior: 'Returns true for AuthError instances or any HttpError whose code starts with AUTH_ or AUTHZ_. Returns false for masked cross-tenant NotFoundError (code NOT_FOUND).' },
     { name: 'getAuth(ctx)', type: '(ctx: StateCarrier) => AuthContext | undefined', behavior: 'Reads the non-enumerable AUTH_CONTEXT_KEY descriptor from ctx.state. Returns undefined when unset or invalid.' },
-    { name: 'requireAuth(ctx)', type: '(ctx: StateCarrier) => AuthenticatedAuthContext', behavior: 'Returns the authenticated context from ctx.state or throws AuthError with status 401 and code AUTH_REQUIRED.' },
+    { name: 'requireAuth(ctx)', type: '(ctx: StateCarrier) => AuthenticatedAuthContext', behavior: 'Returns the authenticated context from ctx.state or throws UnauthorizedError with status 401 and code AUTH_REQUIRED.' },
     { name: 'setAuth(ctx, auth, options?)', type: '<T extends AuthContext>(ctx: StateCarrier, auth: T, options?: SetAuthOptions) => T', behavior: 'Normalizes and freezes auth onto ctx.state as a non-enumerable, non-writable slot (raw is left unfrozen). Throws AUTH_STATE_MUTATION_ERROR when overwriting without { replace: true }.' },
     { name: 'AuthenticatedAuth', type: 'type alias', behavior: 'Alias for AuthenticatedAuthContext with status: "authenticated", authenticated: true, principal, provider, roles, permissions, and optional scope, impersonation, and authoritySource.' },
     { name: 'authenticate(provider, options?)', type: '(provider: AuthProvider, options?: AuthenticateOptions) => Middleware', behavior: 'Runs provider.authenticate(ctx, ctx.signal). mode defaults to "required". Validates impersonation if present. Abstain throws AUTH_REQUIRED in required mode or stores unauthenticated context in optional mode.' },
@@ -111,9 +116,26 @@ Authentication, tenant authority, and policy authorization fail when routes mix 
     { name: 'clerkClaimMapper()', type: '() => JwksClaimMapper', behavior: 'Reads org_role + roles, org_permissions + permissions, org_id or tenant_id, and sid.' },
     { name: 'verifyWebhook(options)', type: '(options: VerifyWebhookOptions) => Middleware', behavior: 'Verifies HMAC SHA-256 (default) or SHA-512 over "<timestamp>.<rawBody>" across secrets[]. Defaults: signatureHeader "x-webhook-signature", signatureEncoding "hex", timestampHeader "x-webhook-timestamp", deliveryIdHeader "x-webhook-delivery-id", toleranceSeconds 300. Optional replayStore requires atomic claim(). Tagged capability "webhook-hmac".' },
     { name: 'getWebhookContext(ctx)', type: '(ctx: StateCarrier) => WebhookVerificationContext | undefined', behavior: 'Reads the non-enumerable WEBHOOK_CONTEXT_KEY record from ctx.state if kind is "webhook" and verified is true.' },
-    { name: 'requireWebhookContext(ctx)', type: '(ctx: StateCarrier) => WebhookVerificationContext', behavior: 'Returns the verified webhook context or throws AuthError 401 AUTH_WEBHOOK_SIGNATURE_INVALID.' },
+    { name: 'requireWebhookContext(ctx)', type: '(ctx: StateCarrier) => WebhookVerificationContext', behavior: 'Returns the verified webhook context or throws UnauthorizedError 401 AUTH_WEBHOOK_SIGNATURE_INVALID.' },
     { name: 'constantTimeEqualBytes(a, b)', type: '(a: Uint8Array, b: Uint8Array) => boolean', behavior: 'Compares equal-length byte arrays with XOR accumulation to avoid early-return timing leaks.' },
-    { name: 'WEBHOOK_CONTEXT_KEY', type: 'unique symbol', behavior: 'Symbol("nextrush.auth.webhookContext") storing verified webhook metadata on ctx.state.' },
+    { name: 'WEBHOOK_CONTEXT_KEY', type: 'unique symbol', behavior: 'Canonical Symbol.for("nextrush.auth.webhookContext") re-exported from @nextrush/stage-meta storing verified webhook metadata on ctx.state.' },
+    { name: 'forwardStageMeta(source, target)', type: 'from nextrush / @nextrush/core / @nextrush/stage-meta', behavior: 'Copies STAGE_KIND, STAGE_EFFECTS, STAGE_SECURITY_CAPABILITIES, GUARD_DENY_STATUS_KEY, SKIP_ON_BODYLESS, ROUTE_METADATA, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, and wrapped-origin metadata onto brownfield middleware wrappers.' },
+  ]}
+/>
+
+## Audit options
+
+<ApiTable
+  title="AuthAuditOptions and AuthAuditEvent fields"
+  track="shared"
+  rows={[
+    { name: 'onDecision', type: '(event: AuthAuditEvent) => void | Promise<void>', behavior: 'Receives frozen AuthAuditEvent payloads at authenticate, authority, and authorize stages.' },
+    { name: 'mandatoryAudit', type: 'boolean', defaultValue: 'false', behavior: 'Throws InternalServerError AUTHZ_AUDIT_REQUIRED without onDecision and AUTHZ_AUDIT_FAILED if the hook throws or rejects.' },
+    { name: 'minimizeAuditIdentifiers', type: 'boolean', defaultValue: 'false', behavior: "Drops reason and metadata, sets minimized: true, and redacts principalId, tenantId, sessionId, and impersonatorId. Uses hashIdentifier() first, then auditHashSalt, or '[REDACTED]' by default." },
+    { name: 'auditHashSalt', type: 'string', behavior: 'Enables synchronous pure-JS SHA-256 pseudonymization (redacted:<32-hex>, first 128 bits of SHA-256(salt + NUL + value)) when minimizeAuditIdentifiers is true.' },
+    { name: 'hashIdentifier', type: '(value: string) => string', behavior: 'Custom identifier redaction callback taking precedence over auditHashSalt.' },
+    { name: 'durationMs', type: 'number (on AuthAuditEvent)', behavior: 'Non-negative stage duration in ms computed from clock ?? Date.now.' },
+    { name: 'requestId', type: 'string (on AuthAuditEvent)', behavior: 'Populated from ctx.requestId or the x-request-id header when present.' },
   ]}
 />
 
@@ -133,37 +155,39 @@ Authentication, tenant authority, and policy authorization fail when routes mix 
 
 ## Error codes
 
+Auth factories throw canonical `@nextrush/errors` subclasses (`HttpError` hierarchy) carrying `AUTH_*` or `AUTHZ_*` `.code` values: `UnauthorizedError` (401), `ForbiddenError` (403), `NotFoundError` (404), `ConflictError` (409), `ServiceUnavailableError` (503, `retryable: true` by default), and `InternalServerError` (500+). Use `isAuthError(err)` to narrow auth errors in catch blocks. `AuthError` remains exported for custom status codes and backwards compatibility.
+
 <ApiTable
   title="All @nextrush/auth and peer-guard error codes"
   track="shared"
   rows={[
-    { name: 'AUTH_REQUIRED', type: 'HTTP 401', behavior: 'Missing credentials in required mode, requireAuth(), or AuthClsStore.require().' },
-    { name: 'AUTH_INVALID_CREDENTIALS', type: 'HTTP 401', behavior: 'Invalid, expired, malformed, or rejected credentials across providers and JWKS verification.' },
-    { name: 'AUTH_IMPERSONATION_EXPIRED', type: 'HTTP 401', behavior: 'Impersonation context is missing a finite future UTC epoch expiresAt.' },
-    { name: 'AUTH_IMPERSONATION_INVALID', type: 'HTTP 401', behavior: 'Impersonation context is not an object or has blank actorId or reason.' },
-    { name: 'AUTH_IMPERSONATION_NESTED', type: 'HTTP 403', behavior: 'Nested impersonation object detected.' },
-    { name: 'AUTH_IMPERSONATION_FORBIDDEN', type: 'HTTP 403', behavior: 'Impersonation is disabled on the route, action is missing from allowedActions, or forbidImpersonation() denied it.' },
-    { name: 'AUTHZ_SCOPE_DENIED', type: 'HTTP 403', behavior: 'Inactive/non-member authority resolution, scope hint mismatch, or missing canonical scope.' },
-    { name: 'AUTHZ_DENIED', type: 'HTTP 403', behavior: 'Policy evaluator, requireRole(), or requirePermission() denied access.' },
-    { name: 'AUTHZ_CONSTRAINT_INVALID', type: 'HTTP 403', behavior: 'ScopeConstraint uses a disallowed field, operator, non-array value for in/not_in, or overrides tenantId.' },
-    { name: 'NOT_FOUND', type: 'HTTP 404', behavior: 'Masked cross-tenant denial returned by authMaskedNotFoundError() when crossTenantDenialMode is "404". Omits code and fix details in responses.' },
-    { name: 'AUTHZ_EVALUATOR_TIMEOUT', type: 'HTTP 503', behavior: 'Retryable error thrown when an async policy evaluator exceeds timeoutMs.' },
-    { name: 'AUTH_STATE_MUTATION_ERROR', type: 'HTTP 500', behavior: 'Attempted setAuth() overwrite without { replace: true } or against non-object/immutable state. expose: true.' },
-    { name: 'AUTH_PROVIDER_FAILED', type: 'HTTP 500 / 503', behavior: 'Unexpected throw from provider.authenticate() (500, expose: false) or JWKS fetch/parse failure (503).' },
-    { name: 'AUTHZ_EVALUATION_FAILED', type: 'HTTP 500', behavior: 'Unexpected throw from a policy evaluator. expose: false.' },
-    { name: 'AUTHZ_AUTHORITY_FAILED', type: 'HTTP 500', behavior: 'Unexpected throw from an authority resolver. expose: false.' },
-    { name: 'AUTHZ_AUDIT_REQUIRED', type: 'HTTP 500', behavior: 'mandatoryAudit: true configured without an onDecision callback. expose: true.' },
-    { name: 'AUTHZ_AUDIT_FAILED', type: 'HTTP 500', behavior: 'Mandatory onDecision hook threw or rejected. expose: false.' },
-    { name: 'AUTH_CONFIG_INVALID', type: 'HTTP 500', behavior: 'Invalid startup configuration passed to auth factories or guards. expose: true.' },
-    { name: 'AUTH_CLS_CONTEXT_NOT_ACTIVE', type: 'HTTP 500', behavior: 'AuthClsStore read outside an active CLS request scope. expose: false.' },
-    { name: 'AUTH_WEBHOOK_TIMESTAMP_INVALID', type: 'HTTP 401', behavior: 'Missing or non-integer Unix epoch timestamp header.' },
-    { name: 'AUTH_WEBHOOK_TIMESTAMP_EXPIRED', type: 'HTTP 401', behavior: 'Webhook timestamp is outside toleranceSeconds.' },
-    { name: 'AUTH_WEBHOOK_SIGNATURE_INVALID', type: 'HTTP 401', behavior: 'Missing, malformed, or mismatched HMAC signature, or requireWebhookContext() without prior verifyWebhook().' },
-    { name: 'AUTH_WEBHOOK_DELIVERY_ID_MISSING', type: 'HTTP 401', behavior: 'Missing delivery ID header when replayStore is configured.' },
-    { name: 'AUTH_WEBHOOK_REPLAYED', type: 'HTTP 409', behavior: 'replayStore.claim() returned false for a duplicate delivery ID.' },
-    { name: 'AUTH_WEBHOOK_BODY_CONSUMED', type: 'HTTP 500', behavior: 'Request body was consumed before verifyWebhook() ran and no getRawBody() callback was supplied.' },
-    { name: 'AUTH_WEBHOOK_REPLAY_STORE_FAILED', type: 'HTTP 500', behavior: 'replayStore.claim() threw or rejected. expose: false.' },
-    { name: 'AUTH_PEER_MISSING', type: 'HTTP 500', behavior: 'Thrown by nextrush/auth when @nextrush/auth is not installed.' },
+    { name: 'AUTH_REQUIRED', type: 'UnauthorizedError (401)', behavior: 'Missing credentials in required mode, requireAuth(), or AuthClsStore.require().' },
+    { name: 'AUTH_INVALID_CREDENTIALS', type: 'UnauthorizedError (401)', behavior: 'Invalid, expired, malformed, or rejected credentials across providers and JWKS verification.' },
+    { name: 'AUTH_IMPERSONATION_EXPIRED', type: 'UnauthorizedError (401)', behavior: 'Impersonation context is missing a finite future UTC epoch expiresAt.' },
+    { name: 'AUTH_IMPERSONATION_INVALID', type: 'UnauthorizedError (401)', behavior: 'Impersonation context is not an object or has blank actorId or reason.' },
+    { name: 'AUTH_IMPERSONATION_NESTED', type: 'ForbiddenError (403)', behavior: 'Nested impersonation object detected.' },
+    { name: 'AUTH_IMPERSONATION_FORBIDDEN', type: 'ForbiddenError (403)', behavior: 'Impersonation is disabled on the route, action is missing from allowedActions, or forbidImpersonation() denied it.' },
+    { name: 'AUTHZ_SCOPE_DENIED', type: 'ForbiddenError (403)', behavior: 'Inactive/non-member authority resolution, scope hint mismatch, or missing canonical scope.' },
+    { name: 'AUTHZ_DENIED', type: 'ForbiddenError (403)', behavior: 'Policy evaluator, requireRole(), or requirePermission() denied access.' },
+    { name: 'AUTHZ_CONSTRAINT_INVALID', type: 'ForbiddenError (403)', behavior: 'ScopeConstraint uses a disallowed field, operator, non-array value for in/not_in, or overrides tenantId.' },
+    { name: 'NOT_FOUND', type: 'NotFoundError (404)', behavior: 'Masked cross-tenant denial returned by authMaskedNotFoundError() when crossTenantDenialMode is "404". Omits code and fix details in responses. isAuthError() returns false.' },
+    { name: 'AUTHZ_EVALUATOR_TIMEOUT', type: 'ServiceUnavailableError (503)', behavior: 'Retryable error thrown when an async policy evaluator exceeds timeoutMs.' },
+    { name: 'AUTH_STATE_MUTATION_ERROR', type: 'InternalServerError (500)', behavior: 'Attempted setAuth() overwrite without { replace: true } or against non-object/immutable state. expose: true.' },
+    { name: 'AUTH_PROVIDER_FAILED', type: 'InternalServerError (500) / ServiceUnavailableError (503)', behavior: 'Unexpected throw from provider.authenticate() (500, expose: false) or JWKS fetch/parse failure (503).' },
+    { name: 'AUTHZ_EVALUATION_FAILED', type: 'InternalServerError (500)', behavior: 'Unexpected throw from a policy evaluator. expose: false.' },
+    { name: 'AUTHZ_AUTHORITY_FAILED', type: 'InternalServerError (500)', behavior: 'Unexpected throw from an authority resolver. expose: false.' },
+    { name: 'AUTHZ_AUDIT_REQUIRED', type: 'InternalServerError (500)', behavior: 'mandatoryAudit: true configured without an onDecision callback. expose: true.' },
+    { name: 'AUTHZ_AUDIT_FAILED', type: 'InternalServerError (500)', behavior: 'Mandatory onDecision hook threw or rejected. expose: false.' },
+    { name: 'AUTH_CONFIG_INVALID', type: 'InternalServerError (500)', behavior: 'Invalid startup configuration passed to auth factories or guards. expose: true.' },
+    { name: 'AUTH_CLS_CONTEXT_NOT_ACTIVE', type: 'InternalServerError (500)', behavior: 'AuthClsStore read outside an active CLS request scope. expose: false.' },
+    { name: 'AUTH_WEBHOOK_TIMESTAMP_INVALID', type: 'UnauthorizedError (401)', behavior: 'Missing or non-integer Unix epoch timestamp header.' },
+    { name: 'AUTH_WEBHOOK_TIMESTAMP_EXPIRED', type: 'UnauthorizedError (401)', behavior: 'Webhook timestamp is outside toleranceSeconds.' },
+    { name: 'AUTH_WEBHOOK_SIGNATURE_INVALID', type: 'UnauthorizedError (401)', behavior: 'Missing, malformed, or mismatched HMAC signature, or requireWebhookContext() without prior verifyWebhook().' },
+    { name: 'AUTH_WEBHOOK_DELIVERY_ID_MISSING', type: 'UnauthorizedError (401)', behavior: 'Missing delivery ID header when replayStore is configured.' },
+    { name: 'AUTH_WEBHOOK_REPLAYED', type: 'ConflictError (409)', behavior: 'replayStore.claim() returned false for a duplicate delivery ID.' },
+    { name: 'AUTH_WEBHOOK_BODY_CONSUMED', type: 'InternalServerError (500)', behavior: 'Request body was consumed before verifyWebhook() ran and no getRawBody() callback was supplied.' },
+    { name: 'AUTH_WEBHOOK_REPLAY_STORE_FAILED', type: 'InternalServerError (500)', behavior: 'replayStore.claim() threw or rejected. expose: false.' },
+    { name: 'AUTH_PEER_MISSING', type: 'InternalServerError (500)', behavior: 'Thrown by nextrush/auth when @nextrush/auth is not installed.' },
   ]}
 />
 

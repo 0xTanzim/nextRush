@@ -19,8 +19,9 @@ import {
   UseGuard,
   registerControllers,
 } from '@nextrush/class';
+import { InternalServerError } from '@nextrush/errors';
 import {
-  AuthError,
+  isAuthError,
   authenticate,
   authorize,
   composeProviders,
@@ -767,15 +768,16 @@ describe('@nextrush/auth/class differential parity with functional track', () =>
     } catch (err) {
       auditErr = err;
     }
-    expect(auditErr).toBeInstanceOf(AuthError);
-    expect((auditErr as AuthError).code).toBe('AUTHZ_AUDIT_FAILED');
-    expect((auditErr as AuthError).status).toBe(500);
+    expect(auditErr).toBeInstanceOf(InternalServerError);
+    expect(isAuthError(auditErr)).toBe(true);
+    expect((auditErr as InternalServerError).code).toBe('AUTHZ_AUDIT_FAILED');
+    expect((auditErr as InternalServerError).status).toBe(500);
 
     expect(() =>
       createClassAuthGuard(
         { provider },
         { mode: 'optional', evaluate: () => true } as never
       )
-    ).toThrow(AuthError);
+    ).toThrow(InternalServerError);
   });
 });

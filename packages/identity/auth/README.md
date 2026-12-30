@@ -29,45 +29,42 @@ Optional peer packages are only needed for their corresponding subpaths:
 
 Start with `createAuth()` for the shortest path across both Functional and Class tracks. It composes authentication, optional live authority resolution, and authorization behind `auth.optional()` and `auth.protect()`.
 
-### Functional track (`createAuth`, `auth.optional`, `auth.protect`, `getAuth`)
+### Functional track (`createAuth<Role, Permission>`, `okAuth`, `unauthenticated`, `isAuthenticated`)
 
 ```ts
 import { createApp, errorHandler } from 'nextrush';
 import {
+  abstain,
   createAuth,
   getAuth,
+  isAuthenticated,
+  okAuth,
   requirePermission,
-  type AuthenticatedAuth,
+  unauthenticated,
   type AuthProvider,
 } from '@nextrush/auth';
 
-const provider: AuthProvider = {
+type Role = 'admin' | 'member';
+type Permission = 'items:read' | 'items:write';
+
+const provider: AuthProvider<Role, Permission> = {
   name: 'demo',
   authenticate(ctx) {
     const token = ctx.get('authorization');
-    if (!token) return { status: 'abstain' };
+    if (!token) return abstain('No Authorization header');
     if (token !== 'Bearer valid-token') {
-      return { status: 'unauthenticated', reason: 'Invalid token' };
+      return unauthenticated('Invalid token');
     }
-    const auth: AuthenticatedAuth = {
-      status: 'authenticated',
-      authenticated: true,
-      provider: 'demo',
+    return okAuth<Role, Permission>({
+      id: 'user-1',
       method: 'bearer',
       roles: ['member'],
       permissions: ['items:read'],
-      principal: {
-        id: 'user-1',
-        roles: ['member'],
-        permissions: ['items:read'],
-        claims: {},
-      },
-    };
-    return { status: 'authenticated', auth };
+    });
   },
 };
 
-const auth = createAuth({
+const auth = createAuth<Role, Permission>({
   provider,
   // Optional: resolve live tenant membership, roles, and permissions per request.
   authority: ({ auth: current }) => ({
@@ -83,27 +80,31 @@ app.use(errorHandler({ logMinStatus: 500 }));
 
 app.get('/public', auth.optional(), (ctx) => {
   const current = getAuth(ctx);
-  if (current?.status === 'authenticated') {
-    ctx.json({ userId: current.principal.id });
-    return;
-  }
-  ctx.json({ userId: null });
+  ctx.json({ userId: isAuthenticated(current) ? current.principal.id : null });
 });
 
-app.get('/items', auth.protect(requirePermission('items:read')), (ctx) => {
-  const current = getAuth(ctx);
-  ctx.json({
-    userId: current?.status === 'authenticated' ? current.principal.id : null,
-  });
-});
+app.get(
+  '/items',
+  auth.protect(requirePermission('items:read'), { timeoutMs: 1_500 }),
+  (ctx) => {
+    const current = getAuth(ctx);
+    ctx.json({
+      userId: isAuthenticated(current) ? current.principal.id : null,
+    });
+  }
+);
 ```
 
 Key behavior:
 
+- `okAuth(input)`, `unauthenticated(reason?, options?)`, and `abstain(reason?)` construct typed `AuthResolution` values without repeating object boilerplate.
+- `isAuthenticated(auth)` narrows `AuthContext<TRole, TPermission> | undefined` to `AuthenticatedAuth<TRole, TPermission>`.
+- `createAuth<Role, Permission>()` threads role and permission unions through `provider`, `authority`, `auth.optional()`, and `auth.protect()` without casts.
 - `auth.optional()` allows `'abstain'` to continue with `UnauthenticatedAuthContext` (`status: 'unauthenticated'`, `authenticated: false`). Invalid credentials (`'unauthenticated'`) still fail with `401 AUTH_INVALID_CREDENTIALS`.
 - `auth.protect()` rejects both `'abstain'` (`401 AUTH_REQUIRED`) and `'unauthenticated'` (`401 AUTH_INVALID_CREDENTIALS`).
-- `auth.protect(evaluator)` or `auth.protect({ evaluate, timeoutMs, crossTenantDenialMode, ... })` adds authorization enforcement (`403` or masked `404`).
+- `auth.protect(evaluator)`, 2-arg `auth.protect(evaluator, options)`, or `auth.protect({ evaluate, timeoutMs, crossTenantDenialMode, ... })` adds authorization enforcement (`403` or masked `404`).
 - `defaults.mandatoryAudit: true` cannot be downgraded by route-level options in `auth.optional()` or `auth.protect()`.
+- When wrapping auth middleware in a brownfield adapter, call `forwardStageMeta(inner, wrapped)` (exported from `nextrush`, `@nextrush/core`, and `@nextrush/stage-meta`) so `GUARD_DENY_STATUS_KEY`, `STAGE_SECURITY_CAPABILITIES`, and stage metadata stay intact.
 
 ### Class track (`createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`)
 
@@ -139,7 +140,7 @@ class ItemsController {
 
 | Subpath | Exports | Notes |
 | --- | --- | --- |
-| `@nextrush/auth` | `createAuth`, `authenticate`, `composeProviders`, `resolveAuthority`, `validateImpersonation`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `requireRole`, `requirePermission`, `requireScope`, `forbidImpersonation`, `getAuth`, `requireAuth`, `setAuth`, `normalizeAuthContext`, `normalizePrincipal`, `normalizeScope`, `freezeStringList`, `sanitizeClaims`, `AuthError` and error factories | Pure L1 core; also re-exported from optional `nextrush/auth` peer subpath |
+| `@nextrush/auth` | `createAuth`, `okAuth`, `unauthenticated`, `abstain`, `isAuthenticated`, `authenticate`, `composeProviders`, `resolveAuthority`, `validateImpersonation`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `requireRole`, `requirePermission`, `requireScope`, `forbidImpersonation`, `getAuth`, `requireAuth`, `setAuth`, `normalizeAuthContext`, `normalizePrincipal`, `normalizeScope`, `freezeStringList`, `sanitizeClaims`, `isAuthError`, `AuthError` and error factories | Pure L1 core; also re-exported from optional `nextrush/auth` peer subpath |
 | `@nextrush/auth/class` | `createClassAuthGuard`, `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `CurrentAuth`, `CurrentScope` | Optional peer `@nextrush/class` |
 | `@nextrush/auth/cls` | `createAuthClsStore`, `authClsMiddleware` | Optional peer `@nextrush/cls` |
 | `@nextrush/auth/better-auth` | `betterAuthProvider`, `mountBetterAuth` | Session resolution separated from endpoint mounting |
@@ -166,10 +167,10 @@ class ItemsController {
    - Distinguishes denial (`403` or masked `404`), timeout (`503 AUTHZ_EVALUATOR_TIMEOUT` with `AbortSignal`, no default retries), and unexpected evaluator throw (`500 AUTHZ_EVALUATION_FAILED`).
    - `ScopeConstraint` (`{ field, op: 'eq' | 'neq' | 'in' | 'not_in' | 'exists', value? }`) is a declarative hint only. Use `validateScopeConstraints(constraints, { allowedFields, allowedOps?, tenantId? })` or `buildScopedFilter(tenantScope, userConstraints, options)` to reject forbidden prototype keys, non-allowlisted fields/operators, and any attempt to override `tenantId`.
 4. **Enforce and audit (`AuthAuditOptions`)**
-   - Emits `AuthAuditEvent` to `onDecision` at `authenticate`, `authority`, and `authorize` stages.
+   - Emits `AuthAuditEvent` (including `durationMs` and `requestId` from `ctx.requestId` or `x-request-id`) to `onDecision` at `authenticate`, `authority`, and `authorize` stages.
    - `mandatoryAudit: true` without `onDecision` throws `AUTHZ_AUDIT_REQUIRED` synchronously at construction time.
    - If `mandatoryAudit: true` and `onDecision` throws or rejects, the request fails closed with `500 AUTHZ_AUDIT_FAILED`.
-   - `minimizeAuditIdentifiers: true` redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId` with deterministic FNV-1a hashes (`redacted:<hex>`).
+   - `minimizeAuditIdentifiers: true` drops `reason` and `metadata`, sets `minimized: true`, and redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId`: custom `hashIdentifier(value)` first, then synchronous pure-JS SHA-256 (`redacted:<32-hex>`) when `auditHashSalt` is provided, or `'[REDACTED]'` by default.
    - `crossTenantDenialMode: '404'` masks cross-tenant denials (`decision.crossTenant === true`) to `404 NOT_FOUND` while keeping the real reason code in the audit event.
 
 ## Adapters
@@ -283,37 +284,38 @@ Reading outside an active CLS scope (`getOrThrow()`, `require()`, `requireScope(
 
 ## Error codes (`nextrush.error.v1`)
 
-All thrown errors extend `AuthError` (`NextRushError`) and include actionable `fix` guidance:
+Thrown errors use canonical `@nextrush/errors` subclasses (`UnauthorizedError` for `401`, `ForbiddenError` for `403`, `NotFoundError` for `404`, `ConflictError` for `409`, `ServiceUnavailableError` for `503`, and `InternalServerError` for `5xx`) with `AUTH_*` or `AUTHZ_*` `.code` values and actionable `fix` guidance. Use `isAuthError(err)` to match `AuthError` instances and any `HttpError` whose `.code` starts with `AUTH_` or `AUTHZ_` (masked cross-tenant `404 NOT_FOUND` returns `false`). `AuthError` remains exported for backwards compatibility and custom errors.
 
-| Code | HTTP | Meaning |
-| --- | --- | --- |
-| `AUTH_REQUIRED` | `401` | No provider claimed the request in required mode, or `requireAuth()` found no authenticated context |
-| `AUTH_INVALID_CREDENTIALS` | `401` | Invalid, malformed, or expired credentials (also thrown in `mode: 'optional'`) |
-| `AUTH_IMPERSONATION_EXPIRED` | `401` | Missing, non-finite, or expired `impersonation.expiresAt` |
-| `AUTH_IMPERSONATION_INVALID` | `401` | Invalid impersonation context (`actorId` or `reason` missing) |
-| `AUTH_IMPERSONATION_NESTED` | `403` | Nested impersonation attempted |
-| `AUTH_IMPERSONATION_FORBIDDEN` | `403` | Impersonation disabled or action absent from `allowedActions` |
-| `AUTHZ_SCOPE_DENIED` | `403` | Inactive/non-member authority, missing scope, or mismatched requested scope hint |
-| `AUTHZ_DENIED` | `403` | Authorization policy returned deny |
-| `AUTHZ_CROSS_TENANT_DENIED` | `403` | Cross-tenant denial (default audit reason code; masked to `404 NOT_FOUND` when `crossTenantDenialMode: '404'`) |
-| `AUTHZ_CONSTRAINT_INVALID` | `403` | `ScopeConstraint` used a forbidden key, non-allowlisted field/operator, or tried to override `tenantId` |
-| `AUTHZ_EVALUATOR_TIMEOUT` | `503` | Policy evaluator exceeded `timeoutMs` (`retryable: true`, no default retries) |
-| `AUTHZ_EVALUATION_FAILED` | `500` | Policy evaluator threw unexpectedly (`expose: false`) |
-| `AUTHZ_AUTHORITY_FAILED` | `500` | Authority resolver threw unexpectedly (`expose: false`) |
-| `AUTH_PROVIDER_FAILED` | `500` | Authentication provider or JWKS fetch threw unexpectedly (`expose: false`) |
-| `AUTH_STATE_MUTATION_ERROR` | `500` | Attempted to overwrite `ctx.state[AUTH_CONTEXT_KEY]` without `{ replace: true }` |
-| `AUTHZ_AUDIT_REQUIRED` | `500` | `mandatoryAudit: true` without `onDecision` |
-| `AUTHZ_AUDIT_FAILED` | `500` | Mandatory `onDecision` callback threw or rejected (`expose: false`) |
-| `AUTH_CONFIG_INVALID` | `500` | Invalid `@nextrush/auth` configuration passed at startup |
-| `AUTH_CLS_CONTEXT_NOT_ACTIVE` | `500` | CLS auth store read outside an active CLS request scope (`expose: false`) |
-| `AUTH_WEBHOOK_TIMESTAMP_INVALID` | `401` | Missing or non-integer webhook timestamp header |
-| `AUTH_WEBHOOK_TIMESTAMP_EXPIRED` | `401` | Webhook timestamp outside `toleranceSeconds` |
-| `AUTH_WEBHOOK_SIGNATURE_INVALID` | `401` | Missing, malformed, or mismatched webhook HMAC signature |
-| `AUTH_WEBHOOK_DELIVERY_ID_MISSING` | `401` | Missing delivery ID header while `replayStore` is enabled |
-| `AUTH_WEBHOOK_REPLAYED` | `409` | Duplicate webhook delivery rejected by `ReplayStore.claim()` |
-| `AUTH_WEBHOOK_BODY_CONSUMED` | `500` | Request body was consumed before `verifyWebhook()` ran |
-| `AUTH_WEBHOOK_REPLAY_STORE_FAILED` | `500` | `ReplayStore.claim()` threw or rejected (`expose: false`) |
-| `AUTH_PEER_MISSING` | `500` | `nextrush/auth` imported without `@nextrush/auth` installed |
+| Code | Class | HTTP | Meaning |
+| --- | --- | --- | --- |
+| `AUTH_REQUIRED` | `UnauthorizedError` | `401` | No provider claimed the request in required mode, or `requireAuth()` found no authenticated context |
+| `AUTH_INVALID_CREDENTIALS` | `UnauthorizedError` | `401` | Invalid, malformed, or expired credentials (also thrown in `mode: 'optional'`) |
+| `AUTH_IMPERSONATION_EXPIRED` | `UnauthorizedError` | `401` | Missing, non-finite, or expired `impersonation.expiresAt` |
+| `AUTH_IMPERSONATION_INVALID` | `UnauthorizedError` | `401` | Invalid impersonation context (`actorId` or `reason` missing) |
+| `AUTH_IMPERSONATION_NESTED` | `ForbiddenError` | `403` | Nested impersonation attempted |
+| `AUTH_IMPERSONATION_FORBIDDEN` | `ForbiddenError` | `403` | Impersonation disabled or action absent from `allowedActions` |
+| `AUTHZ_SCOPE_DENIED` | `ForbiddenError` | `403` | Inactive/non-member authority, missing scope, or mismatched requested scope hint |
+| `AUTHZ_DENIED` | `ForbiddenError` | `403` | Authorization policy returned deny |
+| `AUTHZ_CROSS_TENANT_DENIED` | `ForbiddenError` | `403` | Cross-tenant denial (default audit reason code; masked to `404 NOT_FOUND` when `crossTenantDenialMode: '404'`) |
+| `AUTHZ_CONSTRAINT_INVALID` | `ForbiddenError` | `403` | `ScopeConstraint` used a forbidden key, non-allowlisted field/operator, or tried to override `tenantId` |
+| `NOT_FOUND` | `NotFoundError` | `404` | Masked cross-tenant denial returned by `authMaskedNotFoundError()` when `crossTenantDenialMode: '404'` |
+| `AUTHZ_EVALUATOR_TIMEOUT` | `ServiceUnavailableError` | `503` | Policy evaluator exceeded `timeoutMs` (`retryable: true`, no default retries) |
+| `AUTHZ_EVALUATION_FAILED` | `InternalServerError` | `500` | Policy evaluator threw unexpectedly (`expose: false`) |
+| `AUTHZ_AUTHORITY_FAILED` | `InternalServerError` | `500` | Authority resolver threw unexpectedly (`expose: false`) |
+| `AUTH_PROVIDER_FAILED` | `InternalServerError` / `ServiceUnavailableError` | `500` (`503` JWKS) | Authentication provider or JWKS fetch threw unexpectedly (`expose: false`) |
+| `AUTH_STATE_MUTATION_ERROR` | `InternalServerError` | `500` | Attempted to overwrite `ctx.state[AUTH_CONTEXT_KEY]` without `{ replace: true }` |
+| `AUTHZ_AUDIT_REQUIRED` | `InternalServerError` | `500` | `mandatoryAudit: true` without `onDecision` |
+| `AUTHZ_AUDIT_FAILED` | `InternalServerError` | `500` | Mandatory `onDecision` callback threw or rejected (`expose: false`) |
+| `AUTH_CONFIG_INVALID` | `InternalServerError` | `500` | Invalid `@nextrush/auth` configuration passed at startup |
+| `AUTH_CLS_CONTEXT_NOT_ACTIVE` | `InternalServerError` | `500` | CLS auth store read outside an active CLS request scope (`expose: false`) |
+| `AUTH_WEBHOOK_TIMESTAMP_INVALID` | `UnauthorizedError` | `401` | Missing or non-integer webhook timestamp header |
+| `AUTH_WEBHOOK_TIMESTAMP_EXPIRED` | `UnauthorizedError` | `401` | Webhook timestamp outside `toleranceSeconds` |
+| `AUTH_WEBHOOK_SIGNATURE_INVALID` | `UnauthorizedError` | `401` | Missing, malformed, or mismatched webhook HMAC signature |
+| `AUTH_WEBHOOK_DELIVERY_ID_MISSING` | `UnauthorizedError` | `401` | Missing delivery ID header while `replayStore` is enabled |
+| `AUTH_WEBHOOK_REPLAYED` | `ConflictError` | `409` | Duplicate webhook delivery rejected by `ReplayStore.claim()` |
+| `AUTH_WEBHOOK_BODY_CONSUMED` | `InternalServerError` | `500` | Request body was consumed before `verifyWebhook()` ran |
+| `AUTH_WEBHOOK_REPLAY_STORE_FAILED` | `InternalServerError` | `500` | `ReplayStore.claim()` threw or rejected (`expose: false`) |
+| `AUTH_PEER_MISSING` | `InternalServerError` | `500` | `nextrush/auth` imported without `@nextrush/auth` installed |
 
 ## Honest AX security boundary
 

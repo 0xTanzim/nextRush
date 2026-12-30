@@ -1,8 +1,11 @@
-import { StageEffects, StageKind } from '@nextrush/stage-meta';
+import { ConflictError, InternalServerError, UnauthorizedError } from '@nextrush/errors';
+import { StageEffects, StageKind, WEBHOOK_CONTEXT_KEY } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { tagAuthMiddleware } from './audit.js';
-import { AuthError, authConfigError } from './errors.js';
+import { authConfigError } from './errors.js';
 import type { ReplayClaimInput, StateCarrier } from './types.js';
+
+export { WEBHOOK_CONTEXT_KEY };
 
 export type WebhookAlgorithm = 'SHA-256' | 'SHA-512';
 
@@ -39,8 +42,6 @@ export interface VerifyWebhookOptions {
   readonly clock?: () => number;
   readonly name?: string;
 }
-
-export const WEBHOOK_CONTEXT_KEY = Symbol('nextrush.auth.webhookContext');
 
 const encoder = new TextEncoder();
 const HEX_PATTERN = /^[0-9a-fA-F]+$/;
@@ -131,8 +132,7 @@ export function getWebhookContext(ctx: StateCarrier): WebhookVerificationContext
 export function requireWebhookContext(ctx: StateCarrier): WebhookVerificationContext {
   const wh = getWebhookContext(ctx);
   if (wh === undefined) {
-    throw new AuthError('Verified webhook context is required', {
-      status: 401,
+    throw new UnauthorizedError('Verified webhook context is required', {
       code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
       fix: 'Mount verifyWebhook() before this webhook handler.',
     });
@@ -200,8 +200,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
   const mw: Middleware = async (ctx: Context, next: Next): Promise<void> => {
     const rawTs = ctx.get(timestampHeader);
     if (rawTs === undefined || !INT_PATTERN.test(rawTs.trim())) {
-      throw new AuthError('Missing or invalid webhook timestamp header', {
-        status: 401,
+      throw new UnauthorizedError('Missing or invalid webhook timestamp header', {
         code: 'AUTH_WEBHOOK_TIMESTAMP_INVALID',
         fix: `Send a Unix epoch seconds integer in the "${timestampHeader}" header.`,
       });
@@ -210,8 +209,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
     const nowMs = clock();
     const nowSec = Math.floor(nowMs / 1000);
     if (!Number.isSafeInteger(timestamp) || Math.abs(nowSec - timestamp) > toleranceSeconds) {
-      throw new AuthError('Webhook timestamp is outside the allowed tolerance window', {
-        status: 401,
+      throw new UnauthorizedError('Webhook timestamp is outside the allowed tolerance window', {
         code: 'AUTH_WEBHOOK_TIMESTAMP_EXPIRED',
         fix: 'Re-sign the webhook with a current Unix timestamp within toleranceSeconds.',
       });
@@ -219,16 +217,14 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
 
     const rawSig = ctx.get(signatureHeader);
     if (rawSig === undefined || rawSig.trim().length === 0) {
-      throw new AuthError('Missing webhook signature header', {
-        status: 401,
+      throw new UnauthorizedError('Missing webhook signature header', {
         code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
         fix: `Provide the HMAC-${algorithm} signature in the "${signatureHeader}" header.`,
       });
     }
     const providedSig = decodeSignature(rawSig, signatureEncoding, signaturePrefix);
     if (providedSig === undefined) {
-      throw new AuthError('Malformed webhook signature encoding', {
-        status: 401,
+      throw new UnauthorizedError('Malformed webhook signature encoding', {
         code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
         fix: `Encode the HMAC-${algorithm} signature using ${signatureEncoding}.`,
       });
@@ -245,16 +241,14 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
         source === null ||
         typeof (source as { buffer?: unknown }).buffer !== 'function'
       ) {
-        throw new AuthError('Raw request body source is unavailable for webhook verification', {
-          status: 500,
+        throw new InternalServerError('Raw request body source is unavailable for webhook verification', {
           code: 'AUTH_WEBHOOK_BODY_CONSUMED',
           fix: 'Verify webhooks before body-parsing middleware or pass getRawBody().',
         });
       }
       const bodySource = source as { consumed: boolean; buffer: () => Promise<Uint8Array> };
       if (bodySource.consumed) {
-        throw new AuthError('Request body was already consumed before webhook verification', {
-          status: 500,
+        throw new InternalServerError('Request body was already consumed before webhook verification', {
           code: 'AUTH_WEBHOOK_BODY_CONSUMED',
           fix: 'Mount verifyWebhook() before bodyParser() so raw bytes remain intact.',
         });
@@ -275,8 +269,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
     }
 
     if (matchedIndex === -1) {
-      throw new AuthError('Invalid webhook HMAC signature', {
-        status: 401,
+      throw new UnauthorizedError('Invalid webhook HMAC signature', {
         code: 'AUTH_WEBHOOK_SIGNATURE_INVALID',
         fix: 'Sign "<timestamp>.<rawBody>" with an active webhook secret and resend.',
       });
@@ -290,8 +283,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
 
     if (replayStore !== undefined) {
       if (deliveryId === undefined) {
-        throw new AuthError('Missing webhook delivery ID header required for replay protection', {
-          status: 401,
+        throw new UnauthorizedError('Missing webhook delivery ID header required for replay protection', {
           code: 'AUTH_WEBHOOK_DELIVERY_ID_MISSING',
           fix: `Send a unique delivery identifier in the "${deliveryIdHeader}" header.`,
         });
@@ -301,8 +293,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
       try {
         claimed = await replayStore.claim({ provider, deliveryId, expiresAt });
       } catch (cause) {
-        throw new AuthError('Webhook replay protection store failed', {
-          status: 500,
+        throw new InternalServerError('Webhook replay protection store failed', {
           code: 'AUTH_WEBHOOK_REPLAY_STORE_FAILED',
           expose: false,
           cause,
@@ -310,8 +301,7 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
         });
       }
       if (!claimed) {
-        throw new AuthError('Webhook delivery has already been processed', {
-          status: 409,
+        throw new ConflictError('Webhook delivery has already been processed', {
           code: 'AUTH_WEBHOOK_REPLAYED',
           fix: 'Ignore duplicate deliveries or send a new unique delivery ID.',
         });

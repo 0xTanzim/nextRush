@@ -60,49 +60,78 @@ Subpaths split optional dependencies: `@nextrush/auth/better-auth`, `@nextrush/a
 
 ## Create one `AuthInstance` and protect routes
 
-Configure `createAuth()` once at startup and share it across functional middleware and class guards.
+Configure `createAuth<Role, Permission>()` once at startup and share it across functional middleware and class guards. Use `okAuth()`, `unauthenticated()`, and `abstain()` inside custom providers to avoid verbose object literals.
 
 ```typescript title="src/auth.ts"
-import { createAuth, requirePermission } from '@nextrush/auth';
-import { jwksAuthProvider, oktaClaimMapper } from '@nextrush/auth/jwks';
+import {
+  abstain,
+  createAuth,
+  okAuth,
+  requirePermission,
+  unauthenticated,
+  type AuthProvider,
+} from '@nextrush/auth';
 
-export const auth = createAuth({
-  provider: jwksAuthProvider({
-    name: 'okta',
-    jwksUri: process.env.OIDC_JWKS_URI!,
-    issuer: process.env.OIDC_ISSUER!,
-    audience: process.env.OIDC_AUDIENCE!,
-    expectedTokenUse: 'access',
-    mapClaims: oktaClaimMapper(),
-  }),
+export type Role = 'admin' | 'member';
+export type Permission = 'reports:read' | 'reports:write';
+
+const sessionProvider: AuthProvider<Role, Permission> = {
+  name: 'session',
+  authenticate(ctx) {
+    const token = ctx.get('authorization');
+    if (!token) return abstain('No Authorization header');
+    if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+    return okAuth<Role, Permission>({
+      id: 'user-1',
+      method: 'bearer',
+      roles: ['member'],
+      permissions: ['reports:read'],
+    });
+  },
+};
+
+export const auth = createAuth<Role, Permission>({
+  provider: sessionProvider,
   defaults: { timeoutMs: 2_000, crossTenantDenialMode: '404' },
 });
 
-export const canEditReports = requirePermission('reports:write');
+export const canEditReports = requirePermission<Permission, Role>('reports:write');
 ```
 
 <TrackCodeTabs title="Protect routes in Functional and Class-Based apps" defaultTrack="fn">
   <TrackPanel track="fn">
 
 ```typescript title="src/app.ts"
-import { createApp } from 'nextrush';
-import { getAuth, type AuthenticatedAuth } from '@nextrush/auth';
+import { createApp, forwardStageMeta, type Middleware } from 'nextrush';
+import { getAuth, isAuthenticated, type AuthenticatedAuth } from '@nextrush/auth';
 import { auth, canEditReports } from './auth';
 
 export const app = createApp();
 
+function withTiming(inner: Middleware): Middleware {
+  const wrapped: Middleware = async (ctx, next) => {
+    const start = performance.now();
+    try {
+      await inner(ctx, next);
+    } finally {
+      ctx.set('x-auth-ms', String(Math.round(performance.now() - start)));
+    }
+  };
+  return forwardStageMeta(inner, wrapped);
+}
+
 app.get('/public/catalog', auth.optional(), (ctx) => {
   const current = getAuth(ctx);
-  const viewerId = current?.status === 'authenticated' ? current.principal.id : 'anonymous';
+  const viewerId = isAuthenticated(current) ? current.principal.id : 'anonymous';
   ctx.json({ viewerId, items: [] });
 });
 
-app.get('/me', auth.protect(), (ctx) => {
+app.get('/me', withTiming(auth.protect()), (ctx) => {
   const current = getAuth(ctx) as AuthenticatedAuth;
   ctx.json({ id: current.principal.id, roles: current.roles, scope: current.scope });
 });
 
-app.post('/reports', auth.protect(canEditReports), (ctx) => {
+app.post('/reports', auth.protect(canEditReports, { timeoutMs: 1_500 }), (ctx) => {
   const current = getAuth(ctx) as AuthenticatedAuth;
   ctx.json({ createdBy: current.principal.id }, { status: 201 });
 });
@@ -114,7 +143,12 @@ app.post('/reports', auth.protect(canEditReports), (ctx) => {
 ```typescript title="src/reports.controller.ts"
 import { Controller, Get, Post, UseGuard } from 'nextrush/class';
 import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
-import type { AuthContext, AuthenticatedAuth, TenantScope } from '@nextrush/auth';
+import {
+  isAuthenticated,
+  type AuthContext,
+  type AuthenticatedAuth,
+  type TenantScope,
+} from '@nextrush/auth';
 import { auth, canEditReports } from './auth';
 
 const OptionalAuthGuard = createClassAuthGuard(auth, { mode: 'optional' });
@@ -126,7 +160,7 @@ export class ReportsController {
   @UseGuard(OptionalAuthGuard)
   @Get('/preview')
   preview(@CurrentAuth({ required: false }) current?: AuthContext) {
-    return { authenticated: current?.status === 'authenticated' };
+    return { authenticated: isAuthenticated(current) };
   }
 
   @UseGuard(RequiredAuthGuard)
@@ -146,7 +180,8 @@ export class ReportsController {
   </TrackPanel>
 </TrackCodeTabs>
 
-<CheckListCard tone="info" pill="TypeScript note">
+<CheckListCard tone="info" pill="Wrapper and TypeScript notes">
+  <CheckItem tone="info">Call `forwardStageMeta(inner, wrapped)` from `'nextrush'` when wrapping auth middleware so `GUARD_DENY_STATUS_KEY`, `STAGE_SECURITY_CAPABILITIES`, and stage metadata stay attached for `@nextrush/ax` and class guard parity.</CheckItem>
   <CheckItem tone="info">Parameter decorators (`@CurrentAuth`, `@CurrentScope`, `@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`) require `"experimentalDecorators": true` in `tsconfig.json`. Without it, use `defineController()` and call `getAuth(ctx)` or `requireAuth(ctx)`.</CheckItem>
   <CheckItem tone="info">Class decorators are singular: write `@UseGuard(...)`, never `@UseGuards(...)`.</CheckItem>
 </CheckListCard>
@@ -169,14 +204,14 @@ export class ReportsController {
       status: '401 Unauthorized',
       statusTone: 'err',
       request: 'curl -i http://localhost:3000/me',
-      json: '{"error":"AuthError","message":"Authentication required","code":"AUTH_REQUIRED","status":401}',
+      json: '{"error":"UnauthorizedError","message":"Authentication required","code":"AUTH_REQUIRED","status":401}',
     },
     {
       label: 'POST /reports (missing reports:write)',
       status: '403 Forbidden',
       statusTone: 'err',
       request: 'curl -i -X POST http://localhost:3000/reports -H "Authorization: Bearer TOKEN"',
-      json: '{"error":"AuthError","message":"Missing required permission (all: reports:write)","code":"AUTHZ_DENIED","status":403}',
+      json: '{"error":"ForbiddenError","message":"Missing required permission (all: reports:write)","code":"AUTHZ_DENIED","status":403}',
     },
   ]}
 />

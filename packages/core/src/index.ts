@@ -23,7 +23,7 @@ export {
   routeIdentityKey,
   type RouteNormalizeOptions,
 } from './compiler/route-path';
-export { classifyStageKind, LoweringFlags, tagStage } from '@nextrush/stage-meta';
+export { classifyStageKind, forwardStageMeta, LoweringFlags, tagStage } from '@nextrush/stage-meta';
 export { compileStageExecutor } from '@nextrush/stage/exec';
 export type { CompileStageOptions } from '@nextrush/stage/exec';
 

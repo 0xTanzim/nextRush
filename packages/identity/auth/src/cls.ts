@@ -5,11 +5,12 @@ import {
   type ClsStore,
   type CreateClsStoreOptions,
 } from '@nextrush/cls';
+import { InternalServerError } from '@nextrush/errors';
 import { StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { tagAuthMiddleware } from './audit.js';
 import { getAuth, normalizeAuthContext } from './context.js';
-import { AuthError, authRequiredError, authScopeDeniedError } from './errors.js';
+import { authRequiredError, authScopeDeniedError } from './errors.js';
 import type { AuthContext, AuthenticatedAuthContext, TenantScope } from './types.js';
 
 const AUTH_CLS_SLOT = 'auth' as const;
@@ -33,9 +34,8 @@ export interface AuthClsStore {
   isActive(): boolean;
 }
 
-function clsNotActiveError(): AuthError {
-  return new AuthError('Cannot read auth context outside an active CLS request scope', {
-    status: 500,
+function clsNotActiveError(): InternalServerError {
+  return new InternalServerError('Cannot read auth context outside an active CLS request scope', {
     code: 'AUTH_CLS_CONTEXT_NOT_ACTIVE',
     expose: false,
     fix: 'Mount authClsMiddleware(store) before routes/services that read CLS auth, or wrap execution in store.run(auth, fn).',

@@ -93,4 +93,10 @@ describe('nextrush/auth optional peer guard', () => {
     expect(parsed.message).toContain('bun add @nextrush/auth');
     expect(parsed.fix).toContain('bun add @nextrush/auth');
   });
+
+  it('re-exports every runtime symbol exported by @nextrush/auth', async () => {
+    const authPkg = await import('@nextrush/auth');
+    const nextrushAuth = await import('../auth.js');
+    expect(Object.keys(nextrushAuth).sort()).toEqual(Object.keys(authPkg).sort());
+  });
 });
