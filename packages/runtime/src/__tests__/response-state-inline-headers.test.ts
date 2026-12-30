@@ -69,4 +69,54 @@ describe('ResponseState two-slot inline headers', () => {
     expect(protoState.hasMultiHeaders()).toBe(true);
     expect(protoState.get('__proto__')).toBe('safe');
   });
+
+  it('isolates static response init headers across consecutive 1, 2, 5, and multi-value responses', async () => {
+    const first = new ResponseState();
+    first.set('X-Request-Id', 'req-1');
+    first.set('X-Api-Version', 'v1');
+    first.setBody('{"step":1}', 'application/json');
+    const r1 = finishRecordResponse('GET', 200, first, undefined);
+    expect(r1.headers.get('content-type')).toBe('application/json');
+    expect(r1.headers.get('x-request-id')).toBe('req-1');
+    expect(r1.headers.get('x-api-version')).toBe('v1');
+    r1.headers.set('X-Caller-Mutated', 'leaked');
+
+    const second = new ResponseState();
+    second.set('X-Only', 'solo');
+    second.setBody('{"step":2}', 'application/json');
+    const r2 = finishRecordResponse('GET', 200, second, undefined);
+    expect(r2.headers.get('content-type')).toBe('application/json');
+    expect(r2.headers.get('x-only')).toBe('solo');
+    expect(r2.headers.get('x-request-id')).toBeNull();
+    expect(r2.headers.get('x-api-version')).toBeNull();
+    expect(r2.headers.get('x-caller-mutated')).toBeNull();
+
+    const five = new ResponseState();
+    for (let i = 1; i <= 5; i++) five.set(`X-Mw-${String(i)}`, `val-${String(i)}`);
+    five.setBody('hello', 'text/plain;charset=UTF-8');
+    const r5 = finishRecordResponse('GET', 200, five, undefined);
+    expect(r5.headers.get('content-type')).toBe('text/plain;charset=UTF-8');
+    for (let i = 1; i <= 5; i++) {
+      expect(r5.headers.get(`x-mw-${String(i)}`)).toBe(`val-${String(i)}`);
+    }
+
+    const multi = new ResponseState();
+    multi.set('Set-Cookie', 'a=1; Path=/');
+    multi.set('Set-Cookie', 'b=2; HttpOnly');
+    multi.set('X-Trace', 't-1');
+    multi.setBody('{"cookies":true}', 'application/json');
+    const rm = finishRecordResponse('GET', 200, multi, undefined);
+    expect(rm.headers.get('content-type')).toBe('application/json');
+    expect(rm.headers.get('x-trace')).toBe('t-1');
+    expect(rm.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; HttpOnly']);
+
+    const clean = new ResponseState();
+    clean.setBody('{"clean":true}', 'application/json');
+    const rc = finishRecordResponse('GET', 200, clean, undefined);
+    expect(rc.headers.get('content-type')).toBe('application/json');
+    expect(rc.headers.get('x-trace')).toBeNull();
+    expect(rc.headers.get('x-only')).toBeNull();
+    expect(rc.headers.getSetCookie()).toEqual([]);
+    expect(await rc.text()).toBe('{"clean":true}');
+  });
 });
