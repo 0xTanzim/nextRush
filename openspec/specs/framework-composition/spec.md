@@ -3,7 +3,7 @@
 ## Purpose
 
 The contract for how NextRush's packages compose into one installable framework: which packages
-the `nextrush` meta-package re-exports and via which subpaths (`.` functional, `./class`); the
+the `nextrush` meta-package re-exports and via which subpaths (`.` functional, `./class`, `./serve`, `./node`, `./fetch`); the
 requirement that the advertised dependency footprint matches the actual install graph; the
 canonical publishable-package manifest conventions (ESM `exports` shape, dependency-vs-peer-vs-
 optional discipline, the no-unjustified-install-script rule, build-target/engines alignment); and
@@ -24,7 +24,7 @@ functional with those optional peers absent.
 
 #### Scenario: A functional install omits the class/DI stack
 - **WHEN** `nextrush` is installed into a fresh project with no explicit class-runtime dependency
-- **THEN** the resolved install tree contains none of `@nextrush/class`, `@nextrush/di`, `tsyringe`, or `reflect-metadata`, and `import { createApp, listen } from 'nextrush'` works
+- **THEN** the resolved install tree contains none of `@nextrush/class`, `@nextrush/di`, `tsyringe`, or `reflect-metadata`, and `import { createApp } from 'nextrush'` with `import { listen } from 'nextrush/serve'` works
 
 #### Scenario: A class install resolves the optional peers
 - **WHEN** a project installs `nextrush` together with `@nextrush/class`
@@ -204,3 +204,19 @@ Application compilation SHALL assemble route and global stages through a monoton
 - **GIVEN** two synthetic applications with `1,200` and `4,800` routes respectively
 - **WHEN** `compileApp()` seals both applications
 - **THEN** the CPU scaling ratio `T(4800) / T(1200)` stays within `<= 8x` (rejecting quadratic ~`16x` growth) and `T(1200)` completes in under `500ms` wall time
+
+### Requirement: Publishable packages never reuse an already-published version for changed behavior
+Before publishing a NextRush package whose runtime behavior or public types differ from the currently published npm version, its manifest version MUST be incremented via Changeset so consumers and lockfiles never resolve two different implementations under the same version string. Specifically, `@nextrush/validation` MUST be bumped past `1.1.2` before publishing the callable-schema and message-preservation fixes.
+
+#### Scenario: Local @nextrush/validation manifest advances beyond npm 1.1.2
+- **GIVEN** npm already serves `@nextrush/validation@1.1.2` without callable-schema support while the local repository includes callable-schema and `ValidationError.message` fixes
+- **WHEN** the Changeset for this change is created and validated
+- **THEN** `@nextrush/validation` SHALL have a Changeset bumping it to a new version strictly greater than `1.1.2` (minor or major per semver impact of `ValidationError.message`), alongside Changesets for `@nextrush/errors` and `@nextrush/logger`
+
+### Requirement: Companion package upgrades document breaking type boundaries across versions
+NextRush release and migration documentation SHALL publish a companion-package compatibility matrix whenever a shared contract in `@nextrush/types` or `@nextrush/core` changes (including the addition of `'QUERY'` to `HttpMethod` / `CommonHttpMethod` in `@nextrush/types@4.4.0` and `@nextrush/core` structural identity across adapters and middleware), explaining how partial upgrades fail typechecking and which versions MUST be upgraded together.
+
+#### Scenario: Consumer diagnosing mixed 4.1.0 and 4.4.0 companion type errors finds the lockstep upgrade path
+- **GIVEN** a consumer upgrading `nextrush` from `4.1.0` to `4.4.0` while leaving `@nextrush/adapter-edge`, `@nextrush/logger`, `@nextrush/request-id`, or `@nextrush/helmet` on older `@nextrush/types@4.1.0` / `@nextrush/core@4.1.0` transitive versions
+- **WHEN** they consult the migration / compatibility documentation
+- **THEN** the table SHALL map the affected packages (`nextrush`, `@nextrush/core`, `@nextrush/types`, `@nextrush/errors`, `@nextrush/schema`, `@nextrush/validation`, `@nextrush/logger`, `@nextrush/request-id`, `@nextrush/observe`, `@nextrush/telemetry`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-edge`, `@nextrush/body-parser`, `@nextrush/helmet`) and state that mixed `HttpMethod` / `Application` versions require upgrading companion packages together and replacing `@nextrush/timer` with `@nextrush/telemetry` / `@nextrush/observe`

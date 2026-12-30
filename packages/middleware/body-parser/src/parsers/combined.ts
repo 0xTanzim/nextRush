@@ -184,5 +184,5 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     return next ? next() : RESOLVED_PROMISE;
   });
   stampMiddlewareMeta(mw, { name: 'bodyParser', category: 'parsing' }, { configurable: true });
-  return tagStageEffects(mw, StageEffects.READS_BODY);
+  return tagStageEffects(mw, lazy ? StageEffects.NONE : StageEffects.READS_BODY);
 }

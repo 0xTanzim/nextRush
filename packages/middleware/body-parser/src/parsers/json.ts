@@ -224,7 +224,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     return deliver(ctx, next);
   });
 
-  const tagged = tagStageEffects(middleware, StageEffects.READS_BODY);
+  const tagged = tagStageEffects(middleware, lazy ? StageEffects.NONE : StageEffects.READS_BODY);
   if (!needsBytes && !lazy && useSimpleCheck && reviver === undefined) {
     Object.defineProperty(tagged, JSON_FAST_STAGE_KEY, {
       value: {

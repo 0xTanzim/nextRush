@@ -108,7 +108,11 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     return deliver(ctx, next);
   });
 
-  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
+  return {
+    middleware: tagStageEffects(middleware, lazy ? StageEffects.NONE : StageEffects.READS_BODY),
+    read,
+    deliver,
+  };
 }
 
 export function urlencoded(options: UrlEncodedOptions = {}): Middleware {

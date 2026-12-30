@@ -72,7 +72,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
-    "lint": "oxlint src"
+    "lint": "oxlint src",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "keywords": [
     "framework",

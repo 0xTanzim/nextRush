@@ -236,24 +236,30 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
       rawBody = typeof provided === 'string' ? encoder.encode(provided) : new Uint8Array(provided);
     } else {
       const source: unknown = ctx.bodySource;
-      if (
-        typeof source !== 'object' ||
-        source === null ||
-        typeof (source as { buffer?: unknown }).buffer !== 'function'
-      ) {
-        throw new InternalServerError('Raw request body source is unavailable for webhook verification', {
-          code: 'AUTH_WEBHOOK_BODY_CONSUMED',
-          fix: 'Verify webhooks before body-parsing middleware or pass getRawBody().',
-        });
+      const bodySource =
+        typeof source === 'object' &&
+        source !== null &&
+        typeof (source as { buffer?: unknown }).buffer === 'function'
+          ? (source as { consumed: boolean; buffer: () => Promise<Uint8Array> })
+          : undefined;
+      if (bodySource !== undefined && !bodySource.consumed) {
+        rawBody = new Uint8Array(await bodySource.buffer());
+      } else {
+        const fallbackRaw: unknown = (ctx as { rawBody?: unknown }).rawBody;
+        if (fallbackRaw instanceof Uint8Array) {
+          rawBody = new Uint8Array(fallbackRaw);
+        } else if (bodySource === undefined) {
+          throw new InternalServerError('Raw request body source is unavailable for webhook verification', {
+            code: 'AUTH_WEBHOOK_BODY_CONSUMED',
+            fix: 'Verify webhooks before body-parsing middleware, enable bodyParser({ rawBody: true }), or pass getRawBody().',
+          });
+        } else {
+          throw new InternalServerError('Request body was already consumed before webhook verification', {
+            code: 'AUTH_WEBHOOK_BODY_CONSUMED',
+            fix: 'Mount verifyWebhook() before bodyParser(), enable bodyParser({ rawBody: true }), or pass getRawBody().',
+          });
+        }
       }
-      const bodySource = source as { consumed: boolean; buffer: () => Promise<Uint8Array> };
-      if (bodySource.consumed) {
-        throw new InternalServerError('Request body was already consumed before webhook verification', {
-          code: 'AUTH_WEBHOOK_BODY_CONSUMED',
-          fix: 'Mount verifyWebhook() before bodyParser() so raw bytes remain intact.',
-        });
-      }
-      rawBody = new Uint8Array(await bodySource.buffer());
     }
 
     const signedPayload = buildSignedPayload(timestamp, rawBody);

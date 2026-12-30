@@ -333,9 +333,9 @@ function checkOrder(st: readonly StageIR[], s: StageIR, eff: number, caps: reado
   if (
     ((s.kind === StageKind.AFTER || s.kind === StageKind.FILTER) && ((eff & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 || caps.length > 0)) ||
     (isAz(eff, caps) && !anB && anA) ||
-    (isAn(eff, caps) && azB) ||
-    (bodyB && isSec(s.kind, eff, caps)) ||
-    ((eff & StageEffects.READS_BODY) !== 0 && secA)
+    (isAn(eff, caps) && azB && !anB) ||
+    (bodyB && isSec(s.kind, eff, caps) && !anB) ||
+    ((eff & StageEffects.READS_BODY) !== 0 && secA && !anB)
   ) failIrInv(8, label);
 }
 

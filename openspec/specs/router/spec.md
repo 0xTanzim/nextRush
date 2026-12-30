@@ -1024,3 +1024,22 @@ Route registration SHALL NOT eagerly compile a route executor closure during rou
 - **GIVEN** the consolidated single-trie router compiled with `esbuild --bundle --minify`
 - **WHEN** the full `@nextrush/router` test suite, seeded differential precedence tests, deep-route compilation (`12,000` segments), and `N=1000` cold-build benchmark execute
 - **THEN** `router-leaf` stays `<= 66.6 kB` minified (excluding cold `./ax` and `accept-query`), 100% of existing router and conformance tests pass, 2-param/wildcard throughput stays within `<= 1.05×` of the prior `dod-table` baseline, and `N=1000` route-table cold build stays `<= 12 ms` on Node and Bun
+
+### Requirement: Sibling mount middleware isolation across root child mounts and composition forms
+Middleware registered via `childRouter.use(...)` SHALL apply exclusively to routes owned by `childRouter` (and its descendants) and MUST NOT leak onto sibling routes registered directly on the parent router or mounted on sibling routers, regardless of mount prefix (`"/"` vs named prefix), registration order, nested mounting, `router.group()`, or unbaked custom-router fallback.
+
+#### Scenario: Public `/health` sibling stays unauthenticated across all six root-mount composition permutations
+- **GIVEN** an application composed via `toFetchHandler(app)` across six permutations pairing a public `/health` route with a `protectedApi` carrying `protectedApi.use(authMiddleware)`:
+  1. `api.mount('/health', health); api.mount('/', protectedApi); app.route('/api', api);`
+  2. `api.get('/health', handler); api.mount('/', protectedApi); app.route('/api', api);`
+  3. Reverse registration order: `api.mount('/', protectedApi)` registered before `api.mount('/health', health)`
+  4. Nested child mount: `protectedApi.mount('/students', students)` inside `api.mount('/', protectedApi)` alongside `api.mount('/health', health)`
+  5. Direct app mounts: `app.route('/api/health', health); app.route('/api', protectedApi);`
+  6. `router.group()` and unbaked fallback custom router (`routes()`) composition
+- **WHEN** unauthenticated clients send `GET /api/health` and `GET /api/students` (and authenticated clients send `GET /api/students`)
+- **THEN** in every permutation, `GET /api/health` returns `200` with `authMiddleware` invocation count `0`, unauthenticated `GET /api/students` returns `401` with `authMiddleware` invoked once, and authenticated `GET /api/students` returns `200`.
+
+#### Scenario: Parent-level middleware still applies to both siblings while child middleware remains isolated
+- **GIVEN** a parent router `api` with `api.use(requestTagMiddleware)` mounting both `health` at `'/health'` and `protectedApi` (with `protectedApi.use(authMiddleware)`) at `'/'`
+- **WHEN** an unauthenticated client requests `GET /api/health` and `GET /api/students`
+- **THEN** `requestTagMiddleware` runs on both routes, whereas `authMiddleware` runs ONLY on `/api/students` and never on `/api/health`.

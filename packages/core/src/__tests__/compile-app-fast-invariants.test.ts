@@ -554,3 +554,99 @@ describe('lifecycle teardown single cycle detection', () => {
     expect(acyclicGraph.cycleNodes).toBeUndefined();
   });
 });
+
+describe('multi-stage AuthN ordering across READS_BODY and AuthZ (zero observers)', () => {
+  it('permits step-up AuthN after AuthN+AuthZ and READS_BODY while rejecting unguarded AuthZ before AuthN', () => {
+    const spy = vi.spyOn(planBuilder, 'runPlanObservers');
+    try {
+      const authnFn = tagSecurityCapabilities(
+        tagStageEffects(async (_c, next) => next(), StageEffects.ENFORCES_AUTHN),
+        ['authn']
+      );
+      const authnAuthzFn = tagSecurityCapabilities(
+        tagStageEffects(
+          async (_c, next) => next(),
+          StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ
+        ),
+        ['authn', 'authz']
+      );
+      const bodyFn = tagStageEffects(async (_c, next) => next(), StageEffects.READS_BODY);
+      const authzFn = tagSecurityCapabilities(
+        tagStageEffects(async (_c, next) => next(), StageEffects.ENFORCES_AUTHZ),
+        ['authz']
+      );
+      const hFn: Middleware = async () => RESOLVED_PROMISE;
+
+      const routerStepUp = createCompilableTestRouter();
+      routerStepUp.compileRoutes = () => [
+        makeRoute({
+          id: 40,
+          method: 'POST',
+          pattern: '/step-up',
+          handler: hFn,
+          stages: [
+            {
+              kind: StageKind.GUARD,
+              name: 'outer-auth',
+              fn: authnAuthzFn,
+              effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+              securityCapabilities: ['authn', 'authz'],
+            },
+            {
+              kind: StageKind.ONION,
+              name: 'json',
+              fn: bodyFn,
+              effects: StageEffects.READS_BODY,
+            },
+            {
+              kind: StageKind.GUARD,
+              name: 'step-up-authn',
+              fn: authnFn,
+              effects: StageEffects.ENFORCES_AUTHN,
+              securityCapabilities: ['authn'],
+            },
+            { kind: StageKind.HANDLER, name: 'h', fn: hFn },
+          ],
+        }),
+      ];
+      const compiled = compileApp(createApp({ router: routerStepUp }));
+      expect(compiled.ir.routes[0]?.stages.map((s) => s.name)).toEqual([
+        'outer-auth',
+        'json',
+        'step-up-authn',
+        'h',
+      ]);
+
+      const routerAuthzFirst = createCompilableTestRouter();
+      routerAuthzFirst.compileRoutes = () => [
+        makeRoute({
+          id: 41,
+          method: 'POST',
+          pattern: '/az-only-before-an',
+          handler: hFn,
+          stages: [
+            {
+              kind: StageKind.GUARD,
+              name: 'authz',
+              fn: authzFn,
+              effects: StageEffects.ENFORCES_AUTHZ,
+              securityCapabilities: ['authz'],
+            },
+            {
+              kind: StageKind.GUARD,
+              name: 'step-up-authn',
+              fn: authnFn,
+              effects: StageEffects.ENFORCES_AUTHN,
+              securityCapabilities: ['authn'],
+            },
+            { kind: StageKind.HANDLER, name: 'h', fn: hFn },
+          ],
+        }),
+      ];
+      expectIrInvariant(() => compileApp(createApp({ router: routerAuthzFirst })), 'IR-INV-08');
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

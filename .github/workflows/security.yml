@@ -37,6 +37,7 @@ jobs:
 
   codeql:
     name: CodeQL (JS/TS)
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

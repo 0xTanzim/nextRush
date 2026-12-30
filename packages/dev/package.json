@@ -30,7 +30,8 @@
     "typecheck": "bun check --no-script",
     "test": "vitest run",
     "lint": "oxlint src",
-    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot"
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "keywords": [
     "nextrush",

@@ -6,7 +6,7 @@ export default defineConfig({
     passWithNoTests: false,
     pool: 'threads',
     minWorkers: 1,
-    maxWorkers: 2,
+    maxWorkers: process.env.CI ? undefined : 2,
     include: ['src/**/*.test.ts'],
   },
 });

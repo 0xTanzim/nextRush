@@ -54,7 +54,19 @@ function ensureGoldenDist(repoRoot: string): GoldenNamespacePaths {
         });
         return true;
       } catch {
-        return false;
+        try {
+          execFileSync('git', ['fetch', '--no-tags', '--depth=1', 'origin', GOLDEN_ORACLE_COMMIT], {
+            cwd: repoRoot,
+            stdio: 'pipe',
+          });
+          execFileSync('git', ['rev-parse', '--verify', `${GOLDEN_ORACLE_COMMIT}^{commit}`], {
+            cwd: repoRoot,
+            stdio: 'pipe',
+          });
+          return true;
+        } catch {
+          return false;
+        }
       }
     })();
 

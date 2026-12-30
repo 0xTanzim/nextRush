@@ -75,7 +75,11 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     return deliver(ctx, next);
   });
 
-  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
+  return {
+    middleware: tagStageEffects(middleware, lazy ? StageEffects.NONE : StageEffects.READS_BODY),
+    read,
+    deliver,
+  };
 }
 
 export function raw(options: RawOptions = {}): Middleware {

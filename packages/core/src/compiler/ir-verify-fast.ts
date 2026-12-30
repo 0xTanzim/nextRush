@@ -339,6 +339,7 @@ export function verifyStageList(
   let hFn: unknown;
   let seenH = false;
   let onion = false;
+  let seenAn = false;
   let seenAz = false;
   let maxKind = -1;
   for (const s of list) {
@@ -354,10 +355,11 @@ export function verifyStageList(
     }
     if (
       (seenH && ((effects & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 || caps.length > 0)) ||
-      (seenAz && isAn(effects, caps))
+      (seenAz && !seenAn && isAn(effects, caps))
     ) {
       failIrInv(8, label);
     }
+    if (isAn(effects, caps)) seenAn = true;
     if (isAz(effects, caps)) seenAz = true;
     if (onStageMeta !== undefined) {
       const sm = readSafeMeta(s, label);

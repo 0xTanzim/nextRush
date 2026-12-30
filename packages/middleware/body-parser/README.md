@@ -341,7 +341,10 @@ Every default below is read directly from each parser's destructuring defaults i
 
 By default the parser reads and parses the body **before** `next()` runs, so a malformed or
 oversized body is rejected before any handler or middleware side effect. `lazy: true` moves both
-steps behind an explicit call:
+steps behind an explicit call (`await ctx.readBody()`) and stamps `StageEffects.NONE` (instead of
+`StageEffects.READS_BODY`), so mounting `app.use(json({ lazy: true }))` globally composes cleanly
+with route-level auth and `validate({ body })` (which carries
+`StageEffects.READS_BODY | StageEffects.VALIDATES_INPUT`):
 
 ```ts
 app.use(bodyParser({ lazy: true }));

@@ -26,7 +26,8 @@
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",

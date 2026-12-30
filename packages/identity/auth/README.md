@@ -170,7 +170,11 @@ class ItemsController {
    - Emits `AuthAuditEvent` (including `durationMs` and `requestId` from `ctx.requestId` or `x-request-id`) to `onDecision` at `authenticate`, `authority`, and `authorize` stages.
    - `mandatoryAudit: true` without `onDecision` throws `AUTHZ_AUDIT_REQUIRED` synchronously at construction time.
    - If `mandatoryAudit: true` and `onDecision` throws or rejects, the request fails closed with `500 AUTHZ_AUDIT_FAILED`.
-   - `minimizeAuditIdentifiers: true` drops `reason` and `metadata`, sets `minimized: true`, and redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId`: custom `hashIdentifier(value)` first, then synchronous pure-JS SHA-256 (`redacted:<32-hex>`) when `auditHashSalt` is provided, or `'[REDACTED]'` by default.
+   - `minimizeAuditIdentifiers: true` drops `reason` and `metadata`, sets `minimized: true`, and redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId`: custom `hashIdentifier(value)` first, then synchronous pure-JS SHA-256 (`redacted:<32-hex>`) when `auditHashSalt` is provided (must be a string with at least 16 non-whitespace characters, or boot throws `AUTH_CONFIG_INVALID`), or `'[REDACTED]'` by default.
+   - `getAuth<Role, Permission>(ctx)` and `requireAuth<Role, Permission>(ctx)` accept optional generic type arguments (defaulting to `string`) so typed consumers avoid casts.
+   - `auth.optional()` tags `StageEffects.PARSES_IDENTITY` only (never `ENFORCES_AUTHZ`). `auth.protect()` composes cleanly after `auth.optional()` or an earlier `auth.protect()` without `AUTH_STATE_MUTATION_ERROR`, reusing same-provider auth state and supporting `{ reauthenticate: true, refreshAuthority: true }` for step-up auth.
+   - `resolveAuthority()` honors `crossTenantDenialMode: '404'` identically to `authorize()`, masking `not_member`, `inactive`, and `tenantId` scope mismatches to a generic `404 NOT_FOUND` wire response while keeping exact internal `reasonCode` and `crossTenant: true` in audit events.
+   - `verifyWebhook()` falls back to `ctx.rawBody` (`Uint8Array`) when `bodySource` is already consumed behind global `bodyParser({ rawBody: true })`.
    - `crossTenantDenialMode: '404'` masks cross-tenant denials (`decision.crossTenant === true`) to `404 NOT_FOUND` while keeping the real reason code in the audit event.
 
 ## Adapters

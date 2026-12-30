@@ -1,7 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
-  "concurrency": "50%",
   "noUpdateNotifier": true,
   "cacheMaxAge": "7d",
   "cacheMaxSize": "2GB",
@@ -74,7 +73,26 @@
     },
     "test:coverage": {
       "dependsOn": ["^build", "build"],
-      "outputs": ["coverage/**"]
+      "outputs": ["coverage/**"],
+      "inputs": [
+        "src/**/*",
+        "tests/**/*",
+        "scripts/**/*",
+        "**/*.test.ts",
+        "**/*.test.js",
+        "**/*.test.mjs",
+        "vitest.config.*",
+        "vitest.global-setup.*",
+        "!README.md",
+        "!ARCHITECTURE.md",
+        "!CHANGELOG.md",
+        "!agent-manifest.json"
+      ]
+    },
+    "exports:check": {
+      "dependsOn": ["build"],
+      "outputs": [],
+      "inputs": ["dist/**", "package.json"]
     },
     "transit": {
       "dependsOn": ["^transit"]

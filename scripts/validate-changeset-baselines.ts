@@ -4,11 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-
-const execFileAsync = promisify(execFile);
 
 export interface ChangesetFrontmatter {
   readonly packageName: string;
@@ -61,12 +57,23 @@ async function listChangesetFiles(rootDir: string): Promise<string[]> {
 }
 
 async function hasPublishedHistory(packageName: string): Promise<boolean> {
-  try {
-    await execFileAsync('npm', ['view', packageName, 'version'], { timeout: 15_000 });
-    return true;
-  } catch {
-    return false;
+  const url = `https://registry.npmjs.org/${encodeURIComponent(packageName)}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return true;
+      if (res.status === 404) return false;
+      if (attempt === 0 && res.status >= 500) continue;
+      return false;
+    } catch {
+      if (attempt === 0) continue;
+      return false;
+    }
   }
+  return false;
 }
 
 async function main(): Promise<void> {
@@ -99,9 +106,16 @@ async function main(): Promise<void> {
     }
   }
 
+  const entries = [...packageBumps.entries()];
+  const checks = await Promise.all(
+    entries.map(async ([packageName, info]) => ({
+      packageName,
+      info,
+      published: await hasPublishedHistory(packageName),
+    }))
+  );
   const problems: string[] = [];
-  for (const [packageName, { bumpType, files }] of packageBumps) {
-    const published = await hasPublishedHistory(packageName);
+  for (const { packageName, info: { bumpType, files }, published } of checks) {
     if (!published) {
       const fileList = files.map((f) => path.relative(repoRoot, f)).join(', ');
       problems.push(
