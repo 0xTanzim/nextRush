@@ -4,6 +4,7 @@ import { createWebRunner } from '@nextrush/runtime/web';
 import type { AdapterContextFactory, AppSource, FetchAdapter, PlatformId, ProxyTrust } from '@nextrush/types';
 import {
   assertEdgeProxySupported,
+  CACHED_EDGE_PLATFORM,
   createEdgeContext,
   EdgeContext,
   type EdgeExecutionContext,
@@ -123,20 +124,51 @@ function createEdgeRunner(
   const timeout = options.timeout ?? DEFAULT_EDGE_TIMEOUT_MS;
   const timeoutSource = options.timeout === undefined ? 'default' : 'explicit options.timeout';
   const isCloudflarePositional = argMode === 'cloudflare';
+  const isProduction = app.isProduction;
+  const maxBodySize = app.options.maxBodySize;
+  const resolvedPlatform = options.platform ?? CACHED_EDGE_PLATFORM;
+  const resolvedCloudflare =
+    // capability-exempt: cf-connecting-ip header is authoritative only on Cloudflare Workers
+    options.cloudflare ?? resolvedPlatform === 'cloudflare-workers';
+  const resolvedRequirePlatformPeerIp = options.requirePlatformPeerIp === true;
 
-  const runner = createWebRunner<EdgeContext, unknown>(app, {
-    label: 'edge',
-    timeout,
-    timeoutWarningSource: timeoutSource,
-    markRunning: true,
-    makeContext: (request, arg2, arg3) => {
-      let execCtx: EdgeExecutionContext | undefined;
-      let env: unknown;
-      let platformPeerIp: string | undefined;
-      if (arg2 !== undefined || arg3 !== undefined) {
-        if (isCloudflarePositional || isExecutionContext(arg3)) {
+  const makeContext = isCloudflarePositional
+    ? (request: Request, arg2: unknown, arg3?: unknown): EdgeContext =>
+        new EdgeContext(
+          request,
+          arg3 as EdgeExecutionContext | undefined,
+          proxy,
+          arg2,
+          isProduction,
+          resolvedPlatform,
+          undefined,
+          maxBodySize,
+          resolvedCloudflare,
+          resolvedRequirePlatformPeerIp,
+          true
+        )
+    : (request: Request, arg2: unknown, arg3?: unknown): EdgeContext => {
+        if (arg2 === undefined && arg3 === undefined) {
+          return new EdgeContext(
+            request,
+            undefined,
+            proxy,
+            undefined,
+            isProduction,
+            resolvedPlatform,
+            undefined,
+            maxBodySize,
+            resolvedCloudflare,
+            resolvedRequirePlatformPeerIp,
+            true
+          );
+        }
+        let execCtx: EdgeExecutionContext | undefined;
+        let env: unknown;
+        let platformPeerIp: string | undefined;
+        if (isExecutionContext(arg3)) {
           env = arg2;
-          execCtx = arg3 as EdgeExecutionContext | undefined;
+          execCtx = arg3;
         } else if (typeof arg3 === 'string') {
           execCtx = isExecutionContext(arg2) ? arg2 : undefined;
           platformPeerIp = arg3;
@@ -147,21 +179,27 @@ function createEdgeRunner(
             env = arg2;
           }
         }
-      }
-      return createEdgeContext(
-        request,
-        execCtx,
-        proxy,
-        env,
-        app.isProduction,
-        options.platform,
-        platformPeerIp,
-        app.options.maxBodySize,
-        options.cloudflare,
-        options.requirePlatformPeerIp,
-        true
-      );
-    },
+        return new EdgeContext(
+          request,
+          execCtx,
+          proxy,
+          env,
+          isProduction,
+          resolvedPlatform,
+          platformPeerIp,
+          maxBodySize,
+          resolvedCloudflare,
+          resolvedRequirePlatformPeerIp,
+          true
+        );
+      };
+
+  const runner = createWebRunner<EdgeContext, unknown>(app, {
+    label: 'edge',
+    timeout,
+    timeoutWarningSource: timeoutSource,
+    markRunning: true,
+    makeContext,
     onError: options.onError,
   });
 
@@ -227,8 +265,7 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   );
 
   return {
-    fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> =>
-      run(request, env, ctx),
+    fetch: run,
   };
 }
 

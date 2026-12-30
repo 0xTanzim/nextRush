@@ -94,13 +94,14 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     result: Response | Promise<Response>,
     error?: unknown
   ): Response | Promise<Response> => {
+    if (!hasTelemetry || ctx === undefined) return result;
     if (result instanceof Promise) {
       return result.then((value) => {
-        if (ctx !== undefined) settleTelemetry(ctx, value.status, error);
+        settleTelemetry(ctx, value.status, error);
         return value;
       });
     }
-    if (ctx !== undefined) settleTelemetry(ctx, result.status, error);
+    settleTelemetry(ctx, result.status, error);
     return result;
   };
 
@@ -181,7 +182,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   };
 
   const onFinally = (ctx: TCtx, response: Response | undefined, error?: unknown): void => {
-    if (response !== undefined) settleTelemetry(ctx, response.status, error);
+    if (hasTelemetry && response !== undefined) settleTelemetry(ctx, response.status, error);
   };
 
   const mkHooks = (settleTurns: number) => ({
@@ -246,7 +247,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
         (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true;
       if (dispatch === RESOLVED_PROMISE || (syncDispatchSafe && settledSync)) {
         const response = finalizeWebResponse(ctx);
-        settleTelemetry(ctx, response.status);
+        if (hasTelemetry) settleTelemetry(ctx, response.status);
         return syncDispatchSafe || ctx.responded || settledSync
           ? response
           : Promise.resolve(response);

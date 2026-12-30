@@ -21,7 +21,8 @@ export interface EdgeExecutionContext {
 }
 
 const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
-const CACHED_EDGE_PLATFORM = detectPlatform().platform;
+/** @internal */
+export const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 
 let edgeWaitWarned = false;
 let edgeIpWarned = false;
