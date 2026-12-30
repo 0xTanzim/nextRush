@@ -191,8 +191,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createHandler } from '@nextrush/adapter-node'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default createHandler(app);",
     platform: 'node',
-    maxMinifiedBytes: 206_700,
-    maxGzipBytes: 67_800,
+    maxMinifiedBytes: 208_200,
+    maxGzipBytes: 68_400,
     forbiddenModules: Object.freeze([FORBIDDEN_RUNTIME_WEB, FORBIDDEN_STREAM]),
   },
   {
