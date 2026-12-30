@@ -1,5 +1,9 @@
 # @nextrush/types
 
+## 5.0.0-beta.1
+
+No changes in this release.
+
 ## 5.0.0-beta.0
 
 ### Major Changes
