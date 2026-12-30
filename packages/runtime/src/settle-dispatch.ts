@@ -8,6 +8,14 @@ import {
 
 export const SETTLE_TURNS = 12;
 
+/** @internal */
+export const FLUSH_WITH_STATE = Symbol();
+
+/** @internal */
+export interface DoneFlag {
+  readonly done: boolean;
+}
+
 export function settleTurnsFor(hasBody: boolean): number {
   return hasBody ? 0 : SETTLE_TURNS;
 }
@@ -27,6 +35,8 @@ export interface DispatchSink<TCtx extends SettleContext, TOut = void> {
   onFatalError?(fatal: unknown, originalError: unknown, ctx: TCtx): TOut;
   onSourceError?(error: unknown, ctx: TCtx): unknown;
   extendTimeout?(ctx: TCtx): number;
+  /** @internal */
+  [FLUSH_WITH_STATE]?: (ctx: TCtx, value: unknown, state: DoneFlag) => TOut | Promise<TOut>;
 }
 
 export interface DispatchSettleHooks<TCtx extends SettleContext, TOut = void> {
@@ -47,8 +57,8 @@ let sharedDefaultScheduler: DeadlineScheduler | undefined;
 interface SettleState<TCtx extends SettleContext, TOut> {
   done: boolean;
   err: boolean;
-  def: boolean;
   id: number;
+  rem: number;
   readonly promise: Promise<TOut>;
   readonly ctx: TCtx;
   readonly sink: DispatchSink<TCtx, TOut>;
@@ -74,8 +84,8 @@ function makeState<TCtx extends SettleContext, TOut>(
   return {
     done: false,
     err: false,
-    def: false,
     id: 0,
+    rem: 0,
     promise,
     ctx,
     sink,
@@ -88,8 +98,8 @@ function makeState<TCtx extends SettleContext, TOut>(
 }
 
 function clearDeferred<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>): void {
-  if (s.def) {
-    s.def = false;
+  if (s.rem > 0) {
+    s.rem = 0;
     s.sched?._def(-1);
   }
 }
@@ -192,9 +202,13 @@ function runFlush<TCtx extends SettleContext, TOut>(
   value?: unknown
 ): void {
   if (s.done) return;
-  const isDone = s.sink.flush.length >= 3 ? () => s.done : undefined;
+  const fastFlush = s.sink[FLUSH_WITH_STATE];
   try {
-    settleOut(s, s.sink.flush(s.ctx, value, isDone), undefined, false, false);
+    const out =
+      fastFlush !== undefined
+        ? fastFlush(s.ctx, value, s)
+        : s.sink.flush(s.ctx, value, s.sink.flush.length >= 3 ? () => s.done : undefined);
+    settleOut(s, out, undefined, false, false);
   } catch (err: unknown) {
     runErr(s, err);
   }
@@ -257,6 +271,33 @@ function registerDeadlineNow<TCtx extends SettleContext, TOut>(
   }
 }
 
+let deferQueue: SettleState<SettleContext, unknown>[] = [];
+let deferScheduled = false;
+
+function scheduleDeferred(): void {
+  if (!deferScheduled) {
+    deferScheduled = true;
+    queueMicrotask(drainDeferred);
+  }
+}
+
+function drainDeferred(): void {
+  deferScheduled = false;
+  const batch = deferQueue;
+  deferQueue = [];
+  for (const state of batch) {
+    if (state.done) continue;
+    if (state.rem > 1) {
+      state.rem--;
+      deferQueue.push(state);
+    } else {
+      registerDeadlineNow(state, state.sched!, state.hooks?.timeoutMs ?? 0);
+      clearDeferred(state);
+    }
+  }
+  if (deferQueue.length > 0) scheduleDeferred();
+}
+
 function armDeadline<TCtx extends SettleContext, TOut>(
   state: SettleState<TCtx, TOut>,
   timeoutMs: number,
@@ -268,19 +309,10 @@ function armDeadline<TCtx extends SettleContext, TOut>(
     registerDeadlineNow(state, sched, timeoutMs);
     return;
   }
-  state.def = true;
+  state.rem = turns;
   sched._def(1);
-  let remaining = turns;
-  const step = (): void => {
-    if (state.done) return;
-    if (--remaining > 0) {
-      queueMicrotask(step);
-      return;
-    }
-    registerDeadlineNow(state, sched, timeoutMs);
-    clearDeferred(state);
-  };
-  queueMicrotask(step);
+  deferQueue.push(state as unknown as SettleState<SettleContext, unknown>);
+  scheduleDeferred();
 }
 
 export function settleDispatch<TCtx extends SettleContext, TOut = void>(

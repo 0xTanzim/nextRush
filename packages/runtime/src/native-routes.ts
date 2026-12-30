@@ -15,10 +15,12 @@ import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { parseTargetInto, TARGET_SLOT } from './request-target';
 import {
+  FLUSH_WITH_STATE,
   settleDispatch,
   SETTLE_TURNS,
   type DispatchSettleHooks,
   type DispatchSink,
+  type DoneFlag,
 } from './settle-dispatch';
 import { markUnsafeNativeTargetRequest } from './web-context-base';
 import { createWebServiceUnavailableResponse, jsonErrorResponse } from './web-response';
@@ -278,27 +280,31 @@ function createRouteDispatchSink(
   usesExecuteRoute: boolean,
   outerPath?: string
 ): DispatchSink<NativeContext, Response> {
-  const flush: DispatchSink<NativeContext, Response>['flush'] = usesExecuteRoute
-    ? (c) => {
-        restoreOuterPath(c, outerPath);
-        return finalizeNativeResponse(c);
+  const flushDirect = (
+    c: NativeContext,
+    val?: unknown,
+    state?: DoneFlag
+  ): Response | Promise<Response> => {
+    if (!c.responded && val !== undefined) {
+      const settled = settleHandlerReturn(c, val);
+      if (settled !== undefined) {
+        return settled.then(() => {
+          if (state?.done === true) return undefined as unknown as Response;
+          restoreOuterPath(c, outerPath);
+          return finalizeNativeResponse(c);
+        });
       }
-    : (c, val, isDone) => {
-        if (!c.responded && val !== undefined) {
-          const settled = settleHandlerReturn(c, val);
-          if (settled !== undefined) {
-            return settled.then(() => {
-              if (isDone?.()) return undefined as unknown as Response;
-              restoreOuterPath(c, outerPath);
-              return finalizeNativeResponse(c);
-            });
-          }
-        }
-        restoreOuterPath(c, outerPath);
-        return finalizeNativeResponse(c);
-      };
+    }
+    restoreOuterPath(c, outerPath);
+    return finalizeNativeResponse(c);
+  };
+  const flushExec = (c: NativeContext): Response => {
+    restoreOuterPath(c, outerPath);
+    return finalizeNativeResponse(c);
+  };
   return {
-    flush,
+    flush: usesExecuteRoute ? flushExec : (c, val) => flushDirect(c, val),
+    ...(usesExecuteRoute ? {} : { [FLUSH_WITH_STATE]: flushDirect }),
     onError: (err, c) => {
       restoreOuterPath(c, outerPath);
       return options.onError(err, c);
@@ -312,40 +318,46 @@ function createJsonDispatchSink(
   handler: (ctx: Context, next: () => Promise<void>) => unknown,
   options: NativeRouteTableOptions
 ): DispatchSink<NativeContext, Response> {
-  return {
-    flush: (c, text, isDone) => {
-      (c as { body: unknown }).body = spec.parse(text as string);
-      const out = handler(c, NOOP_NEXT_PROMISE);
-      if (out === undefined || out === RESOLVED_PROMISE) {
-        return finalizeNativeResponse(c);
-      }
-      if (isThenable(out)) {
-        const p = out instanceof Promise ? out : Promise.resolve(out);
-        return p.then((val) => {
-          if (isDone?.()) return undefined as unknown as Response;
-          if (!c.responded && val !== undefined) {
-            const settled = settleHandlerReturn(c, val);
-            if (settled !== undefined) {
-              return settled.then(() => {
-                if (isDone?.()) return undefined as unknown as Response;
-                return finalizeNativeResponse(c);
-              });
-            }
+  const flushJson = (
+    c: NativeContext,
+    text: unknown,
+    state?: DoneFlag
+  ): Response | Promise<Response> => {
+    (c as { body: unknown }).body = spec.parse(text as string);
+    const out = handler(c, NOOP_NEXT_PROMISE);
+    if (out === undefined || out === RESOLVED_PROMISE) {
+      return finalizeNativeResponse(c);
+    }
+    if (isThenable(out)) {
+      const p = out instanceof Promise ? out : Promise.resolve(out);
+      return p.then((val) => {
+        if (state?.done === true) return undefined as unknown as Response;
+        if (!c.responded && val !== undefined) {
+          const settled = settleHandlerReturn(c, val);
+          if (settled !== undefined) {
+            return settled.then(() => {
+              if (state?.done === true) return undefined as unknown as Response;
+              return finalizeNativeResponse(c);
+            });
           }
+        }
+        return finalizeNativeResponse(c);
+      });
+    }
+    if (!c.responded) {
+      const settled = settleHandlerReturn(c, out);
+      if (settled !== undefined) {
+        return settled.then(() => {
+          if (state?.done === true) return undefined as unknown as Response;
           return finalizeNativeResponse(c);
         });
       }
-      if (!c.responded) {
-        const settled = settleHandlerReturn(c, out);
-        if (settled !== undefined) {
-          return settled.then(() => {
-            if (isDone?.()) return undefined as unknown as Response;
-            return finalizeNativeResponse(c);
-          });
-        }
-      }
-      return finalizeNativeResponse(c);
-    },
+    }
+    return finalizeNativeResponse(c);
+  };
+  return {
+    flush: (c, text) => flushJson(c, text),
+    [FLUSH_WITH_STATE]: flushJson,
     onSourceError: (err) => spec.mapError(err),
     onError: (err, c) => options.onError(err, c),
     ...nativeFallbackSinks(options),

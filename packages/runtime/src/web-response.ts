@@ -262,11 +262,9 @@ function buildResponse(
 
   if (!isMulti) {
     const headerRecord: Record<string, string> = {};
-    if (extraCount === 1 && singleName !== undefined) {
+    if (singleName !== undefined) {
       headerRecord[singleName] = record.singleHeaderValue!;
-    } else if (extraCount === 2 && singleName !== undefined) {
-      headerRecord[singleName] = record.singleHeaderValue!;
-      headerRecord[record.secondHeaderName!] = record.secondHeaderValue!;
+      if (extraCount === 2) headerRecord[record.secondHeaderName!] = record.secondHeaderValue!;
     } else {
       const names = record.extraHeaderNames();
       const values = record.extraHeaderValues();
