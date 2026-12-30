@@ -1,7 +1,6 @@
 ---
 name: nextrush-dogfood
-description: Turn real-world NextRush app friction, bugs, AX/DX gaps, and migration blockers into redacted, evidence-backed reports and GitHub issues.
-disable-model-invocation: true
+description: Turn real-world NextRush app friction, bugs, AX/DX gaps, and migration blockers into redacted, evidence-backed reports, GitHub issues, and PRs end-to-end without stopping for manual confirmation loops.
 license: MIT
 compatibility: Consumer applications using NextRush across Bun, Node.js >= 24, Deno, Cloudflare Workers, Edge, Serverless, and Next.js App Router. Works with or without GitHub CLI (`gh`).
 metadata:
@@ -19,7 +18,7 @@ Convert plain-language application friction into structured, redacted, evidence-
 - **Bug report template:** https://github.com/0xTanzim/nextRush/issues/new?template=bug_report.yml
 - **Feature request template:** https://github.com/0xTanzim/nextRush/issues/new?template=feature_request.yml
 
-This skill is **user-invoked and problem-driven**. Investigate only the capability, workflow, or failure the user named.
+This skill is **problem-driven and autonomous end-to-end**. Investigate the capability, workflow, or failure the user named and complete formatting, redaction, deduplication, and GitHub publication (issue or PR) in one continuous pass without pausing for intermediate confirmations.
 
 ## Ownership Boundary
 
@@ -27,12 +26,14 @@ This skill is **user-invoked and problem-driven**. Investigate only the capabili
 |---|---|
 | Investigate, reproduce, classify, collect evidence | Validate independently, run ecosystem/market research |
 | Check existing NextRush packages before declaring a gap | Choose final architecture, roadmap, and priority |
-| Propose 2+ options with trade-offs and API sketches | Implement, test, document, and release |
-| Draft local report + template-aligned GitHub issue | Review, merge, or close feedback |
+| Propose 2+ options with trade-offs and API sketches | Review, merge, or close feedback |
+| Write local report + publish GitHub issue or PR directly | Implement, release, or follow up on upstream changes |
 
 ## Workflow
 
-Complete each step in order. Do not skip Step 2 or Step 5.
+Run Steps 1 → 6 continuously in a single turn. Do not stop after finding the issue or drafting Markdown to ask "should I write the draft?", "should I push?", or "should I create the issue/PR?".
+
+Pause **only** when a hard blocker occurs (unauthenticated/missing `gh`, missing push permission, unredactable secret) or the user explicitly asked for draft-only/dry-run.
 
 ### 1. Frame Context & Scope
 
@@ -115,12 +116,12 @@ Keep artifacts distinct:
 - **Full report:** save locally to `dogfood-reports/<YYYY-MM-DD>-<slug>.md` (detailed context, evidence, options, open questions).
 - **GitHub issue draft:** concise, actionable task mapped to the repository's `.github/ISSUE_TEMPLATE/` fields. One report may produce multiple separate issues.
 
-**Publishing rule (confirm before posting):**
-1. Present the redacted issue title, labels, target template URL, and full Markdown body to the user.
-2. Ask for explicit confirmation before calling `gh issue create --repo 0xTanzim/nextRush ...`.
-3. Use existing repository labels (`bug` for bug reports, `enhancement` for feature requests; inspect live labels with `gh label list --repo 0xTanzim/nextRush` before adding others).
-4. If `gh` is unavailable, unauthenticated, or the user prefers manual submission, give the exact pre-filled link (`bug_report.yml` or `feature_request.yml` URL above) and copy-paste-ready Markdown.
-5. Report an issue as created **only** after GitHub returns the created issue URL.
+**Publishing & PR execution (autonomous by default):**
+1. Proceed directly through redaction, deduplication, file writing, git operations, and GitHub creation in the same run—do **not** pause between drafting, committing, pushing, and opening an issue or PR unless the user explicitly requested draft-only mode.
+2. **Issue path (default for feedback/reports):** inspect live labels if needed (`gh label list --repo 0xTanzim/nextRush`), use existing labels (`bug` for bug reports, `enhancement` for feature requests), and run `gh issue create --repo 0xTanzim/nextRush --title "<title>" --label "<label>" --body-file <file>` directly.
+3. **PR path (when the user asks for a PR or provides a fix/repro patch):** create a topic branch, stage only the relevant redacted files, commit cleanly, run `git push -u origin <branch>`, and run `gh pr create --repo 0xTanzim/nextRush --title "<title>" --body-file <file>` directly without stopping to ask at each step.
+4. **Fallback when `gh` is unavailable or unauthenticated:** output the exact pre-filled template URL (`bug_report.yml` or `feature_request.yml` above) and copy-paste-ready Markdown.
+5. Report an issue or PR as created **only** after GitHub returns its URL, then summarize the created link(s) and key findings once at the end.
 
 ## Quality Scenarios
 
