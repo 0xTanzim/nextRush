@@ -110,6 +110,7 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
         routes: [
           { method: 'GET', path: '/hello', handler: 'getHello' },
           { method: 'GET', path: '/intercepted', handler: 'getHello', interceptors: [(_c, next) => next()] },
+          { method: 'GET', path: '/guarded', handler: 'getHello', guards: [{ canActivate: () => true }] },
           { method: 'GET', path: '/created', handler: 'getCreated', statusCode: 201 },
           { method: 'POST', path: '/echo', handler: 'postEcho', statusCode: 201, validate: schema, params: [{ source: 'validated', key: 'body' }] },
           { method: 'POST', path: '/async', handler: 'postAsync', filters: [{ catch: () => undefined }], params: [{ source: 'body' }] },
@@ -123,6 +124,7 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
 
       await fetchHandler(new Request('http://localhost/api/hello'));
       await fetchHandler(new Request('http://localhost/api/intercepted'));
+      await fetchHandler(new Request('http://localhost/api/guarded'));
       await fetchHandler(new Request('http://localhost/api/created'));
       await fetchHandler(new Request('http://localhost/api/echo', {
         method: 'POST',
