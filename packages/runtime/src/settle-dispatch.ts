@@ -4,7 +4,6 @@ import { RequestAbortedError } from './body-transport';
 import {
   DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
   DeadlineScheduler,
-  deferMicrotasks,
 } from './deadline-scheduler';
 
 export const SETTLE_TURNS = 12;
@@ -48,7 +47,9 @@ let sharedDefaultScheduler: DeadlineScheduler | undefined;
 interface SettleState<TCtx extends SettleContext, TOut> {
   done: boolean;
   err: boolean;
+  def: boolean;
   id: number;
+  readonly promise: Promise<TOut>;
   readonly ctx: TCtx;
   readonly sink: DispatchSink<TCtx, TOut>;
   readonly hooks: DispatchSettleHooks<TCtx, TOut> | undefined;
@@ -58,13 +59,39 @@ interface SettleState<TCtx extends SettleContext, TOut> {
   offAbort: (() => void) | undefined;
 }
 
-const NOOP = (): void => undefined;
-let capRes: (v: unknown) => void = NOOP;
-let capRej: (r?: unknown) => void = NOOP;
+function makeState<TCtx extends SettleContext, TOut>(
+  ctx: TCtx,
+  sink: DispatchSink<TCtx, TOut>,
+  hooks?: DispatchSettleHooks<TCtx, TOut>,
+  sched?: DeadlineScheduler
+): SettleState<TCtx, TOut> {
+  let res!: (value: TOut | PromiseLike<TOut>) => void;
+  let rej!: (reason?: unknown) => void;
+  const promise = new Promise<TOut>((resolve, reject) => {
+    res = resolve;
+    rej = reject;
+  });
+  return {
+    done: false,
+    err: false,
+    def: false,
+    id: 0,
+    promise,
+    ctx,
+    sink,
+    hooks,
+    sched,
+    res,
+    rej,
+    offAbort: undefined,
+  };
+}
 
-function capture(resolve: (v: unknown) => void, reject: (r?: unknown) => void): void {
-  capRes = resolve;
-  capRej = reject;
+function clearDeferred<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>): void {
+  if (s.def) {
+    s.def = false;
+    s.sched?._def(-1);
+  }
 }
 
 function cleanup<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>): void {
@@ -72,6 +99,7 @@ function cleanup<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>): 
     s.sched.cancelId(s.id);
     s.id = 0;
   }
+  clearDeferred(s);
   if (s.offAbort !== undefined) {
     const fn = s.offAbort;
     s.offAbort = undefined;
@@ -85,9 +113,10 @@ function finish<TCtx extends SettleContext, TOut>(
   error?: unknown,
   claimed = false
 ): void {
+  const h = s.hooks;
   if (!claimed) {
     if (s.done) return;
-    if (s.hooks?.claimSettle !== undefined && !s.hooks.claimSettle(s.ctx)) {
+    if (h?.claimSettle !== undefined && !h.claimSettle(s.ctx)) {
       s.done = true;
       cleanup(s);
       return;
@@ -95,7 +124,7 @@ function finish<TCtx extends SettleContext, TOut>(
     s.done = true;
   }
   cleanup(s);
-  s.hooks?.onFinally?.(s.ctx, out, error);
+  h?.onFinally?.(s.ctx, out, error);
   s.res(out);
 }
 
@@ -125,12 +154,18 @@ function settleOut<TCtx extends SettleContext, TOut>(
   out: TOut | Promise<TOut>,
   err: unknown,
   claimed: boolean,
-  onReject: (e: unknown) => void
+  fatalOnReject: boolean
 ): void {
   if (isThenable(out)) {
-    Promise.resolve(out).then((v) => {
-      finish(s, v, err, claimed);
-    }, onReject);
+    Promise.resolve(out).then(
+      (v) => {
+        finish(s, v, err, claimed);
+      },
+      (e: unknown) => {
+        if (fatalOnReject) failFatal(s, e, err, claimed);
+        else runErr(s, e, claimed);
+      }
+    );
   } else {
     finish(s, out, err, claimed);
   }
@@ -146,9 +181,7 @@ function runErr<TCtx extends SettleContext, TOut>(
     s.err = true;
   }
   try {
-    settleOut(s, s.sink.onError(error, s.ctx), error, claimed, (f) => {
-      failFatal(s, f, error, claimed);
-    });
+    settleOut(s, s.sink.onError(error, s.ctx), error, claimed, true);
   } catch (fatal: unknown) {
     failFatal(s, fatal, error, claimed);
   }
@@ -159,10 +192,9 @@ function runFlush<TCtx extends SettleContext, TOut>(
   value?: unknown
 ): void {
   if (s.done) return;
+  const isDone = s.sink.flush.length >= 3 ? () => s.done : undefined;
   try {
-    settleOut(s, s.sink.flush(s.ctx, value, () => s.done), undefined, false, (e) => {
-      runErr(s, e);
-    });
+    settleOut(s, s.sink.flush(s.ctx, value, isDone), undefined, false, false);
   } catch (err: unknown) {
     runErr(s, err);
   }
@@ -182,43 +214,18 @@ function onDeadline<TCtx extends SettleContext, TOut>(s: SettleState<TCtx, TOut>
   }
   s.done = true;
   cleanup(s);
+  const h = s.hooks;
   try {
-    if (s.hooks?.deferTriggerTimeout !== true) s.ctx.triggerTimeout?.();
-    settleOut(s, s.sink.onTimeout(s.ctx), undefined, true, (e) => {
-      runErr(s, e, true);
-    });
+    if (h?.deferTriggerTimeout !== true) s.ctx.triggerTimeout?.();
+    settleOut(s, s.sink.onTimeout(s.ctx), undefined, true, false);
   } catch (err: unknown) {
-    if (s.hooks?.rejectOnTimeoutError === true) {
-      s.hooks.onFinally?.(s.ctx, undefined, err);
+    if (h?.rejectOnTimeoutError === true) {
+      h.onFinally?.(s.ctx, undefined, err);
       s.rej(err);
       return;
     }
     runErr(s, err, true);
   }
-}
-
-function makeState<TCtx extends SettleContext, TOut>(
-  ctx: TCtx,
-  sink: DispatchSink<TCtx, TOut>,
-  hooks: DispatchSettleHooks<TCtx, TOut> | undefined,
-  sched: DeadlineScheduler | undefined
-): [Promise<TOut>, SettleState<TCtx, TOut>] {
-  const promise = new Promise<unknown>(capture) as Promise<TOut>;
-  const state: SettleState<TCtx, TOut> = {
-    done: false,
-    err: false,
-    id: 0,
-    ctx,
-    sink,
-    hooks,
-    sched,
-    res: capRes,
-    rej: capRej,
-    offAbort: undefined,
-  };
-  capRes = NOOP;
-  capRej = NOOP;
-  return [promise, state];
 }
 
 function resolveScheduler<TCtx extends SettleContext, TOut>(
@@ -230,6 +237,26 @@ function resolveScheduler<TCtx extends SettleContext, TOut>(
     : hooks?.scheduler;
 }
 
+function registerDeadlineNow<TCtx extends SettleContext, TOut>(
+  state: SettleState<TCtx, TOut>,
+  sched: DeadlineScheduler,
+  timeoutMs: number
+): void {
+  if (state.done) return;
+  const id = sched.tryRegisterArg(timeoutMs, onDeadline, state);
+  if (id !== -1) {
+    state.id = id;
+    return;
+  }
+  if (state.sink.onCapacityExceeded !== undefined) {
+    finish(state, state.sink.onCapacityExceeded(state.ctx));
+  } else {
+    const capErr = new HttpError(503, DEADLINE_CAPACITY_EXCEEDED_MESSAGE, { expose: true });
+    if (state.err) failFatal(state, capErr, undefined, false);
+    else runErr(state, capErr);
+  }
+}
+
 function armDeadline<TCtx extends SettleContext, TOut>(
   state: SettleState<TCtx, TOut>,
   timeoutMs: number,
@@ -237,23 +264,23 @@ function armDeadline<TCtx extends SettleContext, TOut>(
 ): void {
   const sched = state.sched;
   if (timeoutMs <= 0 || sched === undefined) return;
-  const arm = (): void => {
+  if (turns <= 0) {
+    registerDeadlineNow(state, sched, timeoutMs);
+    return;
+  }
+  state.def = true;
+  sched._def(1);
+  let remaining = turns;
+  const step = (): void => {
     if (state.done) return;
-    const id = sched.tryRegisterArg(timeoutMs, onDeadline, state);
-    if (id !== -1) {
-      state.id = id;
+    if (--remaining > 0) {
+      queueMicrotask(step);
       return;
     }
-    if (state.sink.onCapacityExceeded !== undefined) {
-      finish(state, state.sink.onCapacityExceeded(state.ctx));
-    } else {
-      const capErr = new HttpError(503, DEADLINE_CAPACITY_EXCEEDED_MESSAGE, { expose: true });
-      if (state.err) failFatal(state, capErr, undefined, false);
-      else runErr(state, capErr);
-    }
+    registerDeadlineNow(state, sched, timeoutMs);
+    clearDeferred(state);
   };
-  if (turns > 0) deferMicrotasks(turns, () => state.done, arm);
-  else arm();
+  queueMicrotask(step);
 }
 
 export function settleDispatch<TCtx extends SettleContext, TOut = void>(
@@ -268,10 +295,10 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
     try {
       raw = (dispatch as () => unknown)();
     } catch (err: unknown) {
-      const [p, s] = makeState(ctx, sink, hooks, resolveScheduler(timeoutMs, hooks));
+      const s = makeState(ctx, sink, hooks, resolveScheduler(timeoutMs, hooks));
       runErr(s, err);
       if (!s.done) armDeadline(s, timeoutMs, 0);
-      return p;
+      return s.promise;
     }
   } else {
     raw = dispatch;
@@ -279,31 +306,29 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
 
   if (raw === undefined || raw === RESOLVED_PROMISE || !isThenable(raw)) {
     if (hooks?.allowSync === true) {
-      if (hooks.claimSettle !== undefined && !hooks.claimSettle(ctx)) return undefined as TOut;
+      if (hooks.claimSettle?.(ctx) === false) return undefined as TOut;
       try {
         const out = sink.flush(ctx);
         if (!isThenable(out)) {
           hooks.onFinally?.(ctx, out);
           return out;
         }
-        const [p, s] = makeState(ctx, sink, hooks, undefined);
-        settleOut(s, out, undefined, true, (e) => {
-          runErr(s, e, true);
-        });
-        return p;
+        const s = makeState(ctx, sink, hooks);
+        settleOut(s, out, undefined, true, false);
+        return s.promise;
       } catch (err: unknown) {
-        const [p, s] = makeState(ctx, sink, hooks, undefined);
+        const s = makeState(ctx, sink, hooks);
         runErr(s, err, true);
-        return p;
+        return s.promise;
       }
     }
-    const [p, s] = makeState(ctx, sink, hooks, undefined);
+    const s = makeState(ctx, sink, hooks);
     runFlush(s);
-    return p;
+    return s.promise;
   }
 
   const sched = resolveScheduler(timeoutMs, hooks);
-  const [promise, state] = makeState(ctx, sink, hooks, sched);
+  const state = makeState(ctx, sink, hooks, sched);
 
   const signal = hooks?.signal;
   if (signal !== undefined) {
@@ -314,9 +339,7 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
       const reason: unknown = signal.reason ?? new RequestAbortedError();
       if (hooks?.onAbort !== undefined) {
         try {
-          settleOut(state, hooks.onAbort(ctx, reason), reason, true, (f) => {
-            failFatal(state, f, reason, true);
-          });
+          settleOut(state, hooks.onAbort(ctx, reason), reason, true, true);
         } catch (fatal: unknown) {
           failFatal(state, fatal, reason, true);
         }
@@ -326,7 +349,7 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
     };
     if (signal.aborted) {
       onAbort();
-      return promise;
+      return state.promise;
     }
     signal.addEventListener('abort', onAbort, { once: true });
     state.offAbort = (): void => {
@@ -353,5 +376,5 @@ export function settleDispatch<TCtx extends SettleContext, TOut = void>(
 
   armDeadline(state, timeoutMs, hooks?.settleTurns ?? 0);
 
-  return promise;
+  return state.promise;
 }

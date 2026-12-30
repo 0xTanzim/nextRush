@@ -139,21 +139,23 @@ export class WebBodyTransport extends BodyTransport {
     this._consumed = true;
   }
 
-  protected async _buffer(limit: number): Promise<Uint8Array> {
-    if (this.request.bodyUsed) throw new BodyConsumedError();
+  protected _buffer(limit: number): Promise<Uint8Array> {
+    if (this.request.bodyUsed) return Promise.reject(new BodyConsumedError());
     const trusted = this._trustedContentLength;
-    let data: Uint8Array;
-    if (trusted !== undefined && trusted <= limit) {
-      const r = this.request as Request & { bytes?: () => Promise<Uint8Array> };
-      data = typeof r.bytes === 'function' ? await r.bytes() : new Uint8Array(await r.arrayBuffer());
-    } else {
-      const body = this.request.body;
-      if (body === null) return EMPTY_BUFFER;
+    const req = this.request as Request & { bytes?: () => Promise<Uint8Array> };
+    if (trusted === undefined || trusted > limit) {
+      const body = req.body;
+      if (body === null) return Promise.resolve(EMPTY_BUFFER);
       if (typeof body.getReader === 'function') return readStreamBounded(body, limit);
-      data = new Uint8Array(await this.request.arrayBuffer());
     }
-    if (data.byteLength > limit) throw new BodyTooLargeError(limit, data.byteLength);
-    return data;
+    const raw =
+      trusted !== undefined && trusted <= limit && typeof req.bytes === 'function'
+        ? req.bytes()
+        : req.arrayBuffer().then((ab) => new Uint8Array(ab));
+    return raw.then((data) => {
+      if (data.byteLength > limit) throw new BodyTooLargeError(limit, data.byteLength);
+      return data;
+    });
   }
 
   protected _stream(): ReadableStream<Uint8Array> {

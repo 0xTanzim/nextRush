@@ -14,7 +14,12 @@ import type {
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { parseTargetInto, TARGET_SLOT } from './request-target';
-import { settleDispatch, type DispatchSettleHooks, type DispatchSink } from './settle-dispatch';
+import {
+  settleDispatch,
+  SETTLE_TURNS,
+  type DispatchSettleHooks,
+  type DispatchSink,
+} from './settle-dispatch';
 import { markUnsafeNativeTargetRequest } from './web-context-base';
 import { createWebServiceUnavailableResponse, jsonErrorResponse } from './web-response';
 
@@ -30,7 +35,7 @@ type NativeContext = Context & {
   getResponse(): Response;
   _commitStaticNotFound?: () => void;
   triggerTimeout?: (reason?: unknown) => void;
-  _readTextPromiseWithin?: (limit: number) => Promise<string> | undefined;
+  _readTextPromiseWithin?: (limit: number, reqHeaders?: Headers) => Promise<string> | undefined;
   _readTextFastWithin?: <T>(
     limit: number,
     transform: (text: string) => T | PromiseLike<T>,
@@ -273,21 +278,27 @@ function createRouteDispatchSink(
   usesExecuteRoute: boolean,
   outerPath?: string
 ): DispatchSink<NativeContext, Response> {
-  return {
-    flush: (c, val, isDone) => {
-      if (!usesExecuteRoute && !c.responded && val !== undefined) {
-        const settled = settleHandlerReturn(c, val);
-        if (settled !== undefined) {
-          return settled.then(() => {
-            if (isDone?.()) return undefined as unknown as Response;
-            restoreOuterPath(c, outerPath);
-            return finalizeNativeResponse(c);
-          });
-        }
+  const flush: DispatchSink<NativeContext, Response>['flush'] = usesExecuteRoute
+    ? (c) => {
+        restoreOuterPath(c, outerPath);
+        return finalizeNativeResponse(c);
       }
-      restoreOuterPath(c, outerPath);
-      return finalizeNativeResponse(c);
-    },
+    : (c, val, isDone) => {
+        if (!c.responded && val !== undefined) {
+          const settled = settleHandlerReturn(c, val);
+          if (settled !== undefined) {
+            return settled.then(() => {
+              if (isDone?.()) return undefined as unknown as Response;
+              restoreOuterPath(c, outerPath);
+              return finalizeNativeResponse(c);
+            });
+          }
+        }
+        restoreOuterPath(c, outerPath);
+        return finalizeNativeResponse(c);
+      };
+  return {
+    flush,
     onError: (err, c) => {
       restoreOuterPath(c, outerPath);
       return options.onError(err, c);
@@ -434,6 +445,7 @@ function isSafeDirectHandlerBypass(
 
 interface SharedNativeRouteSinks {
   readonly settleHooks: DispatchSettleHooks<NativeContext, Response>;
+  readonly settleHooksBodyless: DispatchSettleHooks<NativeContext, Response>;
   readonly routeSinkExec: DispatchSink<NativeContext, Response>;
   readonly routeSinkDirect: DispatchSink<NativeContext, Response>;
   readonly finalizeTelemetry:
@@ -453,18 +465,21 @@ function createSharedNativeRouteSinks(
           compiled.finalizeTelemetry?.(ctx, statusCode, error);
         }
       : undefined;
+  const onFinally =
+    finalizeTelemetry !== undefined
+      ? (c: NativeContext, res: Response | undefined, error?: unknown): void => {
+          if (res !== undefined) finalizeTelemetry(c, res.status, error);
+        }
+      : undefined;
+  const settleHooks: DispatchSettleHooks<NativeContext, Response> = {
+    scheduler,
+    timeoutMs,
+    rejectOnTimeoutError: true,
+    onFinally,
+  };
   return {
-    settleHooks: {
-      scheduler,
-      timeoutMs,
-      rejectOnTimeoutError: true,
-      onFinally:
-        finalizeTelemetry !== undefined
-          ? (c, res, error) => {
-              if (res !== undefined) finalizeTelemetry(c, res.status, error);
-            }
-          : undefined,
-    },
+    settleHooks,
+    settleHooksBodyless: { ...settleHooks, settleTurns: SETTLE_TURNS },
     routeSinkExec: createRouteDispatchSink(options, true),
     routeSinkDirect: createRouteDispatchSink(options, false),
     finalizeTelemetry,
@@ -530,7 +545,12 @@ function createNativeRouteHandlerInternal(
   const fallbackFetch = options.fallbackFetch;
   const beforeRoute = options.beforeRoute;
 
-  const settleHooks = sinks.settleHooks;
+  const isBodylessRoute =
+    route.method === 'GET' ||
+    route.method === 'HEAD' ||
+    route.method === 'OPTIONS' ||
+    route.method === 'TRACE';
+  const settleHooks = isBodylessRoute ? sinks.settleHooksBodyless : sinks.settleHooks;
   const sharedRouteSink = usesExecuteRoute ? sinks.routeSinkExec : sinks.routeSinkDirect;
   const sharedSettledSink = sinks.routeSinkExec;
   const sharedJsonSink =
@@ -613,13 +633,14 @@ function createNativeRouteHandlerInternal(
         ctx.body === undefined &&
         ctx._readTextPromiseWithin !== undefined
       ) {
-        const ct = req.headers.get('content-type') ?? undefined;
+        const reqHeaders = req.headers;
+        const ct = reqHeaders.get('content-type') ?? undefined;
         const isJson =
           ct === 'application/json' ||
           ct === 'application/json; charset=utf-8' ||
           jsonFastSpec.isMatch(ct);
         if (isJson) {
-          const ce = req.headers.get('content-encoding');
+          const ce = reqHeaders.get('content-encoding');
           if (ce !== null && ce !== '' && ce !== 'identity') {
             const trimmed = ce.trim().toLowerCase();
             if (trimmed !== '' && trimmed !== 'identity') {
@@ -636,7 +657,7 @@ function createNativeRouteHandlerInternal(
           }
           let rawText: Promise<string> | undefined;
           try {
-            rawText = ctx._readTextPromiseWithin(jsonFastSpec.limitBytes);
+            rawText = ctx._readTextPromiseWithin(jsonFastSpec.limitBytes, reqHeaders);
           } catch (err: unknown) {
             return settleNativeThrownError(
               jsonFastSpec.mapError(err),

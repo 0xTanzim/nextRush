@@ -184,16 +184,24 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     if (response !== undefined) settleTelemetry(ctx, response.status, error);
   };
 
+  const mkHooks = (settleTurns: number) => ({
+    scheduler: deadlines,
+    timeoutMs: options.timeout,
+    settleTurns,
+    onFinally,
+  });
+  const hooksNoBody = mkHooks(SETTLE_TURNS);
+  const hooksWithBody = mkHooks(0);
+
   const answer = (ctx: TCtx, dispatch: Promise<void>): Promise<Response> => {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
-    return Promise.resolve(
-      settleDispatch<TCtx, Response>(ctx, dispatch, sink, {
-        scheduler: deadlines,
-        timeoutMs: options.timeout,
-        settleTurns: settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0),
-        onFinally,
-      })
-    );
+    const hasBody = cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0;
+    return settleDispatch<TCtx, Response>(
+      ctx,
+      dispatch,
+      sink,
+      hasBody ? hooksWithBody : hooksNoBody
+    ) as Promise<Response>;
   };
 
   const bootAndAnswer = async (ctx: TCtx): Promise<Response> => {

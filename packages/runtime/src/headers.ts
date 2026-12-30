@@ -54,23 +54,24 @@ const isInternalProxySym = (prop: PropertyKey): boolean =>
 
 const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
   get(target, prop, receiver) {
-    if (isInternalProxySym(prop)) return undefined;
     const materialized = target[PROXY_MAT_SYM];
-    if (materialized !== undefined) return Reflect.get(materialized, prop, receiver) as unknown;
-    if (typeof prop !== 'string') return Reflect.get(target, prop, receiver) as unknown;
-    const h = target[PROXY_HEADERS_SYM];
-    if (h === undefined) return Reflect.get(target, prop, receiver) as unknown;
-    const lower = prop.toLowerCase();
-    if (lower !== prop) return undefined;
-    if (lower === 'set-cookie') {
-      const cookies = h.getSetCookie();
-      return cookies.length === 0 ? undefined : cookies.length === 1 ? cookies[0] : cookies;
+    if (typeof prop === 'string') {
+      if (materialized !== undefined) return Reflect.get(materialized, prop, receiver) as unknown;
+      const h = target[PROXY_HEADERS_SYM];
+      if (h === undefined) return Reflect.get(target, prop, receiver) as unknown;
+      if (prop.toLowerCase() !== prop) return undefined;
+      if (prop === 'set-cookie') {
+        const cookies = h.getSetCookie();
+        return cookies.length === 0 ? undefined : cookies.length === 1 ? cookies[0] : cookies;
+      }
+      try {
+        return h.get(prop) ?? undefined;
+      } catch {
+        return undefined;
+      }
     }
-    try {
-      return h.get(lower) ?? undefined;
-    } catch {
-      return undefined;
-    }
+    if (isInternalProxySym(prop)) return undefined;
+    return Reflect.get(materialized ?? target, prop, receiver) as unknown;
   },
   has(target, prop) {
     if (isInternalProxySym(prop)) return false;
