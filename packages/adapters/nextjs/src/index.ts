@@ -82,8 +82,6 @@ function extractPathname(rawUrl: string): string {
 
 function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptions): NextRouteHandlerSet {
   const resolveApp = memoizeAppSource(app);
-  let resolvedEngine: ReturnType<typeof createFetchHandler> | undefined;
-  let resolvedApp: Application | undefined;
   let afterResolved = false;
   let warmExecCtx: EdgeExecutionContext | undefined;
 
@@ -97,8 +95,6 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     enginePromise ??= resolveApp()
       .then((appInstance) => {
         const engine = createFetchHandler(appInstance, options);
-        resolvedEngine = engine;
-        resolvedApp = appInstance;
         return { engine, resolvedApp: appInstance };
       })
       .catch((err: unknown) => {
@@ -130,40 +126,10 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     const hint = explainMountMismatch({
       pathname,
       params,
+      split,
       routeExists: (candidate) => matched && candidate === split.stripped,
     });
     if (hint) resolvedApp.logger.warn(hint);
-  };
-
-  const finishWarmResponse = (
-    appInstance: Application,
-    request: Request,
-    context: NextRouteContext | undefined,
-    res: Response | Promise<Response>
-  ): Promise<Response> => {
-    if (appInstance.isProduction) {
-      return res instanceof Response ? Promise.resolve(res) : res;
-    }
-    if (res instanceof Response) {
-      if (res.status !== 404) return Promise.resolve(res);
-      return diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context).then(() => res);
-    }
-    return res.then((r) => {
-      if (r.status !== 404) return r;
-      return diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context).then(() => r);
-    });
-  };
-
-  const dispatch = (request: Request, context?: NextRouteContext): Promise<Response> => {
-    if (resolvedEngine !== undefined && resolvedApp !== undefined && afterResolved) {
-      return finishWarmResponse(
-        resolvedApp,
-        request,
-        context,
-        resolvedEngine(request, warmExecCtx)
-      );
-    }
-    return dispatchCold(request, context);
   };
 
   let afterInitPromise: Promise<EdgeExecutionContext | undefined> | undefined;
@@ -205,6 +171,43 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     return afterInitPromise;
   };
 
+  let activeDispatch: (request: Request, context?: NextRouteContext) => Promise<Response>;
+
+  const installWarmDispatch = (
+    appInstance: Application,
+    engine: ReturnType<typeof createFetchHandler>,
+    execCtx: EdgeExecutionContext | undefined
+  ): void => {
+    if (appInstance.isProduction) {
+      activeDispatch = (request: Request): Promise<Response> => {
+        const res = engine(request, execCtx);
+        return res instanceof Response ? Promise.resolve(res) : res;
+      };
+    } else {
+      activeDispatch = (request: Request, context?: NextRouteContext): Promise<Response> => {
+        const res = engine(request, execCtx);
+        if (res instanceof Response) {
+          if (res.status !== 404) return Promise.resolve(res);
+          return diagnoseIfMismatched(
+            appInstance,
+            request.method,
+            extractPathname(request.url),
+            context
+          ).then(() => res);
+        }
+        return res.then((r) => {
+          if (r.status !== 404) return r;
+          return diagnoseIfMismatched(
+            appInstance,
+            request.method,
+            extractPathname(request.url),
+            context
+          ).then(() => r);
+        });
+      };
+    }
+  };
+
   const dispatchCold = async (
     request: Request,
     context?: NextRouteContext
@@ -213,6 +216,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
       ensureEngine(),
       ensureAfter(),
     ]);
+    installWarmDispatch(appInstance, engine, execCtx);
 
     const response = await engine(request, execCtx);
     if (response.status === 404) {
@@ -221,7 +225,9 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     return response;
   };
 
-  const handler: NextRouteHandler = (request, context) => dispatch(request, context);
+  activeDispatch = dispatchCold;
+
+  const handler: NextRouteHandler = (request, context) => activeDispatch(request, context);
   return Object.assign(handler, {
     GET: handler,
     POST: handler,

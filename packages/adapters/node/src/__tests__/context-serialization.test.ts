@@ -177,4 +177,23 @@ describe('NodeContext - serialize before commit', () => {
     expect(ctx.responded).toBe(true);
     expect(end).toHaveBeenCalled();
   });
+
+  it('computes exact UTF-8 Content-Length across the 18-char boundary including Bengali and emoji', () => {
+    for (const payload of [
+      { a: '1234567890' },
+      { a: '12345678901' },
+      { msg: 'বাংলা 🚀 hello world extended json payload' },
+      { msg: '🚀'.repeat(6) },
+    ]) {
+      const { ctx, writeHead } = makeCtx();
+      ctx.json(payload);
+      ctx.flushResponse();
+      const expectedBody = JSON.stringify(payload);
+      const expectedBytes = String(Buffer.byteLength(expectedBody, 'utf8'));
+      expect(writeHead).toHaveBeenCalledWith(200, {
+        'Content-Type': 'application/json',
+        'Content-Length': expectedBytes,
+      });
+    }
+  });
 });

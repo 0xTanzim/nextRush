@@ -52,26 +52,28 @@ function createEdgeRunnerResolver(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions,
   argMode: EdgeArgMode = 'polymorphic'
-) {
+): (request: Request, arg2?: unknown, arg3?: unknown) => Response | Promise<Response> {
   const syncApp = resolveAppSourceSync(appSource);
-  let cachedRun: EdgeRun | undefined =
-    syncApp !== undefined ? createEdgeRunner(syncApp, options, argMode) : undefined;
-  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
+  if (syncApp !== undefined) {
+    return createEdgeRunner(syncApp, options, argMode);
+  }
+  let cachedRun: EdgeRun | undefined;
+  const getApp = memoizeAppSource(appSource);
   let runnerPromise: Promise<EdgeRun> | undefined;
-  return {
-    syncRun: (): EdgeRun | undefined => cachedRun,
-    runAsync: (request: Request, arg2?: unknown, arg3?: unknown): Promise<Response> => {
-      runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
-        .then((app) => {
-          cachedRun = createEdgeRunner(app, options, argMode);
-          return cachedRun;
-        })
-        .catch((err: unknown) => {
-          runnerPromise = undefined;
-          throw err;
-        });
-      return runnerPromise.then((run) => run(request, arg2, arg3));
-    },
+  return (request: Request, arg2?: unknown, arg3?: unknown): Response | Promise<Response> => {
+    if (cachedRun !== undefined) {
+      return cachedRun(request, arg2, arg3);
+    }
+    runnerPromise ??= getApp()
+      .then((app) => {
+        cachedRun = createEdgeRunner(app, options, argMode);
+        return cachedRun;
+      })
+      .catch((err: unknown) => {
+        runnerPromise = undefined;
+        throw err;
+      });
+    return runnerPromise.then((run) => run(request, arg2, arg3));
   };
 }
 
@@ -79,19 +81,7 @@ export function createFetchHandler(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): FetchHandler {
-  const resolver = createEdgeRunnerResolver(appSource, options);
-
-  return (
-    request: Request,
-    arg2?: unknown,
-    arg3?: unknown
-  ): Response | Promise<Response> => {
-    const cachedRun = resolver.syncRun();
-    if (cachedRun !== undefined) {
-      return cachedRun(request, arg2, arg3);
-    }
-    return resolver.runAsync(request, arg2, arg3);
-  };
+  return createEdgeRunnerResolver(appSource, options);
 }
 
 
@@ -143,17 +133,19 @@ function createEdgeRunner(
       let execCtx: EdgeExecutionContext | undefined;
       let env: unknown;
       let platformPeerIp: string | undefined;
-      if (isCloudflarePositional || isExecutionContext(arg3)) {
-        env = arg2;
-        execCtx = arg3 as EdgeExecutionContext | undefined;
-      } else if (typeof arg3 === 'string') {
-        execCtx = isExecutionContext(arg2) ? arg2 : undefined;
-        platformPeerIp = arg3;
-      } else if (arg2 !== undefined) {
-        if (isExecutionContext(arg2)) {
-          execCtx = arg2;
-        } else {
+      if (arg2 !== undefined || arg3 !== undefined) {
+        if (isCloudflarePositional || isExecutionContext(arg3)) {
           env = arg2;
+          execCtx = arg3 as EdgeExecutionContext | undefined;
+        } else if (typeof arg3 === 'string') {
+          execCtx = isExecutionContext(arg2) ? arg2 : undefined;
+          platformPeerIp = arg3;
+        } else if (arg2 !== undefined) {
+          if (isExecutionContext(arg2)) {
+            execCtx = arg2;
+          } else {
+            env = arg2;
+          }
         }
       }
       return createEdgeContext(
@@ -224,7 +216,7 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): { fetch: CloudflareFetchHandler<Env> } {
-  const resolver = createEdgeRunnerResolver(
+  const run = createEdgeRunnerResolver(
     appSource,
     {
       platform: 'cloudflare-workers',
@@ -235,13 +227,8 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   );
 
   return {
-    fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
-      const cachedRun = resolver.syncRun();
-      if (cachedRun !== undefined) {
-        return cachedRun(request, env, ctx);
-      }
-      return resolver.runAsync(request, env, ctx);
-    },
+    fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> =>
+      run(request, env, ctx),
   };
 }
 

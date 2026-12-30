@@ -279,6 +279,10 @@ function contentLengthHeader(len: number): string {
   return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
 }
 
+function contentByteLength(body: string): number {
+  return body.length <= 18 ? utf8ByteLength(body) : Buffer.byteLength(body, 'utf8');
+}
+
 function isNativeWriteHead(res: ServerResponse): boolean {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const wh = res.writeHead as unknown;
@@ -834,7 +838,7 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
           if (!hasConn) arr.push('Connection', 'close');
         }
         if (!statusBodyless) {
-          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
+          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(contentByteLength(body)));
         }
         if (isNativeWriteHead(res)) {
           head = arr as unknown as OutgoingHttpHeaders;
@@ -843,7 +847,7 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
           for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
         }
       } else if (!statusBodyless) {
-        const byteLen = contentLengthHeader(utf8ByteLength(body));
+        const byteLen = contentLengthHeader(contentByteLength(body));
         if (!draining && isNativeWriteHead(res)) {
           head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
         } else {
@@ -1000,7 +1004,7 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
 
     if (hasComputedLength) {
       headers['Content-Length'] = String(
-        typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
+        typeof body === 'string' ? contentByteLength(body) : body.byteLength
       );
     }
     if (draining && !(this._req.httpVersionMajor >= 2) && !hasConnection) {

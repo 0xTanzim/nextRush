@@ -338,29 +338,37 @@ export function buildMethodInvoker(
   }
 
   if (bodyIndices.length === 0) {
+    const [e0, e1, e2, e3, e4, e5, e6, e7] = extractors;
     switch (slotCount) {
-      case 1: {
-        const e0 = extractors[0]!;
-        return (ctrl, ctx) => methodFn.call(ctrl, e0(ctx));
-      }
-      case 2: {
-        const e0 = extractors[0]!;
-        const e1 = extractors[1]!;
-        return (ctrl, ctx) => methodFn.call(ctrl, e0(ctx), e1(ctx));
-      }
-      case 3: {
-        const e0 = extractors[0]!;
-        const e1 = extractors[1]!;
-        const e2 = extractors[2]!;
-        return (ctrl, ctx) => methodFn.call(ctrl, e0(ctx), e1(ctx), e2(ctx));
-      }
-      case 4: {
-        const e0 = extractors[0]!;
-        const e1 = extractors[1]!;
-        const e2 = extractors[2]!;
-        const e3 = extractors[3]!;
-        return (ctrl, ctx) => methodFn.call(ctrl, e0(ctx), e1(ctx), e2(ctx), e3(ctx));
-      }
+      case 1:
+        return (ctrl, ctx) => methodFn.call(ctrl, e0!(ctx));
+      case 2:
+        return (ctrl, ctx) => methodFn.call(ctrl, e0!(ctx), e1!(ctx));
+      case 3:
+        return (ctrl, ctx) => methodFn.call(ctrl, e0!(ctx), e1!(ctx), e2!(ctx));
+      case 4:
+        return (ctrl, ctx) => methodFn.call(ctrl, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx));
+      case 5:
+        return (ctrl, ctx) => methodFn.call(ctrl, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx), e4!(ctx));
+      case 6:
+        return (ctrl, ctx) =>
+          methodFn.call(ctrl, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx), e4!(ctx), e5!(ctx));
+      case 7:
+        return (ctrl, ctx) =>
+          methodFn.call(ctrl, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx), e4!(ctx), e5!(ctx), e6!(ctx));
+      case 8:
+        return (ctrl, ctx) =>
+          methodFn.call(
+            ctrl,
+            e0!(ctx),
+            e1!(ctx),
+            e2!(ctx),
+            e3!(ctx),
+            e4!(ctx),
+            e5!(ctx),
+            e6!(ctx),
+            e7!(ctx),
+          );
       default:
         return (ctrl, ctx) => {
           const args = new Array<unknown>(slotCount);
