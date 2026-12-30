@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/body-parser",
-  "version": "4.3.1-beta.3",
+  "version": "4.3.1-beta.4",
   "description": "Body parsing middleware for NextRush",
   "source": "packages/middleware/body-parser",
   "entrypoints": [
