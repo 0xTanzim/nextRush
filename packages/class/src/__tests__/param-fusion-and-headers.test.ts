@@ -404,4 +404,73 @@ describe('Single-param fusion, validated bag shape & lowercase headers', () => {
     await routes.get('GET /multi-args/eight/:a/:b/:c/:d')!(c8.ctx);
     expect(c8.out().body).toEqual(['p0', 'p1', 'p2', 'p3', 'q4', 'q5', 'h6', 'h7']);
   });
+
+  it('handles 7-param, sparse-slot, denied-key, and 5-param-with-body controllers in buildFusedAction', async () => {
+    @Controller('/fused-extended')
+    class FusedExtendedController {
+      @Get('/seven/:a/:b')
+      seven(
+        @Param('a') a: string,
+        @Param('b') b: string,
+        @Query('c') c: string,
+        @Query('d') d: string,
+        @Header('x-e') e: string,
+        @Header('x-f') f: string,
+        @Param('__proto__') g: unknown,
+      ) {
+        return [a, b, c, d, e, f, g];
+      }
+
+      @Get('/sparse/:a/:b')
+      sparse(
+        @Param('a') a: string,
+        unannotated: unknown,
+        @Param('b') b: string,
+        @Query('c') c: string,
+        @Header('x-d') d: string,
+      ) {
+        return [a, unannotated, b, c, d];
+      }
+
+      @Post('/five-body/:a/:b')
+      fiveBody(
+        @Param('a') a: string,
+        @Param('b') b: string,
+        @Query('c') c: string,
+        @Header('x-d') d: string,
+        @Body('payload') payload: string,
+      ) {
+        return [a, b, c, d, payload];
+      }
+    }
+
+    const { routes, app } = makeApp();
+    registerControllers(app, [FusedExtendedController]);
+
+    const c7 = makeCtx({
+      params: { a: '1', b: '2' },
+      query: { c: '3', d: '4' },
+      headers: { 'x-e': '5', 'x-f': '6' },
+    });
+    await routes.get('GET /fused-extended/seven/:a/:b')!(c7.ctx);
+    expect(c7.out().body).toEqual(['1', '2', '3', '4', '5', '6', undefined]);
+
+    const cSparse = makeCtx({
+      params: { a: 'pa', b: 'pb' },
+      query: { c: 'qc' },
+      headers: { 'x-d': 'hd' },
+    });
+    await routes.get('GET /fused-extended/sparse/:a/:b')!(cSparse.ctx);
+    expect(cSparse.out().body).toEqual(['pa', undefined, 'pb', 'qc', 'hd']);
+
+    const cBody = makeCtx({
+      method: 'POST',
+      params: { a: 'pa', b: 'pb' },
+      query: { c: 'qc' },
+      headers: { 'x-d': 'hd' },
+      body: { payload: 'hello' },
+    });
+    await routes.get('POST /fused-extended/five-body/:a/:b')!(cBody.ctx);
+    expect(cBody.out().body).toEqual(['pa', 'pb', 'qc', 'hd', 'hello']);
+  });
 });

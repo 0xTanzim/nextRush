@@ -664,21 +664,42 @@ export function buildFusedAction(
         };
       }
     }
-    if (params.length === 4) {
-      const ordered = new Array<ParamDescriptor | undefined>(4);
+    if (params.length >= 4 && params.length <= 6) {
+      let maxIdx = -1;
       let hasBody = false;
-      for (let i = 0; i < 4; i++) {
-        const p = params[i]!;
-        if (p.source === 'body') hasBody = true;
-        if (p.index >= 0 && p.index < 4) ordered[p.index] = p;
+      for (const p of params) {
+        if (p.source === 'body') {
+          hasBody = true;
+          break;
+        }
+        if (p.index > maxIdx) maxIdx = p.index;
       }
-      if (!hasBody && ordered[0] && ordered[1] && ordered[2] && ordered[3]) {
-        const e0 = buildSyncParamExtractor(ordered[0]);
-        const e1 = buildSyncParamExtractor(ordered[1]);
-        const e2 = buildSyncParamExtractor(ordered[2]);
-        const e3 = buildSyncParamExtractor(ordered[3]);
+      if (!hasBody && maxIdx >= 3 && maxIdx < 6) {
+        const slotCount = maxIdx + 1;
+        const ex = new Array<SyncExtractor>(slotCount);
+        for (let i = 0; i < slotCount; i++) ex[i] = UNDEFINED_EXTRACTOR;
+        for (const p of params) {
+          if (p.index >= 0) ex[p.index] = buildSyncParamExtractor(p);
+        }
+        const [e0, e1, e2, e3, e4, e5] = ex;
+        if (slotCount === 4) {
+          return (ctx) =>
+            protoMethod.call(singletonController, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx));
+        }
+        if (slotCount === 5) {
+          return (ctx) =>
+            protoMethod.call(singletonController, e0!(ctx), e1!(ctx), e2!(ctx), e3!(ctx), e4!(ctx));
+        }
         return (ctx) =>
-          protoMethod.call(singletonController, e0(ctx), e1(ctx), e2(ctx), e3(ctx));
+          protoMethod.call(
+            singletonController,
+            e0!(ctx),
+            e1!(ctx),
+            e2!(ctx),
+            e3!(ctx),
+            e4!(ctx),
+            e5!(ctx),
+          );
       }
     }
     return (ctx) => invokeMethod(singletonController, ctx);
