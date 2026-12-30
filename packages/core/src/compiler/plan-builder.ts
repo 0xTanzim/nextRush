@@ -316,13 +316,14 @@ function wrapStage(s: StageIR, oid: number, route: CompiledRouteIR | undefined, 
 }
 
 function checkOrder(st: readonly StageIR[], s: StageIR, eff: number, caps: readonly SecurityCapability[], idx: number, label: string): void {
-  let anB = false, azB = false, bodyB = false, secA = false, anA = false;
+  let anB = false, azB = false, bodyB = false, secB = false, secA = false, anA = false;
   for (let i = 0; i < st.length; i++) {
     const x = st[i]!, se = x.effects ?? 0, sc = x.securityCapabilities ?? NO_CAPS;
     if (i < idx) {
       if ((x.kind !== StageKind.ONION && s.kind !== StageKind.ONION && x.kind > s.kind) || (s.kind === StageKind.ONION && x.kind === StageKind.HANDLER)) failIrInv(1, label);
       if (isAn(se, sc)) anB = true;
       if (isAz(se, sc)) azB = true;
+      if (isSec(x.kind, se, sc)) secB = true;
       if ((se & StageEffects.READS_BODY) !== 0) bodyB = true;
     } else {
       if ((x.kind !== StageKind.ONION && s.kind !== StageKind.ONION && x.kind < s.kind) || (s.kind === StageKind.FILTER && x.kind === StageKind.HANDLER)) failIrInv(1, label);
@@ -333,9 +334,9 @@ function checkOrder(st: readonly StageIR[], s: StageIR, eff: number, caps: reado
   if (
     ((s.kind === StageKind.AFTER || s.kind === StageKind.FILTER) && ((eff & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 || caps.length > 0)) ||
     (isAz(eff, caps) && !anB && anA) ||
-    (isAn(eff, caps) && azB) ||
-    (bodyB && isSec(s.kind, eff, caps)) ||
-    ((eff & StageEffects.READS_BODY) !== 0 && secA)
+    (isAn(eff, caps) && azB && !anB) ||
+    (bodyB && isSec(s.kind, eff, caps) && !secB) ||
+    ((eff & StageEffects.READS_BODY) !== 0 && secA && !secB)
   ) failIrInv(8, label);
 }
 

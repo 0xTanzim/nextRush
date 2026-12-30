@@ -1,8 +1,9 @@
 import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { classifyStageEffects, StageEffects } from '@nextrush/stage-meta';
 import type { BodyReaderCarrier } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { bodyParser, BodyParserError, json, text } from '../index';
+import { bodyParser, BodyParserError, json, raw, text, urlencoded } from '../index';
 import type { BodyParserBodySource, BodyParserContext } from '../types';
 
 interface TestContext extends BodyParserContext {
@@ -419,5 +420,25 @@ describe('eager mode — unchanged, and readBody() works there too', () => {
       { code: 'ENTITY_TOO_LARGE' }
     );
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe('stage effects reflect lazy vs eager body acquisition', () => {
+  it('stamps StageEffects.NONE for lazy parsers and StageEffects.READS_BODY for eager parsers', () => {
+    const eager = [bodyParser(), json(), text(), urlencoded(), raw()];
+    const lazy = [
+      bodyParser({ lazy: true }),
+      json({ lazy: true }),
+      text({ lazy: true }),
+      urlencoded({ lazy: true }),
+      raw({ lazy: true }),
+    ];
+
+    for (const mw of eager) {
+      expect(classifyStageEffects(mw) & StageEffects.READS_BODY).toBe(StageEffects.READS_BODY);
+    }
+    for (const mw of lazy) {
+      expect(classifyStageEffects(mw)).toBe(StageEffects.NONE);
+    }
   });
 });

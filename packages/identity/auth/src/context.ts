@@ -1,6 +1,6 @@
 import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { AUTH_CONTEXT_KEY } from '@nextrush/stage-meta';
-import { authRequiredError, authStateMutationError } from './errors.js';
+import { authRequiredError, authScopeDeniedError, authStateMutationError } from './errors.js';
 import type {
   AuthContext,
   AuthenticatedAuth,
@@ -101,9 +101,26 @@ export function freezeStringList(values: readonly string[] | undefined): readonl
   return frozen;
 }
 
+export function isValidScopeIdentifier(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    !isForbiddenProtoKey(value)
+  );
+}
+
+const OPTIONAL_SCOPE_KEYS = ['orgId', 'branchId', 'workspaceId'] as const;
+
 export function normalizeScope(scope: TenantScope): TenantScope {
   if (NORMALIZED_SCOPES.has(scope)) {
     return scope;
+  }
+  const raw: unknown = scope;
+  if (typeof raw !== 'object' || raw === null) {
+    throw authScopeDeniedError('Scope must be a non-null object');
+  }
+  if (!Object.hasOwn(scope, 'tenantId') || !isValidScopeIdentifier(scope.tenantId)) {
+    throw authScopeDeniedError('Scope tenantId must be a valid non-empty identifier');
   }
   const out: {
     tenantId: string;
@@ -112,10 +129,20 @@ export function normalizeScope(scope: TenantScope): TenantScope {
     workspaceId?: string;
     metadata?: Readonly<Record<string, unknown>>;
   } = { tenantId: scope.tenantId };
-  if (scope.orgId !== undefined) out.orgId = scope.orgId;
-  if (scope.branchId !== undefined) out.branchId = scope.branchId;
-  if (scope.workspaceId !== undefined) out.workspaceId = scope.workspaceId;
-  if (scope.metadata !== undefined) out.metadata = sanitizeClaims(scope.metadata);
+  for (const key of OPTIONAL_SCOPE_KEYS) {
+    if (!Object.hasOwn(scope, key)) continue;
+    const val = scope[key];
+    if (val === undefined) continue;
+    if (!isValidScopeIdentifier(val)) {
+      throw authScopeDeniedError(`Scope ${key} must be a valid non-empty identifier`, {
+        details: { field: key },
+      });
+    }
+    out[key] = val;
+  }
+  if (Object.hasOwn(scope, 'metadata') && scope.metadata !== undefined) {
+    out.metadata = sanitizeClaims(scope.metadata);
+  }
   const frozen = Object.freeze(out);
   NORMALIZED_SCOPES.add(frozen);
   return frozen;
@@ -290,16 +317,24 @@ function isAuthContextValue(value: unknown): value is AuthContext {
   );
 }
 
-export function getAuth(ctx: StateCarrier): AuthContext | undefined {
+export function getAuth<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(ctx: StateCarrier): AuthContext<TRole, TPermission> | undefined {
   const state = ctx.state as unknown;
   if (typeof state !== 'object' || state === null) return undefined;
   const descriptor = Object.getOwnPropertyDescriptor(state, AUTH_CONTEXT_KEY);
   if (descriptor === undefined || !('value' in descriptor)) return undefined;
-  return isAuthContextValue(descriptor.value) ? descriptor.value : undefined;
+  return isAuthContextValue(descriptor.value)
+    ? (descriptor.value as AuthContext<TRole, TPermission>)
+    : undefined;
 }
 
-export function requireAuth(ctx: StateCarrier): AuthenticatedAuthContext {
-  const auth = getAuth(ctx);
+export function requireAuth<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(ctx: StateCarrier): AuthenticatedAuthContext<TRole, TPermission> {
+  const auth = getAuth<TRole, TPermission>(ctx);
   if (auth?.status !== 'authenticated') {
     throw authRequiredError('Authenticated context is required');
   }

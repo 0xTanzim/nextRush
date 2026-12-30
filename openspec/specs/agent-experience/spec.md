@@ -219,3 +219,24 @@ Benchmark reports SHALL separate within-process windows (`samples`, default `5`)
 - **GIVEN** a reader or agent consulting `skills/nextrush-functional/SKILL.md`
 - **WHEN** they follow the error, validation, and guard examples
 - **THEN** the examples SHALL use current v5 APIs (`createValidate`, `errorHandler`, `notFoundHandler`, `@nextrush/telemetry` / `@nextrush/observe`), contain zero references to removed `@nextrush/timer`, and demonstrate reusable guard composition
+
+### Requirement: Multi-stage AuthN and rate-limit ordering accuracy in `NR_SEC_BODY_BEFORE_AUTH`
+The AX security analyzer SHALL treat `READS_BODY` as auth-gated when an `ENFORCES_AUTHN` gate precedes or coincides with it, permitting secondary `ENFORCES_AUTHN` or `RATE_LIMITS` stages after `READS_BODY`. It MUST still emit `NR_SEC_BODY_BEFORE_AUTH` when any unguarded `ENFORCES_AUTHN` or `RATE_LIMITS` runs after `READS_BODY` or when a non-public, non-webhook route reads the body without prior `ENFORCES_AUTHN`.
+
+#### Scenario: Defense-in-depth AuthN and post-body rate limiting after prior AuthN emit zero false warnings
+- **GIVEN** routes ordered (a) `AuthN -> json() [READS_BODY] -> StepUpAuthN -> validate({ body }) -> handler`, and (b) `AuthN -> json() [READS_BODY] -> routeRateLimit -> validate({ body }) -> handler`
+- **WHEN** `analyzeSecurityPolicy()` inspects both routes
+- **THEN** neither route emits `NR_SEC_BODY_BEFORE_AUTH`.
+
+#### Scenario: Unguarded body reads and late public rate limits continue emitting `NR_SEC_BODY_BEFORE_AUTH`
+- **GIVEN** three routes: (a) non-public `POST /a` ordered `json() [READS_BODY] -> AuthN -> handler`, (b) `authPolicy: 'public'` `POST /b` ordered `json() [READS_BODY] -> RATE_LIMITS -> validate({ body }) -> handler`, and (c) non-public `POST /c` ordered `RATE_LIMITS -> json() [READS_BODY] -> validate({ body }) -> handler`
+- **WHEN** `analyzeSecurityPolicy()` inspects all three routes
+- **THEN** every one of `POST /a`, `POST /b`, and `POST /c` emits `NR_SEC_BODY_BEFORE_AUTH` with exact target matching.
+
+### Requirement: Accurate `NR_SEC_UNVALIDATED_BODY` for bodyless `DELETE` routes under global body parsers
+The AX security analyzer SHALL NOT emit `NR_SEC_UNVALIDATED_BODY` on `DELETE` routes when every pre-handler `READS_BODY` stage originates exclusively from a `skipOnBodyless: true` global parser (such as global `json()` or `bodyParser()`), while continuing to flag `DELETE` routes carrying an explicit non-bodyless body reader and continuing to flag `POST`, `PUT`, and `PATCH` routes that read an unvalidated body.
+
+#### Scenario: Global eager `json()` on `DELETE` produces zero false warnings while `POST`/`PATCH` and explicit `DELETE` body readers stay flagged
+- **GIVEN** an application mounting global eager `json()` (`skipOnBodyless: true`, `READS_BODY`) with: (a) `DELETE /api/items/:id` (auth-protected, no body validator), (b) `POST /api/items` (auth-protected, no body validator), and (c) `DELETE /api/bulk` carrying a custom non-`skipOnBodyless` `READS_BODY` stage without `VALIDATES_INPUT`
+- **WHEN** `analyzeSecurityPolicy()` inspects all three routes
+- **THEN** `DELETE /api/items/:id` emits zero `NR_SEC_UNVALIDATED_BODY` findings, whereas both `POST /api/items` and `DELETE /api/bulk` emit `NR_SEC_UNVALIDATED_BODY`.

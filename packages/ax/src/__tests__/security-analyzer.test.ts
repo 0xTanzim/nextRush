@@ -150,8 +150,7 @@ describe('webhook HMAC routes read the raw body before signature verification', 
     );
 
     const check = findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH');
-    expect(check).toBeDefined();
-    expect(check?.severity).toBe('warning');
+    expect(check).toMatchObject({ code: 'NR_SEC_BODY_BEFORE_AUTH', severity: 'warning' });
     expect(check?.confidence).toBe('high');
     expect(check?.target).toBe('POST /webhooks/stripe');
     expect(check?.fix).toContain('StageEffects.ENFORCES_AUTHN');
@@ -173,8 +172,7 @@ describe('webhook HMAC routes read the raw body before signature verification', 
     );
 
     const check = findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION');
-    expect(check).toBeDefined();
-    expect(check?.severity).toBe('warning');
+    expect(check).toMatchObject({ code: 'NR_SEC_UNAUTHENTICATED_MUTATION', severity: 'warning' });
     expect(check?.confidence).toBe('medium');
     expect(check?.fix).toContain("authPolicy: 'webhook-hmac'");
     expect(check?.fix).toContain('StageEffects.ENFORCES_AUTHN');
@@ -191,8 +189,8 @@ describe('PARSES_IDENTITY is not authentication enforcement', () => {
       })],
     }));
 
-    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBeDefined();
-    expect(findByCode(checks, 'NR_SEC_UNVALIDATED_BODY')).toBeDefined();
+    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')?.code).toBe('NR_SEC_UNAUTHENTICATED_MUTATION');
+    expect(findByCode(checks, 'NR_SEC_UNVALIDATED_BODY')?.code).toBe('NR_SEC_UNVALIDATED_BODY');
   });
 
   it('still flags unauthenticated mutation when only PARSES_IDENTITY is present', () => {
@@ -212,8 +210,7 @@ describe('PARSES_IDENTITY is not authentication enforcement', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION');
-    expect(check).toBeDefined();
-    expect(check?.confidence).toBe('medium');
+    expect(check).toMatchObject({ code: 'NR_SEC_UNAUTHENTICATED_MUTATION', confidence: 'medium' });
     expect(check?.message).toContain('PARSES_IDENTITY');
     expect(check?.message).toContain('ENFORCES_AUTHN');
     expect(check?.message).toMatch(/only parses identity/);
@@ -260,8 +257,7 @@ describe('NR_SEC_UNAUTHORIZED_MUTATION reports missing ENFORCES_AUTHZ', () => {
     );
 
     const check = findByCode(missing, 'NR_SEC_UNAUTHORIZED_MUTATION');
-    expect(check).toBeDefined();
-    expect(check?.confidence).toBe('high');
+    expect(check).toMatchObject({ code: 'NR_SEC_UNAUTHORIZED_MUTATION', confidence: 'high' });
     expect(check?.severity).toBe('warning');
     expect(check?.fix).toContain('StageEffects.ENFORCES_AUTHZ');
 
@@ -302,8 +298,7 @@ describe('NR_SEC_UNAUTHORIZED_MUTATION reports missing ENFORCES_AUTHZ', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_UNAUTHORIZED_MUTATION');
-    expect(check).toBeDefined();
-    expect(check?.confidence).toBe('medium');
+    expect(check).toMatchObject({ code: 'NR_SEC_UNAUTHORIZED_MUTATION', confidence: 'medium' });
     expect(check?.message).toContain('strict-api');
   });
 
@@ -342,8 +337,7 @@ describe('NR_SEC_UNVALIDATED_BODY requires VALIDATES_INPUT or an inline schema',
     );
 
     const check = findByCode(missing, 'NR_SEC_UNVALIDATED_BODY');
-    expect(check).toBeDefined();
-    expect(check?.confidence).toBe('medium');
+    expect(check).toMatchObject({ code: 'NR_SEC_UNVALIDATED_BODY', confidence: 'medium' });
     expect(check?.fix).toContain('StageEffects.VALIDATES_INPUT');
     expect(check?.fix).toContain('validate({ body: schema })');
 
@@ -412,8 +406,7 @@ describe('NR_SEC_OPAQUE_GUARD flags untagged guards and custom middleware', () =
     );
 
     const check = findByCode(checks, 'NR_SEC_OPAQUE_GUARD');
-    expect(check).toBeDefined();
-    expect(check?.confidence).toBe('low');
+    expect(check).toMatchObject({ code: 'NR_SEC_OPAQUE_GUARD', confidence: 'low' });
     expect(check?.state).toBe('unknown');
     expect(check?.message).toContain('mysteryGuard');
     expect(check?.fix).toContain('tagStageEffects(fn, StageEffects.ENFORCES_AUTHN)');
@@ -626,7 +619,7 @@ describe('compliant security pipelines are silent', () => {
           stage('body', StageKind.BODY, StageEffects.READS_BODY), handlerStage],
       })],
     }));
-    expect(findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+    expect(findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH')?.code).toBe('NR_SEC_BODY_BEFORE_AUTH');
   });
 
   it('produces zero checks when rate limit, authn, authz, body read, and validation are ordered correctly', () => {
@@ -703,8 +696,7 @@ describe('compliant security pipelines are silent', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
-    expect(check).toBeDefined();
-    expect(check?.target).toBe('HEAD /admin');
+    expect(check).toMatchObject({ code: 'NR_SEC_HEAD_PARITY_MISMATCH', target: 'HEAD /admin' });
     expect(check?.severity).toBe('warning');
     expect(check?.message).toContain('ENFORCES_AUTHN');
     expect(check?.message).toContain('ENFORCES_AUTHZ');
@@ -733,8 +725,7 @@ describe('compliant security pipelines are silent', () => {
 
     const checks = analyzeSecurityPolicy(compiledApp({ routes }));
     const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
-    expect(check).toBeDefined();
-    expect(check?.target).toBe('HEAD /secret');
+    expect(check).toMatchObject({ code: 'NR_SEC_HEAD_PARITY_MISMATCH', target: 'HEAD /secret' });
     expect(check?.severity).toBe('warning');
     expect(check?.message).toContain('ENFORCES_AUTHN');
     expect(check?.message).toContain('RATE_LIMITS');
@@ -790,7 +781,7 @@ describe('compliant security pipelines are silent', () => {
       }),
     );
 
-    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBeDefined();
+    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')?.code).toBe('NR_SEC_UNAUTHENTICATED_MUTATION');
   });
 
   it('recognizes fused ENFORCES_AUTHN on StageKind.HANDLER while still flagging post-handler ENFORCES_AUTHN', () => {
@@ -838,7 +829,10 @@ describe('compliant security pipelines are silent', () => {
         ],
       }),
     );
-    expect(findByCode(publicLateLimit, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+    expect(publicLateLimit.find((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH')).toMatchObject({
+      code: 'NR_SEC_BODY_BEFORE_AUTH',
+      target: 'POST /public-submit',
+    });
 
     const nonPublicLimitOnly = analyzeSecurityPolicy(
       compiledApp({
@@ -856,7 +850,10 @@ describe('compliant security pipelines are silent', () => {
         ],
       }),
     );
-    expect(findByCode(nonPublicLimitOnly, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+    expect(nonPublicLimitOnly.find((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH')).toMatchObject({
+      code: 'NR_SEC_BODY_BEFORE_AUTH',
+      target: 'POST /private-submit',
+    });
   });
 
   it('flags explicit HEAD routes missing cors capability enforced on paired GET', () => {
@@ -884,7 +881,7 @@ describe('compliant security pipelines are silent', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
-    expect(check).toBeDefined();
+    expect(check?.code).toBe('NR_SEC_HEAD_PARITY_MISMATCH');
     expect(check?.message).toContain('cors');
   });
 
@@ -915,7 +912,7 @@ describe('compliant security pipelines are silent', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
-    expect(check).toBeDefined();
+    expect(check?.code).toBe('NR_SEC_HEAD_PARITY_MISMATCH');
     expect(check?.message).toContain('ENFORCES_AUTHN');
   });
 
@@ -937,7 +934,7 @@ describe('compliant security pipelines are silent', () => {
     );
 
     const check = findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH');
-    expect(check).toBeDefined();
+    expect(check?.code).toBe('NR_SEC_BODY_BEFORE_AUTH');
     expect(check?.message).toContain('without a preceding ENFORCES_AUTHN gate');
     expect(check?.message).not.toContain('RATE_LIMITS');
   });
@@ -1171,6 +1168,122 @@ describe('compliant security pipelines are silent', () => {
     ).toBe(false);
     expect(
       checks.some((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH' && c.target === 'POST /cap-ratelimit-after-body'),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it('permits secondary AuthN and route rate limiting after prior AuthN while keeping unguarded inversions flagged', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 10,
+            method: 'POST',
+            pattern: '/defense-in-depth',
+            stages: [
+              stage('outerAuth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              stage('json', StageKind.BODY, StageEffects.READS_BODY),
+              stage('stepUpAuth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 11,
+            method: 'POST',
+            pattern: '/unguarded-late-auth',
+            stages: [
+              stage('json', StageKind.BODY, StageEffects.READS_BODY),
+              stage('lateAuth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 12,
+            method: 'POST',
+            pattern: '/public-late-limit',
+            metadata: { authPolicy: 'public' },
+            stages: [
+              stage('json', StageKind.BODY, StageEffects.READS_BODY),
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS, ['rate-limit']),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 13,
+            method: 'POST',
+            pattern: '/private-limit-only',
+            stages: [
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS, ['rate-limit']),
+              stage('json', StageKind.BODY, StageEffects.READS_BODY),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    const targets = checks
+      .filter((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH')
+      .map((c) => c.target)
+      .sort();
+    expect(targets).toEqual([
+      'POST /private-limit-only',
+      'POST /public-late-limit',
+      'POST /unguarded-late-auth',
+    ]);
+  });
+
+  it('suppresses NR_SEC_UNVALIDATED_BODY on DELETE when READS_BODY comes solely from skipOnBodyless parsers', () => {
+    const bodylessJson: StageIR = {
+      ...stage('json', StageKind.BODY, StageEffects.READS_BODY),
+      skipOnBodyless: true,
+    };
+    const explicitDeleteReader: StageIR = stage('customBody', StageKind.BODY, StageEffects.READS_BODY);
+
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 20,
+            method: 'DELETE',
+            pattern: '/items/:id',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              bodylessJson,
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 21,
+            method: 'POST',
+            pattern: '/items',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              bodylessJson,
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 22,
+            method: 'DELETE',
+            pattern: '/bulk',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['authn']),
+              explicitDeleteReader,
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    const unvalidated = checks
+      .filter((c) => c.code === 'NR_SEC_UNVALIDATED_BODY')
+      .map((c) => c.target)
+      .sort();
+    expect(unvalidated).toEqual(['DELETE /bulk', 'POST /items']);
   });
 });

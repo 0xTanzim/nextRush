@@ -1,4 +1,5 @@
 import type { Context } from '@nextrush/types';
+import { isValidScopeIdentifier } from './context.js';
 import type {
   AuthenticatedAuthContext,
   AuthorizationDecision,
@@ -95,13 +96,15 @@ export function requireScope<
     name: 'requireScope',
     evaluate(ctx, auth): AuthorizationDecision {
       const target = typeof expected === 'function' ? expected(ctx, auth) : expected;
-      if (target === undefined) {
+      const rawTarget: unknown = target;
+      if (rawTarget === undefined || rawTarget === null || typeof rawTarget !== 'object') {
         return {
           allow: false,
           reasonCode: 'AUTHZ_SCOPE_DENIED',
           reason: 'Required scope could not be determined',
         };
       }
+      const safeTarget = rawTarget as Partial<TenantScope>;
       const actual = auth.scope;
       if (actual === undefined) {
         return {
@@ -110,9 +113,21 @@ export function requireScope<
           reason: 'Authenticated context has no canonical tenant scope',
         };
       }
+      let checked = 0;
       for (const field of SCOPE_FIELDS) {
-        const expectedValue = target[field];
-        if (expectedValue !== undefined && actual[field] !== expectedValue) {
+        if (!Object.hasOwn(safeTarget, field)) continue;
+        const expectedValue = safeTarget[field];
+        if (expectedValue === undefined) continue;
+        if (!isValidScopeIdentifier(expectedValue)) {
+          return {
+            allow: false,
+            reasonCode: 'AUTHZ_SCOPE_DENIED',
+            reason: `Invalid scope identifier on ${field}`,
+            crossTenant: field === 'tenantId',
+          };
+        }
+        checked += 1;
+        if (actual[field] !== expectedValue) {
           return {
             allow: false,
             reasonCode: 'AUTHZ_SCOPE_DENIED',
@@ -120,6 +135,13 @@ export function requireScope<
             crossTenant: field === 'tenantId',
           };
         }
+      }
+      if (checked === 0) {
+        return {
+          allow: false,
+          reasonCode: 'AUTHZ_SCOPE_DENIED',
+          reason: 'Required scope contains no valid scope fields',
+        };
       }
       return true;
     },

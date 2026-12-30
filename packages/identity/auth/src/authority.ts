@@ -1,5 +1,5 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { StageEffects, StageKind } from '@nextrush/stage-meta';
+import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import {
   afterAudit,
@@ -8,9 +8,11 @@ import {
   emitAudit,
   readRequestId,
   tagAuthMiddleware,
+  throwIfRequestAborted,
 } from './audit.js';
 import {
   freezeStringList,
+  isValidScopeIdentifier,
   normalizePrincipal,
   normalizeScope,
   requireAuth,
@@ -23,6 +25,7 @@ import {
   authImpersonationForbiddenError,
   authImpersonationInvalidError,
   authImpersonationNestedError,
+  authMaskedNotFoundError,
   authScopeDeniedError,
   isPassThroughAuthError,
 } from './errors.js';
@@ -32,6 +35,7 @@ import type {
   AuthorityResolution,
   AuthorityResolver,
   AuthorityResolverFn,
+  CrossTenantDenialMode,
   ImpersonationContext,
   TenantScope,
 } from './types.js';
@@ -86,9 +90,15 @@ function assertRequestedMatchesCanonical(
   canonical: TenantScope
 ): void {
   if (requested === undefined) return;
+  const raw: unknown = requested;
+  if (typeof raw !== 'object' || raw === null) {
+    throw authScopeDeniedError('Requested scope hint must be an object');
+  }
   for (const key of SCOPE_KEYS) {
+    if (!Object.hasOwn(requested, key)) continue;
     const hint = requested[key];
-    if (hint !== undefined && hint !== canonical[key]) {
+    if (hint === undefined) continue;
+    if (!isValidScopeIdentifier(hint) || hint !== canonical[key]) {
       throw authScopeDeniedError(
         `Requested scope hint "${key}" does not match canonical authority scope`,
         { details: { field: key } }
@@ -102,6 +112,7 @@ export interface ResolveAuthorityOptions<
   TPermission extends string = string,
 > extends AuthAuditOptions {
   readonly name?: string;
+  readonly crossTenantDenialMode?: CrossTenantDenialMode;
   readonly extractRequestedScope?: (
     ctx: Context,
     auth: AuthenticatedAuthContext<TRole, TPermission>
@@ -130,6 +141,8 @@ export function resolveAuthority<
   const onDecision = options?.onDecision;
   const mandatory = options?.mandatoryAudit === true;
   const minimize = options?.minimizeAuditIdentifiers === true;
+  const crossTenantDenialMode: CrossTenantDenialMode = options?.crossTenantDenialMode ?? '403';
+  const masked404 = crossTenantDenialMode === '404';
   const clock = options?.clock ?? Date.now;
   const name =
     options?.name ??
@@ -144,16 +157,19 @@ export function resolveAuthority<
     startedAt: number
   ): void | Promise<void> => {
     if (resolution.status !== 'active') {
-      const err = authScopeDeniedError(
-        resolution.reason ??
-          (resolution.status === 'inactive'
-            ? 'Membership is inactive for the requested scope'
-            : 'Principal is not a member of the requested scope'),
-        {
-          status: resolution.statusCode ?? 403,
-          code: resolution.code ?? 'AUTHZ_SCOPE_DENIED',
-        }
-      );
+      const reasonCode = resolution.code ?? 'AUTHZ_SCOPE_DENIED';
+      const err = masked404
+        ? authMaskedNotFoundError()
+        : authScopeDeniedError(
+            resolution.reason ??
+              (resolution.status === 'inactive'
+                ? 'Membership is inactive for the requested scope'
+                : 'Principal is not a member of the requested scope'),
+            {
+              status: resolution.statusCode ?? 403,
+              code: reasonCode,
+            }
+          );
       if (onDecision === undefined) {
         throw err;
       }
@@ -166,7 +182,7 @@ export function resolveAuthority<
           durationMs: computeDurationMs(startedAt, now),
           stage: 'authority',
           decision: 'deny',
-          reasonCode: err.code,
+          reasonCode,
           reason: resolution.reason,
           httpStatus: err.status,
           provider: auth.provider,
@@ -177,6 +193,7 @@ export function resolveAuthority<
           tenantId: requested?.tenantId ?? auth.scope?.tenantId,
           sessionId: auth.sessionId,
           impersonatorId: auth.impersonation?.actorId,
+          ...(masked404 ? { crossTenant: true } : {}),
         },
         minimize,
         options
@@ -190,7 +207,8 @@ export function resolveAuthority<
     try {
       assertRequestedMatchesCanonical(requested, canonicalScope);
     } catch (cause) {
-      const err = isPassThroughAuthError(cause) ? cause : authScopeDeniedError();
+      const internalErr = isPassThroughAuthError(cause) ? cause : authScopeDeniedError();
+      const err = masked404 ? authMaskedNotFoundError() : internalErr;
       if (onDecision === undefined) {
         throw err;
       }
@@ -203,8 +221,8 @@ export function resolveAuthority<
           durationMs: computeDurationMs(startedAt, now),
           stage: 'authority',
           decision: 'deny',
-          reasonCode: err.code,
-          reason: err.message,
+          reasonCode: internalErr.code,
+          reason: internalErr.message,
           httpStatus: err.status,
           provider: auth.provider,
           method: ctx.method,
@@ -259,6 +277,7 @@ export function resolveAuthority<
 
     const stored = setAuth(ctx, nextAuth, { replace: true });
     if (onDecision === undefined) {
+      throwIfRequestAborted(ctx);
       return next();
     }
     const now = clock();
@@ -284,7 +303,10 @@ export function resolveAuthority<
       minimize,
       options
     );
-    return afterAudit(auditResult, () => next());
+    return afterAudit(auditResult, () => {
+      throwIfRequestAborted(ctx);
+      return next();
+    });
   };
 
   const handleFailure = (
@@ -329,7 +351,7 @@ export function resolveAuthority<
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
     const startedAt = onDecision !== undefined ? clock() : 0;
-    const auth = requireAuth(ctx) as AuthenticatedAuthContext<TRole, TPermission>;
+    const auth = requireAuth<TRole, TPermission>(ctx);
     if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, { now: onDecision !== undefined ? startedAt : clock() });
     }
@@ -349,10 +371,16 @@ export function resolveAuthority<
     return handleResolution(ctx, next, auth, requested, result, startedAt);
   };
 
-  return tagAuthMiddleware(mw, {
+  const tagged = tagAuthMiddleware(mw, {
     name,
     category: 'auth',
     kind: StageKind.GUARD,
     effects: StageEffects.ENFORCES_AUTHZ,
   });
+
+  if (masked404) {
+    (tagged as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
+  }
+
+  return tagged;
 }

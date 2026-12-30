@@ -313,3 +313,21 @@ Strict mode, `maxDepth`, parse errors, and `next()` ordering SHALL be identical 
 - **GIVEN** a `maxDepth: 32` JSON parser and direct `ctx.bodySource.json()`
 - **WHEN** an attacker submits a 33-level nested object (`{"a":{"a":...}}`) OR a payload containing `{"\u005f\u005fproto__":{"admin":true}}`, `{"constructor":{"prototype":{"x":1}}}`, OR benign plain text `"5 > 3 and \\u0020 ok"`
 - **THEN** the 33-level nested payload and escaped prototype-key payloads fail closed with `400` without mutating `Object.prototype`, while benign text containing `"5 > 3"` or non-prototype Unicode escapes parses cleanly across both paths
+
+### Requirement: Lazy body parsers do not declare eager `READS_BODY` stage effects
+When constructed with `{ lazy: true }`, `json()`, `text()`, `urlencoded()`, `raw()`, and `bodyParser()` SHALL NOT stamp `StageEffects.READS_BODY` on their middleware stage because no body bytes are acquired until a downstream stage explicitly invokes `ctx.readBody()` (such as `validate({ body })`, which carries `StageEffects.READS_BODY | StageEffects.VALIDATES_INPUT`). Eager mode (`lazy` omitted or `false`) SHALL continue stamping `StageEffects.READS_BODY`.
+
+#### Scenario: Global `json({ lazy: true })` composes cleanly with route-level auth and body validation
+- **GIVEN** an application mounting `app.use(json({ lazy: true }))` globally, a `POST /api/orders` route guarded by `auth.protect()` followed by `validate({ body: orderSchema })`, and a `DELETE /api/orders/:id` route guarded by `auth.protect()` with no body validation
+- **WHEN** the application is compiled via `compileApp()` and analyzed via `analyzeSecurityPolicy()` and exercised over `toFetchHandler(app)`
+- **THEN** compilation succeeds without `IR-INV-08`, `analyzeSecurityPolicy()` emits zero `NR_SEC_BODY_BEFORE_AUTH` and zero `NR_SEC_UNVALIDATED_BODY` findings for both routes, unauthenticated `POST /api/orders` requests return `401` without reading body bytes, and authenticated `POST /api/orders` requests parse and validate the JSON body through `validate({ body })`.
+
+#### Scenario: Pre-auth `validate({ body })` under global `json({ lazy: true })` still fails closed
+- **GIVEN** an application mounting `app.use(json({ lazy: true }))` globally and a `POST /api/unsafe` route that places `validate({ body: orderSchema })` **before** `auth.protect()`
+- **WHEN** `compileApp()` (with plan observers) and `analyzeSecurityPolicy()` inspect the route
+- **THEN** `validate({ body })` supplies `StageEffects.READS_BODY` before `ENFORCES_AUTHN`, causing `NR_SEC_BODY_BEFORE_AUTH` to be emitted and `PlanBuilder` to reject the inverted stage ordering with `IR-INV-08`.
+
+#### Scenario: Eager parsers retain `StageEffects.READS_BODY` unchanged
+- **GIVEN** `json()`, `text()`, `urlencoded()`, `raw()`, and `bodyParser()` constructed with default options (`lazy: false` / omitted)
+- **WHEN** `classifyStageEffects()` inspects each middleware
+- **THEN** every eager parser reports `StageEffects.READS_BODY`, while every `{ lazy: true }` counterpart reports `StageEffects.NONE`.

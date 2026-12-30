@@ -8,6 +8,7 @@ import {
   emitAudit,
   readRequestId,
   tagAuthMiddleware,
+  throwIfRequestAborted,
 } from './audit.js';
 import { validateImpersonation } from './authority.js';
 import { freezeStringList, normalizeScope, sanitizeClaims, setAuth } from './context.js';
@@ -333,6 +334,7 @@ export function authenticate<
       }
       const stored = setAuth(ctx, res.auth, { replace });
       if (onDecision === undefined) {
+        throwIfRequestAborted(ctx);
         return next();
       }
       const now = clock();
@@ -358,7 +360,10 @@ export function authenticate<
         minimize,
         options
       );
-      return afterAudit(auditResult, () => next());
+      return afterAudit(auditResult, () => {
+        throwIfRequestAborted(ctx);
+        return next();
+      });
     }
 
     if (res.status === 'unauthenticated') {
@@ -408,6 +413,7 @@ export function authenticate<
         { replace }
       );
       if (onDecision === undefined) {
+        throwIfRequestAborted(ctx);
         return next();
       }
       const now = clock();
@@ -430,7 +436,10 @@ export function authenticate<
         minimize,
         options
       );
-      return afterAudit(auditResult, () => next());
+      return afterAudit(auditResult, () => {
+        throwIfRequestAborted(ctx);
+        return next();
+      });
     }
 
     const err = authRequiredError(res.reason ?? 'Authentication required');

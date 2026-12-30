@@ -167,7 +167,7 @@ describe('Wave 2: AX/DX strict option validation & limit propagation', () => {
   });
 });
 
-describe('Wave 2: Fused single-hop reader, SKIP_ON_BODYLESS, and downstream error isolation', () => {
+describe('Fused single-hop reader, SKIP_ON_BODYLESS, and downstream error isolation', () => {
   it('tags bodyParser, json, urlencoded, text, and raw with SKIP_ON_BODYLESS', () => {
     for (const mw of [bodyParser(), json(), urlencoded(), text(), raw()]) {
       expect((mw as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS]).toBe(true);

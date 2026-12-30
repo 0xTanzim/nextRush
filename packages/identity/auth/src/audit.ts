@@ -6,7 +6,7 @@ import {
   type DefineMiddlewareOptions,
 } from '@nextrush/stage-meta';
 import type { Context, Middleware } from '@nextrush/types';
-import { authzAuditFailedError, authzAuditRequiredError } from './errors.js';
+import { authConfigError, authzAuditFailedError, authzAuditRequiredError } from './errors.js';
 import type { AuthAuditEvent, AuthAuditHook, AuthAuditOptions } from './types.js';
 
 export type AuditPseudonymizeOptions = Pick<AuthAuditOptions, 'hashIdentifier' | 'auditHashSalt'>;
@@ -24,9 +24,30 @@ export function tagAuthMiddleware<T extends Middleware>(
   return tagged;
 }
 
+export const MIN_AUDIT_HASH_SALT_LENGTH = 16;
+
 export function assertMandatoryAuditConfig(options: AuthAuditOptions | undefined): void {
   if (options?.mandatoryAudit === true && typeof options.onDecision !== 'function') {
     throw authzAuditRequiredError();
+  }
+  if (options?.auditHashSalt !== undefined) {
+    if (
+      typeof options.auditHashSalt !== 'string' ||
+      options.auditHashSalt.trim().length < MIN_AUDIT_HASH_SALT_LENGTH
+    ) {
+      throw authConfigError(
+        `auditHashSalt must be a non-empty string with at least ${String(MIN_AUDIT_HASH_SALT_LENGTH)} non-whitespace characters`
+      );
+    }
+  }
+}
+
+export function throwIfRequestAborted(ctx: Context): void {
+  const signal = ctx.signal as AbortSignal | undefined;
+  if (signal?.aborted === true) {
+    const reason: unknown = signal.reason;
+    if (reason instanceof Error) throw reason;
+    throw new DOMException('Request aborted', 'AbortError');
   }
 }
 

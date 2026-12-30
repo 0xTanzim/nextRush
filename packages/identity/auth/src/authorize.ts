@@ -9,6 +9,7 @@ import {
   emitAudit,
   readRequestId,
   tagAuthMiddleware,
+  throwIfRequestAborted,
 } from './audit.js';
 import { validateImpersonation } from './authority.js';
 import { cloneAndFreezeValue, requireAuth } from './context.js';
@@ -313,6 +314,7 @@ export function authorize<
         }
       }
       if (onDecision === undefined) {
+        throwIfRequestAborted(ctx);
         return next();
       }
       const now = clock();
@@ -339,7 +341,10 @@ export function authorize<
         minimize,
         options
       );
-      return afterAudit(auditResult, () => next());
+      return afterAudit(auditResult, () => {
+        throwIfRequestAborted(ctx);
+        return next();
+      });
     }
 
     const masked404 = decision.crossTenant && crossTenantDenialMode === '404';
@@ -427,7 +432,7 @@ export function authorize<
 
   const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
     const startedAt = onDecision !== undefined ? clock() : 0;
-    const auth = requireAuth(ctx) as AuthenticatedAuthContext<TRole, TPermission>;
+    const auth = requireAuth<TRole, TPermission>(ctx);
     if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, {
         now: onDecision !== undefined ? startedAt : clock(),

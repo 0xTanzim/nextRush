@@ -274,13 +274,21 @@ describe('Wave 4 Task 5.2: Zero-CLI @nextrush/ax engine', () => {
 
   it('HID-11: trace enforces timeoutMs even when an in-process handler ignores AbortSignal', async () => {
     const app = createApp();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     app.use(async (ctx) => {
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise<void>((r) => {
+        timer = setTimeout(r, 800);
+        if (typeof timer.unref === 'function') timer.unref();
+      });
       ctx.json({ slow: true });
     });
 
     const start = performance.now();
-    await expect(trace(app, '/hang', { timeoutMs: 50 })).rejects.toThrow(/timed out/i);
+    try {
+      await expect(trace(app, '/hang', { timeoutMs: 50 })).rejects.toThrow(/timed out/i);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
     const elapsed = performance.now() - start;
     expect(elapsed).toBeLessThan(400);
   });

@@ -99,7 +99,7 @@ export const auth = createAuth<Role, Permission>({
     },
     mandatoryAudit: true, // locked: route-level options cannot downgrade to false
     minimizeAuditIdentifiers: true,
-    auditHashSalt: process.env.AUDIT_HASH_SALT, // sync pure-JS SHA-256 -> redacted:<32-hex>
+    auditHashSalt: process.env.AUDIT_HASH_SALT, // >= 16 non-whitespace chars; sync pure-JS SHA-256 -> redacted:<32-hex>
     crossTenantDenialMode: '404',
   },
 });
@@ -178,10 +178,16 @@ Key contract details:
 - When `authority` is configured on `createAuth()`, `auth.optional()` runs `resolveAuthority` only if `authenticate` succeeded.
 - Passing `evaluate` together with `mode: 'optional'` in `createClassAuthGuard()` throws `500 AUTH_CONFIG_INVALID`.
 - `@CurrentAuth()` throws `401 AUTH_REQUIRED` if unauthenticated. `@CurrentScope()` throws `401 AUTH_REQUIRED` if unauthenticated or `403 AUTHZ_SCOPE_DENIED` if no canonical `scope` is attached.
+- `auth.optional()` tags `StageEffects.PARSES_IDENTITY` only (never `StageEffects.ENFORCES_AUTHZ`). `auth.protect()` composes cleanly after `auth.optional()`, after an earlier `auth.protect()` (reusing same-provider auth state), or across a second step-up provider with `{ reauthenticate: true }`. Direct `setAuth()` without `{ replace: true }` still fails closed with `AUTH_STATE_MUTATION_ERROR`.
+- `getAuth<TRole, TPermission>(ctx)` and `requireAuth<TRole, TPermission>(ctx)` accept optional type parameters (defaulting to `string`).
+- `resolveAuthority()` honors `crossTenantDenialMode: '404'` identically to `authorize()` for `not_member`, `inactive`, and `tenantId` scope mismatches.
+- `requireScope()` and `normalizeScope()` fail closed (`AUTHZ_SCOPE_DENIED`) on empty, whitespace, non-string, inherited, prototype-pollution (`__proto__`, `constructor`, `prototype`), and zero-field scope objects.
+- `auditHashSalt`, when provided (`!== undefined`), must have at least 16 non-whitespace characters or construction throws `AUTH_CONFIG_INVALID`.
+- `verifyWebhook()` reads `ctx.rawBody` (`Uint8Array`) when `bodySource` was already consumed by global `bodyParser({ rawBody: true })`.
 - `auth.protect()` accepts:
   - a single `PolicyEvaluator` function or `{ name?, evaluate }` object (without protect-option keys),
   - 2-arg `auth.protect(evaluator, options)` where `options` is `Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>`, or
-  - a single `AuthProtectOptions` object (`{ evaluate?, name?, timeoutMs?, action?, allowImpersonation?, crossTenantDenialMode?, extractRequestedScope?, constraintValidation?, onDecision?, mandatoryAudit?, minimizeAuditIdentifiers?, hashIdentifier?, auditHashSalt?, clock? }`).
+  - a single `AuthProtectOptions` object (`{ evaluate?, name?, timeoutMs?, action?, allowImpersonation?, crossTenantDenialMode?, extractRequestedScope?, constraintValidation?, reauthenticate?, refreshAuthority?, onDecision?, mandatoryAudit?, minimizeAuditIdentifiers?, hashIdentifier?, auditHashSalt?, clock? }`).
 - For **brownfield middleware wrappers**, import `forwardStageMeta` from `'nextrush'` (also exported from `@nextrush/core` and `@nextrush/stage-meta`) so wrapped auth middleware preserves `GUARD_DENY_STATUS_KEY`, `STAGE_SECURITY_CAPABILITIES`, `STAGE_KIND`, `STAGE_EFFECTS`, `MIDDLEWARE_NAME_KEY`, and wrapped-origin metadata:
 
 ```typescript
@@ -639,7 +645,7 @@ export const opaGuard = authorize(
     timeoutMs: 250, // aborts signal -> 503 AUTHZ_EVALUATOR_TIMEOUT (retryable: true, 0 retries)
     mandatoryAudit: true, // missing onDecision throws 500 AUTHZ_AUDIT_REQUIRED at startup
     minimizeAuditIdentifiers: true, // defaults to '[REDACTED]'; pass auditHashSalt or hashIdentifier to pseudonymize
-    auditHashSalt: process.env.AUDIT_HASH_SALT, // sync pure-JS SHA-256 -> redacted:<32-hex>
+    auditHashSalt: process.env.AUDIT_HASH_SALT, // >= 16 non-whitespace chars; sync pure-JS SHA-256 -> redacted:<32-hex>
     onDecision: sendToAuditSink,
   },
 );
@@ -649,7 +655,7 @@ Audit minimization and event fields:
 - `AuthAuditEvent` records `durationMs` (non-negative elapsed ms from `clock ?? Date.now`) and `requestId` (from `ctx.requestId` or the `x-request-id` header) across `authenticate`, `authority`, and `authorize` stages.
 - `minimizeAuditIdentifiers: true` drops `reason` and `metadata`, sets `minimized: true`, keeps `requestId` and `durationMs`, and redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId` in this precedence order:
   1. Custom `hashIdentifier(value)` callback when provided.
-  2. Synchronous pure-JS SHA-256 (`redacted:<32-hex>`, first 128 bits of `SHA-256("${auditHashSalt}\0${value}")`) when a non-empty `auditHashSalt` is provided.
+  2. Synchronous pure-JS SHA-256 (`redacted:<32-hex>`, first 128 bits of `SHA-256("${salt.length}:${salt}\0${value}")`) when an `auditHashSalt` with at least 16 non-whitespace characters is provided.
   3. Literal `'[REDACTED]'` by default when neither `hashIdentifier` nor `auditHashSalt` is configured.
 - `mandatoryAudit: true` fails closed: missing `onDecision` throws `500 AUTHZ_AUDIT_REQUIRED` synchronously; throwing/rejecting `onDecision` throws `500 AUTHZ_AUDIT_FAILED`.
 

@@ -626,3 +626,83 @@ The 8 shared helper families (lazy ALS, prototype-key guards, `TextDecoder`/boun
 - **GIVEN** a developer adds a local `isForbiddenProtoKey`, `ensureBootSetupAls`, `ensureObserveAls`, `getDecoder`, `STATUS_TEXT`, or `safeDecodeSegmentAlias` copy outside its canonical owner
 - **WHEN** `pnpm validate:architecture-boundaries` runs
 - **THEN** the validator fails with a non-zero exit code naming the offending file and canonical owner
+
+### Requirement: Generic type-parameter parity on auth reader helpers
+`getAuth()` and `requireAuth()` SHALL accept optional `<TRole extends string = string, TPermission extends string = string>` type parameters so typed `AuthInstance<TRole, TPermission>` consumers read narrow roles and permissions without unsafe type casts, while untyped callers remain backwards-compatible with default `string` parameters.
+
+#### Scenario: Typed consumer reads narrow roles and permissions alongside untyped fallback
+- **GIVEN** a consumer using `createAuth<Role, Permission>()` where `Role = 'admin' | 'teacher'` and `Permission = 'grades:write'`
+- **WHEN** handlers call `getAuth<Role, Permission>(ctx)` and `requireAuth<Role, Permission>(ctx)` while another module calls untyped `getAuth(ctx)` and `requireAuth(ctx)`
+- **THEN** TypeScript infers `readonly Role[]` and `readonly Permission[]` on the parameterized calls with zero type assertions, untyped calls infer `readonly string[]`, and runtime values remain identical and deeply frozen.
+*(Boundary note: this requirement is compile-time type parameterization with zero runtime branching; the meaningful failure boundary is ensuring unauthenticated calls to `requireAuth<Role, Permission>(ctx)` still throw `401 AUTH_REQUIRED` rather than returning `undefined`.)*
+
+### Requirement: Multi-stage authentication ordering across `READS_BODY` and `AuthZ`
+Both zero-observer fast IR verification (`verifyStageList`) and full `PlanBuilder` verification (`checkOrder`) SHALL enforce `IR-INV-08` by requiring at least one `ENFORCES_AUTHN` gate before any `ENFORCES_AUTHZ` stage and before any `READS_BODY` stage (when `PlanBuilder` checks stage insertion), while permitting additional defense-in-depth or step-up `ENFORCES_AUTHN` stages after `READS_BODY` or `ENFORCES_AUTHZ` once a prior `ENFORCES_AUTHN` gate has already run.
+
+#### Scenario: Defense-in-depth router AuthN+AuthZ plus route-level AuthN after `json()` compiles and executes cleanly
+- **GIVEN** an application (tested both with zero observers and with a `PlanObserver` attached) whose route pipeline runs `AuthN+AuthZ (router) -> json() [READS_BODY] -> AuthN+AuthZ (route-level step-up) -> handler`
+- **WHEN** `compileApp()` verifies the route IR and a client sends an authenticated JSON request through `toFetchHandler(app)`
+- **THEN** compilation succeeds without throwing `IR-INV-08` on both fast and observer paths, and all stages execute in registration order.
+
+#### Scenario: Unauthenticated `READS_BODY -> AuthN` and `AuthZ -> AuthN` with no prior AuthN fail closed
+- **GIVEN** (a) a route pipeline ordering `AuthZ -> AuthN -> handler` with zero preceding `ENFORCES_AUTHN`, and (b) a `PlanBuilder` mutation inserting `ENFORCES_AUTHN` after `READS_BODY` (or inserting `READS_BODY` before `ENFORCES_AUTHN`) with zero preceding security gate
+- **WHEN** `compileApp()` / `PlanBuilder` verifies each pipeline
+- **THEN** every unguarded inversion MUST throw `NextRushError` with `code: 'NR_IR_INVARIANT_VIOLATION'` and `details.invariant === 'IR-INV-08'`.
+
+### Requirement: Composable `auth.optional()` and stacked `auth.protect()` without state-slot crashes
+`auth.optional()` SHALL declare `StageEffects.PARSES_IDENTITY` only (never `StageEffects.ENFORCES_AUTHZ`). Stacking `auth.protect()` after `auth.optional()`, after an earlier `auth.protect()`, or across a step-up provider SHALL compose cleanly without throwing `500 AUTH_STATE_MUTATION`, while direct `setAuth()` calls without `{ replace: true }` MUST still fail closed with `AUTH_STATE_MUTATION`.
+
+#### Scenario: Global `auth.optional()` stacked with route-level `auth.protect(evaluator)` enforces auth and policy cleanly
+- **GIVEN** an application with `createAuth({ provider, authority })` mounting `app.use(auth.optional())` globally and `router.post('/grades', auth.protect(canGrade), handler)` on a protected route
+- **WHEN** (a) an unauthenticated client and (b) an authenticated teacher without `canGrade` and (c) an authenticated teacher with `canGrade` send `POST /grades`
+- **THEN** `compileApp()` succeeds with zero `IR-INV-08` errors, request (a) returns `401 AUTH_REQUIRED` without invoking `provider.authenticate` a second time, request (b) returns `403 AUTHZ_DENIED` while reusing the authenticated principal and canonical authority, and request (c) returns `200` — zero `500 AUTH_STATE_MUTATION` errors occur.
+
+#### Scenario: Router `auth.protect()` stacked with route `auth.protect(canGrade)` and cross-provider step-up auth
+- **GIVEN** a protected router with `api.use(auth.protect())` containing (a) a route with same-provider `auth.protect(canGrade)` and (b) a sensitive route with a distinct `mfaAuth.protect({ reauthenticate: true })` step-up provider
+- **WHEN** an authenticated client calls both routes (and a hostile middleware attempts raw `setAuth(ctx, spoofed)` without `{ replace: true }`)
+- **THEN** route (a) reuses the same-provider authenticated context and canonical authority without redundant provider calls and evaluates `canGrade`, route (b) re-authenticates via `mfaAuth` with controlled slot replacement, and the hostile raw `setAuth()` call throws `500 AUTH_STATE_MUTATION`.
+
+### Requirement: Cross-tenant 404 masking parity in `resolveAuthority()`
+`resolveAuthority()` SHALL support `crossTenantDenialMode: '403' | '404'` (inherited from `createAuth({ defaults })` and overridable per `auth.protect()`). Under `'404'`, `not_member`, `inactive`, and `tenantId` scope-hint mismatches MUST emit the identical generic `404` masked wire error as `authorize()`, while preserving the true `reasonCode` and `crossTenant: true` in audit events.
+
+#### Scenario: Non-member, inactive membership, and tenant-hint mismatch return byte-identical 404 wire responses under `'404'` mode
+- **GIVEN** `createAuth({ provider, authority, defaults: { crossTenantDenialMode: '404', onDecision } })` protecting `GET /tenants/:tenantId/records`
+- **WHEN** requests trigger (a) `authority` returning `{ status: 'not_member' }`, (b) `authority` returning `{ status: 'inactive' }`, and (c) `extractRequestedScope` returning a different `tenantId` than canonical `resolution.scope.tenantId`
+- **THEN** all three HTTP responses return status `404` with identical generic `NOT_FOUND` wire bodies containing no `field`, `reason`, or `AUTHZ_SCOPE_DENIED` leakage, while `onDecision` receives the exact internal `reasonCode`, `httpStatus: 404`, and `crossTenant: true`.
+
+#### Scenario: Default `'403'` mode preserves explicit `AUTHZ_SCOPE_DENIED` responses
+- **GIVEN** `resolveAuthority()` with default `crossTenantDenialMode` (`'403'`)
+- **WHEN** `not_member`, `inactive`, or a scope-hint mismatch occurs
+- **THEN** the response returns `403` with `code: 'AUTHZ_SCOPE_DENIED'` (or explicit `resolution.statusCode` / `resolution.code`).
+
+### Requirement: Strict scope-identifier validation and fail-closed `requireScope()`
+`normalizeScope()`, `assertRequestedMatchesCanonical()`, and `requireScope()` SHALL require every present scope identifier (`tenantId`, `orgId`, `branchId`, `workspaceId`) to be an own, non-empty, non-whitespace string that is not a forbidden prototype key (`__proto__`, `constructor`, `prototype`). `requireScope()` MUST fail closed (`AUTHZ_SCOPE_DENIED`) when the target is nullish, non-object, or contains zero own defined scope fields.
+
+#### Scenario: Empty, whitespace, prototype-pollution, and missing-param scope targets all fail closed
+- **GIVEN** routes using `resolveAuthority({ extractRequestedScope })` and `auth.protect(requireScope(fn))`
+- **WHEN** inputs supply `{ tenantId: '' }`, `{ tenantId: '   ' }`, `{ tenantId: '__proto__' }`, `{ orgId: 'constructor' }`, an object inheriting `tenantId` from its prototype, or `{ tenantId: undefined }` (e.g. missing route parameter)
+- **THEN** every invalid or empty scope input fails closed with `AUTHZ_SCOPE_DENIED` (or masked `404` under `crossTenantDenialMode: '404'`) without mutating `Object.prototype` and without ever allowing access by empty-loop fallthrough.
+
+### Requirement: Minimum-entropy enforcement on configured `auditHashSalt`
+Whenever `auditHashSalt` is provided (`auditHashSalt !== undefined`) to `createAuth`, `authenticate`, `resolveAuthority`, or `authorize`, the framework SHALL validate at construction time that it is a string with `trim().length >= 16`, throwing `AUTH_CONFIG_INVALID` if empty, whitespace-only, non-string, or shorter than 16 trimmed characters. Omitting `auditHashSalt` (`undefined`) remains valid and redacts minimized identifiers as `'[REDACTED]'`.
+
+#### Scenario: Empty or low-entropy `auditHashSalt` fails fast at construction instead of silently degrading
+- **GIVEN** a caller configuring `createAuth({ provider, defaults: { minimizeAuditIdentifiers: true, auditHashSalt } })`
+- **WHEN** `auditHashSalt` is `''`, `'   '`, or `'short-salt'` (`10` chars)
+- **THEN** construction throws `AuthError` with `code: 'AUTH_CONFIG_INVALID'` at boot time; **AND WHEN** `auditHashSalt` is a 16+ character secret (e.g. `'0123456789abcdef'`), construction succeeds and minimized identifiers hash deterministically with the `redacted:` prefix.
+
+### Requirement: Request cancellation short-circuits across all three auth stages
+If `ctx.signal?.aborted === true` before or immediately after awaiting `provider.authenticate()`, `authority.resolve()`, or `policy.evaluate()`, the auth middleware SHALL stop immediately without invoking `next()` so downstream handlers and mutations never execute for already-aborted requests.
+
+#### Scenario: Client disconnect mid-authentication or mid-authority resolution prevents downstream mutation execution
+- **GIVEN** a `POST /api/transfer` route protected by async `authenticate` -> async `resolveAuthority` -> async `authorize` -> mutating handler
+- **WHEN** `AbortController.abort()` fires while `provider.authenticate()` or `authority.resolve()` is awaiting I/O
+- **THEN** the middleware aborts without calling downstream stages or the mutating handler, leaving side-effect counters at `0` and cleanly rejecting/terminating without unhandled rejections.
+
+### Requirement: `verifyWebhook()` raw-body coexistence with global `bodyParser({ rawBody: true })`
+When `getRawBody` is not explicitly provided and `ctx.bodySource.consumed === true`, `verifyWebhook()` SHALL inspect `ctx.rawBody` (`Uint8Array`) if present and verify the HMAC signature against those exact raw bytes. If neither `getRawBody`, an unconsumed `ctx.bodySource`, nor a `Uint8Array` `ctx.rawBody` is available, `verifyWebhook()` MUST fail closed with `500 AUTH_WEBHOOK_BODY_CONSUMED`.
+
+#### Scenario: Global `bodyParser({ rawBody: true })` coexists with `verifyWebhook()` while raw-body-less parsing still fails closed
+- **GIVEN** (a) an app with global `bodyParser({ rawBody: true })` before `verifyWebhook()`, and (b) an app with global `json()` (`rawBody: false`) before `verifyWebhook()`
+- **WHEN** a validly signed webhook POST arrives at both apps (and a tampered-body webhook arrives at app (a))
+- **THEN** app (a) verifies the valid signature against `ctx.rawBody` (`200`) and rejects the tampered payload (`401 AUTH_WEBHOOK_SIGNATURE_INVALID`), while app (b) fails closed with `500 AUTH_WEBHOOK_BODY_CONSUMED`.

@@ -262,8 +262,10 @@ export function analyzeSecurityPolicy(
     let combinedEffects = 0;
     const combinedCaps = new Set<SecurityCapability>();
     let readBodyIdx = -1;
+    let hasNonBodylessReadBody = false;
     let firstGateIdx = -1;
     let lastGateIdx = -1;
+    let firstRateLimitIdx = -1;
     let lastRateLimitIdx = -1;
     const untaggedGuards: { readonly index: number; readonly stage: StageIR }[] = [];
     const untaggedCustom: { readonly index: number; readonly stage: StageIR }[] = [];
@@ -308,17 +310,16 @@ export function analyzeSecurityPolicy(
       ) {
         hasBodyValidationStage = true;
       }
-      if (
-        readBodyIdx === -1 &&
-        ((eff & StageEffects.READS_BODY) !== 0 || stage.kind === StageKind.BODY)
-      ) {
-        readBodyIdx = i;
+      if ((eff & StageEffects.READS_BODY) !== 0 || stage.kind === StageKind.BODY) {
+        if (readBodyIdx === -1) readBodyIdx = i;
+        if (stage.skipOnBodyless !== true) hasNonBodylessReadBody = true;
       }
       if ((eff & GATE_EFFECTS) !== 0 || caps.includes('authn')) {
         if (firstGateIdx === -1) firstGateIdx = i;
         lastGateIdx = i;
       }
       if ((eff & StageEffects.RATE_LIMITS) !== 0 || caps.includes('rate-limit')) {
+        if (firstRateLimitIdx === -1) firstRateLimitIdx = i;
         lastRateLimitIdx = i;
       }
     }
@@ -385,9 +386,13 @@ export function analyzeSecurityPolicy(
     }
 
     if (!isWebhookHmac && readBodyIdx !== -1) {
-      const gateBeforeOrAt = firstGateIdx !== -1 && firstGateIdx <= readBodyIdx;
-      const gateAfter = lastGateIdx > readBodyIdx || lastRateLimitIdx > readBodyIdx;
-      if (gateAfter || (!gateBeforeOrAt && !isPublic)) {
+      const authBeforeOrAt = firstGateIdx !== -1 && firstGateIdx <= readBodyIdx;
+      const rateLimitBeforeOrAt = firstRateLimitIdx !== -1 && firstRateLimitIdx <= readBodyIdx;
+      const unprotectedAuthAfter = lastGateIdx > readBodyIdx && !authBeforeOrAt;
+      const unprotectedRateLimitAfter =
+        lastRateLimitIdx > readBodyIdx && !rateLimitBeforeOrAt && !authBeforeOrAt;
+      const gateAfter = unprotectedAuthAfter || unprotectedRateLimitAfter;
+      if (gateAfter || (!authBeforeOrAt && !isPublic)) {
         const message = gateAfter
           ? `Route "${target}" reads the request body (READS_BODY) before ENFORCES_AUTHN or RATE_LIMITS middleware runs.`
           : `Route "${target}" reads the request body (READS_BODY) without a preceding ENFORCES_AUTHN gate.`;
@@ -407,7 +412,11 @@ export function analyzeSecurityPolicy(
       }
     }
 
-    if (readBodyIdx !== -1 && !hasBodyValidationStage) {
+    if (
+      readBodyIdx !== -1 &&
+      !hasBodyValidationStage &&
+      !(route.method === 'DELETE' && !hasNonBodylessReadBody)
+    ) {
       push({
         id: `sec-unvalidated-body-${route.method}-${route.pattern}`,
         code: 'NR_SEC_UNVALIDATED_BODY',

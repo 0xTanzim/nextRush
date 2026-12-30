@@ -673,4 +673,40 @@ describe('consumer DX builders, type-only generics, and 2-arg auth.protect overl
     expect(obj2ArgErr).toBeInstanceOf(NotFoundError);
     expect((obj2ArgErr as HttpError).status).toBe(404);
   });
+
+  it('preserves generic <TRole, TPermission> types on getAuth and requireAuth with string defaults', () => {
+    type Role = 'admin' | 'teacher';
+    type Permission = 'grades:write' | 'grades:read';
+
+    const ctx = createMockContext();
+    setAuth(
+      ctx,
+      createTestAuthContext({
+        roles: ['teacher'],
+        permissions: ['grades:write'],
+      })
+    );
+
+    const typedOpt = getAuth<Role, Permission>(ctx);
+    expect(typedOpt?.status).toBe('authenticated');
+    if (typedOpt?.status === 'authenticated') {
+      const roles: readonly Role[] = typedOpt.roles;
+      const perms: readonly Permission[] = typedOpt.permissions;
+      expect(roles).toEqual(['teacher']);
+      expect(perms).toEqual(['grades:write']);
+    }
+
+    const typedReq = requireAuth<Role, Permission>(ctx);
+    const reqRoles: readonly Role[] = typedReq.roles;
+    const reqPerms: readonly Permission[] = typedReq.permissions;
+    expect(reqRoles).toEqual(['teacher']);
+    expect(reqPerms).toEqual(['grades:write']);
+
+    const untyped = requireAuth(ctx);
+    const untypedRoles: readonly string[] = untyped.roles;
+    expect(untypedRoles).toEqual(['teacher']);
+
+    const anonCtx = createMockContext();
+    expect(() => requireAuth<Role, Permission>(anonCtx)).toThrow(UnauthorizedError);
+  });
 });

@@ -115,7 +115,11 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     return deliver(ctx, contentType, next);
   });
 
-  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
+  return {
+    middleware: tagStageEffects(middleware, lazy ? StageEffects.NONE : StageEffects.READS_BODY),
+    read,
+    deliver,
+  };
 }
 
 export function text(options: TextOptions = {}): Middleware {
