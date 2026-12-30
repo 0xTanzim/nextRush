@@ -211,12 +211,13 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         uses: ./.github/actions/setup-toolchain
 
-      - name: Website typecheck, lint, registry parity & build
+      - name: Website typecheck, lint, registry parity, docs verify & build
         if: steps.changed.outputs.run == 'true'
         run: |
           pnpm --filter website typecheck
           pnpm --filter website lint
           pnpm --filter website docs:verify-registry
+          pnpm --filter website docs:verify
           pnpm turbo run build --filter=website...
 
   nextjs-fixture:

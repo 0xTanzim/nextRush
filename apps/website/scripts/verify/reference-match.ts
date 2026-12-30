@@ -77,6 +77,16 @@ export function checkReferenceMatch(
   const findings: ReferenceFinding[] = [];
   const packages = resolveWorkspacePackages(packagesRoot);
   const byName = new Map<string, PackageEntry>(packages.map((p) => [p.name, p]));
+  const subpathsByPackage = new Map<string, PackageEntry[]>();
+  for (const entry of packages) {
+    const slashIdx = entry.name.startsWith('@')
+      ? entry.name.indexOf('/', entry.name.indexOf('/') + 1)
+      : entry.name.indexOf('/');
+    const baseName = slashIdx === -1 ? entry.name : entry.name.slice(0, slashIdx);
+    const list = subpathsByPackage.get(baseName) ?? [];
+    list.push(entry);
+    subpathsByPackage.set(baseName, list);
+  }
   const exportCache = new Map<string, Set<string>>();
 
   for (const doc of docs) {
@@ -86,7 +96,8 @@ export function checkReferenceMatch(
     if (!packageName) continue;
 
     const pkg = byName.get(packageName);
-    if (!pkg) {
+    const fallbackEntries = subpathsByPackage.get(packageName) ?? [];
+    if (!pkg && fallbackEntries.length === 0) {
       findings.push({
         file: doc.relativePath,
         line: 1,
@@ -96,10 +107,19 @@ export function checkReferenceMatch(
       continue;
     }
 
-    if (!exportCache.has(pkg.name)) {
-      exportCache.set(pkg.name, parseExportedNames(pkg.entryFile));
+    const cacheKey = packageName;
+    if (!exportCache.has(cacheKey)) {
+      if (pkg) {
+        exportCache.set(cacheKey, parseExportedNames(pkg.entryFile));
+      } else {
+        const union = new Set<string>();
+        for (const sub of fallbackEntries) {
+          for (const name of parseExportedNames(sub.entryFile)) union.add(name);
+        }
+        exportCache.set(cacheKey, union);
+      }
     }
-    const exported = exportCache.get(pkg.name)!;
+    const exported = exportCache.get(cacheKey)!;
 
     const re = new RegExp(SIGNATURE_RE);
     let match: RegExpExecArray | null;
@@ -111,7 +131,7 @@ export function checkReferenceMatch(
           file: doc.relativePath,
           line,
           symbol,
-          message: `Signature documents "${symbol}()" but it is not exported from ${pkg.name}'s src/index.ts`,
+          message: `Signature documents "${symbol}()" but it is not exported from ${packageName}'s entry exports`,
         });
       }
     }

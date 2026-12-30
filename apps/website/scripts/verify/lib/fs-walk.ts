@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+const SKIP_DIRS = new Set(['node_modules', 'dist', '.turbo', '.next', '.git', 'coverage']);
+
 export function findFiles(dir: string, extension: string): string[] {
   const out: string[] = [];
   let entries: string[];
@@ -11,8 +13,14 @@ export function findFiles(dir: string, extension: string): string[] {
   }
 
   for (const entry of entries) {
+    if (SKIP_DIRS.has(entry)) continue;
     const fullPath = join(dir, entry);
-    const info = statSync(fullPath);
+    let info;
+    try {
+      info = statSync(fullPath);
+    } catch {
+      continue;
+    }
     if (info.isDirectory()) {
       out.push(...findFiles(fullPath, extension));
     } else if (entry.endsWith(extension)) {
