@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/profiler",
-  "version": "1.0.1-beta.1",
+  "version": "1.0.1-beta.2",
   "description": "Multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint for NextRush",
   "source": "packages/profiler",
   "entrypoints": [

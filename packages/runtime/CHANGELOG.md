@@ -1,5 +1,16 @@
 # @nextrush/runtime
 
+## 5.0.0-beta.2
+
+### Patch Changes
+
+- Updated dependencies [[`984f939`](https://github.com/0xTanzim/nextRush/commit/984f9391ab36e9896cdfe4e550af2aae577d26a0)]:
+  - @nextrush/stage-meta@1.0.0-beta.2
+  - @nextrush/errors@5.0.0-beta.2
+  - @nextrush/stage@1.0.0-beta.2
+  - @nextrush/types@5.0.0-beta.2
+  - @nextrush/http-codec@1.0.0-beta.2
+
 ## 5.0.0-beta.1
 
 ### Patch Changes

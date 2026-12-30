@@ -1,5 +1,14 @@
 # @nextrush/profiler
 
+## 1.0.1-beta.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/errors@5.0.0-beta.2
+  - @nextrush/runtime@5.0.0-beta.2
+  - @nextrush/types@5.0.0-beta.2
+
 ## 1.0.1-beta.1
 
 ### Patch Changes

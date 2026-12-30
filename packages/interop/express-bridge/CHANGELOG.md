@@ -1,5 +1,15 @@
 # @nextrush/express-bridge
 
+## 0.1.3-beta.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/errors@5.0.0-beta.2
+  - @nextrush/runtime@5.0.0-beta.2
+  - @nextrush/types@5.0.0-beta.2
+  - @nextrush/http-codec@1.0.0-beta.2
+
 ## 0.1.3-beta.1
 
 ### Patch Changes

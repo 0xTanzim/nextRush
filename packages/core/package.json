@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/core",
-  "version": "5.0.0-beta.1",
+  "version": "5.0.0-beta.2",
   "description": "Core functionality for NextRush framework - Application, Context, Middleware",
   "type": "module",
   "main": "./dist/index.js",

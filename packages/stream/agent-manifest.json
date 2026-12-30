@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/stream",
-  "version": "1.2.1-beta.1",
+  "version": "1.2.1-beta.2",
   "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
   "source": "packages/stream",
   "entrypoints": [
