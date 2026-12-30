@@ -24,7 +24,7 @@ Never mix Functional and Class-Based APIs in the same feature. If your repo impo
 | **Functional** (`createApp`, `createRouter`) | [nextrush.dev/skills/nextrush-functional](https://nextrush.dev/skills/nextrush-functional) | [llms-functional.txt](https://nextrush.dev/llms-functional.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-functional` |
 | **Class-Based** (`@Module`, `@Controller`, DI) | [nextrush.dev/skills/nextrush-class](https://nextrush.dev/skills/nextrush-class) | [llms-class.txt](https://nextrush.dev/llms-class.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-class` |
 | **Auth Companion** (`@nextrush/auth`, both tracks) | [nextrush.dev/skills/nextrush-auth](https://nextrush.dev/skills/nextrush-auth) | [docs/auth](https://nextrush.dev/docs/auth) | `npx skills add 0xTanzim/nextrush --skill nextrush-auth` |
-| **Dogfooding & Feedback** (opt-in, user-invoked) | [nextrush-dogfood](../nextrush-dogfood/SKILL.md) | [GitHub Issues](https://github.com/0xTanzim/nextRush/issues) | `npx skills add 0xTanzim/nextrush --skill nextrush-dogfood` |
+| **Dogfooding & Feedback** (opt-in, user-invoked) | [nextrush-dogfood](https://github.com/0xTanzim/nextRush/blob/main/skills/nextrush-dogfood/SKILL.md) | [GitHub Issues](https://github.com/0xTanzim/nextRush/issues) | `npx skills add 0xTanzim/nextrush --skill nextrush-dogfood` |
 
 Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known/agent-skills/nextrush-functional/SKILL.md) | [nextrush-class](https://nextrush.dev/.well-known/agent-skills/nextrush-class/SKILL.md) | [nextrush-auth](https://nextrush.dev/.well-known/agent-skills/nextrush-auth/SKILL.md)
 
