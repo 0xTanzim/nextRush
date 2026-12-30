@@ -75,8 +75,25 @@ When `shortCircuitErrors` is enabled, `denyGuardResponse()` writes the error env
 ```typescript title="src/orders.controller.ts"
 import { AuthPolicy, Controller, Get, Post, Public, UseGuard } from 'nextrush/class';
 import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
-import type { AuthenticatedAuth, TenantScope } from '@nextrush/auth';
-import { auth, canCreateOrder } from './auth';
+import {
+  abstain,
+  createAuth,
+  okAuth,
+  requirePermission,
+  type AuthenticatedAuth,
+  type TenantScope,
+} from '@nextrush/auth';
+
+const auth = createAuth({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      if (!ctx.get('authorization')) return abstain();
+      return okAuth({ id: 'user-1', permissions: ['orders:write'], scope: { tenantId: 't-1' } });
+    },
+  },
+});
+const canCreateOrder = requirePermission('orders:write');
 
 const AuthGuard = createClassAuthGuard(auth);
 const CreateOrderGuard = createClassAuthGuard(auth, canCreateOrder);

@@ -119,4 +119,4 @@ app.use(notFoundHandler());
 - Do not call `listen()` inside Next.js route handlers.
 - Do not import `node:fs` or `DiskStorage` into Edge-targeted `src/app.ts`.
 - Do not omit `errorHandler()` or body size limits.
-- Do not bypass `app.fetch()` or `createTestModule()` by mocking the whole framework in tests.
+- Do not bypass `toFetchHandler(app)` (`nextrush/fetch`) or `createTestModule()` by mocking the whole framework in tests (`app.fetch` was removed in v5).

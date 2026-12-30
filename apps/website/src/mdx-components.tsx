@@ -89,7 +89,7 @@ import {
     TradeoffGrid,
     ValidationGateVisualizer,
 } from '@/components/mdx';
-import { AuthPipelineVisualizer, ClsIsolationVisualizer } from '@/components/visuals';
+import { AuthBoundaryVisualizer, AuthPipelineVisualizer, ClsIsolationVisualizer } from '@/components/visuals';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -158,6 +158,7 @@ const customComponents = {
   ApiTable,
   CheckItem,
   CheckListCard,
+  AuthBoundaryVisualizer,
   AuthPipelineVisualizer,
   ClassPipelineVisualizer,
   ClsIsolationVisualizer,

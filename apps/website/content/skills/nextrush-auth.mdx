@@ -54,15 +54,38 @@ or browse [`/skills.json`](/skills.json) for **Claude**, **ChatGPT**,
 ## Quick Start
 
 ```typescript
-import { createAuth, getAuth, requirePermission } from '@nextrush/auth';
+import {
+  abstain,
+  createAuth,
+  getAuth,
+  isAuthenticated,
+  okAuth,
+  requirePermission,
+  unauthenticated,
+} from '@nextrush/auth';
 import { createApp, errorHandler } from 'nextrush';
 
-const auth = createAuth({
-  provider: myProvider,
-  authority: resolveMembership,
+type Role = 'admin' | 'member';
+type Permission = 'orders:read' | 'orders:write';
+
+const auth = createAuth<Role, Permission>({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      const header = ctx.get('authorization');
+      if (!header) return abstain('No Authorization header');
+      if (header !== 'Bearer demo-token') return unauthenticated('Invalid credentials');
+      return okAuth<Role, Permission>({
+        id: 'user-1',
+        roles: ['member'],
+        permissions: ['orders:read'],
+      });
+    },
+  },
   defaults: {
     crossTenantDenialMode: '404',
     mandatoryAudit: true,
+    auditHashSalt: process.env.AUDIT_HASH_SALT,
     onDecision: (event) => console.log(JSON.stringify(event)),
   },
 });
@@ -72,10 +95,10 @@ app.use(errorHandler({ logMinStatus: 500 }));
 
 app.get('/public', auth.optional(), (ctx) => {
   const current = getAuth(ctx);
-  ctx.json({ authenticated: current?.authenticated ?? false });
+  ctx.json({ viewer: isAuthenticated(current) ? current.principal.id : 'anonymous' });
 });
 
-app.get('/orders', auth.protect(requirePermission('orders:read')), (ctx) => {
+app.get('/orders', auth.protect(requirePermission<Permission, Role>('orders:read'), { timeoutMs: 1_500 }), (ctx) => {
   ctx.json({ ok: true });
 });
 ```

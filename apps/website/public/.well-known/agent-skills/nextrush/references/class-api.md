@@ -309,7 +309,8 @@ class UsersController {
 }
 ```
 
-- `@Catch(...)` matches with `instanceof` (base type catches subclasses); `@Catch()` / no `@Catch` =
+- `@Catch(...)` matches with `instanceof` (base type catches subclasses); `@Catch()` / no `@Catch` = catch-all.
+- For object-literal `ExceptionFilter`s (v5 / `#151`), declare `catches: [MyError]` on the literal to scope it instead of relying on `@Catch(...)`: `{ catches: [NotFoundError], catch(err, ctx) { ... } }`.
 catch-all.
 - Method-level filters take precedence over class-level; first matching filter wins; no match → the
 error rethrows to the global error middleware.

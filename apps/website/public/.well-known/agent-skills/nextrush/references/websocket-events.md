@@ -15,7 +15,8 @@
 ### Recommended: Extension form
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
 import { createWebSocketExtension } from '@nextrush/websocket';
 
 const app = createApp().extend(createWebSocketExtension());

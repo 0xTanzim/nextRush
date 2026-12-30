@@ -11,22 +11,53 @@ keywords: [authentication, auth, createAuth, getAuth, createClassAuthGuard, Curr
 This guide wires `createAuth`, `getAuth`, `auth.optional()`, `auth.protect()`, `createClassAuthGuard`, `@CurrentAuth`, and `@CurrentScope`.
 
 <div className="mt-3.5 flex flex-wrap gap-2">
-  <DocHeroPill>4 separated contracts</DocHeroPill>
-  <DocHeroPill>Immutable AuthContext</DocHeroPill>
-  <DocHeroPill>Functional and class parity</DocHeroPill>
+  <DocHeroPill>Never mints tokens</DocHeroPill>
+  <DocHeroPill>AuthN, Authority, AuthZ</DocHeroPill>
+  <DocHeroPill>Immutable AUTH_CONTEXT_KEY</DocHeroPill>
   <DocHeroPill>Zero Node imports</DocHeroPill>
 </div>
 
 </DocHero>
 
 <CheckListCard tone="ok" pill="What you will build">
+  <CheckItem tone="ok">Separate upstream login and token issuance from NextRush API verification</CheckItem>
   <CheckItem tone="ok">Initialize `createAuth()` with a provider, optional authority resolver, and audit defaults</CheckItem>
   <CheckItem tone="ok">Protect routes with `auth.protect()` and allow anonymous access with `auth.optional()`</CheckItem>
-  <CheckItem tone="ok">Read frozen `AuthenticatedAuth` via `getAuth(ctx)`, `@CurrentAuth()`, or `@CurrentScope()`</CheckItem>
-  <CheckItem tone="ok">Reuse the same `AuthInstance` in controllers through `createClassAuthGuard()`</CheckItem>
+  <CheckItem tone="ok">Reuse the same `AuthInstance` in controllers through `createClassAuthGuard()`, `@CurrentAuth()`, and `@CurrentScope()`</CheckItem>
 </CheckListCard>
 
-## Interactive request pipeline
+## Where your identity provider stops and `@nextrush/auth` starts
+
+`@nextrush/auth` does not mint tokens, host login pages, hash passwords, or store users. Your identity provider (Better Auth, Auth0, Clerk, Keycloak, or Okta) handles sign-in and issues a session cookie or JWT. `@nextrush/auth` runs at the NextRush API boundary after that credential arrives.
+
+Split the request into three jobs so stale token claims never leak into authorization decisions:
+
+- **AuthN (Authentication):** proves who sent the request. Providers return `authenticated`, `unauthenticated` (HTTP 401), or `abstain`.
+- **Authority (Live membership):** loads current tenant membership and replaces stale token roles, permissions, and `TenantScope` via `setAuth(ctx, nextAuth, { replace: true })`.
+- **AuthZ (Authorization):** decides whether that principal may run the route. Policy checks run with a composed `AbortSignal`, optional `timeoutMs` (HTTP 503, 0 automatic retries), masked `404 NOT_FOUND` responses for cross-tenant denials, and audit callbacks via `onDecision`.
+
+<AuthBoundaryVisualizer />
+
+## Responsibility split at a glance
+
+| Capability | Better Auth / Auth0 / Clerk / Keycloak | `@nextrush/auth` |
+|---|---|---|
+| Login UI, passwords, passkeys, MFA | **Owns** | Does not own |
+| OAuth, SAML, SSO, user database | **Owns** | Does not own |
+| Signing and minting sessions or JWTs | **Owns** (issues cookies or tokens) | Does not own (verifies only) |
+| Mounting `/api/auth` routes | Supplies `auth.handler(request)` | **Owns** forwarding via `mountBetterAuth()` (`trustProxy: false` default) |
+| Verifying session cookies and OIDC JWTs | Exposes `getSession()` or `jwksUri` | **Owns** via `betterAuthProvider()` and `jwksAuthProvider()` (`RS256`, `ES256`, `EdDSA`) |
+| Blocking bad Bearer fallback to cookies | Does not coordinate separate issuers | **Owns** (`composeProviders()` stops immediately on `unauthenticated`) |
+| Replacing stale token roles with live tenant membership | Issues claims valid until expiry | **Owns** (`resolveAuthority()` drops stale roles, permissions, and `TenantScope`) |
+| Policy timeouts, `AbortSignal`, and 0 retries | Does not run route-level policies | **Owns** via `authorize()` and `auth.protect()` (HTTP 503 `AUTHZ_EVALUATOR_TIMEOUT`) |
+| Cross-tenant `404` masking and audit trail | Does not mask NextRush route errors | **Owns** (`404 NOT_FOUND` response while keeping `AUTHZ_CROSS_TENANT_DENIED` in `onDecision`) |
+| Immutable identity slot on `ctx.state` | Not part of NextRush request state | **Owns** (deep-freezes `AuthenticatedAuth` on non-enumerable `AUTH_CONTEXT_KEY`) |
+| Incoming webhook HMAC and replay protection | Does not apply to app webhook receivers | **Owns** (`verifyWebhook()` raw-body checks and atomic `ReplayStore.claim()`, HTTP 409) |
+| Functional and Class-Based parity | No NextRush guard integration | **Owns** (shares one `AuthInstance` across `auth.protect()`, `createClassAuthGuard()`, `@CurrentAuth`, `@CurrentScope`) |
+
+## Watch the failure path step by step
+
+After the ownership boundary is clear, step through expired JWTs, suspended members, masked 404 denials, policy timeouts, and replayed webhooks in the interactive pipeline trace.
 
 <AuthPipelineVisualizer />
 
@@ -103,8 +134,26 @@ export const canEditReports = requirePermission<Permission, Role>('reports:write
 
 ```typescript title="src/app.ts"
 import { createApp, forwardStageMeta, type Middleware } from 'nextrush';
-import { getAuth, isAuthenticated, type AuthenticatedAuth } from '@nextrush/auth';
-import { auth, canEditReports } from './auth';
+import {
+  abstain,
+  createAuth,
+  getAuth,
+  isAuthenticated,
+  okAuth,
+  requirePermission,
+  type AuthenticatedAuth,
+} from '@nextrush/auth';
+
+const auth = createAuth({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      if (!ctx.get('authorization')) return abstain();
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:write'] });
+    },
+  },
+});
+const canEditReports = requirePermission('reports:write');
 
 export const app = createApp();
 
@@ -144,12 +193,26 @@ app.post('/reports', auth.protect(canEditReports, { timeoutMs: 1_500 }), (ctx) =
 import { Controller, Get, Post, UseGuard } from 'nextrush/class';
 import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
 import {
+  abstain,
+  createAuth,
   isAuthenticated,
+  okAuth,
+  requirePermission,
   type AuthContext,
   type AuthenticatedAuth,
   type TenantScope,
 } from '@nextrush/auth';
-import { auth, canEditReports } from './auth';
+
+const auth = createAuth({
+  provider: {
+    name: 'session',
+    authenticate(ctx) {
+      if (!ctx.get('authorization')) return abstain();
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:write'] });
+    },
+  },
+});
+const canEditReports = requirePermission('reports:write');
 
 const OptionalAuthGuard = createClassAuthGuard(auth, { mode: 'optional' });
 const RequiredAuthGuard = createClassAuthGuard(auth);

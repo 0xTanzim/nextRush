@@ -27,10 +27,11 @@ mixing styles.
 
 ## Choose One Track Skill
 
-| Track | Skill | Entrypoint | Context Bundle |
+| Track / Companion | Skill | Entrypoint | Context / Guide |
 | --- | --- | --- | --- |
 | **Pure Functional** | [`nextrush-functional`](/skills/nextrush-functional) | `nextrush` | [`/llms-functional.txt`](/llms-functional.txt) |
 | **Pure Class-Based** | [`nextrush-class`](/skills/nextrush-class) | `nextrush/class` | [`/llms-class.txt`](/llms-class.txt) |
+| **Auth Companion (Both Tracks)** | [`nextrush-auth`](/skills/nextrush-auth) | `@nextrush/auth` | [`/docs/auth`](/docs/auth) |
 
 Machine-readable catalogs: [`/ax.json`](/ax.json) (`nextrush.ax-manifest.v1`)
 and [`/skills.json`](/skills.json).
@@ -49,11 +50,12 @@ and [`/skills.json`](/skills.json).
 npx skills add 0xTanzim/nextrush
 ```
 
-Install a single track skill when you want minimal context:
+Install a single track or companion skill when you want minimal context:
 
 ```bash
 npx skills add 0xTanzim/nextrush --skill nextrush-functional
 npx skills add 0xTanzim/nextrush --skill nextrush-class
+npx skills add 0xTanzim/nextrush --skill nextrush-auth
 ```
 
 Download directly from GitHub (`skills/`) or [`/skills.json`](/skills.json) for
@@ -82,7 +84,7 @@ app.route('/api', api);
 await serve(app, { port: 3000 });
 ```
 
-On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+On Node >= 24, import `serve` from `'nextrush/serve'` instead of `'@nextrush/adapter-bun'`.
 
 For cookie-authenticated browser apps, pass required `csrf` options to `security()`
 (and mount `cors()` separately when cross-origin browser access is needed):

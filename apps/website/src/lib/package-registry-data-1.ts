@@ -139,6 +139,15 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
   },
 
   {
+    name: '@nextrush/auth',
+    category: 'Security',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Portable L1 authentication verification, live multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, and HMAC webhooks.',
+    sinceVersion: '0.1.0',
+  },
+  {
     name: '@nextrush/helmet',
     category: 'Security',
     type: 'Middleware',

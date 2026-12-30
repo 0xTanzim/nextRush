@@ -4,7 +4,8 @@
 
 ```text
 1. Bun (primary)        -> bun add @nextrush/adapter-bun   (or export default app)
-2. Node >= 24           -> bun add nextrush                  (serve, listen)
+2. Node >= 24           -> bun add nextrush                  (import from 'nextrush/serve' or 'nextrush/node')
+2b. Universal Fetch     -> bun add nextrush                  (toFetchHandler from 'nextrush/fetch', or export default app)
 3. Edge (CF/Vercel/Net) -> bun add @nextrush/adapter-edge    (createCloudflareHandler / createVercelHandler / createNetlifyHandler)
 4. AWS Lambda / FaaS    -> bun add @nextrush/adapter-serverless (createLambdaHandler / createLambdaStreamingHandler / createGoogleHandler / createAzureHandler)
 5. Deno                 -> bun add @nextrush/adapter-deno    (or export default app)
@@ -17,7 +18,7 @@ Deep dives: `serverless-edge.md`, `nextjs.md`.
 
 ## Universal Fetch (zero adapter)
 
-Every NextRush app exposes `app.fetch: (req: Request, ...args: unknown[]) => Promise<Response>`:
+Every NextRush app converts into a Web Fetch handler via `toFetchHandler(app)` from `'nextrush/fetch'` (note: `app.fetch` was removed in v5):
 
 ```typescript
 import { createApp } from 'nextrush';
@@ -27,7 +28,10 @@ app.get('/health', (ctx) => ctx.json({ ok: true }));
 
 // Works directly on Bun, Deno, Cloudflare Workers, and Vercel Edge
 export default app;
-// Or: export default { fetch: app.fetch };
+// Or: export default { fetch: toFetchHandler(app) };
+// Or with explicit options/timeout via nextrush/fetch:
+// import { toFetchHandler } from 'nextrush/fetch';
+// export default toFetchHandler(app);
 ```
 
 ## Bun (primary)
@@ -50,7 +54,7 @@ const server = await serve(app, {
 ## Node (`>= 24`)
 
 ```typescript
-import { serve, listen } from 'nextrush';
+import { serve, listen } from 'nextrush/serve'; // or 'nextrush/node'
 import { app } from './app.js';
 
 const server = await serve(app, {
@@ -69,7 +73,7 @@ await server.close();
 listen(app, 8080);
 ```
 
-Use `createHandler(app)` only when embedding NextRush inside an existing Node HTTP server that already owns lifecycle and shutdown.
+Use `createHandler(app)` from `'nextrush/serve'` (or `'nextrush/node'`) only when embedding NextRush inside an existing Node HTTP server that already owns lifecycle and shutdown.
 
 ## Deno
 

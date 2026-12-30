@@ -43,7 +43,7 @@ Download from GitHub or [`/skills.json`](/skills.json) for **Claude**,
 
 ## Key Rules
 
-- Default to Bun via `@nextrush/adapter-bun`; fall back to Node >= 24 via `serve()` from `nextrush`.
+- Default to Bun via `@nextrush/adapter-bun`; fall back to Node >= 24 via `serve()` from `'nextrush/serve'`.
 - Register `app.use(errorHandler())` before routes and route mounts.
 - Use `helmet()` + `cors()` + `rateLimit()` for stateless Bearer APIs; never call bare `security()` without `csrf` options (`secret` >= 32 chars, `getSessionIdentifier` or `sessionBinding: 'none'`, and `allowedOrigins` when `originCheck` is enabled).
 - Read request headers with `ctx.get(name)` — never call `ctx.headers.get(name)`.
@@ -91,6 +91,7 @@ app.use(
 
 ## Related Resources
 
+- Auth companion skill: [`nextrush-auth`](/skills/nextrush-auth) (`/docs/auth`)
 - Functional context bundle: [`/llms-functional.txt`](/llms-functional.txt)
 - AX manifest: [`/ax.json`](/ax.json)
 - Skills catalog: [`/skills.json`](/skills.json)

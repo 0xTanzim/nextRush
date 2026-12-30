@@ -23,8 +23,9 @@ Never mix Functional and Class-Based APIs in the same feature. If your repo impo
 |---|---|---|---|
 | **Functional** (`createApp`, `createRouter`) | [nextrush.dev/skills/nextrush-functional](https://nextrush.dev/skills/nextrush-functional) | [llms-functional.txt](https://nextrush.dev/llms-functional.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-functional` |
 | **Class-Based** (`@Module`, `@Controller`, DI) | [nextrush.dev/skills/nextrush-class](https://nextrush.dev/skills/nextrush-class) | [llms-class.txt](https://nextrush.dev/llms-class.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-class` |
+| **Auth Companion** (`@nextrush/auth`, both tracks) | [nextrush.dev/skills/nextrush-auth](https://nextrush.dev/skills/nextrush-auth) | [docs/auth](https://nextrush.dev/docs/auth) | `npx skills add 0xTanzim/nextrush --skill nextrush-auth` |
 
-Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known/agent-skills/nextrush-functional/SKILL.md) | [nextrush-class](https://nextrush.dev/.well-known/agent-skills/nextrush-class/SKILL.md)
+Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known/agent-skills/nextrush-functional/SKILL.md) | [nextrush-class](https://nextrush.dev/.well-known/agent-skills/nextrush-class/SKILL.md) | [nextrush-auth](https://nextrush.dev/.well-known/agent-skills/nextrush-auth/SKILL.md)
 
 ## Minimal Working Bun API
 
@@ -117,7 +118,6 @@ Load only the recipe you need:
 | Observability, OTel & Profiling (`@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`) | [references/observability.md](references/observability.md) |
 | AX CLI & programmatic `@nextrush/ax` (`nextrush/ax`) | [references/ax-cli.md](references/ax-cli.md) |
 | Project scaffolding (`bun create nextrush`) | [references/scaffolding.md](references/scaffolding.md) |
-| CLI commands and JSON outputs | [references/ax-cli.md](references/ax-cli.md) |
 | Production checklist | [references/best-practices.md](references/best-practices.md) |
 
 ## Optional (when you have a terminal)
@@ -129,4 +129,4 @@ bunx nextrush doctor --json
 bunx nextrush request /health --trace
 ```
 
-Docs & feeds: [nextrush.dev/llms.txt](https://nextrush.dev/llms.txt) | [nextrush.dev/errors.json](https://nextrush.dev/errors.json) | [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors)
+Docs & feeds: [nextrush.dev/docs/auth](https://nextrush.dev/docs/auth) | [nextrush.dev/docs/errors](https://nextrush.dev/docs/errors) | [nextrush.dev/llms.txt](https://nextrush.dev/llms.txt) | [nextrush.dev/errors.json](https://nextrush.dev/errors.json)
