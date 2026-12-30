@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/http-codec",
-  "version": "1.0.0-beta.3",
+  "version": "1.0.0-beta.4",
   "description": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
   "source": "packages/http-codec",
   "entrypoints": [

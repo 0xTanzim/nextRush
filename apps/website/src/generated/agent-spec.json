@@ -37,7 +37,7 @@
     },
     {
       "name": "@nextrush/adapter-edge",
-      "version": "2.0.0-beta.0",
+      "version": "2.0.0-beta.1",
       "responsibility": "Edge runtime adapter for NextRush (Cloudflare Workers, Vercel Edge, etc.)",
       "entrypoints": [
         "."
@@ -46,7 +46,7 @@
     },
     {
       "name": "@nextrush/adapter-nextjs",
-      "version": "1.2.2-beta.3",
+      "version": "1.2.2-beta.4",
       "responsibility": "Mount a NextRush app in a Next.js App Router route handler (Web-standard, App Router only, Next 14/15/16)",
       "entrypoints": [
         "."
@@ -55,7 +55,7 @@
     },
     {
       "name": "@nextrush/adapter-node",
-      "version": "5.0.0-beta.3",
+      "version": "5.0.0-beta.4",
       "responsibility": "Node.js HTTP adapter for NextRush",
       "entrypoints": [
         "."
@@ -101,7 +101,7 @@
     },
     {
       "name": "@nextrush/body-parser",
-      "version": "4.3.1-beta.3",
+      "version": "4.3.1-beta.4",
       "responsibility": "Body parsing middleware for NextRush",
       "entrypoints": [
         "."
@@ -110,7 +110,7 @@
     },
     {
       "name": "@nextrush/class",
-      "version": "2.0.0-beta.5",
+      "version": "2.0.0-beta.6",
       "responsibility": "Class-based API for NextRush - decorators, DI, and controller registration",
       "entrypoints": [
         "."
@@ -305,7 +305,7 @@
     },
     {
       "name": "@nextrush/http-codec",
-      "version": "1.0.0-beta.3",
+      "version": "1.0.0-beta.4",
       "responsibility": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
       "entrypoints": [
         ".",
@@ -405,7 +405,7 @@
     },
     {
       "name": "@nextrush/runtime",
-      "version": "5.0.0-beta.3",
+      "version": "5.0.0-beta.4",
       "responsibility": "Runtime detection and cross-runtime abstractions for NextRush",
       "entrypoints": [
         "./core",
@@ -536,7 +536,7 @@
     },
     {
       "name": "create-nextrush",
-      "version": "1.4.0-beta.0",
+      "version": "1.4.0-beta.1",
       "responsibility": "Create a new NextRush project with one command",
       "entrypoints": [
         "."
