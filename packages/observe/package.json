@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/observe",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-beta.3",
   "description": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
   "type": "module",
   "main": "./dist/index.js",

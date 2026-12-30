@@ -1,5 +1,17 @@
 # nextrush
 
+## 5.0.0-beta.3
+
+### Patch Changes
+
+- Updated dependencies [[`05805b5`](https://github.com/0xTanzim/nextRush/commit/05805b52ab75a7bcb0a7a28b5cb7a1fbe6d432b0)]:
+  - @nextrush/core@5.0.0-beta.3
+  - @nextrush/adapter-node@5.0.0-beta.3
+  - @nextrush/errors@5.0.0-beta.3
+  - @nextrush/router@5.0.0-beta.3
+  - @nextrush/runtime@5.0.0-beta.3
+  - @nextrush/types@5.0.0-beta.3
+
 ## 5.0.0-beta.2
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @nextrush/ax
 
+## 1.0.0-beta.3
+
+### Patch Changes
+
+- [#167](https://github.com/0xTanzim/nextRush/pull/167) [`05805b5`](https://github.com/0xTanzim/nextRush/commit/05805b52ab75a7bcb0a7a28b5cb7a1fbe6d432b0) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Harden v5 `beta.2` dogfooding findings and Day-Zero auth/body-parser/AX invariants:
+  - **`@nextrush/body-parser`**: Stamp `StageEffects.NONE` (instead of `READS_BODY`) when `lazy: true` across `json()`, `text()`, `urlencoded()`, `raw()`, and `bodyParser()` so global `json({ lazy: true })` composes cleanly with route-level auth and `validate({ body })`.
+  - **`@nextrush/auth`**: Parameterize `getAuth<TRole, TPermission>()` and `requireAuth<TRole, TPermission>()`; remove erroneous `ENFORCES_AUTHZ` from `auth.optional()`; make `auth.protect()` composable across stacked `auth.optional()`/`auth.protect()` and step-up auth (`reauthenticate`, `refreshAuthority`); add `crossTenantDenialMode: '404'` parity in `resolveAuthority()`; enforce strict canonical scope-identifier validation and fail-closed `requireScope({})`; enforce `>= 16` non-whitespace chars on configured `auditHashSalt`; short-circuit async auth stages on `ctx.signal.aborted`; and add `ctx.rawBody` fallback in `verifyWebhook()`.
+  - **`@nextrush/core` & `@nextrush/ax`**: Align `verifyStageList()`, `checkOrder()`, and `NR_SEC_BODY_BEFORE_AUTH` so secondary defense-in-depth / step-up `ENFORCES_AUTHN` and route rate limiting after prior `ENFORCES_AUTHN` are permitted while unguarded inversions remain fail-closed; suppress false `NR_SEC_UNVALIDATED_BODY` on `DELETE` routes when `READS_BODY` comes solely from `skipOnBodyless: true` parsers.
+- Updated dependencies [[`05805b5`](https://github.com/0xTanzim/nextRush/commit/05805b52ab75a7bcb0a7a28b5cb7a1fbe6d432b0)]:
+  - @nextrush/core@5.0.0-beta.3
+  - @nextrush/errors@5.0.0-beta.3
+  - @nextrush/runtime@5.0.0-beta.3
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/stage@1.0.0-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+  - @nextrush/schema@1.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+
 ## 1.0.0-beta.2
 
 ### Patch Changes

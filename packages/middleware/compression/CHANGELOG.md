@@ -1,5 +1,14 @@
 # @nextrush/compression
 
+## 3.1.2-beta.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @nextrush/types@5.0.0-beta.3
+  - @nextrush/http-codec@1.0.0-beta.3
+  - @nextrush/stage-meta@1.0.0-beta.3
+
 ## 3.1.2-beta.2
 
 ### Patch Changes

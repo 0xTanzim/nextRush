@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/profiler",
-  "version": "1.0.1-beta.2",
+  "version": "1.0.1-beta.3",
   "description": "Multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint for NextRush",
   "type": "module",
   "main": "./dist/index.js",
