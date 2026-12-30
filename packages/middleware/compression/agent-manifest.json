@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/compression",
-  "version": "3.1.2-beta.1",
+  "version": "3.1.2-beta.2",
   "description": "High-performance response compression middleware for NextRush with Gzip, Brotli, and Deflate support",
   "source": "packages/middleware/compression",
   "entrypoints": [

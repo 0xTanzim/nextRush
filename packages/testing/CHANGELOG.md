@@ -1,5 +1,17 @@
 # @nextrush/testing
 
+## 2.0.0-beta.4
+
+### Patch Changes
+
+- Updated dependencies [[`984f939`](https://github.com/0xTanzim/nextRush/commit/984f9391ab36e9896cdfe4e550af2aae577d26a0)]:
+  - @nextrush/core@5.0.0-beta.2
+  - @nextrush/class@2.0.0-beta.4
+  - @nextrush/di@5.0.0-beta.2
+  - @nextrush/body-parser@4.3.1-beta.2
+  - @nextrush/router@5.0.0-beta.2
+  - @nextrush/runtime@5.0.0-beta.2
+
 ## 2.0.0-beta.3
 
 ### Patch Changes

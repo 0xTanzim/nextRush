@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/schema",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Portable Standard Schema v1 runtime validation helpers for NextRush",
   "type": "module",
   "main": "./dist/index.js",
