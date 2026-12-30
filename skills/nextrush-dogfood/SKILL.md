@@ -118,10 +118,11 @@ Keep artifacts distinct:
 
 **Publishing & PR execution (autonomous by default):**
 1. Proceed directly through redaction, deduplication, file writing, git operations, and GitHub creation in the same run—do **not** pause between drafting, committing, pushing, and opening an issue or PR unless the user explicitly requested draft-only mode.
-2. **Issue path (default for feedback/reports):** inspect live labels if needed (`gh label list --repo 0xTanzim/nextRush`), use existing labels (`bug` for bug reports, `enhancement` for feature requests), and run `gh issue create --repo 0xTanzim/nextRush --title "<title>" --label "<label>" --body-file <file>` directly.
-3. **PR path (when the user asks for a PR or provides a fix/repro patch):** create a topic branch, stage only the relevant redacted files, commit cleanly, run `git push -u origin <branch>`, and run `gh pr create --repo 0xTanzim/nextRush --title "<title>" --body-file <file>` directly without stopping to ask at each step.
-4. **Fallback when `gh` is unavailable or unauthenticated:** output the exact pre-filled template URL (`bug_report.yml` or `feature_request.yml` above) and copy-paste-ready Markdown.
-5. Report an issue or PR as created **only** after GitHub returns its URL, then summarize the created link(s) and key findings once at the end.
+2. **Security vulnerabilities:** never file security vulnerabilities as public GitHub issues or PRs; direct them to private reporting per `SECURITY.md`.
+3. **Issue path (default for feedback/reports):** inspect live labels if needed (`gh label list --repo 0xTanzim/nextRush`), use existing labels (`bug` for bug reports, `enhancement` for feature requests), and run `gh issue create --repo 0xTanzim/nextRush --title "<title>" --label "<label>" --body-file <file>` directly.
+4. **PR path (only inside a NextRush checkout when the user asks for a PR or provides a fix/repro patch):** verify `git remote get-url origin` points to `0xTanzim/nextRush` (or the user's fork of it) before pushing; never push to a consumer app's private `origin`. Create a topic branch, stage only the relevant redacted files, commit cleanly, run `git push -u origin <branch>`, and run `gh pr create --repo 0xTanzim/nextRush --title "<title>" --body-file <file>` directly without stopping at each step.
+5. **Fallback when `gh` is unavailable or unauthenticated:** output the exact pre-filled template URL (`bug_report.yml` or `feature_request.yml` above) and copy-paste-ready Markdown.
+6. Report an issue or PR as created **only** after GitHub returns its URL, then summarize the created link(s) and key findings once at the end.
 
 ## Quality Scenarios
 

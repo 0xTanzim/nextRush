@@ -99,14 +99,9 @@ All built-in parameter decorators accept an optional **key only** — there is n
 @Header('authorization')      // one header
 
 @Ctx()                        // the full request Context
-@Req() / @Res()               // raw adapter Request/Response (escape hatch)
 ```
 
-> **Decorator mode matrix:** Class and method decorators (`@Controller`, `@Module`, `@Get`, `@Post`, etc.) work in both **legacy** (`experimentalDecorators: true`) and **Stage 3** TypeScript decorators (including `exactOptionalPropertyTypes: true`). Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, `@Validated`) require **`experimentalDecorators: true`** because TypeScript does not yet support TC39 parameter decorators (`TS1206`); on Stage 3 configs, use `defineController()` instead.
-
-Options: `transform` (sync or async value transform, applied before injection), `required` (throw
-`MissingParameterError` / 400 when absent), `defaultValue` (param/query only). Params and body
-default to `required: true`; query and header to `required: false`.
+> **Decorator mode matrix:** Class and method decorators (`@Controller`, `@Module`, `@Get`, `@Post`, etc.) work in both **legacy** (`experimentalDecorators: true`) and **Stage 3** TypeScript decorators (including `exactOptionalPropertyTypes: true`). Under Stage 3, the runtime must provide `Symbol.metadata` (native on Bun/Deno and Node with metadata support; otherwise use `defineController()`). Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, `@Validated`) require **`experimentalDecorators: true`** because TypeScript does not yet support TC39 parameter decorators (`TS1206`); on Stage 3 configs, use `defineController()` instead.
 
 ### Custom parameter decorators
 
@@ -122,7 +117,7 @@ class UsersController {
 }
 ```
 
-The factory takes `(data, ctx) => unknown` and returns `(data?: TData) => DualParameterDecorator` (works in both Stage 3 and legacy TypeScript decorators).
+The factory takes `(data, ctx) => unknown` and returns `(data?: TData) => ParameterDecorator` (requires `experimentalDecorators: true` or `defineController()`).
 
 ## Service & DI (from @nextrush/di)
 

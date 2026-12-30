@@ -113,7 +113,7 @@ class UsersController {
 
 const app = createApp();
 registerControllers(app, [UsersController]);
-app.use(openapi({ router: app.router }));
+app.use(openapi({ app, defaultErrorResponses: true }));
 serve(app, { port: 3000 });
 ```
 

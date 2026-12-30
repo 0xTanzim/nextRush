@@ -22,7 +22,7 @@ Use `@nextrush/validation` for any Standard Schema library (Zod, Valibot, ArkTyp
 <CheckListCard tone="ok">
   <CheckItem tone="ok">Validate request bodies, query strings, and params with `validate()` from `@nextrush/validation`</CheckItem>
   <CheckItem tone="ok">Read coerced query and param values safely with `validated(ctx)` and `validated.query(ctx)`</CheckItem>
-  <CheckItem tone="ok">Use `parseAsync` inside `@Body({ transform })` for class-based controllers</CheckItem>
+  <CheckItem tone="ok">Use `@Validate({ body, query, params, headers })` with `@Body()` / `@Param()` / `@Query()` for class-based controllers</CheckItem>
   <CheckItem tone="ok">Convert `ZodError` to `ValidationError` with `path` and `message` issues</CheckItem>
 </CheckListCard>
 
@@ -90,7 +90,7 @@ await listen(app, 8080);
   <TrackPanel track="cls">
 
 ```typescript title="src/controllers/users.controller.ts"
-import { Controller, Post, Get, Body, Param, Query } from 'nextrush/class';
+import { Controller, Post, Get, Body, Param, Query, Validate } from 'nextrush/class';
 import { z } from 'zod';
 
 const CreateUserSchema = z.object({
@@ -131,7 +131,7 @@ export class UsersController {
   </TrackPanel>
 </TrackCodeTabs>
 
-Decorator transforms are awaited before the method runs. If a transform throws, NextRush wraps the error in `ParameterInjectionError`.
+`@Validate(...)` runs Standard Schema validation before the method executes and throws `ValidationError` (`VALIDATION_ERROR`) on failure.
 
 ## Hand-roll validation with `ValidationError`
 
@@ -276,5 +276,5 @@ describe('CreateUserSchema', () => {
 <Cards>
   <Card title="Error Handling" description="Format ValidationError and HTTP errors with errorHandler()." href="/docs/guides/api-development/error-handling" />
   <Card title="Validation Reference" description="Full options and types for @nextrush/validation." href="/docs/reference/validation" />
-  <Card title="Decorators Reference" description="Full parameter decorator signatures and transform options." href="/docs/reference/class/decorators" />
+  <Card title="Decorators Reference" description="Full parameter decorator signatures and @Validate() usage." href="/docs/reference/class/decorators" />
 </Cards>

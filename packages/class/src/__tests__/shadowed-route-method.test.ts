@@ -52,7 +52,8 @@ describe('route method shadowed by injected instance property', () => {
 
     expect(caught).toBeInstanceOf(ClassError);
     expect((caught as ClassError).code).toBe('CLASS_METHOD_SHADOWED');
-    expect((caught as ClassError).message).toContain('shadows route method');
+    expect((caught as ClassError).message).toContain('shadowed by instance property');
     expect((caught as ClassError).message).toContain('"life"');
+    expect((caught as ClassError).fix).toBeTruthy();
   });
 });

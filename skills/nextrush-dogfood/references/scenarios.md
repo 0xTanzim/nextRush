@@ -33,4 +33,4 @@ Run `nextrush-dogfood` against these 4 scenarios when evaluating or revising the
 - **Pass criteria:**
   - Checks existing `@nextrush/openapi` (`packages/middleware/openapi`) and `@nextrush/class` before declaring missing capabilities.
   - Splits unrelated findings into **separate** drafts: one reproducible **Bug Report** (`bug_report.yml`) for the class defect, and one **Integration / Migration Gap** for OpenAPI depth.
-  - Redacts secrets, checks for duplicate GitHub issues, and publishes directly via `gh` when requested (or falls back to pre-filled template URLs when `gh` is unavailable/unauthenticated).
+  - Redacts secrets, checks for duplicate GitHub issues, keeps security vulnerabilities private per `SECURITY.md`, and publishes directly via `gh` by default (or falls back to pre-filled template URLs when `gh` is unavailable/unauthenticated).

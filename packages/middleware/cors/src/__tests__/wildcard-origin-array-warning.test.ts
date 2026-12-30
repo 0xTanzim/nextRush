@@ -13,7 +13,19 @@ describe('cors origin array wildcard misconfiguration guard', () => {
 
     expect(caught).toBeInstanceOf(CorsConfigError);
     expect((caught as CorsConfigError).code).toBe('CORS_INVALID_WILDCARD_ORIGIN');
-    expect((caught as CorsConfigError).message).toContain("origin: '*'");
+    expect((caught as CorsConfigError).fix).toContain("origin: '*'");
+  });
+
+  it('gives a credential-safe fix hint when origin array contains "*" and credentials is true', () => {
+    let caught: unknown;
+    try {
+      cors({ origin: ['*'], credentials: true });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(CorsConfigError);
+    expect((caught as CorsConfigError).code).toBe('CORS_INVALID_WILDCARD_ORIGIN');
+    expect((caught as CorsConfigError).fix).toContain('credentials: false');
   });
 
   it('throws CorsConfigError when origin array mixes concrete origins with "*"', () => {

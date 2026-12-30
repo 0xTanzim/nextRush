@@ -3,6 +3,8 @@ import { readDataProperty } from '@nextrush/http-codec/metadata';
 import { readStandardSchema } from '@nextrush/schema';
 import type { SchemaConverter } from './types.js';
 
+export type SchemaDirection = 'input' | 'output';
+
 const FREE_FN_CONVERTERS: Readonly<Record<string, { specifier: string; fn: string }>> = {
   zod: { specifier: 'zod', fn: 'toJSONSchema' },
   valibot: { specifier: '@valibot/to-json-schema', fn: 'toJsonSchema' },
@@ -33,7 +35,6 @@ const DENIED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function stripNestedDollarSchema(
   value: unknown,
-  _isRoot = true,
   seen = new WeakSet<object>()
 ): unknown {
   if (value === null || typeof value !== 'object') return value;
@@ -41,12 +42,12 @@ export function stripNestedDollarSchema(
   seen.add(value);
   try {
     if (Array.isArray(value)) {
-      return value.map((item) => stripNestedDollarSchema(item, false, seen));
+      return value.map((item) => stripNestedDollarSchema(item, seen));
     }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (k === '$schema' || DENIED_SCHEMA_KEYS.has(k)) continue;
-      out[k] = stripNestedDollarSchema(v, false, seen);
+      out[k] = stripNestedDollarSchema(v, seen);
     }
     return out;
   } finally {
@@ -54,20 +55,25 @@ export function stripNestedDollarSchema(
   }
 }
 
-export async function defaultConvert(schema: StandardSchemaV1): Promise<unknown> {
+export async function defaultConvert(
+  schema: StandardSchemaV1,
+  direction: SchemaDirection = 'output'
+): Promise<unknown> {
   const snap = readStandardSchema(schema);
   if (snap === undefined) return {};
 
   if (snap.jsonSchema !== null && typeof snap.jsonSchema === 'object') {
-    const output = readDataProperty(snap.jsonSchema, 'output');
-    if (typeof output === 'function') {
-      return (output as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
+    const primaryKey = direction === 'input' ? 'input' : 'output';
+    const fallbackKey = direction === 'input' ? 'output' : 'input';
+    const primary = readDataProperty(snap.jsonSchema, primaryKey);
+    if (typeof primary === 'function') {
+      return (primary as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
         target: 'draft-2020-12',
       });
     }
-    const input = readDataProperty(snap.jsonSchema, 'input');
-    if (typeof input === 'function') {
-      return (input as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
+    const fallback = readDataProperty(snap.jsonSchema, fallbackKey);
+    if (typeof fallback === 'function') {
+      return (fallback as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
         target: 'draft-2020-12',
       });
     }
