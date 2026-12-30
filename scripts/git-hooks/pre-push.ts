@@ -58,12 +58,13 @@ function shouldVerify(pushed: readonly PushedRef[], changed: readonly string[]):
   return changed.some((file) => !SKIP_HEAVY_CHECK.test(file));
 }
 
-function gateTier(): 'fast' | 'full' {
+function gateTier(): 'affected' | 'fast' | 'full' {
   const raw = process.env.NEXTRUSH_GATE_TIER;
-  if (raw === undefined || raw === 'full') return 'full';
+  if (raw === undefined || raw === 'affected') return 'affected';
   if (raw === 'fast') return 'fast';
-  console.log(`ℹ pre-push: unknown NEXTRUSH_GATE_TIER="${raw}" — using full.`);
-  return 'full';
+  if (raw === 'full') return 'full';
+  console.log(`ℹ pre-push: unknown NEXTRUSH_GATE_TIER="${raw}" — using affected.`);
+  return 'affected';
 }
 
 async function runReleaseStateGuard(): Promise<void> {
@@ -113,14 +114,15 @@ function localCoreCap(): number {
 
 async function runLocalVerification(): Promise<void> {
   const tier = gateTier();
-  const args = tier === 'fast' ? ['fast'] : [];
+  const args = [tier];
   const cap = localCoreCap();
   const total = cpus().length;
   console.log(
-    `ℹ pre-push: running CI-equivalent gate (${tier} tier, scripts/prepush-gate.sh)${
+    `ℹ pre-push: running CPU-safe gate (${tier} tier, scripts/prepush-gate.sh)${
       cap > 0 && cap < total ? ` capped to ${String(cap)}/${String(total)} cores` : ''
     }...`
   );
+  process.env.TURBO_CONCURRENCY ??= '50%';
   try {
     const cpuList = process.platform === 'linux' && cap > 0 && cap < total ? allowedCpuList(cap) : null;
     if (cpuList !== null) {

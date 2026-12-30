@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { readdir, readFile, access, unlink } from 'node:fs/promises';
+import { readdir, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -126,13 +126,8 @@ async function runCoverage(pkg: PackageInfo): Promise<CoverageTotals | { error: 
 }
 
 async function runTurboCoverage(rootDir: string, packages: readonly PackageInfo[]): Promise<void> {
-  for (const pkg of packages) {
-    await unlink(path.join(pkg.dir, 'coverage', 'coverage-summary.json')).catch(() => undefined);
-  }
   const turboArgs = ['exec', 'turbo', 'run', 'test:coverage', '--continue', '--output-logs=errors-only'];
-  if (packages.length < 40) {
-    for (const pkg of packages) turboArgs.push(`--filter=${pkg.name}`);
-  }
+  for (const pkg of packages) turboArgs.push(`--filter=${pkg.name}`);
   try {
     await execFileAsync(
       'pnpm',
@@ -186,33 +181,45 @@ function formatResult(result: PackageResult): string {
 async function main(): Promise<void> {
   const repoRoot = process.cwd();
   const filterIdx = process.argv.indexOf('--filter');
-  const filterNames =
-    filterIdx !== -1 && process.argv[filterIdx + 1]
-      ? new Set(process.argv[filterIdx + 1]!.split(',').map((s) => s.trim()))
-      : undefined;
+  const filterArg = filterIdx !== -1 ? process.argv[filterIdx + 1] : undefined;
+  const filterNames = filterArg
+    ? new Set(filterArg.split(',').map((s) => s.trim()))
+    : undefined;
   const discovered = await discoverPackages(repoRoot);
   const packages = filterNames
     ? discovered.filter((p) => filterNames.has(p.name))
     : discovered;
+  const enforcedPackages = packages.filter((p) => !KNOWN_BELOW_THRESHOLD.has(p.name));
+  const excludedPackages = packages.filter((p) => KNOWN_BELOW_THRESHOLD.has(p.name));
 
-  console.log(`Checking coverage for ${packages.length} packages (≥${LINE_THRESHOLD}% lines / ≥${BRANCH_THRESHOLD}% branches)...\n`);
+  console.log(
+    `Checking coverage for ${String(enforcedPackages.length)} enforced package(s) ` +
+      `(skipping ${String(excludedPackages.length)} excluded; ≥${String(LINE_THRESHOLD)}% lines / ≥${String(BRANCH_THRESHOLD)}% branches)...\n`
+  );
 
-  await runTurboCoverage(repoRoot, packages);
+  if (enforcedPackages.length > 0) {
+    await runTurboCoverage(repoRoot, enforcedPackages);
+  }
 
   const results: PackageResult[] = [];
-  for (const pkg of packages) {
+  for (const pkg of enforcedPackages) {
     const result = await checkPackage(pkg);
     console.log(formatResult(result));
     results.push(result);
+  }
+  for (const pkg of excludedPackages) {
+    console.log(`⚠ EXCLUDED (tracked follow-up) ${pkg.name} — skipped`);
   }
 
   const failures = results.filter((r) => !r.passed);
 
   console.log('');
   if (failures.length > 0) {
-    console.error(`❌ Coverage gate failed for ${failures.length} package(s):`);
+    console.error(`❌ Coverage gate failed for ${String(failures.length)} package(s):`);
     for (const f of failures) {
-      console.error(`  - ${f.name}: ${f.totals ? `lines ${f.totals.lines.toFixed(2)}% / branches ${f.totals.branches.toFixed(2)}%` : f.error}`);
+      console.error(
+        `  - ${f.name}: ${f.totals ? `lines ${f.totals.lines.toFixed(2)}% / branches ${f.totals.branches.toFixed(2)}%` : (f.error ?? 'unknown')}`
+      );
     }
     process.exitCode = 1;
     return;

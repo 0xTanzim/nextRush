@@ -3,10 +3,7 @@
 import { readFile, readdir, access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 
-const execFileAsync = promisify(execFile);
 const REPO_ROOT = process.cwd();
 
 interface PackageManifest {
@@ -43,6 +40,7 @@ export const PRIVATE_FIXTURE_PREFIXES = Object.freeze([
 export async function discoverWorkspacePackages(repoRoot = REPO_ROOT): Promise<WorkspacePackage[]> {
   const globs = [
     'packages',
+    'packages/identity',
     'packages/middleware',
     'packages/extensions',
     'packages/adapters',
@@ -99,12 +97,23 @@ export function classifyNpmViewError(err: unknown): Exclude<PublishCheckResult, 
 }
 
 async function checkPublishedHistory(packageName: string): Promise<PublishCheckResult> {
-  try {
-    await execFileAsync('npm', ['view', packageName, 'version'], { timeout: 15_000 });
-    return { status: 'published' };
-  } catch (err: unknown) {
-    return classifyNpmViewError(err);
+  const url = `https://registry.npmjs.org/${encodeURIComponent(packageName)}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return { status: 'published' };
+      if (res.status === 404) return { status: 'not-found' };
+      if (attempt === 0 && res.status >= 500) continue;
+      return { status: 'indeterminate', reason: `HTTP ${String(res.status)}` };
+    } catch (err: unknown) {
+      if (attempt === 0) continue;
+      return classifyNpmViewError(err);
+    }
   }
+  return { status: 'indeterminate', reason: 'npm registry check failed' };
 }
 
 function looksInflatedForFirstRelease(version: string): boolean {
@@ -149,12 +158,14 @@ export async function checkNeverPublishedVersionSanity(
   packages: WorkspacePackage[],
   checkHistory: (packageName: string) => Promise<PublishCheckResult> = checkPublishedHistory
 ): Promise<string[]> {
+  const candidates = packages.filter(
+    ({ manifest }) => !manifest.private && looksInflatedForFirstRelease(manifest.version)
+  );
+  const results = await Promise.all(
+    candidates.map(async (pkg) => ({ pkg, result: await checkHistory(pkg.manifest.name) }))
+  );
   const problems: string[] = [];
-  for (const { manifest, manifestPath } of packages) {
-    if (manifest.private) continue;
-    if (!looksInflatedForFirstRelease(manifest.version)) continue;
-
-    const result = await checkHistory(manifest.name);
+  for (const { pkg: { manifest, manifestPath }, result } of results) {
     if (result.status === 'not-found') {
       const relPath = path.relative(REPO_ROOT, manifestPath);
       problems.push(
@@ -190,7 +201,7 @@ export async function checkIgnoreVsDependencyGraph(
       ...manifest.peerDependencies,
       ...(manifest as { optionalDependencies?: Record<string, string> }).optionalDependencies,
     };
-    for (const depName of Object.keys(allDeps ?? {})) {
+    for (const depName of Object.keys(allDeps)) {
       if (ignored.has(depName)) {
         problems.push(
           `"${manifest.name}" depends on "${depName}", which is in the "ignore" list, but "${manifest.name}" ` +
@@ -230,7 +241,7 @@ export async function checkStalePreJson(
   if (drifted.length > 0) {
     return [
       `.changeset/pre.json already exists and its "initialVersions" snapshot disagrees with the current ` +
-        `working tree for ${drifted.length} package(s):\n    ${drifted.join('\n    ')}\n  ` +
+        `working tree for ${String(drifted.length)} package(s):\n    ${drifted.join('\n    ')}\n  ` +
         `Running "changeset pre enter <tag>" again will NOT refresh this snapshot — it's a no-op if ` +
         `pre.json already exists. If you corrected versions by hand while already inside a prerelease ` +
         `window, run "pnpm changeset pre exit" first, THEN "pnpm changeset pre enter <tag>" again to ` +
@@ -258,8 +269,8 @@ async function main(): Promise<void> {
   if (allProblems.length > 0) {
     // eslint-disable-next-line no-console
     console.error(
-      `❌ Release-state guard failed (${allProblems.length} problem(s)):\n\n` +
-        allProblems.map((p, i) => `${i + 1}. ${p}`).join('\n\n')
+      `❌ Release-state guard failed (${String(allProblems.length)} problem(s)):\n\n` +
+        allProblems.map((p, i) => `${String(i + 1)}. ${p}`).join('\n\n')
     );
     process.exitCode = 1;
     return;
@@ -267,7 +278,7 @@ async function main(): Promise<void> {
 
   // eslint-disable-next-line no-console
   console.log(
-    `✅ Release-state guard passed — ${packages.length} workspace package(s) checked: fixed-group ` +
+    `✅ Release-state guard passed — ${String(packages.length)} workspace package(s) checked: fixed-group ` +
       `consistency, never-published version sanity, ignore-list/dependency-graph agreement, and ` +
       `pre.json freshness all clean.`
   );

@@ -1,53 +1,26 @@
 name: Release
 
 on:
-  # Publishing is intentionally an explicit operator action. Never publish
-  # packages as a side effect of pushing to main.
   workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
   TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+  TURBO_CONCURRENCY: '100%'
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+  id-token: write
 
 jobs:
-  preflight:
-    name: Release Preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup toolchain
-        uses: ./.github/actions/setup-toolchain
-
-      - name: Verify release state & changeset baselines
-        run: pnpm release:check
-
-      - name: Build workspace packages
-        run: pnpm build
-
-      - name: Validate package exports (publint + attw)
-        run: pnpm validate:package-exports
-
   release:
-    name: Publish & GitHub Release
-    needs: preflight
+    name: Preflight, Publish & GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: write
-      pull-requests: write
-      id-token: write
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,15 +31,16 @@ jobs:
         with:
           registry-url: https://registry.npmjs.org
 
-      # The changesets action is told NOT to create per-package GitHub Releases
-      # (create-github-releases: false). Publishing still pushes per-package git tags
-      # (nextrush@4.0.1, @nextrush/core@4.0.1, ...) for provenance; the NEXT step turns each
-      # wave into exactly ONE canonical framework release: NextRush vX.Y.Z — see
-      # scripts/create-github-release.ts (run as `pnpm release:github`).
+      - name: Verify release state & changeset baselines
+        run: pnpm release:check
+
+      - name: Build workspace packages (cache-accelerated)
+        run: pnpm build
+
       - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: changesets
         with:
-          publish-script: pnpm release
+          publish-script: pnpm validate:package-exports && pnpm release
           version-script: pnpm run version
           pr-title: 'chore(release): version packages'
           commit-message: 'chore(release): version packages'
