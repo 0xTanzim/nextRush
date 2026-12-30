@@ -18,6 +18,9 @@ function SidebarFooterLinks() {
           <Link href="/docs" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Docs
           </Link>
+          <Link href="/docs/auth" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
+            Auth
+          </Link>
           <Link href="/packages" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Packages
           </Link>
@@ -75,8 +78,14 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
       ),
     },
     {
+      title: 'Auth',
+      description: 'Identity verification, multi-tenant authority, authorization, Better Auth, JWKS, and webhooks.',
+      url: '/docs/auth',
+      urls: buildTabUrls(['/docs/auth']),
+    },
+    {
       title: 'Reference',
-      description: 'Complete API reference for all 47 packages and Error Explorer.',
+      description: 'Complete API reference for all 48 packages and Error Explorer.',
       url: '/docs/reference',
       urls: buildTabUrls(['/docs/reference', '/docs/errors']),
     },

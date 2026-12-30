@@ -8,6 +8,7 @@
     "---Learn---",
     "concepts",
     "---Build & Ship---",
+    "auth",
     "guides",
     "recipes",
     "production",
@@ -15,7 +16,6 @@
     "help",
     "community",
     "---Internals---",
-    "auth",
     "architecture",
     "errors",
     "reference"
