@@ -1027,6 +1027,42 @@ describe('production readiness', () => {
     });
   });
 
+  describe("'*' inside an origin array", () => {
+    it.each([[['*']], [['https://app.example.com', '*']]])(
+      'should warn once at configuration time for %j',
+      (origin) => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        cors({ origin });
+        const calls = warnSpy.mock.calls;
+        warnSpy.mockRestore();
+
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.[0]).toContain("origin array contains '*'");
+      }
+    );
+
+    it("should not warn for explicit allowlists or the bare '*' string", () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      cors({ origin: ['https://app.example.com', 'https://admin.example.com'] });
+      cors({ origin: '*' });
+      const calls = warnSpy.mock.calls;
+      warnSpy.mockRestore();
+
+      expect(calls).toHaveLength(0);
+    });
+
+    it('should keep matching array entries literally', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const middleware = cors({ origin: ['*'] });
+      warnSpy.mockRestore();
+      const ctx = createMockContext();
+
+      await middleware(ctx as any, vi.fn());
+
+      expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
+    });
+  });
+
   describe('origin validation edge cases', () => {
     it('should reject origins with control characters', async () => {
       const middleware = cors({ origin: true });
