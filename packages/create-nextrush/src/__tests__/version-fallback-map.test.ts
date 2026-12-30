@@ -21,9 +21,9 @@ describe('offline fallback map (task 2.3)', () => {
     const devFallback = versions.get('@nextrush/dev');
     const denoAdapterFallback = versions.get('@nextrush/adapter-deno');
 
-    expect(nextrushFallback).toBe('^4.2.0');
-    expect(devFallback).toBe('^1.1.4');
-    expect(denoAdapterFallback).toBe('^1.0.0');
+    expect(nextrushFallback).toBe('^5.0.0-beta.3');
+    expect(devFallback).toBe('^2.0.0-beta.3');
+    expect(denoAdapterFallback).toBe('^2.0.0-beta.0');
 
     expect(devFallback).not.toBe(nextrushFallback);
     expect(denoAdapterFallback).not.toBe(nextrushFallback);

@@ -29,12 +29,12 @@
     "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
-    "@nextrush/body-parser": "workspace:*",
-    "@nextrush/class": "workspace:*",
-    "@nextrush/core": "workspace:*",
-    "@nextrush/di": "workspace:*",
-    "@nextrush/router": "workspace:*",
-    "@nextrush/runtime": "workspace:*"
+    "@nextrush/body-parser": "workspace:^",
+    "@nextrush/class": "workspace:^",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/di": "workspace:^",
+    "@nextrush/router": "workspace:^",
+    "@nextrush/runtime": "workspace:^"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

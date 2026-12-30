@@ -8,8 +8,8 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},
   "engines": {

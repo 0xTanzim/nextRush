@@ -39,7 +39,7 @@
     "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
-    "@nextrush/errors": "workspace:*",
+    "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

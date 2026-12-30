@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0050**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0051**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 49 ADRs · 14 registered groups (12 with records) · IDs remain global.
+**Current catalogue:** 50 ADRs · 14 registered groups (12 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -33,7 +33,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
 | `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 20 |
 | `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 6 |
-| `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 2 |
+| `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 3 |
 | `scaffolding` | Project generation, scaffolder contracts, generated environment and package-version resolution | 3 |
 | `dev-tooling` | Developer CLI and framework development tooling | 2 |
 | `ecosystem-interop` | Interoperability with external frameworks and ecosystems | 1 |
@@ -72,7 +72,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0049`; the next expected ID is `ADR-0050`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0050`; the next expected ID is `ADR-0051`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -151,6 +151,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | --- | --- | --- | --- |
 | [ADR-0005](package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted | — |
 | [ADR-0046](package-governance/ADR-0046-pure-type-only-types-package-and-domain-split.md) | Pure type-only `@nextrush/types` and domain-sovereign split of `@nextrush/shared` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
+| [ADR-0050](package-governance/ADR-0050-five-layer-independent-package-architecture.md) | Five-layer independent package architecture and caret workspace ranges | Accepted · Implemented | — (OpenSpec `five-layer-independent-release-and-ci`) |
 
 ## `scaffolding`
 

@@ -225,21 +225,46 @@ function buildResponse(
       : new Response(body, { status, headers: { 'Content-Type': contentType } });
   }
 
-  if (!record.hasMultiHeaders()) {
-    const singleName = record.singleHeaderName;
-    if (
-      extraCount === 1 &&
-      singleName !== undefined &&
-      contentType !== undefined &&
-      !record.hasExplicitContentType() &&
-      isHeaderField(singleName, 'content-length', 0x63) &&
-      isCacheableStaticStatus(status)
-    ) {
-      return new Response(body, getBinaryResponseInit(status, contentType, record.singleHeaderValue!));
+  const isMulti = record.hasMultiHeaders();
+  const singleName = record.singleHeaderName;
+  if (
+    !isMulti &&
+    extraCount === 1 &&
+    singleName !== undefined &&
+    contentType !== undefined &&
+    !record.hasExplicitContentType() &&
+    isHeaderField(singleName, 'content-length', 0x63) &&
+    isCacheableStaticStatus(status)
+  ) {
+    return new Response(body, getBinaryResponseInit(status, contentType, record.singleHeaderValue!));
+  }
+
+  if (IS_BUN && contentType !== undefined && !record.hasExplicitContentType()) {
+    const idx = (CT as readonly string[]).indexOf(contentType);
+    if (idx !== -1) {
+      const resp = new Response(body, staticKindInit(status, idx + 1));
+      const headers = resp.headers;
+      if (!isMulti && singleName !== undefined) {
+        headers.set(singleName, record.singleHeaderValue!);
+        if (extraCount === 2) headers.set(record.secondHeaderName!, record.secondHeaderValue!);
+      } else {
+        const names = record.extraHeaderNames();
+        const values = record.extraHeaderValues();
+        if (isMulti) {
+          for (let i = 0; i < extraCount; i++) headers.append(names[i]!, values[i]!);
+        } else {
+          for (let i = 0; i < extraCount; i++) headers.set(names[i]!, values[i]!);
+        }
+      }
+      return resp;
     }
+  }
+
+  if (!isMulti) {
     const headerRecord: Record<string, string> = {};
-    if (extraCount === 1 && singleName !== undefined) {
+    if (singleName !== undefined) {
       headerRecord[singleName] = record.singleHeaderValue!;
+      if (extraCount === 2) headerRecord[record.secondHeaderName!] = record.secondHeaderValue!;
     } else {
       const names = record.extraHeaderNames();
       const values = record.extraHeaderValues();

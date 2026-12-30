@@ -10,6 +10,7 @@ export type ArchitectureRule =
   | 'no-duplicate-helpers'
   | 'layer-direction'
   | 'no-workspace-cycles'
+  | 'no-pinned-workspace-star'
   | 'test-typing-ledger'
   | 'apps-undeclared-workspace-import'
   | 'apps-relative-dist-import'
@@ -2156,24 +2157,24 @@ function readWorkspaceDepNames(pkg: Record<string, unknown>): string[] {
 }
 
 const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
-  '@nextrush/types': 0,
-  '@nextrush/http-codec': 0,
-  '@nextrush/stage-meta': 0,
-  '@nextrush/errors': 1,
+  '@nextrush/types': 1,
+  '@nextrush/http-codec': 1,
   '@nextrush/schema': 1,
+  '@nextrush/stage-meta': 1,
+  '@nextrush/errors': 1,
   '@nextrush/stage': 1,
-  '@nextrush/di': 1,
-  '@nextrush/router': 1,
-  '@nextrush/runtime': 1,
-  '@nextrush/stream': 1,
-  '@nextrush/cls': 1,
+  '@nextrush/di': 2,
+  '@nextrush/cls': 2,
+  '@nextrush/stream': 2,
+  '@nextrush/router': 2,
+  '@nextrush/runtime': 2,
   '@nextrush/core': 2,
-  '@nextrush/telemetry': 2,
-  '@nextrush/observe': 2,
-  '@nextrush/otel': 2,
-  '@nextrush/profiler': 2,
-  '@nextrush/class': 3,
   '@nextrush/auth': 3,
+  '@nextrush/class': 3,
+  '@nextrush/telemetry': 3,
+  '@nextrush/profiler': 3,
+  '@nextrush/otel': 3,
+  '@nextrush/observe': 3,
   '@nextrush/ax': 3,
   '@nextrush/testing': 3,
   nextrush: 5,
@@ -2188,13 +2189,20 @@ const WORKSPACE_DEP_FIELDS = [
   'devDependencies',
 ] as const;
 
+const PUBLISHED_DEP_FIELDS = [
+  'dependencies',
+  'peerDependencies',
+  'optionalDependencies',
+] as const;
+
 function resolveCanonicalLayer(name: string, dir: string): number | null {
   const explicit = CANONICAL_PACKAGE_LAYERS[name];
   if (explicit !== undefined) return explicit;
   if (
     dir.startsWith('packages/middleware/') ||
     dir.startsWith('packages/extensions/') ||
-    dir.startsWith('packages/interop/')
+    dir.startsWith('packages/interop/') ||
+    dir.startsWith('packages/identity/')
   ) {
     return 3;
   }
@@ -2371,6 +2379,28 @@ export function checkWorkspaceCycles(repoRoot: string): ArchitectureViolation[] 
   return violations;
 }
 
+export function checkPinnedWorkspaceStar(repoRoot: string): ArchitectureViolation[] {
+  const violations: ArchitectureViolation[] = [];
+  const packages = findWorkspacePackages(repoRoot);
+  for (const pkg of packages) {
+    if (pkg.pkg.private === true) continue;
+    for (const field of PUBLISHED_DEP_FIELDS) {
+      const block = pkg.pkg[field] as Record<string, string> | undefined;
+      if (!block || typeof block !== 'object') continue;
+      for (const [depName, range] of Object.entries(block)) {
+        if (range.trim() === 'workspace:*') {
+          violations.push({
+            rule: 'no-pinned-workspace-star',
+            file: `${pkg.dir}/package.json`,
+            detail: `${pkg.name} declares exact-pin "${depName}": "workspace:*" in ${field}; use "workspace:^" so patch/prerelease bumps do not cascade across dependents or break peer resolution`,
+          });
+        }
+      }
+    }
+  }
+  return violations;
+}
+
 export function validateArchitectureBoundaries(repoRoot: string): ArchitectureViolation[] {
   return [
     ...checkTypesPurity(repoRoot),
@@ -2378,6 +2408,7 @@ export function validateArchitectureBoundaries(repoRoot: string): ArchitectureVi
     ...checkDuplicateHelpers(repoRoot),
     ...checkLayerDirection(repoRoot),
     ...checkWorkspaceCycles(repoRoot),
+    ...checkPinnedWorkspaceStar(repoRoot),
     ...checkLocBudgets(repoRoot),
     ...checkTestTypingLedger(repoRoot),
     ...checkUniversalTestTypingAndLint(repoRoot),
@@ -2390,7 +2421,7 @@ function main(): void {
   const violations = validateArchitectureBoundaries(repoRoot);
   if (violations.length === 0) {
     console.log(
-      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles, LOC budgets, apps boundaries).',
+      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles, workspace:^ ranges, LOC budgets, apps boundaries).',
     );
     return;
   }

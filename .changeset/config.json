@@ -2,22 +2,11 @@
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
   "changelog": ["@changesets/changelog-github", { "repo": "0xTanzim/nextrush" }],
   "commit": false,
-  "fixed": [
-    [
-      "@nextrush/types",
-      "@nextrush/errors",
-      "@nextrush/core",
-      "@nextrush/router",
-      "@nextrush/runtime",
-      "@nextrush/di",
-      "@nextrush/adapter-node",
-      "nextrush"
-    ]
-  ],
+  "fixed": [],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
-  "updateInternalDependencies": "patch",
+  "updateInternalDependencies": "minor",
   "ignore": [],
   "privatePackages": {
     "version": false,

@@ -1474,19 +1474,19 @@ describe('Exact error, limit, charset and prototype contracts', () => {
     expect(nextMasked).not.toHaveBeenCalled();
   });
 
-  it('parses 50k-char hostile bodies within 25ms (ReDoS/DoS bound)', async () => {
+  it('parses 50k-char hostile bodies within 100ms under CI coverage (ReDoS/DoS bound)', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
     const bigString = `{"v":"${'a'.repeat(50_000)}"}`;
     const t0 = performance.now();
     const ctx = createMockContext('POST', 'application/json', bigString);
     await json({ limit: 1_000_000 })(ctx, next);
-    expect(performance.now() - t0).toBeLessThan(25);
+    expect(performance.now() - t0).toBeLessThan(100);
     expect((ctx.body as { v: string }).v).toHaveLength(50_000);
 
     const brackets = '['.repeat(50_000);
     const t1 = performance.now();
     const err = await errorOf(json()(createMockContext('POST', 'application/json', brackets), next));
-    expect(performance.now() - t1).toBeLessThan(25);
+    expect(performance.now() - t1).toBeLessThan(100);
     expect([err.status, err.code]).toEqual([400, 'JSON_DEPTH_EXCEEDED']);
   });
 

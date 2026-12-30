@@ -255,7 +255,7 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
   }
 
   /** @internal */
-  _readTextPromiseWithin(limit: number): Promise<string> | undefined {
+  _readTextPromiseWithin(limit: number, reqHeaders?: Headers): Promise<string> | undefined {
     const cold = this._cold;
     if (cold?.bodySource !== undefined || (this._resFlags & CTX_BODYLESS_METHOD) !== 0) {
       return undefined;
@@ -269,7 +269,10 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
       throw new BodyConsumedError();
     }
     const effectiveLimit = resolveBodyLimit(this._maxBodySize, limit);
-    const cl = this.bodyLength;
+    const cl =
+      reqHeaders !== undefined && (this._resFlags & WEB_LAZY_TRUSTED_CL) !== 0
+        ? this._resolveLazyTrustedCl(reqHeaders)
+        : this.bodyLength;
     if (cl === undefined) return undefined;
     if (cl > effectiveLimit) {
       throw new BodyTooLargeError(effectiveLimit, cl);
@@ -303,10 +306,10 @@ export abstract class SlimWebContext<TRawReq = Request, TRawRes = undefined>
     return raw === undefined ? undefined : raw.then(transform, onReadError);
   }
 
-  private _resolveLazyTrustedCl(): number | undefined {
+  private _resolveLazyTrustedCl(reqHeaders?: Headers): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
-    const cl = parseContentLength(this._req.headers.get('content-length') ?? undefined);
+    const cl = parseContentLength((reqHeaders ?? this._req.headers).get('content-length') ?? undefined);
     if (cl !== undefined) {
       this._contentLength = cl;
       return cl;

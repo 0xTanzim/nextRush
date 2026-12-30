@@ -16,9 +16,9 @@
     "test:watch": "turbo run test:watch",
     "test:coverage": "turbo run test:coverage",
     "lint": "turbo run lint --continue && pnpm --filter website lint",
-    "lint:fix": "oxlint packages/adapters/{bun,conformance,deno,edge,nextjs,node,serverless}/src packages/adapters/conformance/{bun-runner,deno-runner} packages/{ax,class,cls,core,create-nextrush,dev,di,errors,http-codec,integration-tests,nextrush,observe,otel,profiler,router,runtime,schema,stage,stage-meta,stream,telemetry,testing,types}/src packages/extensions/{events,websocket}/src packages/interop/express-bridge/src packages/middleware/{body-parser,compression,cookies,cors,csrf,form-data,health,helmet,logger,openapi,rate-limit,request-id,security,static,template,validation}/src --fix && oxlint apps/website --fix",
+    "lint:fix": "oxlint packages/adapters/{bun,conformance,deno,edge,nextjs,node,serverless}/src packages/adapters/conformance/{bun-runner,deno-runner} packages/{ax,class,cls,core,create-nextrush,dev,di,errors,http-codec,integration-tests,nextrush,observe,otel,profiler,router,runtime,schema,stage,stage-meta,stream,telemetry,testing,types}/src packages/extensions/{events,websocket}/src packages/identity/auth/src packages/interop/express-bridge/src packages/middleware/{body-parser,compression,cookies,cors,csrf,form-data,health,helmet,logger,openapi,rate-limit,request-id,security,static,template,validation}/src --fix && oxlint apps/website --fix",
     "typecheck": "turbo run typecheck",
-    "verify": "turbo run verify --filter=!website --filter=!nextjs-app-16 && bun scripts/run-validators.ts && pnpm check:coverage",
+    "verify": "turbo run build typecheck lint --filter=!website --filter=!nextjs-app-16 && bun scripts/check-coverage.ts --with-non-enforced && bun scripts/run-validators.ts",
     "verify:validators": "bun scripts/run-validators.ts",
     "gate:prepush": "bash scripts/prepush-gate.sh",
     "gate:install-hooks": "husky",
@@ -50,6 +50,7 @@
     "version": "pnpm validate:changeset-baselines && pnpm verify:release-state && changeset version && pnpm artifacts:ax",
     "release:check": "pnpm verify:release-state && pnpm validate:changeset-baselines",
     "release": "turbo run build && changeset publish",
+    "release:publish": "changeset publish",
     "release:github": "bun scripts/create-github-release.ts",
     "create": "node packages/create-nextrush/bin/create-nextrush.js",
     "bench": "pnpm --filter nextrush-benchmark bench",
@@ -109,6 +110,7 @@
   "workspaces": {
     "packages": [
       "packages/*",
+      "packages/identity/*",
       "packages/middleware/*",
       "packages/extensions/*",
       "packages/adapters/*",

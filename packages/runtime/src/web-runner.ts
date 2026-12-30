@@ -94,13 +94,14 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     result: Response | Promise<Response>,
     error?: unknown
   ): Response | Promise<Response> => {
+    if (!hasTelemetry || ctx === undefined) return result;
     if (result instanceof Promise) {
       return result.then((value) => {
-        if (ctx !== undefined) settleTelemetry(ctx, value.status, error);
+        settleTelemetry(ctx, value.status, error);
         return value;
       });
     }
-    if (ctx !== undefined) settleTelemetry(ctx, result.status, error);
+    settleTelemetry(ctx, result.status, error);
     return result;
   };
 
@@ -181,19 +182,27 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   };
 
   const onFinally = (ctx: TCtx, response: Response | undefined, error?: unknown): void => {
-    if (response !== undefined) settleTelemetry(ctx, response.status, error);
+    if (hasTelemetry && response !== undefined) settleTelemetry(ctx, response.status, error);
   };
+
+  const mkHooks = (settleTurns: number) => ({
+    scheduler: deadlines,
+    timeoutMs: options.timeout,
+    settleTurns,
+    onFinally,
+  });
+  const hooksNoBody = mkHooks(SETTLE_TURNS);
+  const hooksWithBody = mkHooks(0);
 
   const answer = (ctx: TCtx, dispatch: Promise<void>): Promise<Response> => {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
-    return Promise.resolve(
-      settleDispatch<TCtx, Response>(ctx, dispatch, sink, {
-        scheduler: deadlines,
-        timeoutMs: options.timeout,
-        settleTurns: settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0),
-        onFinally,
-      })
-    );
+    const hasBody = cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0;
+    return settleDispatch<TCtx, Response>(
+      ctx,
+      dispatch,
+      sink,
+      hasBody ? hooksWithBody : hooksNoBody
+    ) as Promise<Response>;
   };
 
   const bootAndAnswer = async (ctx: TCtx): Promise<Response> => {
@@ -238,7 +247,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
         (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true;
       if (dispatch === RESOLVED_PROMISE || (syncDispatchSafe && settledSync)) {
         const response = finalizeWebResponse(ctx);
-        settleTelemetry(ctx, response.status);
+        if (hasTelemetry) settleTelemetry(ctx, response.status);
         return syncDispatchSafe || ctx.responded || settledSync
           ? response
           : Promise.resolve(response);

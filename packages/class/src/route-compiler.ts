@@ -257,6 +257,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     const unobserved = compileDirectUnobservedHandler({
       ...sharedCompilerInput,
       allowPreStages: false,
+      isCompilableHost: false,
     });
     handler = compileObservedClassRoute({
       controllerName: ctrlCtor.name || '<Anonymous>',
@@ -283,6 +284,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     const direct = compileDirectUnobservedHandler({
       ...sharedCompilerInput,
       allowPreStages: lowerToStageIr,
+      isCompilableHost: input.isCompilableHost === true,
     });
     handler = direct.handler;
     preStages = direct.preStages;

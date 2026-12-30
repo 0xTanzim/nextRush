@@ -4,6 +4,7 @@ export interface MountMismatchInput {
   pathname: string;
   params: MountParams;
   routeExists: (path: string) => boolean;
+  split?: MountSplit;
 }
 
 function findCatchAll(params: MountParams): string[] | undefined {
@@ -33,7 +34,7 @@ export function resolveMountSplit(pathname: string, params: MountParams): MountS
 }
 
 export function explainMountMismatch(input: MountMismatchInput): string | undefined {
-  const split = resolveMountSplit(input.pathname, input.params);
+  const split = input.split ?? resolveMountSplit(input.pathname, input.params);
   if (split === undefined) return undefined;
 
   const { prefix, stripped } = split;

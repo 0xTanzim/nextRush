@@ -3,6 +3,7 @@ import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
 import type { CompiledApp, CompiledRouteIR } from '@nextrush/types';
 import { DeadlineScheduler } from '../deadline-scheduler';
 import { buildNativeRouteTable } from '../native-routes';
+import { settleDispatch, SETTLE_TURNS } from '../settle-dispatch';
 
 describe('DeadlineScheduler disposal', () => {
   afterEach(() => vi.useRealTimers());
@@ -121,5 +122,44 @@ describe('DeadlineScheduler disposal', () => {
 
     expect(disposeSpy).toHaveBeenCalledOnce();
     disposeSpy.mockRestore();
+  });
+
+  it('batches concurrent deferred settleDispatch deadlines and drains retire() cleanly across fast and timed-out requests', async () => {
+    vi.useFakeTimers();
+    const scheduler = new DeadlineScheduler();
+    const onDrained = vi.fn();
+    const fastCtx = { responded: false, status: 200 };
+    const slowCtx = { responded: false, status: 200 };
+    const sink = {
+      flush: (_ctx: { responded: boolean; status: number }, value?: unknown) =>
+        typeof value === 'string' ? value : 'ok',
+      onError: () => 'err',
+      onTimeout: () => 'timeout',
+    };
+
+    const fastPromise = settleDispatch(fastCtx, Promise.resolve('fast-ok'), sink, {
+      scheduler,
+      timeoutMs: 50,
+      settleTurns: SETTLE_TURNS,
+    });
+    const slowPromise = settleDispatch(slowCtx, new Promise<string>(() => {}), sink, {
+      scheduler,
+      timeoutMs: 50,
+      settleTurns: SETTLE_TURNS,
+    });
+
+    expect(scheduler.retire(onDrained)).toBe(false);
+    expect(await fastPromise).toBe('fast-ok');
+    expect(onDrained).not.toHaveBeenCalled();
+
+    for (let i = 0; i <= SETTLE_TURNS + 2; i++) {
+      await Promise.resolve();
+    }
+    expect(scheduler.activeCount).toBe(1);
+
+    vi.advanceTimersByTime(50);
+    expect(await slowPromise).toBe('timeout');
+    expect(scheduler.activeCount).toBe(0);
+    expect(onDrained).toHaveBeenCalledTimes(1);
   });
 });

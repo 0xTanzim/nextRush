@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:^",
-    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {

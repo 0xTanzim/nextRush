@@ -273,10 +273,27 @@ function normalizeMethod(raw: string | undefined): HttpMethod {
   return (raw ? raw.toUpperCase() : 'GET') as HttpMethod;
 }
 
-const CONTENT_LENGTH_STR: string[] = Array.from({ length: 257 }, (_, i) => String(i));
+const CONTENT_LENGTH_STR: string[] = Array.from({ length: 513 }, (_, i) => String(i));
 
 function contentLengthHeader(len: number): string {
-  return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
+  return len <= 512 ? CONTENT_LENGTH_STR[len]! : String(len);
+}
+
+const SHARED_H0_ARR: string[] = ['Content-Type', JSON_CONTENT_TYPE, 'Content-Length', '0'];
+const SHARED_H1_ARR: string[] = ['', '', 'Content-Type', JSON_CONTENT_TYPE, 'Content-Length', '0'];
+const SHARED_H2_ARR: string[] = [
+  '',
+  '',
+  '',
+  '',
+  'Content-Type',
+  JSON_CONTENT_TYPE,
+  'Content-Length',
+  '0',
+];
+
+function contentByteLength(body: string): number {
+  return body.length <= 18 ? utf8ByteLength(body) : Buffer.byteLength(body, 'utf8');
 }
 
 function isNativeWriteHead(res: ServerResponse): boolean {
@@ -307,6 +324,10 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
   declare private readonly _res: ServerResponse;
   declare private _resBody: string | null;
   declare private _record: OutgoingResponse | undefined;
+  declare private _h0k: string | undefined;
+  declare private _h0v: string | undefined;
+  declare private _h1k: string | undefined;
+  declare private _h1v: string | undefined;
   declare private _fastHeaders: string[] | undefined;
   declare private _fastHdrMask: number;
   declare private readonly _drain: DrainStateRef | undefined;
@@ -339,6 +360,10 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
     this._res = res;
     this._resBody = null;
     this._record = undefined;
+    this._h0k = undefined;
+    this._h0v = undefined;
+    this._h1k = undefined;
+    this._h1v = undefined;
     this._fastHeaders = undefined;
     this._fastHdrMask = 0;
     this._drain = options
@@ -662,6 +687,15 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
       for (let i = 0; i < fastHeaders.length; i += 2) {
         record.set(fastHeaders[i]!, fastHeaders[i + 1]!);
       }
+    } else if (this._h0k !== undefined) {
+      record.set(this._h0k, this._h0v!);
+      if (this._h1k !== undefined) {
+        record.set(this._h1k, this._h1v!);
+        this._h1k = undefined;
+        this._h1v = undefined;
+      }
+      this._h0k = undefined;
+      this._h0v = undefined;
     }
     const flags = this._resFlags;
     if ((flags & NODE_RES_COMMITTED) !== 0) {
@@ -819,41 +853,66 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
       const draining = (drain?.draining ?? false) && !(this._req.httpVersionMajor >= 2);
       const statusBodyless = isBodylessResponse('', status);
       const suppressBody = statusBodyless || this._method === 'HEAD';
-      const arr = this._fastHeaders;
+      let arr = this._fastHeaders;
+      const h0k = this._h0k;
       let head: OutgoingHttpHeaders | undefined;
-      if (arr !== undefined) {
-        if (draining) {
-          let hasConn = false;
-          for (let i = 0; i < arr.length; i += 2) {
-            const name = arr[i]!;
-            if (name.length === 10 && sameHeaderName(name, 'connection')) {
-              hasConn = true;
-              break;
+      if (arr === undefined && !draining && !statusBodyless && isNativeWriteHead(res)) {
+        const byteLen = contentLengthHeader(contentByteLength(body));
+        if (h0k === undefined) {
+          SHARED_H0_ARR[3] = byteLen;
+          head = SHARED_H0_ARR as unknown as OutgoingHttpHeaders;
+        } else if (this._h1k === undefined) {
+          SHARED_H1_ARR[0] = h0k;
+          SHARED_H1_ARR[1] = this._h0v!;
+          SHARED_H1_ARR[5] = byteLen;
+          head = SHARED_H1_ARR as unknown as OutgoingHttpHeaders;
+        } else {
+          SHARED_H2_ARR[0] = h0k;
+          SHARED_H2_ARR[1] = this._h0v!;
+          SHARED_H2_ARR[2] = this._h1k;
+          SHARED_H2_ARR[3] = this._h1v!;
+          SHARED_H2_ARR[7] = byteLen;
+          head = SHARED_H2_ARR as unknown as OutgoingHttpHeaders;
+        }
+      } else {
+        if (arr === undefined && h0k !== undefined) {
+          arr = this._h1k !== undefined ? [h0k, this._h0v!, this._h1k, this._h1v!] : [h0k, this._h0v!];
+        }
+        if (arr !== undefined) {
+          if (draining) {
+            let hasConn = false;
+            for (let i = 0; i < arr.length; i += 2) {
+              const name = arr[i]!;
+              if (name.length === 10 && sameHeaderName(name, 'connection')) {
+                hasConn = true;
+                break;
+              }
             }
+            if (!hasConn) arr.push('Connection', 'close');
           }
-          if (!hasConn) arr.push('Connection', 'close');
-        }
-        if (!statusBodyless) {
-          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
-        }
-        if (isNativeWriteHead(res)) {
-          head = arr as unknown as OutgoingHttpHeaders;
-        } else {
-          head = createNullProtoBag();
-          for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
-        }
-      } else if (!statusBodyless) {
-        const byteLen = contentLengthHeader(utf8ByteLength(body));
-        if (!draining && isNativeWriteHead(res)) {
-          head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
-        } else {
+          if (!statusBodyless) {
+            arr.push(
+              'Content-Type',
+              JSON_CONTENT_TYPE,
+              'Content-Length',
+              contentLengthHeader(contentByteLength(body))
+            );
+          }
+          if (isNativeWriteHead(res)) {
+            head = arr as unknown as OutgoingHttpHeaders;
+          } else {
+            head = createNullProtoBag();
+            for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
+          }
+        } else if (!statusBodyless) {
+          const byteLen = contentLengthHeader(contentByteLength(body));
           head = createNullProtoBag();
           head['Content-Type'] = JSON_CONTENT_TYPE;
           head['Content-Length'] = byteLen;
           if (draining) head.Connection = 'close';
+        } else if (draining) {
+          res.setHeader('Connection', 'close');
         }
-      } else if (draining) {
-        res.setHeader('Connection', 'close');
       }
       this.writeHeadAndEnd(res, status, head, suppressBody ? null : body, suppressBody);
       nextFlags = (flags & ~NODE_RES_FLUSHING) | NODE_RES_FLUSHED;
@@ -1000,7 +1059,7 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
 
     if (hasComputedLength) {
       headers['Content-Length'] = String(
-        typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
+        typeof body === 'string' ? contentByteLength(body) : body.byteLength
       );
     }
     if (draining && !(this._req.httpVersionMajor >= 2) && !hasConnection) {
@@ -1227,17 +1286,90 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
       return;
     }
     if ((this._fastHdrMask & mask) === 0 && mask !== -1) {
-      const arr = (this._fastHeaders ??= []);
       this._fastHdrMask |= mask;
+      if (this._fastHeaders === undefined) {
+        const len = names.length;
+        if (this._h0k === undefined) {
+          if (len === 1) {
+            this._h0k = names[0]!;
+            this._h0v = values[0]!;
+            return;
+          }
+          if (len === 2) {
+            this._h0k = names[0]!;
+            this._h0v = values[0]!;
+            this._h1k = names[1]!;
+            this._h1v = values[1]!;
+            return;
+          }
+        } else if (this._h1k === undefined && len === 1) {
+          this._h1k = names[0]!;
+          this._h1v = values[0]!;
+          return;
+        }
+      }
+      const arr = this._promoteFastHeaders();
       for (let i = 0; i < names.length; i++) arr.push(names[i]!, values[i]!);
       return;
     }
     for (let i = 0; i < names.length; i++) this._setFastHeader(names[i]!, values[i]!);
   }
 
+  private _promoteFastHeaders(): string[] {
+    let arr = this._fastHeaders;
+    if (arr !== undefined) return arr;
+    if (this._h0k !== undefined) {
+      arr = this._h1k !== undefined
+        ? [this._h0k, this._h0v!, this._h1k, this._h1v!]
+        : [this._h0k, this._h0v!];
+      this._h0k = undefined;
+      this._h0v = undefined;
+      this._h1k = undefined;
+      this._h1v = undefined;
+    } else {
+      arr = [];
+    }
+    this._fastHeaders = arr;
+    return arr;
+  }
+
   private _setFastHeader(field: string, str: string): void {
-    const arr = (this._fastHeaders ??= []);
     const bit = hdrBit(field);
+    let arr = this._fastHeaders;
+    if (arr === undefined) {
+      const h0k = this._h0k;
+      if (h0k === undefined) {
+        this._h0k = field;
+        this._h0v = str;
+        this._fastHdrMask |= bit;
+        return;
+      }
+      if ((this._fastHdrMask & bit) !== 0 && sameHeaderName(h0k, field)) {
+        this._h0k = field;
+        this._h0v = str;
+        return;
+      }
+      const h1k = this._h1k;
+      if (h1k === undefined) {
+        this._h1k = field;
+        this._h1v = str;
+        this._fastHdrMask |= bit;
+        return;
+      }
+      if ((this._fastHdrMask & bit) !== 0 && sameHeaderName(h1k, field)) {
+        this._h1k = field;
+        this._h1v = str;
+        return;
+      }
+      arr = [h0k, this._h0v!, h1k, this._h1v!, field, str];
+      this._h0k = undefined;
+      this._h0v = undefined;
+      this._h1k = undefined;
+      this._h1v = undefined;
+      this._fastHeaders = arr;
+      this._fastHdrMask |= bit;
+      return;
+    }
     if ((this._fastHdrMask & bit) !== 0) {
       for (let i = 0; i < arr.length; i += 2) {
         if (sameHeaderName(arr[i]!, field)) {
@@ -1294,6 +1426,9 @@ export class NodeContext extends AbstractContextBase<NodeContextCold> implements
             for (let i = 0; i < arr.length; i += 2) {
               if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
             }
+          } else {
+            if (this._h0k !== undefined && sameHeaderName(this._h0k, field)) return this._h0v;
+            if (this._h1k !== undefined && sameHeaderName(this._h1k, field)) return this._h1v;
           }
         }
       }

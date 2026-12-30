@@ -39,24 +39,28 @@ describe('Edge positional (req, env, ctx), boot-only proxy validation, and zero 
   });
 
   it('validates proxy config once at boot instead of on every request', async () => {
-    const isArraySpy = vi.spyOn(Array, 'isArray');
+    const assertProxySpy = vi.spyOn(edgeContextMod, 'assertEdgeProxySupported');
+    const badApp = createApp({ proxy: ['127.0.0.1/32'] });
+    badApp.use((ctx) => ctx.json({ ok: true }));
+    expect(() => createFetchHandler(badApp)).toThrow(/EDGE_PROXY_CIDR_UNSUPPORTED|not supported/i);
+    expect(assertProxySpy).toHaveBeenCalledTimes(1);
+
     const app = createApp({ proxy: 1 });
     app.use((ctx) => ctx.json({ ok: true }));
 
     const handler = createFetchHandler(app);
     await handler(new Request('http://localhost/warm'));
-    isArraySpy.mockClear();
+    assertProxySpy.mockClear();
 
-    const createCtxSpy = vi.spyOn(edgeContextMod, 'createEdgeContext');
-    await handler(new Request('http://localhost/1'));
-    await handler(new Request('http://localhost/2'));
-    await handler(new Request('http://localhost/3'));
+    const r1 = await handler(new Request('http://localhost/1'));
+    const r2 = await handler(new Request('http://localhost/2'));
+    const r3 = await handler(new Request('http://localhost/3'));
 
-    expect(createCtxSpy).toHaveBeenCalledTimes(3);
-    const proxyCtorSrc = edgeContextMod.EdgeContext.toString();
-    expect(proxyCtorSrc).toContain('proxyValidated');
-    createCtxSpy.mockRestore();
-    isArraySpy.mockRestore();
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r3.status).toBe(200);
+    expect(assertProxySpy).toHaveBeenCalledTimes(0);
+    assertProxySpy.mockRestore();
   });
 
   it('imports zero modules from @nextrush/runtime/server or @nextrush/stream', () => {

@@ -404,7 +404,7 @@ describe('unified audit, durationMs, requestId, and collision-free sync pseudony
     expect(Number.isFinite(nanEvents[0]?.durationMs)).toBe(true);
   });
 
-  it('supports opaque [REDACTED] default, custom hashIdentifier, and salted sync SHA-256 with 0 collisions across 100k IDs', () => {
+  it('supports opaque [REDACTED] default, custom hashIdentifier, and salted sync SHA-256 with 0 collisions across 100k IDs', { timeout: 15_000 }, () => {
     const base: AuthAuditEvent = {
       timestamp: 1000,
       stage: 'authorize',

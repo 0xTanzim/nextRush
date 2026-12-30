@@ -80,7 +80,7 @@
     "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:*"
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

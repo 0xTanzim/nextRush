@@ -12,13 +12,13 @@
     "./profiler"
   ],
   "dependencies": {
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/otel": "workspace:*",
-    "@nextrush/profiler": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/telemetry": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/otel": "workspace:^",
+    "@nextrush/profiler": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/telemetry": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},
   "engines": {

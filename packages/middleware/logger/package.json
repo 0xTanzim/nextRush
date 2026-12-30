@@ -50,7 +50,7 @@
   "dependencies": {
     "@nextrush/errors": "workspace:^",
     "@nextrush/log": "^1.0.0",
-    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/stage-meta": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {

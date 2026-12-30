@@ -35,11 +35,11 @@
     "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
-    "@nextrush/errors": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

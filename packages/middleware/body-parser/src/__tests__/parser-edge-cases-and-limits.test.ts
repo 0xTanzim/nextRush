@@ -143,6 +143,36 @@ describe('parser edge cases, limits, and error contracts', () => {
       expect((mapped as BodyParserError).code).toBe('BODY_READ_ERROR');
     });
 
+    it('exposes JSON fast stage metadata on combined bodyParser() only when eligible', () => {
+      const getMeta = (mw: unknown) =>
+        (
+          mw as Record<
+            symbol,
+            | {
+                limitBytes: number;
+                parse: (text: string) => unknown;
+                unsupportedEncoding: (raw: string) => BodyParserError;
+              }
+            | undefined
+          >
+        )[JSON_FAST_STAGE_KEY];
+
+      const defaultMeta = getMeta(bodyParser());
+      expect(defaultMeta).toBeDefined();
+      expect(defaultMeta?.parse('{"ok":true}')).toEqual({ ok: true });
+      expect(() => defaultMeta?.parse('{"__proto__":{"polluted":1}}')).toThrow(BodyParserError);
+
+      const limitedMeta = getMeta(bodyParser({ limit: '4kb', onUnsupportedContentType: 'reject' }));
+      expect(limitedMeta?.limitBytes).toBe(4096);
+
+      expect(getMeta(bodyParser({ json: false }))).toBeUndefined();
+      expect(getMeta(bodyParser({ lazy: true }))).toBeUndefined();
+      expect(getMeta(bodyParser({ json: { rawBody: true } }))).toBeUndefined();
+      expect(getMeta(bodyParser({ json: { verify: () => {} } }))).toBeUndefined();
+      expect(getMeta(bodyParser({ json: { reviver: (_k, v) => v } }))).toBeUndefined();
+      expect(getMeta(bodyParser({ json: { type: 'application/vnd.api+json' } }))).toBeUndefined();
+    });
+
     it('resolves cleanly when next is omitted on bodyless, unmatched, and lazy json calls', async () => {
       const mw = json();
       await expect(runMw(mw, createCtx({ method: 'GET' }))).resolves.toBeUndefined();

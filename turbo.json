@@ -35,6 +35,30 @@
         "!.next/server/pages/**"
       ]
     },
+    "create-nextrush#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!src/**/*.test.ts",
+        "!src/**/__tests__/**",
+        "!README.md",
+        "!ARCHITECTURE.md",
+        "!CHANGELOG.md",
+        "$TURBO_ROOT$/packages/nextrush/package.json",
+        "$TURBO_ROOT$/packages/types/package.json",
+        "$TURBO_ROOT$/packages/class/package.json",
+        "$TURBO_ROOT$/packages/dev/package.json",
+        "$TURBO_ROOT$/packages/middleware/cors/package.json",
+        "$TURBO_ROOT$/packages/middleware/body-parser/package.json",
+        "$TURBO_ROOT$/packages/middleware/helmet/package.json",
+        "$TURBO_ROOT$/packages/middleware/rate-limit/package.json",
+        "$TURBO_ROOT$/packages/middleware/compression/package.json",
+        "$TURBO_ROOT$/packages/middleware/request-id/package.json",
+        "$TURBO_ROOT$/packages/adapters/bun/package.json",
+        "$TURBO_ROOT$/packages/adapters/deno/package.json"
+      ],
+      "outputs": ["dist/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

@@ -3,18 +3,18 @@ import { ScaffoldError } from './errors.js';
 declare const __FALLBACK_VERSIONS__: Record<string, string> | undefined;
 
 const DEV_FALLBACK_VERSIONS: Record<string, string> = {
-  nextrush: '^4.2.0',
-  '@nextrush/types': '^4.2.0',
-  '@nextrush/class': '^1.0.4',
-  '@nextrush/dev': '^1.1.4',
-  '@nextrush/cors': '^4.0.1',
-  '@nextrush/body-parser': '^4.1.0',
-  '@nextrush/helmet': '^4.0.1',
-  '@nextrush/rate-limit': '^1.0.0',
-  '@nextrush/compression': '^3.1.0',
-  '@nextrush/request-id': '^1.0.0',
-  '@nextrush/adapter-bun': '^1.0.0',
-  '@nextrush/adapter-deno': '^1.0.0',
+  nextrush: '^5.0.0-beta.3',
+  '@nextrush/types': '^5.0.0-beta.3',
+  '@nextrush/class': '^2.0.0-beta.5',
+  '@nextrush/dev': '^2.0.0-beta.3',
+  '@nextrush/cors': '^4.2.1-beta.3',
+  '@nextrush/body-parser': '^4.3.1-beta.3',
+  '@nextrush/helmet': '^5.0.0-beta.3',
+  '@nextrush/rate-limit': '^2.0.0-beta.3',
+  '@nextrush/compression': '^3.1.2-beta.3',
+  '@nextrush/request-id': '^2.0.0-beta.3',
+  '@nextrush/adapter-bun': '^2.0.0-beta.0',
+  '@nextrush/adapter-deno': '^2.0.0-beta.0',
 };
 
 const FALLBACK_VERSIONS: Record<string, string> = (() => {

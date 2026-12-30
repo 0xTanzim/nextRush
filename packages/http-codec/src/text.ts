@@ -292,48 +292,70 @@ export function isNodeReadable(
   );
 }
 
-export async function readStreamBounded(
+export function readStreamBounded(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
   onExceed: (limit: number, actual: number) => Error,
 ): Promise<Uint8Array> {
   if (typeof maxBytes !== 'number' || !Number.isFinite(maxBytes) || maxBytes < 0) {
     // ax-allow: web-spec
-    throw new RangeError(
-      `readStreamBounded: maxBytes must be a finite non-negative number, got ${String(maxBytes)}`
+    return Promise.reject(
+      new RangeError(
+        `readStreamBounded: maxBytes must be a finite non-negative number, got ${String(maxBytes)}`
+      )
     );
   }
   const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
+  let first: Uint8Array | undefined;
+  let chunks: Uint8Array[] | undefined;
   let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!(value instanceof Uint8Array)) {
-        await reader.cancel().catch(() => undefined);
-        // ax-allow: web-spec
-        throw new TypeError('readStreamBounded: stream chunk must be a Uint8Array');
+
+  const fail = (err: unknown): Promise<never> =>
+    reader
+      .cancel()
+      .catch(() => undefined)
+      .then(() => {
+        reader.releaseLock();
+        throw err;
+      });
+
+  const onErr = (err: unknown): never => {
+    reader.releaseLock();
+    throw err;
+  };
+
+  const step = (res: { done: boolean; value?: Uint8Array }): Uint8Array | Promise<Uint8Array> => {
+    if (res.done) {
+      reader.releaseLock();
+      if (chunks === undefined) return first ?? new Uint8Array(0);
+      const result = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.byteLength;
       }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw onExceed(maxBytes, total);
-      }
+      return result;
+    }
+    const value: unknown = res.value;
+    if (!(value instanceof Uint8Array)) {
+      // ax-allow: web-spec
+      return fail(new TypeError('readStreamBounded: stream chunk must be a Uint8Array'));
+    }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      return fail(onExceed(maxBytes, total));
+    }
+    if (first === undefined) {
+      first = value;
+    } else if (chunks === undefined) {
+      chunks = [first, value];
+    } else {
       chunks.push(value);
     }
-  } finally {
-    reader.releaseLock();
-  }
-  if (chunks.length === 0) return new Uint8Array(0);
-  if (chunks.length === 1) return chunks[0]!;
-  const result = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
+    return reader.read().then(step, onErr);
+  };
+
+  return reader.read().then(step, onErr);
 }
 
 export function hasCtlChar(value: string, allowHtab = false): boolean {

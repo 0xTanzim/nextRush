@@ -41,6 +41,7 @@ const F_COMMITTED = 1 << 0;
 const F_FLUSHED = 1 << 1;
 const F_FLUSHING = 1 << 2;
 const F_SINGLE_CONTENT_LENGTH = 1 << 3;
+const F_SECOND_CONTENT_LENGTH = 1 << 4;
 
 const MIN_STATUS = 200;
 const MAX_STATUS = 599;
@@ -300,8 +301,10 @@ export class ResponseState {
 
   private _flags = 0;
   private _contentType: string | undefined;
-  private _singleName: string | undefined;
-  private _singleValue: string | undefined;
+  private _n0: string | undefined;
+  private _v0: string | undefined;
+  private _n1: string | undefined;
+  private _v1: string | undefined;
   private _headers: HeaderList | undefined;
   private _body: OutgoingBody = null;
   private _bodyBytes: Uint8Array | undefined;
@@ -332,11 +335,19 @@ export class ResponseState {
   }
 
   get singleHeaderName(): string | undefined {
-    return this._headers === undefined ? this._singleName : undefined;
+    return this._headers === undefined ? this._n0 : undefined;
   }
 
   get singleHeaderValue(): string | undefined {
-    return this._headers === undefined ? this._singleValue : undefined;
+    return this._headers === undefined ? this._v0 : undefined;
+  }
+
+  get secondHeaderName(): string | undefined {
+    return this._headers === undefined ? this._n1 : undefined;
+  }
+
+  get secondHeaderValue(): string | undefined {
+    return this._headers === undefined ? this._v1 : undefined;
   }
 
   isBodyless(method: string): boolean {
@@ -344,18 +355,25 @@ export class ResponseState {
   }
 
   private _clearSingle(): void {
-    this._singleName = undefined;
-    this._singleValue = undefined;
-    this._flags &= ~F_SINGLE_CONTENT_LENGTH;
+    this._n0 = this._n1;
+    this._v0 = this._v1;
+    this._n1 = this._v1 = undefined;
+    const f = this._flags;
+    this._flags =
+      (f & F_SECOND_CONTENT_LENGTH) !== 0
+        ? (f | F_SINGLE_CONTENT_LENGTH) & ~F_SECOND_CONTENT_LENGTH
+        : f & ~(F_SINGLE_CONTENT_LENGTH | F_SECOND_CONTENT_LENGTH);
   }
 
   private _promoteSingle(): HeaderList {
     let list = this._headers;
     if (list !== undefined) return list;
     list = new HeaderList();
-    if (this._singleName !== undefined && this._singleValue !== undefined) {
-      list.set(this._singleName, this._singleValue);
-      this._clearSingle();
+    if (this._n0 !== undefined) {
+      list.set(this._n0, this._v0!);
+      if (this._n1 !== undefined) list.set(this._n1, this._v1!);
+      this._n0 = this._v0 = this._n1 = this._v1 = undefined;
+      this._flags &= ~(F_SINGLE_CONTENT_LENGTH | F_SECOND_CONTENT_LENGTH);
     }
     return (this._headers = list);
   }
@@ -368,13 +386,21 @@ export class ResponseState {
     if (this._headers === undefined) {
       const special = specialHeaderMask(field);
       if ((special & HL_SET_COOKIE) === 0 && field !== '__proto__') {
-        if (this._singleName === undefined || sameHeaderName(this._singleName, field)) {
-          this._singleName = field;
-          this._singleValue = strVal;
-          this._flags =
-            (special & HL_CONTENT_LENGTH) !== 0
-              ? this._flags | F_SINGLE_CONTENT_LENGTH
-              : this._flags & ~F_SINGLE_CONTENT_LENGTH;
+        const isCl = (special & HL_CONTENT_LENGTH) !== 0;
+        if (this._n0 === undefined || sameHeaderName(this._n0, field)) {
+          this._n0 = field;
+          this._v0 = strVal;
+          this._flags = isCl
+            ? this._flags | F_SINGLE_CONTENT_LENGTH
+            : this._flags & ~F_SINGLE_CONTENT_LENGTH;
+          return;
+        }
+        if (this._n1 === undefined || sameHeaderName(this._n1, field)) {
+          this._n1 = field;
+          this._v1 = strVal;
+          this._flags = isCl
+            ? this._flags | F_SECOND_CONTENT_LENGTH
+            : this._flags & ~F_SECOND_CONTENT_LENGTH;
           return;
         }
       }
@@ -392,7 +418,10 @@ export class ResponseState {
     this._bodyBytes = undefined;
     if ((this._flags & F_COMMITTED) !== 0) this._bodyCopies += 1;
     if ((this._flags & F_SINGLE_CONTENT_LENGTH) !== 0) this._clearSingle();
-    else this._headers?.removeContentLength();
+    else if ((this._flags & F_SECOND_CONTENT_LENGTH) !== 0) {
+      this._n1 = this._v1 = undefined;
+      this._flags &= ~F_SECOND_CONTENT_LENGTH;
+    } else this._headers?.removeContentLength();
     if (contentType !== undefined && this._contentType === undefined) this._contentType = contentType;
     this._flags |= F_COMMITTED;
     return true;
@@ -429,7 +458,7 @@ export class ResponseState {
         this._contentType === undefined ? strVal : `${this._contentType}, ${strVal}`;
       return true;
     }
-    if (this._headers === undefined && this._singleName === undefined) {
+    if (this._headers === undefined && this._n0 === undefined) {
       this._writeScalar(field, strVal);
       return true;
     }
@@ -449,11 +478,12 @@ export class ResponseState {
 
   get(field: string): string | undefined {
     if (isContentTypeField(field)) return this._contentType;
-    return this._headers !== undefined
-      ? this._headers.get(field)
-      : this._singleName !== undefined && sameHeaderName(this._singleName, field)
-        ? this._singleValue
-        : undefined;
+    if (this._headers !== undefined) return this._headers.get(field);
+    if (this._n0 !== undefined) {
+      if (sameHeaderName(this._n0, field)) return this._v0;
+      if (this._n1 !== undefined && sameHeaderName(this._n1, field)) return this._v1;
+    }
+    return undefined;
   }
 
   getHeader(field: string): string | undefined {
@@ -463,9 +493,8 @@ export class ResponseState {
   getAll(field: string): string[] {
     if (isContentTypeField(field)) return this._contentType !== undefined ? [this._contentType] : [];
     if (this._headers !== undefined) return this._headers.getAll(field);
-    return this._singleName !== undefined && sameHeaderName(this._singleName, field)
-      ? [this._singleValue!]
-      : [];
+    const v = this.get(field);
+    return v !== undefined ? [v] : [];
   }
 
   has(field: string): boolean {
@@ -482,8 +511,12 @@ export class ResponseState {
       this._contentType = undefined;
     } else if (this._headers !== undefined) {
       this._headers.remove(field);
-    } else if (this._singleName !== undefined && sameHeaderName(this._singleName, field)) {
-      this._clearSingle();
+    } else if (this._n0 !== undefined) {
+      if (sameHeaderName(this._n0, field)) this._clearSingle();
+      else if (this._n1 !== undefined && sameHeaderName(this._n1, field)) {
+        this._n1 = this._v1 = undefined;
+        this._flags &= ~F_SECOND_CONTENT_LENGTH;
+      }
     }
     return true;
   }
@@ -506,18 +539,22 @@ export class ResponseState {
         const key = names[i]!.toLowerCase();
         out[key] = out[key] === undefined ? values[i]! : `${out[key]}, ${values[i]!}`;
       }
-    } else if (this._singleName !== undefined) {
-      out[this._singleName.toLowerCase()] = this._singleValue!;
+    } else if (this._n0 !== undefined) {
+      out[this._n0.toLowerCase()] = this._v0!;
+      if (this._n1 !== undefined) out[this._n1.toLowerCase()] = this._v1!;
     }
     return out;
   }
 
   extraHeaders(): readonly OutgoingHeaderEntry[] {
-    return this._headers !== undefined
-      ? (this._headers.entries() ?? NO_HEADERS)
-      : this._singleName !== undefined
-        ? [[this._singleName, this._singleValue!]]
-        : NO_HEADERS;
+    if (this._headers !== undefined) return this._headers.entries() ?? NO_HEADERS;
+    if (this._n0 === undefined) return NO_HEADERS;
+    return this._n1 !== undefined
+      ? [
+          [this._n0, this._v0!],
+          [this._n1, this._v1!],
+        ]
+      : [[this._n0, this._v0!]];
   }
 
   contentLength(): number | undefined {
@@ -533,22 +570,22 @@ export class ResponseState {
   }
 
   hasExtraHeaders(): boolean {
-    return this._headers !== undefined ? this._headers.count > 0 : this._singleName !== undefined;
+    return this._headers !== undefined ? this._headers.count > 0 : this._n0 !== undefined;
   }
 
   extraHeaderCount(): number {
     if (this._headers !== undefined) return this._headers.count;
-    return this._singleName !== undefined ? 1 : 0;
+    return this._n0 === undefined ? 0 : this._n1 === undefined ? 1 : 2;
   }
 
   extraHeaderNames(): readonly string[] {
     if (this._headers !== undefined) return this._headers.rawNames();
-    return this._singleName !== undefined ? [this._singleName] : NO_STRINGS;
+    return this._n0 === undefined ? NO_STRINGS : this._n1 !== undefined ? [this._n0, this._n1] : [this._n0];
   }
 
   extraHeaderValues(): readonly string[] {
     if (this._headers !== undefined) return this._headers.rawValues();
-    return this._singleValue !== undefined ? [this._singleValue] : NO_STRINGS;
+    return this._v0 === undefined ? NO_STRINGS : this._n1 !== undefined ? [this._v0, this._v1!] : [this._v0];
   }
 
   hasMultiHeaders(): boolean {

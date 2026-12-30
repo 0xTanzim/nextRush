@@ -39,11 +39,11 @@
     "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
   },
   "dependencies": {
-    "@nextrush/http-codec": "workspace:*",
-    "@nextrush/stage-meta": "workspace:*"
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^"
   },
   "peerDependencies": {
-    "@nextrush/di": "workspace:*"
+    "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/di": {

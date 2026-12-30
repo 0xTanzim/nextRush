@@ -706,10 +706,18 @@ describe('validate-architecture-boundaries', () => {
     withTempRepo((root) => {
       write(
         root,
+        'packages/errors/package.json',
+        JSON.stringify({
+          name: '@nextrush/errors',
+          devDependencies: { '@nextrush/core': 'workspace:^' },
+        })
+      );
+      write(
+        root,
         'packages/router/package.json',
         JSON.stringify({
           name: '@nextrush/router',
-          devDependencies: { '@nextrush/core': 'workspace:*', '@nextrush/ax': 'workspace:*' },
+          devDependencies: { '@nextrush/ax': 'workspace:^' },
         })
       );
       write(root, 'packages/core/package.json', JSON.stringify({ name: '@nextrush/core' }));
@@ -719,7 +727,7 @@ describe('validate-architecture-boundaries', () => {
         'packages/middleware/compression/package.json',
         JSON.stringify({
           name: '@nextrush/compression',
-          devDependencies: { '@nextrush/adapter-node': 'workspace:*' },
+          devDependencies: { '@nextrush/adapter-node': 'workspace:^' },
         })
       );
       write(
@@ -732,7 +740,7 @@ describe('validate-architecture-boundaries', () => {
         'packages/telemetry/package.json',
         JSON.stringify({
           name: '@nextrush/telemetry',
-          devDependencies: { '@nextrush/ax': 'workspace:*' },
+          devDependencies: { '@nextrush/adapter-node': 'workspace:^' },
         })
       );
 
@@ -741,7 +749,7 @@ describe('validate-architecture-boundaries', () => {
         violations.some(
           (v) =>
             v.rule === 'layer-direction' &&
-            v.file === 'packages/router/package.json' &&
+            v.file === 'packages/errors/package.json' &&
             v.detail.includes('@nextrush/core') &&
             v.detail.includes('devDependencies')
         )
@@ -769,7 +777,7 @@ describe('validate-architecture-boundaries', () => {
           (v) =>
             v.rule === 'layer-direction' &&
             v.file === 'packages/telemetry/package.json' &&
-            v.detail.includes('@nextrush/ax') &&
+            v.detail.includes('@nextrush/adapter-node') &&
             v.detail.includes('devDependencies')
         )
       ).toBe(true);
@@ -780,11 +788,18 @@ describe('validate-architecture-boundaries', () => {
     withTempRepo((root) => {
       write(
         root,
+        'packages/stage-meta/package.json',
+        JSON.stringify({
+          name: '@nextrush/stage-meta',
+          peerDependencies: { '@nextrush/core': 'workspace:^' },
+        })
+      );
+      write(
+        root,
         'packages/cls/package.json',
         JSON.stringify({
           name: '@nextrush/cls',
-          peerDependencies: { '@nextrush/core': 'workspace:*' },
-          optionalDependencies: { '@nextrush/class': 'workspace:*' },
+          optionalDependencies: { '@nextrush/class': 'workspace:^' },
         })
       );
       write(root, 'packages/core/package.json', JSON.stringify({ name: '@nextrush/core' }));
@@ -795,7 +810,7 @@ describe('validate-architecture-boundaries', () => {
         violations.some(
           (v) =>
             v.rule === 'layer-direction' &&
-            v.file === 'packages/cls/package.json' &&
+            v.file === 'packages/stage-meta/package.json' &&
             v.detail.includes('@nextrush/core') &&
             v.detail.includes('peerDependencies')
         )
@@ -1626,6 +1641,137 @@ describe('validate-architecture-boundaries', () => {
             v.detail.includes('250')
         )
       ).toBe(true);
+    });
+  });
+
+  it('enforces the canonical five-layer downward-only DAG across all four dependency fields', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(root, 'packages/errors/package.json', JSON.stringify({ name: '@nextrush/errors' }));
+      write(root, 'packages/stage/package.json', JSON.stringify({ name: '@nextrush/stage' }));
+      write(root, 'packages/identity/auth/package.json', JSON.stringify({ name: '@nextrush/auth' }));
+      write(root, 'packages/adapters/node/package.json', JSON.stringify({ name: '@nextrush/adapter-node' }));
+      write(root, 'packages/nextrush/package.json', JSON.stringify({ name: 'nextrush' }));
+      write(root, 'packages/unregistered/package.json', JSON.stringify({ name: '@nextrush/unregistered' }));
+
+      write(
+        root,
+        'packages/core/package.json',
+        JSON.stringify({
+          name: '@nextrush/core',
+          dependencies: { '@nextrush/auth': 'workspace:^' },
+          devDependencies: { '@nextrush/adapter-node': 'workspace:^' },
+        })
+      );
+      write(
+        root,
+        'packages/adapters/edge/package.json',
+        JSON.stringify({
+          name: '@nextrush/adapter-edge',
+          peerDependencies: { nextrush: 'workspace:^' },
+        })
+      );
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/core/package.json' &&
+            v.detail.includes('(L2)') &&
+            v.detail.includes('@nextrush/auth (L3)')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/core/package.json' &&
+            v.detail.includes('(L2)') &&
+            v.detail.includes('@nextrush/adapter-node (L4)')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/adapters/edge/package.json' &&
+            v.detail.includes('(L4)') &&
+            v.detail.includes('nextrush (L5)')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/unregistered/package.json' &&
+            v.detail.includes('missing from the canonical layer map')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects pinned workspace:* in publishable dependencies, peerDependencies, and optionalDependencies while exempting devDependencies and private packages', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(
+        root,
+        'packages/http-codec/package.json',
+        JSON.stringify({
+          name: '@nextrush/http-codec',
+          dependencies: { '@nextrush/types': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/identity/auth/package.json',
+        JSON.stringify({
+          name: '@nextrush/auth',
+          dependencies: { '@nextrush/types': 'workspace:^' },
+          peerDependencies: { '@nextrush/class': 'workspace:*' },
+          optionalDependencies: { '@nextrush/cls': 'workspace:*' },
+          devDependencies: { '@nextrush/core': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/integration-tests/package.json',
+        JSON.stringify({
+          name: '@nextrush/integration-tests',
+          private: true,
+          dependencies: { '@nextrush/types': 'workspace:*' },
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root).filter(
+        (v) => (v.rule as string) === 'no-pinned-workspace-star'
+      );
+      expect(
+        violations.some(
+          (v) =>
+            v.file === 'packages/http-codec/package.json' &&
+            v.detail.includes('dependencies') &&
+            v.detail.includes('@nextrush/types')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.file === 'packages/identity/auth/package.json' &&
+            v.detail.includes('peerDependencies') &&
+            v.detail.includes('@nextrush/class')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.file === 'packages/identity/auth/package.json' &&
+            v.detail.includes('optionalDependencies') &&
+            v.detail.includes('@nextrush/cls')
+        )
+      ).toBe(true);
+      expect(violations.some((v) => v.detail.includes('devDependencies'))).toBe(false);
+      expect(violations.some((v) => v.file === 'packages/integration-tests/package.json')).toBe(false);
     });
   });
 

@@ -38,7 +38,7 @@ function unrefTimer(h: TimerHandle): void {
 
 export class DeadlineScheduler {
   private readonly _nw: () => number;
-  private readonly _onError: ((error: unknown) => void) | undefined;
+  private readonly _oe: ((error: unknown) => void) | undefined;
   private _bh: Int32Array | undefined = undefined;
   private _cap = INIT_CAP;
   private _w32: Int32Array | undefined = undefined;
@@ -46,41 +46,50 @@ export class DeadlineScheduler {
   private readonly _c: (DeadlineCallback | undefined)[] = [];
   private readonly _a: unknown[] = [];
   private readonly _fq: unknown[] = [];
-  private _freeHead = -1;
+  private _fr = -1;
   private _fh = -1;
   private _ft = -1;
   private _wc = 0;
   private _dd = -1;
   private _lf = -Infinity;
   private _ns = 0;
-  private _onDrained: (() => void) | undefined = undefined;
+  private _od: (() => void) | undefined = undefined;
   private _ac = 0;
+  private _dc = 0;
   private _ep = 0;
   private _ct = 0;
   private _tm: TimerHandle | undefined = undefined;
   private _au = 0;
   private _minDueMs = Infinity;
-  private _retiring = false;
+  private _rt = false;
   private readonly _ot = (): void => {
     this._tick();
   };
 
   constructor(options: DeadlineSchedulerOptions = {}) {
     this._nw = options.now ?? defaultClock;
-    this._onError = options.onError;
+    this._oe = options.onError;
   }
 
   get activeCount(): number {
-    return this._ac;
+    return this._ac + this._dc;
   }
 
-  private _ensureWheel(): void {
+  /** @internal */
+  _def(delta: number): void {
+    if ((this._dc += delta) <= 0) {
+      this._dc = 0;
+      if (this._ac === 0 && this._rt) this.dispose();
+    }
+  }
+
+  private _ew(): void {
     this._bh = new Int32Array(WHEEL_SIZE).fill(-1);
     this._w32 = new Int32Array(INIT_CAP << 2);
     this._d = new Float64Array(INIT_CAP);
   }
 
-  private _growSlots(): void {
+  private _gs(): void {
     // ax-allow: web-spec
     if (this._cap >= MAX_SLOTS) throw new RangeError('Deadline capacity exceeded');
     const nextCap = this._cap << 1;
@@ -93,14 +102,14 @@ export class DeadlineScheduler {
     this._cap = nextCap;
   }
 
-  private _resetFifo(): void {
+  private _rf(): void {
     this._fh = -1;
     this._ft = -1;
     this._dd = -1;
     this._lf = -Infinity;
   }
 
-  private _releaseSlot(slot: number): void {
+  private _rel(slot: number): void {
     const w32 = this._w32!;
     const bOff = slot << 2;
     const bIdx = w32[bOff + W_BUCKET]!;
@@ -118,13 +127,13 @@ export class DeadlineScheduler {
     w32[bOff + W_HANDLE] = -((w32[bOff + W_HANDLE]! >>> SLOT_BITS) & GEN_MASK);
     this._c[slot] = undefined;
     this._a[slot] = undefined;
-    w32[bOff + W_NEXT] = this._freeHead;
-    this._freeHead = slot;
+    w32[bOff + W_NEXT] = this._fr;
+    this._fr = slot;
     this._ac -= 1;
     if (this._ac === 0) {
       this._minDueMs = Infinity;
-      this._resetFifo();
-      if (this._retiring) this.dispose();
+      this._rf();
+      if (this._rt && this._dc === 0) this.dispose();
     } else if (this._wc === 0) {
       this._minDueMs = this._fh !== -1 ? this._d![this._fh]! : Infinity;
     } else if (this._d !== undefined && this._d[slot] === this._minDueMs) {
@@ -132,7 +141,7 @@ export class DeadlineScheduler {
     }
   }
 
-  private _maybeArm(targetMs: number, delayMs: number, nowMs: number): void {
+  private _arm(targetMs: number, delayMs: number, nowMs: number): void {
     if (this._tm !== undefined && targetMs >= this._au) return;
     if (this._tm !== undefined) clearTimeout(this._tm);
     const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
@@ -206,7 +215,7 @@ export class DeadlineScheduler {
             (extraErrs ??= [firstErr]).push(err);
           }
         } finally {
-          if (w32[(slot << 2) + W_HANDLE] === handle) this._releaseSlot(slot);
+          if (w32[(slot << 2) + W_HANDLE] === handle) this._rel(slot);
         }
       }
     } finally {
@@ -235,13 +244,13 @@ export class DeadlineScheduler {
             if (fullScan) this._minDueMs = nextWake;
           }
         }
-        this._maybeArm(nextWake, nextWake - endNow, endNow);
+        this._arm(nextWake, nextWake - endNow, endNow);
       } else {
         this._au = 0;
       }
     }
     if (hasErr) {
-      const onError = this._onError;
+      const onError = this._oe;
       const count = extraErrs !== undefined ? extraErrs.length : 1;
       for (let i = 0; i < count; i++) {
         const err = extraErrs !== undefined ? extraErrs[i] : firstErr;
@@ -259,14 +268,14 @@ export class DeadlineScheduler {
   }
 
   tryRegisterArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
-    if (this._freeHead === -1 && this._ns >= this._cap && this._cap >= MAX_SLOTS) {
+    if (this._fr === -1 && this._ns >= this._cap && this._cap >= MAX_SLOTS) {
       return -1;
     }
     return this.registerArg(delayMs, onDeadline, arg);
   }
 
   registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
-    if (this._bh === undefined) this._ensureWheel();
+    if (this._bh === undefined) this._ew();
     const w32 = this._w32!;
     const bh = this._bh!;
     const safeDelay = delayMs > 0 ? delayMs : 0;
@@ -279,12 +288,12 @@ export class DeadlineScheduler {
     }
 
     const due = ts + safeDelay;
-    let slot = this._freeHead;
+    let slot = this._fr;
     if (slot !== -1) {
-      this._freeHead = w32[(slot << 2) + W_NEXT]!;
+      this._fr = w32[(slot << 2) + W_NEXT]!;
     } else {
       slot = this._ns;
-      if (slot >= this._cap) this._growSlots();
+      if (slot >= this._cap) this._gs();
       this._ns = slot + 1;
     }
 
@@ -321,7 +330,7 @@ export class DeadlineScheduler {
       this._wc += 1;
     }
 
-    this._maybeArm(due, safeDelay, ts);
+    this._arm(due, safeDelay, ts);
     return handle;
   }
 
@@ -329,32 +338,33 @@ export class DeadlineScheduler {
     if (handle <= 0 || this._w32 === undefined) return;
     const slot = handle & SLOT_MASK;
     if (slot >= this._ns || this._w32[(slot << 2) + W_HANDLE] !== handle) return;
-    this._releaseSlot(slot);
+    this._rel(slot);
   }
 
   retire(onDrained?: () => void): boolean {
-    if (this._ac === 0) {
+    if (this._ac === 0 && this._dc === 0) {
       this.dispose();
       onDrained?.();
       return true;
     }
-    this._onDrained = onDrained;
-    this._retiring = true;
+    this._od = onDrained;
+    this._rt = true;
     return false;
   }
 
   dispose(): void {
-    this._retiring = false;
-    const onDrained = this._onDrained;
-    this._onDrained = undefined;
+    this._rt = false;
+    const onDrained = this._od;
+    this._od = undefined;
     if (this._tm !== undefined) {
       clearTimeout(this._tm);
       this._tm = undefined;
     }
     this._au = 0;
     this._ac = 0;
+    this._dc = 0;
     this._wc = 0;
-    this._resetFifo();
+    this._rf();
     this._minDueMs = Infinity;
     if (this._bh !== undefined) this._bh.fill(-1);
     if (this._w32 !== undefined) {
@@ -371,9 +381,9 @@ export class DeadlineScheduler {
         w32[bOff + W_NEXT] = freeHead;
         freeHead = slot;
       }
-      this._freeHead = freeHead;
+      this._fr = freeHead;
     } else {
-      this._freeHead = -1;
+      this._fr = -1;
     }
     this._c.length = 0;
     this._a.length = 0;

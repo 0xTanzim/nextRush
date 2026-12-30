@@ -66,6 +66,7 @@ const SHARED_GUARD_CTX_KEY = Symbol('nextrush.class.guardCtx');
 
 export interface DirectHandlerCompilerInput {
   readonly allowPreStages: boolean;
+  readonly isCompilableHost?: boolean;
   readonly routeFlags: number;
   readonly needsSlotArray: boolean;
   readonly hasFilters: boolean;
@@ -102,6 +103,7 @@ export function compileDirectUnobservedHandler(
 ): DirectHandlerCompilerResult {
   const {
     allowPreStages,
+    isCompilableHost,
     routeFlags,
     needsSlotArray,
     hasFilters,
@@ -281,7 +283,9 @@ export function compileDirectUnobservedHandler(
     };
   } else if (routeFlags === RF_INTERCEPTORS && isPlainSettler) {
     const runInterceptors = composeInterceptors(compiledInterceptors, runDirect, false);
-    handler = (ctx: RouteContext) => finishPlain(ctx, runInterceptors(ctx));
+    handler = isCompilableHost
+      ? runInterceptors
+      : (ctx: RouteContext) => finishPlain(ctx, runInterceptors(ctx));
   } else if (routeFlags === RF_FILTERS_ONLY && isPlainSettler) {
     const handleError = buildErrorHandler(compiledFilters);
     handler = (ctx: RouteContext) => {

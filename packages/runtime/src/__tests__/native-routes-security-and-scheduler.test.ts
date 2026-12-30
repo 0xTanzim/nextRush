@@ -207,6 +207,40 @@ describe('native-routes path safety, knownPath preservation, and hardened settle
     }
   });
 
+  it('defers DeadlineScheduler registration for microtask-fast bodyless GET routes while still timing out hung GET handlers', async () => {
+    vi.useFakeTimers();
+    const spy = vi.spyOn(DeadlineScheduler.prototype, 'tryRegisterArg');
+    try {
+      const fastRoute = makeParamRoute('/fast-async', async (ctx) => {
+        await Promise.resolve();
+        ctx.json({ ok: true });
+      });
+      const fastHandler = createNativeRouteHandler(fastRoute, {
+        makeContext: (req) => new UniversalWebContext(req),
+        onError: async () => new Response('err', { status: 500 }),
+        timeout: 50,
+      });
+      const fastRes = await fastHandler(new Request('http://localhost/fast-async'));
+      expect(fastRes.status).toBe(200);
+      expect(spy).not.toHaveBeenCalled();
+
+      const hangRoute = makeParamRoute('/hang-async', () => new Promise<void>(() => undefined));
+      const hangHandler = createNativeRouteHandler(hangRoute, {
+        makeContext: (req) => new UniversalWebContext(req),
+        onError: async () => new Response('err', { status: 500 }),
+        timeout: 20,
+      });
+      const pending = hangHandler(new Request('http://localhost/hang-async'));
+      await vi.advanceTimersByTimeAsync(30);
+      const timedOut = await pending;
+      expect(timedOut.status).toBe(504);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('resolves cleanly when triggerTimeout throws during deadline expiration', async () => {
     vi.useFakeTimers();
     try {
