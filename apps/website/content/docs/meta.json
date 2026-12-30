@@ -15,6 +15,7 @@
     "help",
     "community",
     "---Internals---",
+    "auth",
     "architecture",
     "errors",
     "reference"

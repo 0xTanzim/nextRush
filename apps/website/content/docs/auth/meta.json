@@ -1,0 +1,17 @@
+{
+  "title": "Auth",
+  "icon": "KeyRound",
+  "root": true,
+  "description": "Decoupled identity, multi-tenant authorization, adapters, webhooks, and class guard parity with @nextrush/auth.",
+  "pages": [
+    "index",
+    "---Core Concepts---",
+    "providers",
+    "multi-tenant-authorization",
+    "webhooks",
+    "---Tracks & API---",
+    "class-parity",
+    "reference"
+  ],
+  "references": ["../guides/security", "../reference/class", "../recipes/authentication"]
+}

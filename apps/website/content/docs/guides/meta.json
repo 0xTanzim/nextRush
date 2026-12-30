@@ -5,7 +5,6 @@
   "pages": [
     "index",
     "api-development",
-    "authentication",
     "data",
     "communication",
     "testing",

@@ -1,12 +1,12 @@
 ---
 title: Authentication
 description: Configure @nextrush/auth with createAuth, getAuth, optional and protected routes, and class-based guards.
-keywords: [authentication, auth, createAuth, getAuth, createClassAuthGuard, CurrentAuth, CurrentScope, guides, nextrush]
+keywords: [authentication, auth, createAuth, getAuth, createClassAuthGuard, CurrentAuth, CurrentScope, nextrush]
 ---
 
 <DocHero eyebrow="Identity, authority, and policy">
 
-`@nextrush/auth` splits authentication into four separate contracts so your identity provider, tenant membership store, policy evaluator, and webhook verifier stay independent. It uses Web-standard APIs across Bun, Node >= 24, Edge, Lambda, and Deno.
+`@nextrush/auth` is not a Better Auth or NextAuth replacement. It does not host login UIs, store passwords, or manage user tables. Instead, it verifies incoming credentials from your existing identity provider, replaces stale token claims with live tenant membership, enforces policy decisions with timeouts and audit hooks, and isolates HMAC webhooks on Web-standard APIs across Bun, Node >= 24, Edge, Lambda, and Deno.
 
 This guide wires `createAuth`, `getAuth`, `auth.optional()`, `auth.protect()`, `createClassAuthGuard`, `@CurrentAuth`, and `@CurrentScope`.
 
@@ -26,35 +26,13 @@ This guide wires `createAuth`, `getAuth`, `auth.optional()`, `auth.protect()`, `
   <CheckItem tone="ok">Reuse the same `AuthInstance` in controllers through `createClassAuthGuard()`</CheckItem>
 </CheckListCard>
 
+## Interactive request pipeline
+
+<AuthPipelineVisualizer />
+
 ## Four separated contracts
 
 Each stage owns one job and stores a frozen result in the non-enumerable `AUTH_CONTEXT_KEY` symbol slot on `ctx.state`.
-
-<DiagramFrame
-  mode="mermaid"
-  track="shared"
-  title="Four separated @nextrush/auth contracts"
-  caption="Provider proves identity, AuthorityResolver loads tenant membership, PolicyEvaluator authorizes actions, and Webhooks stay outside user auth."
-  legend={[
-    { label: 'Incoming request', tone: 'muted' },
-    { label: 'Auth stage', tone: 'fn' },
-    { label: 'Verified context', tone: 'ok' },
-    { label: 'Denied / error', tone: 'err' },
-  ]}
-  chart={`flowchart LR
-    Req["HTTP Request"]:::input --> P["1. AuthProvider"]:::gate
-    P -->|authenticated| A["2. AuthorityResolver"]:::gate
-    P -->|unauthenticated| E1["401 AUTH_INVALID_CREDENTIALS"]:::err
-    P -->|abstain + optional| Un["UnauthenticatedAuthContext"]:::input
-    P -->|abstain + required| E2["401 AUTH_REQUIRED"]:::err
-    A -->|active: replace| Z["3. PolicyEvaluator"]:::gate
-    A -->|inactive / not_member| E3["403 AUTHZ_SCOPE_DENIED"]:::err
-    Z -->|allow| H["Handler: getAuth / @CurrentAuth"]:::ok
-    Z -->|deny| E4["403 AUTHZ_DENIED / 404"]:::err
-    Req -.->|machine callback| W["4. verifyWebhook (HMAC)"]:::gate
-    W -->|valid signature| Wc["WEBHOOK_CONTEXT_KEY"]:::ok`}
-  axFallback={`Four separated contracts in @nextrush/auth: (1) AuthProvider returns authenticated, unauthenticated (401 AUTH_INVALID_CREDENTIALS), or abstain (401 AUTH_REQUIRED when required, or UnauthenticatedAuthContext when optional). (2) AuthorityResolver replaces stale token roles, permissions, entitlements, and authorityVersion with live canonical tenant membership, or throws 403 AUTHZ_SCOPE_DENIED. (3) PolicyEvaluator returns allow or deny (403 AUTHZ_DENIED, or masked 404 for cross-tenant denials). (4) verifyWebhook verifies HMAC machine callbacks into WEBHOOK_CONTEXT_KEY, separate from user auth.`}
-/>
 
 <StepFlow cols={4} label="Authentication stages">
   <StepFlowItem step="01" title="Authenticate" tone="fn">
@@ -75,7 +53,10 @@ Each stage owns one job and stores a frozen result in the non-enumerable `AUTH_C
 
 Subpaths split optional dependencies: `@nextrush/auth/better-auth`, `@nextrush/auth/jwks`, `@nextrush/auth/webhook`, `@nextrush/auth/class`, `@nextrush/auth/cls`, and `@nextrush/auth/testing`.
 
-<InstallPill pkg="@nextrush/auth nextrush" />
+<TerminalRun
+  command="bun add nextrush@beta @nextrush/auth@beta"
+  note="Install NextRush and the L1 portable auth core together."
+/>
 
 ## Create one `AuthInstance` and protect routes
 
@@ -246,8 +227,9 @@ export class ReportsController {
 ## Next steps
 
 <Cards>
-  <Card title="Authentication providers" description="Compose Better Auth and JWKS/OIDC providers with downgrade protection." href="/docs/guides/authentication/providers" />
-  <Card title="Multi-tenant authorization" description="Resolve canonical tenant membership, timeouts, 404 masking, and CLS." href="/docs/guides/authentication/multi-tenant-authorization" />
-  <Card title="Webhook verification" description="Verify HMAC-SHA256/512 deliveries with rotation and atomic replay claims." href="/docs/guides/authentication/webhooks" />
-  <Card title="Auth API reference" description="Complete exports, option tables, and error codes for @nextrush/auth." href="/docs/reference/auth" />
+  <Card title="Authentication providers" description="Compose Better Auth and JWKS/OIDC providers with downgrade protection." href="/docs/auth/providers" />
+  <Card title="Multi-tenant authorization" description="Resolve canonical tenant membership, timeouts, 404 masking, and CLS." href="/docs/auth/multi-tenant-authorization" />
+  <Card title="Webhook verification" description="Verify HMAC-SHA256/512 deliveries with rotation and atomic replay claims." href="/docs/auth/webhooks" />
+  <Card title="Class guard parity" description="Declare @Public() and @AuthPolicy() with identical 401 and 403 semantics." href="/docs/auth/class-parity" />
+  <Card title="Auth API reference" description="Complete exports, option tables, and error codes for @nextrush/auth." href="/docs/auth/reference" />
 </Cards>

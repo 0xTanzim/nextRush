@@ -1,0 +1,142 @@
+---
+title: Class guard parity
+description: Match functional auth semantics in nextrush/class with @Public(), @AuthPolicy(), 401/403 guard parity, LazyGuardContext signal propagation, and honest @nextrush/ax limits.
+keywords: [class-parity, AuthPolicy, Public, createClassAuthGuard, CurrentAuth, CurrentScope, LazyGuardContext, GUARD_DENY_STATUS_KEY, GuardUnauthorizedError, GuardForbiddenError, ax, nextrush]
+---
+
+<DocHero eyebrow="Decorators, guards, and static analysis">
+
+Controller guards must return the same `401` and `403` status codes and carry the same cancellation signal as functional middleware. `@nextrush/auth/class` and `@nextrush/class` enforce that contract across every compiled guard path.
+
+This page documents `@Public()` and `@AuthPolicy()` precedence, the 5-case inheritance and conflict matrix, `401` vs `403` parity across all four execution paths, `LazyGuardContext.signal`, and the exact limits of `@nextrush/ax`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>401 vs 403 parity</DocHeroPill>
+  <DocHeroPill>4 execution paths</DocHeroPill>
+  <DocHeroPill>AbortSignal forwarded</DocHeroPill>
+  <DocHeroPill>Fail-closed conflicts</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem tone="ok">Predictable `@Public()` and `@AuthPolicy()` precedence across base classes, child classes, and methods</CheckItem>
+  <CheckItem tone="ok">Identical `401` and `403` outcomes on direct, single-guard, multi-guard, and telemetry pipelines</CheckItem>
+  <CheckItem tone="ok">Lazy request cancellation via `guardCtx.signal` without materializing unread headers or bodies</CheckItem>
+  <CheckItem tone="ok">Clear visibility into what `@nextrush/ax` verifies statically and what requires runtime tests</CheckItem>
+</CheckListCard>
+
+## `@AuthPolicy()` precedence and 5-case matrix
+
+`@AuthPolicy()` accepts `'public'`, `'authenticated'`, `'authorized'`, or `'webhook-hmac'`. Any other value throws `ClassError` with code `CLASS_INVALID_AUTH_POLICY`. `@Public()` is shorthand for `@AuthPolicy('public')`.
+
+Precedence runs from broadest to most specific: `Base Controller -> Child Controller -> Base Method -> Child Method`. Note that `@Public()` declares metadata for `@nextrush/ax` and auth-aware guards; it never disables unrelated custom `@UseGuard()` checks.
+
+<ApiTable
+  title="5-case inheritance and conflict matrix"
+  track="cls"
+  rows={[
+    { name: 'Case 1: Child controller overrides base controller', type: 'resolved', behavior: "Base @AuthPolicy('authorized') + Child @Public() resolves to 'public' on inherited routes." },
+    { name: 'Case 2: Method overrides controller', type: 'resolved', behavior: "Controller @Public() + Method @AuthPolicy('authorized') resolves to 'authorized' on that method." },
+    { name: 'Case 3: Child method overrides base method', type: 'resolved', behavior: "Base method @Public() + Child override @AuthPolicy('authorized') resolves to 'authorized'." },
+    { name: 'Case 4: Base method beats child controller', type: 'resolved', behavior: "Base method @Public() stays 'public' even when Child controller declares @AuthPolicy('authorized') without overriding the method." },
+    { name: 'Case 5: Same-target repeat or conflict', type: 'error on conflict', behavior: 'Repeated identical decorators succeed (for example @Public() twice). Different policies on the same class or method throw CLASS_CONFLICTING_AUTH_POLICY.' },
+  ]}
+/>
+
+TC39 Stage 3 metadata uses the same `assignAuthPolicy()` conflict check and inherits from parent metadata objects via `Object.create(baseMeta)`.
+
+## `401` vs `403` parity across all four guard paths
+
+`extractGuardSecurityMeta()` in `packages/class/src/pipeline-stages.ts` computes `denyStatus` once at compile time for all four guard shapes (singleton class, request-scoped class, `GuardFn`, and `CanActivate` instance). An explicit `GUARD_DENY_STATUS_KEY` (`401` or `403`) wins; otherwise `ENFORCES_AUTHN` without `ENFORCES_AUTHZ` returns `401`, and every other guard returns `403`.
+
+<DiagramFrame
+  mode="mermaid"
+  track="cls"
+  title="Guard denyStatus resolution across compiled paths"
+  caption="Every compiled guard path reads the same precomputed denyStatus and delegates denial to denyGuardResponse()."
+  chart={`flowchart LR
+    Src["Guard metadata"]:::input --> Meta["extractGuardSecurityMeta()"]:::gate
+    Meta -->|GUARD_DENY_STATUS_KEY| Exp["401 or 403"]:::ok
+    Meta -->|ENFORCES_AUTHN only| U401["401 Unauthorized"]:::err
+    Meta -->|ENFORCES_AUTHZ or untagged| F403["403 Forbidden"]:::err
+    Exp --> Paths["4 execution paths: preStages, fast path, composeGuards, telemetry"]:::gate
+    U401 --> Paths
+    F403 --> Paths`}
+  axFallback={`extractGuardSecurityMeta inspects GUARD_DENY_STATUS_KEY first (401 or 403), then returns 401 only when ENFORCES_AUTHN is set without ENFORCES_AUTHZ, else 403. All four guard paths call denyGuardResponse() with that status: direct-handler-compiler preStages, direct-handler-compiler single-guard fast path, pipeline-stages composeGuards, and telemetry-stages runObservedPipeline.`}
+/>
+
+When `shortCircuitErrors` is enabled, `denyGuardResponse()` writes the error envelope immediately with `ctx.json(..., 401 | 403)`. When disabled, it throws `GuardUnauthorizedError` (`401`) or `GuardForbiddenError` (`403`). Inside `createAuthorizeGuard()`, a masked cross-tenant `404 NOT_FOUND` thrown by `authorize()` propagates directly instead of being converted to `403`.
+
+## Use `createClassAuthGuard`, `@CurrentAuth`, and `@CurrentScope`
+
+`LazyGuardContext` forwards `ctx.signal` directly (`get signal(): AbortSignal | undefined`) without touching `ctx.headers`, `ctx.query`, or `ctx.body`. Guards wrapping `authenticate()`, `resolveAuthority()`, and `authorize()` pass that signal to providers, resolvers, and policy evaluators.
+
+```typescript title="src/orders.controller.ts"
+import { AuthPolicy, Controller, Get, Post, Public, UseGuard } from 'nextrush/class';
+import { createClassAuthGuard, CurrentAuth, CurrentScope } from '@nextrush/auth/class';
+import type { AuthenticatedAuth, TenantScope } from '@nextrush/auth';
+import { auth, canCreateOrder } from './auth';
+
+const AuthGuard = createClassAuthGuard(auth);
+const CreateOrderGuard = createClassAuthGuard(auth, canCreateOrder);
+
+@Controller('/orders')
+@AuthPolicy('authorized')
+export class OrdersController {
+  @Public()
+  @Get('/status')
+  status() {
+    return { ok: true };
+  }
+
+  @UseGuard(AuthGuard)
+  @AuthPolicy('authenticated')
+  @Get('/me')
+  me(@CurrentAuth() current: AuthenticatedAuth) {
+    return { userId: current.principal.id };
+  }
+
+  @UseGuard(CreateOrderGuard)
+  @Post('/')
+  create(@CurrentAuth() current: AuthenticatedAuth, @CurrentScope() scope: TenantScope) {
+    return { actor: current.principal.id, tenantId: scope.tenantId };
+  }
+}
+```
+
+`@CurrentAuth()` calls `requireAuth(ctx)` by default (`{ required: false }` calls `getAuth(ctx)`). `@CurrentScope()` throws `403 AUTHZ_SCOPE_DENIED` when `auth.scope` is absent unless you pass `{ required: false }`. Both parameter decorators require `"experimentalDecorators": true`; without it, use `defineController()` and call `requireAuth(ctx)` directly.
+
+## Guard metadata vs untagged guards
+
+<PatternCompare
+  title="Declaring auth intent for guards and static checks"
+  track="cls"
+  avoid={{
+    label: 'Untagged custom GuardFn',
+    code: `const checkToken = (ctx: GuardContext) => Boolean(ctx.get('authorization'));\n@UseGuard(checkToken)`,
+    consequence: 'Denials return 403 instead of 401, and @nextrush/ax flags NR_SEC_UNAUTHENTICATED_MUTATION.',
+  }}
+  use={{
+    label: 'createClassAuthGuard with @AuthPolicy',
+    code: `const AuthGuard = createClassAuthGuard(auth);\n@UseGuard(AuthGuard)\n@AuthPolicy('authenticated')`,
+    consequence: 'Denials match functional 401/403 status codes across all four execution paths and satisfy static checks.',
+  }}
+/>
+
+## Honest `@nextrush/ax` boundary
+
+<CheckListCard tone="info" pill="Static analysis limits">
+  <CheckItem tone="info">`doctor()` verifies declared `authPolicy` values and checks that required `ENFORCES_AUTHN`, `ENFORCES_AUTHZ`, or `webhook-hmac` capabilities exist on route stages (reporting `NR_SEC_UNAUTHENTICATED_MUTATION` or `NR_SEC_INVALID_AUTH_POLICY`).</CheckItem>
+  <CheckItem tone="info">`doctor()` does not execute policy evaluators, prove tenant isolation inside custom SQL, or inspect untagged custom guard functions.</CheckItem>
+  <CheckItem tone="info">`@nextrush/auth` does not automatically emit OpenAPI security schemes from `@AuthPolicy()` decorators.</CheckItem>
+</CheckListCard>
+
+## Next steps
+
+<Cards>
+  <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/auth" />
+  <Card title="Auth API reference" description="Exports, subpath contracts, and error codes for @nextrush/auth." href="/docs/auth/reference" />
+  <Card title="Guards concept" description="Guard execution order, DI scoping, and short-circuit behavior." href="/docs/concepts/guards" />
+  <Card title="Class decorators reference" description="Full contracts for @UseGuard, @AuthPolicy, and @Public." href="/docs/reference/class/decorators" />
+</Cards>

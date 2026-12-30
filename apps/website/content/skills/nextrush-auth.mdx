@@ -1,0 +1,90 @@
+---
+title: NextRush Auth Skill
+description: >
+  Decoupled L1 authentication, authority resolution, authorization, and
+  guard-parity skill for @nextrush/auth across Bun, Node >= 24, Edge, Lambda,
+  and Deno.
+skillName: nextrush-auth
+package: "@nextrush/auth"
+difficulty: intermediate
+tags:
+  - auth
+  - security
+  - multi-tenant
+  - jwks
+  - better-auth
+  - webhook
+---
+
+## What Is This?
+
+The **nextrush-auth** skill covers runtime-independent L1 identity
+integration, live authority resolution, authorization, webhook verification,
+and guard parity using `@nextrush/auth` (and optional `nextrush/auth`
+re-export). It carries zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun`
+imports in portable entrypoints.
+
+## Capabilities Included
+
+- **4-Stage Pipeline** — `authenticate()` -> `resolveAuthority()` -> `authorize()` (or `verifyWebhook()`) -> outcome and `onDecision` audit events.
+- **Fail-Closed Provider Waterfall** — `composeProviders()` and `selectProvider()` stop on `unauthenticated` (`401`) and never fall back to weaker credentials.
+- **Multi-Tenant Authority** — canonical `TenantScope` (`Tenant -> Org -> Branch`) replacement that drops stale token roles and permissions.
+- **Better Auth, JWKS/OIDC & Webhooks** — portable subpath adapters (`@nextrush/auth/better-auth`, `@nextrush/auth/jwks`, `@nextrush/auth/webhook` with HMAC + `ReplayStore.claim()`).
+- **Async Policies & Guard Parity** — composed `AbortSignal` + `timeoutMs` (`503 AUTHZ_EVALUATOR_TIMEOUT`, 0 retries), masked cross-tenant `404`, Class track guards (`@nextrush/auth/class`), CLS isolation (`@nextrush/auth/cls`), and testing helpers (`@nextrush/auth/testing`).
+
+## Install or Download
+
+```bash
+npx skills add 0xTanzim/nextrush --skill nextrush-auth
+```
+
+Download the raw skill mirror at
+[`/.well-known/agent-skills/nextrush-auth/SKILL.md`](/.well-known/agent-skills/nextrush-auth/SKILL.md)
+or browse [`/skills.json`](/skills.json) for **Claude**, **ChatGPT**,
+**Cursor**, **GitHub Copilot**, **Codex**, and **Gemini CLI**.
+
+## Key Rules
+
+- Return `unauthenticated` to fail closed (`401`) and `abstain` only when no credential was presented.
+- Use `createAuth()` with `mandatoryAudit: true` and an `onDecision` hook so route options cannot downgrade auditing.
+- Mask cross-tenant denials with `crossTenantDenialMode: '404'` while recording `AUTHZ_CROSS_TENANT_DENIED` in `onDecision`.
+- Always pass the composed `signal` into external async policy calls and set `timeoutMs`.
+- Mount `verifyWebhook()` before `bodyParser()` and supply a shared atomic `ReplayStore.claim()` in multi-instance production.
+
+## Quick Start
+
+```typescript
+import { createAuth, getAuth, requirePermission } from '@nextrush/auth';
+import { createApp, errorHandler } from 'nextrush';
+
+const auth = createAuth({
+  provider: myProvider,
+  authority: resolveMembership,
+  defaults: {
+    crossTenantDenialMode: '404',
+    mandatoryAudit: true,
+    onDecision: (event) => console.log(JSON.stringify(event)),
+  },
+});
+
+const app = createApp();
+app.use(errorHandler({ logMinStatus: 500 }));
+
+app.get('/public', auth.optional(), (ctx) => {
+  const current = getAuth(ctx);
+  ctx.json({ authenticated: current?.authenticated ?? false });
+});
+
+app.get('/orders', auth.protect(requirePermission('orders:read')), (ctx) => {
+  ctx.json({ ok: true });
+});
+```
+
+## Related Resources
+
+- Auth guide: [`/docs/auth`](/docs/auth)
+- Raw skill mirror: [`/.well-known/agent-skills/nextrush-auth/SKILL.md`](/.well-known/agent-skills/nextrush-auth/SKILL.md)
+- AX manifest: [`/ax.json`](/ax.json)
+- Skills catalog: [`/skills.json`](/skills.json)
+- Skill hub: [`nextrush`](/skills/nextrush)
+- Source: [`skills/nextrush-auth/`](https://github.com/0xTanzim/nextRush/tree/main/skills/nextrush-auth)
