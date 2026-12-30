@@ -141,6 +141,7 @@ import {
   isAuthenticated,
   okAuth,
   requirePermission,
+  unauthenticated,
   type AuthenticatedAuth,
 } from '@nextrush/auth';
 
@@ -148,8 +149,10 @@ const auth = createAuth({
   provider: {
     name: 'session',
     authenticate(ctx) {
-      if (!ctx.get('authorization')) return abstain();
-      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:write'] });
+      const token = ctx.get('authorization');
+      if (!token) return abstain('No Authorization header');
+      if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:read'] });
     },
   },
 });
@@ -198,6 +201,7 @@ import {
   isAuthenticated,
   okAuth,
   requirePermission,
+  unauthenticated,
   type AuthContext,
   type AuthenticatedAuth,
   type TenantScope,
@@ -207,8 +211,10 @@ const auth = createAuth({
   provider: {
     name: 'session',
     authenticate(ctx) {
-      if (!ctx.get('authorization')) return abstain();
-      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:write'] });
+      const token = ctx.get('authorization');
+      if (!token) return abstain('No Authorization header');
+      if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
+      return okAuth({ id: 'user-1', roles: ['member'], permissions: ['reports:read'] });
     },
   },
 });

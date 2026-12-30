@@ -80,6 +80,7 @@ import {
   createAuth,
   okAuth,
   requirePermission,
+  unauthenticated,
   type AuthenticatedAuth,
   type TenantScope,
 } from '@nextrush/auth';
@@ -88,7 +89,9 @@ const auth = createAuth({
   provider: {
     name: 'session',
     authenticate(ctx) {
-      if (!ctx.get('authorization')) return abstain();
+      const token = ctx.get('authorization');
+      if (!token) return abstain('No Authorization header');
+      if (token !== 'Bearer demo-token') return unauthenticated('Invalid bearer token');
       return okAuth({ id: 'user-1', permissions: ['orders:write'], scope: { tenantId: 't-1' } });
     },
   },

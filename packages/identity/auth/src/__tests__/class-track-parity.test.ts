@@ -32,6 +32,8 @@ import {
   resolveAuthority,
   type AuthAuditEvent,
   type AuthContext,
+  type AuthProvider,
+  type AuthorityResolver,
   type TenantScope,
 } from '../index.js';
 import {
@@ -779,5 +781,59 @@ describe('@nextrush/auth/class differential parity with functional track', () =>
         { mode: 'optional', evaluate: () => true } as never
       )
     ).toThrow(InternalServerError);
+  });
+
+  it('propagates role and permission generics through class guard factories', () => {
+    type Role = 'reader' | 'admin';
+    type Permission = 'docs:read' | 'docs:write';
+
+    const typedProvider: AuthProvider<Role, Permission> = {
+      name: 'typed-jwt',
+      authenticate: () => ({ status: 'abstain' }),
+    };
+    const typedResolver: AuthorityResolver<Role, Permission> = {
+      name: 'typed-authority',
+      resolve: () => ({
+        status: 'active',
+        scope: { tenantId: 't1' },
+        roles: ['reader'],
+        permissions: ['docs:read'],
+      }),
+    };
+    const typedEvaluator = requirePermission<Permission, Role>('docs:write');
+
+    const typedAuth = createAuth<Role, Permission>({
+      provider: typedProvider,
+      authority: typedResolver,
+    });
+
+    const authGuard = createAuthGuard(typedProvider);
+    const authorityGuard = createAuthorityGuard(typedResolver);
+    const authorizeGuard = createAuthorizeGuard(typedEvaluator);
+    const classGuardRequired = createClassAuthGuard(typedAuth);
+    const classGuardWithEval = createClassAuthGuard(typedAuth, typedEvaluator);
+    const classGuardWithOpts = createClassAuthGuard(typedAuth, {
+      evaluate: typedEvaluator,
+      crossTenantDenialMode: '404',
+    });
+    const classGuardOptional = createClassAuthGuard(typedAuth, { mode: 'optional' });
+    const classGuardFromConfig = createClassAuthGuard({
+      provider: typedProvider,
+      authority: typedResolver,
+    });
+
+    for (const guard of [
+      authGuard,
+      authorityGuard,
+      authorizeGuard,
+      classGuardRequired,
+      classGuardWithEval,
+      classGuardWithOpts,
+      classGuardOptional,
+      classGuardFromConfig,
+    ]) {
+      expect(typeof guard).toBe('function');
+      expect(typeof guard.canActivate).toBe('function');
+    }
   });
 });
