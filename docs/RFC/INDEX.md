@@ -24,7 +24,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 
 | Group | Scope | RFCs |
 | --- | --- | ---: |
-| [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
+| [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 11 |
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 13 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 4 |
@@ -123,6 +123,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 012 | [Module system (`@Module` + `registerModule`)](class-runtime/012-modules.md) | Shipped |
 | 022 | [`@nextrush/core` — Bounded, cancellation-aware teardown lifecycle](class-runtime/022-bounded-teardown-lifecycle.md) | Shipped — see ADR-0012 |
 | 032 | [`@nextrush/session` position — what the framework owns and what it defers](class-runtime/032-session-position.md) | Draft — see ADR-0020, no code shipped |
+| 065 | [`@nextrush/schedule` — Portable Cron and Occurrence Engine](class-runtime/065-portable-cron-scheduler.md) | Approved — M-01..M-03 in progress (see ADR-0051) |
 
 ### Runtime adapters
 
