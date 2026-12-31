@@ -21,7 +21,7 @@ export interface DualClassDecorator {
     context: {
       readonly kind: 'class';
       readonly name: string | undefined;
-      readonly metadata?: Record<PropertyKey, unknown>;
+      readonly metadata?: Record<PropertyKey, unknown> | undefined;
     },
   ): T | undefined;
 }

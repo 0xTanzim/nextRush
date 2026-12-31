@@ -183,7 +183,7 @@ export type FilterInput = Constructor<ExceptionFilter> | ExceptionFilter;
 export interface Stage3DecoratorContextMeta {
   readonly kind: string;
   readonly name: string | symbol | undefined;
-  readonly metadata?: Record<PropertyKey, unknown>;
+  readonly metadata?: Record<PropertyKey, unknown> | undefined;
 }
 
 type AnyClassCtor = abstract new (...args: never[]) => unknown;
@@ -195,7 +195,7 @@ export interface DualClassDecorator {
     context: {
       readonly kind: 'class';
       readonly name: string | undefined;
-      readonly metadata?: Record<PropertyKey, unknown>;
+      readonly metadata?: Record<PropertyKey, unknown> | undefined;
     },
   ): T | undefined;
 }
@@ -211,7 +211,7 @@ export interface DualMethodDecorator {
     context: {
       readonly kind: 'method';
       readonly name: string | symbol;
-      readonly metadata?: Record<PropertyKey, unknown>;
+      readonly metadata?: Record<PropertyKey, unknown> | undefined;
     },
   ): ((this: This, ...args: Args) => Return) | undefined;
 }

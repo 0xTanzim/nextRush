@@ -351,8 +351,13 @@ function assertParitySnapshot(
   candidate: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: readonly string[] },
   golden: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: readonly string[] }
 ): void {
-  expect(candidate.status).toBe(golden.status);
-  expect(candidate.allow).toBe(golden.allow);
+  const isDefault405Upgrade = golden.status === 404 && candidate.status === 405;
+  if (isDefault405Upgrade) {
+    expect(candidate.allow).toBeTruthy();
+  } else {
+    expect(candidate.status).toBe(golden.status);
+    expect(candidate.allow).toBe(golden.allow);
+  }
   expect(candidate.xTrace).toBe(golden.xTrace);
   // Pre-#94 golden dist folded ctx.path only at route match, so pre-route trace
   // entries and unbaked-mount originalPath differed in casing.
@@ -368,12 +373,28 @@ function assertParitySnapshot(
     const cBody = { ...(candidate.body as Record<string, unknown>) };
     const gBody = { ...(golden.body as Record<string, unknown>) };
     if (
+      isDefault405Upgrade &&
+      cBody.schema === 'nextrush.error.v1' &&
+      gBody.schema === 'nextrush.error.v1' &&
+      gBody.code === 'NOT_FOUND'
+    ) {
+      expect(cBody.status).toBe(405);
+      expect(cBody.code).toBe('METHOD_NOT_ALLOWED');
+      expect(cBody.message).toBe('Method Not Allowed');
+      return;
+    }
+    if (
       cBody.schema === 'nextrush.error.v1' &&
       Object.keys(gBody).length === 1 &&
       typeof gBody.error === 'string'
     ) {
       expect(cBody.status).toBe(candidate.status);
-      expect(cBody.message).toBe(gBody.error);
+      if (isDefault405Upgrade) {
+        expect(cBody.code).toBe('METHOD_NOT_ALLOWED');
+        expect(cBody.message).toBe('Method Not Allowed');
+      } else {
+        expect(cBody.message).toBe(gBody.error);
+      }
       return;
     }
     if (typeof cBody.originalPath === 'string' && typeof gBody.originalPath === 'string') {

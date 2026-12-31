@@ -97,7 +97,7 @@ export interface OpenApiGeneratorOptions {
   securitySchemes?: Readonly<Record<string, OpenApiSecurityScheme>>;
   /** Global security requirements applied to all operations unless overridden. */
   security?: readonly Readonly<Record<string, readonly string[]>>[];
-  /** Emit canonical NextRushErrorEnvelope schema and standard error response contracts (400/415/500). */
+  /** Emit canonical NextRushErrorEnvelope schema and standard error response contracts (400/401/403/415/500). */
   defaultErrorResponses?: boolean;
   /** Diagnostic callback invoked when schema conversion throws instead of silently returning `{}`. */
   onSchemaError?: (err: unknown, context: { route: string; target: string }) => void;

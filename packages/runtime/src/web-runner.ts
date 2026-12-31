@@ -41,10 +41,14 @@ export interface WebRunnerOptions<TCtx extends WebRunnerContext, TExtra> {
 }
 
 function finalizeWebResponse(ctx: WebRunnerContext): Response {
-  if (!ctx.responded && ctx.status === 404) {
-    const commitNotFound = (ctx as { _commitStaticNotFound?: () => void })._commitStaticNotFound;
-    if (commitNotFound !== undefined) commitNotFound.call(ctx);
-    else ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
+  if (!ctx.responded) {
+    if (ctx.status === 404) {
+      const commitNotFound = (ctx as { _commitStaticNotFound?: () => void })._commitStaticNotFound;
+      if (commitNotFound !== undefined) commitNotFound.call(ctx);
+      else ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
+    } else if (ctx.status === 405) {
+      ctx.json(toErrorEnvelope(new HttpError(405, 'Method Not Allowed', { expose: true })));
+    }
   }
   return ctx.getResponse();
 }

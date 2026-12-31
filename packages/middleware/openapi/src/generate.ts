@@ -8,7 +8,7 @@ import type {
   ParamConstraintIR,
   StandardSchemaV1,
 } from '@nextrush/types';
-import { resolveConverter, stripNestedDollarSchema } from './json-schema.js';
+import { defaultConvert, resolveConverter, stripNestedDollarSchema, type SchemaDirection } from './json-schema.js';
 import type {
   OpenApiAppInspectionMount,
   OpenApiAppSource,
@@ -255,11 +255,16 @@ function allocateOperationId(
 
 class SchemaRegistry {
   private readonly counts = new Map<StandardSchemaV1, number>();
-  private readonly converted = new Map<StandardSchemaV1, unknown>();
-  private readonly refNames = new Map<StandardSchemaV1, string>();
+  private readonly inputConverted = new Map<StandardSchemaV1, unknown>();
+  private readonly outputConverted = new Map<StandardSchemaV1, unknown>();
+  private readonly inputJson = new Map<StandardSchemaV1, string>();
+  private readonly outputJson = new Map<StandardSchemaV1, string>();
+  private readonly inputRefNames = new Map<StandardSchemaV1, string>();
+  private readonly outputRefNames = new Map<StandardSchemaV1, string>();
   private readonly usedComponentNames = new Set<string>(['NextRushErrorEnvelope']);
   readonly componentSchemas: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   private readonly convert: SchemaConverter;
+  private readonly hasCustomConverter: boolean;
   private readonly onSchemaError?: OpenApiGeneratorOptions['onSchemaError'];
 
   constructor(
@@ -267,6 +272,7 @@ class SchemaRegistry {
     onSchemaError?: OpenApiGeneratorOptions['onSchemaError']
   ) {
     this.convert = convert;
+    this.hasCustomConverter = convert !== defaultConvert;
     this.onSchemaError = onSchemaError;
   }
 
@@ -299,22 +305,31 @@ class SchemaRegistry {
   async resolveRaw(
     schema: StandardSchemaV1,
     routeLabel: string,
-    target: string
+    target: string,
+    direction: SchemaDirection = 'output'
   ): Promise<unknown> {
-    if (this.converted.has(schema)) {
-      return this.converted.get(schema);
+    const cache = direction === 'input' ? this.inputConverted : this.outputConverted;
+    if (cache.has(schema)) {
+      return cache.get(schema);
     }
     let result: unknown = {};
+    let serialized: string;
     try {
-      const raw = await this.convert(schema);
+      const raw = await (this.hasCustomConverter
+        ? this.convert(schema)
+        : defaultConvert(schema, direction));
       result = stripNestedDollarSchema(raw);
+      serialized = JSON.stringify(result);
     } catch (err: unknown) {
       if (this.onSchemaError) {
         this.onSchemaError(err, { route: routeLabel, target });
       }
       result = {};
+      serialized = '{}';
     }
-    this.converted.set(schema, result);
+    cache.set(schema, result);
+    const jsonCache = direction === 'input' ? this.inputJson : this.outputJson;
+    jsonCache.set(schema, serialized);
     return result;
   }
 
@@ -322,34 +337,90 @@ class SchemaRegistry {
     schema: StandardSchemaV1,
     routeLabel: string,
     target: string,
-    fallbackHint: string
+    fallbackHint: string,
+    direction: SchemaDirection = 'output'
   ): Promise<unknown> {
-    const raw = await this.resolveRaw(schema, routeLabel, target);
-    const count = this.counts.get(schema) ?? 0;
-    if (count < 2) {
+    const raw = await this.resolveRaw(schema, routeLabel, target, direction);
+    if ((this.counts.get(schema) ?? 0) < 2) {
       return raw;
     }
-    let name = this.refNames.get(schema);
+    const refs = direction === 'input' ? this.inputRefNames : this.outputRefNames;
+    let name = refs.get(schema);
     if (name === undefined) {
-      const obj = asObject(raw);
-      const titleCandidate =
-        obj && typeof obj.title === 'string' && /^[A-Za-z0-9._-]+$/.test(obj.title)
-          ? obj.title
-          : fallbackHint;
-      const rawSanitized = titleCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
-      const sanitized = DENIED_OPENAPI_KEYS.has(rawSanitized) ? 'Schema' : rawSanitized;
-      let candidate = sanitized;
-      let idx = 2;
-      while (this.usedComponentNames.has(candidate) || DENIED_OPENAPI_KEYS.has(candidate)) {
-        candidate = `${sanitized}_${String(idx++)}`;
+      const jsonCache = direction === 'input' ? this.inputJson : this.outputJson;
+      const otherRefs = direction === 'input' ? this.outputRefNames : this.inputRefNames;
+      const otherJsonCache = direction === 'input' ? this.outputJson : this.inputJson;
+      const otherName = otherRefs.get(schema);
+      if (otherName !== undefined && jsonCache.get(schema) === otherJsonCache.get(schema)) {
+        name = otherName;
+        refs.set(schema, name);
+      } else {
+        const obj = asObject(raw);
+        const titleCandidate =
+          obj && typeof obj.title === 'string' && /^[A-Za-z0-9._-]+$/.test(obj.title)
+            ? obj.title
+            : fallbackHint;
+        const rawSanitized = titleCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
+        const sanitized = DENIED_OPENAPI_KEYS.has(rawSanitized) ? 'Schema' : rawSanitized;
+        let candidate = sanitized;
+        let idx = 2;
+        while (this.usedComponentNames.has(candidate) || DENIED_OPENAPI_KEYS.has(candidate)) {
+          candidate = `${sanitized}_${String(idx++)}`;
+        }
+        this.usedComponentNames.add(candidate);
+        name = candidate;
+        refs.set(schema, name);
+        this.componentSchemas[name] = raw;
       }
-      this.usedComponentNames.add(candidate);
-      name = candidate;
-      this.refNames.set(schema, name);
-      this.componentSchemas[name] = raw;
     }
     return { $ref: `#/components/schemas/${name}` };
   }
+}
+
+function addEnvelopeErrorResponse(
+  out: Record<string, unknown>,
+  status: number,
+  description?: string
+): void {
+  const key = String(status);
+  if (out[key] !== undefined) return;
+  out[key] = {
+    description: description ?? HTTP_STATUS_MESSAGES[status] ?? 'Error',
+    content: {
+      'application/json': {
+        schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+      },
+    },
+  };
+}
+
+function applyDefaultErrorResponses(
+  out: Record<string, unknown>,
+  route: CompiledRouteIR
+): void {
+  const md = route.metadata;
+  const reqMeta = md?.request;
+  if (
+    reqMeta !== undefined &&
+    (reqMeta.body !== undefined ||
+      reqMeta.query !== undefined ||
+      reqMeta.params !== undefined ||
+      reqMeta.headers !== undefined)
+  ) {
+    addEnvelopeErrorResponse(out, 400);
+  }
+  const authPolicy = md?.authPolicy;
+  if (
+    authPolicy === 'authenticated' ||
+    authPolicy === 'authorized' ||
+    authPolicy === 'webhook-hmac'
+  ) {
+    addEnvelopeErrorResponse(out, 401);
+  }
+  if (authPolicy === 'authorized') {
+    addEnvelopeErrorResponse(out, 403);
+  }
+  addEnvelopeErrorResponse(out, 500);
 }
 
 async function buildResponses(
@@ -372,19 +443,8 @@ async function buildResponses(
           },
         }
       : { default: { description: 'Response' } };
-    if (
-      defaultErrorResponses &&
-      out['400'] === undefined &&
-      (md?.request?.body || md?.request?.query || md?.request?.params || md?.request?.headers)
-    ) {
-      out['400'] = {
-        description: 'Validation or request error',
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
-          },
-        },
-      };
+    if (defaultErrorResponses) {
+      applyDefaultErrorResponses(out, route);
     }
     return out;
   }
@@ -402,7 +462,12 @@ async function buildResponses(
         builtHeaders[hName] = {
           ...(hSpec.description !== undefined ? { description: hSpec.description } : {}),
           schema: hSpec.schema
-            ? await registry.resolveRaw(hSpec.schema, routeLabel, `response.${status}.header.${hName}`)
+            ? await registry.resolveRaw(
+                hSpec.schema,
+                routeLabel,
+                `response.${status}.header.${hName}`,
+                'output'
+              )
             : { type: 'string' },
         };
       }
@@ -415,7 +480,8 @@ async function buildResponses(
             schema,
             routeLabel,
             `response.${status}`,
-            `Response_${status}`
+            `Response_${status}`,
+            'output'
           ),
         },
       };
@@ -424,22 +490,7 @@ async function buildResponses(
   }
 
   if (defaultErrorResponses) {
-    const reqMeta = md.request;
-    if (
-      reqMeta !== undefined &&
-      (reqMeta.body !== undefined ||
-        reqMeta.query !== undefined ||
-        reqMeta.params !== undefined ||
-        reqMeta.headers !== undefined) &&
-      out['400'] === undefined
-    ) {
-      out['400'] = {
-        description: HTTP_STATUS_MESSAGES[400],
-        content: {
-          'application/json': { schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' } },
-        },
-      };
-    }
+    applyDefaultErrorResponses(out, route);
   }
 
   return out;
@@ -534,7 +585,7 @@ async function buildOperation(
   const parameters: unknown[] = [];
 
   const paramsSchema = md?.request?.params
-    ? await registry.resolveRaw(md.request.params, routeLabel, 'request.params')
+    ? await registry.resolveRaw(md.request.params, routeLabel, 'request.params', 'input')
     : undefined;
   const paramDescriptorByName = new Map(route.params.map((p) => [p.name, p]));
   const pathParamNames = extractPathParams(route.pattern);
@@ -551,14 +602,14 @@ async function buildOperation(
   }
 
   if (md?.request?.query) {
-    const querySchema = await registry.resolveRaw(md.request.query, routeLabel, 'request.query');
+    const querySchema = await registry.resolveRaw(md.request.query, routeLabel, 'request.query', 'input');
     for (const p of objectProps(querySchema)) {
       parameters.push({ name: p.name, in: 'query', required: p.required, schema: p.schema });
     }
   }
 
   if (md?.request?.headers) {
-    const headerSchema = await registry.resolveRaw(md.request.headers, routeLabel, 'request.headers');
+    const headerSchema = await registry.resolveRaw(md.request.headers, routeLabel, 'request.headers', 'input');
     for (const p of objectProps(headerSchema)) {
       parameters.push({ name: p.name, in: 'header', required: p.required, schema: p.schema });
     }
@@ -577,7 +628,8 @@ async function buildOperation(
       md.request.body,
       routeLabel,
       'request.body',
-      'RequestBody'
+      'RequestBody',
+      'input'
     );
     const defaultMedia = md.requestMediaType ?? 'application/json';
     const mediaTypes = queryAccept ?? [defaultMedia];
@@ -603,7 +655,7 @@ async function buildOperation(
   }
 
   const defaultErr = options.defaultErrorResponses === true;
-  const builtResponses = await buildResponses(route, registry, defaultErr);
+  const builtResponses = await buildResponses(route, registry, false);
   if (queryAccept !== undefined && builtResponses['415'] === undefined) {
     builtResponses['415'] = defaultErr
       ? {
@@ -707,13 +759,7 @@ export async function generateDocument(
       hasQueryRoute = true;
       if (options.defaultErrorResponses === true) usesErrorEnvelope = true;
     }
-    if (
-      options.defaultErrorResponses === true &&
-      (route.metadata?.request?.body ||
-        route.metadata?.request?.query ||
-        route.metadata?.request?.params ||
-        route.metadata?.request?.headers)
-    ) {
+    if (options.defaultErrorResponses === true) {
       usesErrorEnvelope = true;
     }
   }
@@ -746,6 +792,7 @@ export async function generateDocument(
   }
 
   const paths: Record<string, Record<string, unknown>> = {};
+  const pendingErrorRoutes = new Map<string, CompiledRouteIR[]>();
   const usedIds = new Set<string>();
 
   for (const route of visibleRoutes) {
@@ -765,6 +812,29 @@ export async function generateDocument(
         ? (pathItem[verb] as Record<string, unknown>)
         : undefined;
       pathItem[verb] = existing ? mergeOperations(existing, built) : built;
+      if (options.defaultErrorResponses === true) {
+        const key = `${oaPath}\0${verb}`;
+        let list = pendingErrorRoutes.get(key);
+        if (!list) {
+          list = [];
+          pendingErrorRoutes.set(key, list);
+        }
+        list.push(route);
+      }
+    }
+  }
+
+  if (options.defaultErrorResponses === true) {
+    for (const [key, routesForOp] of pendingErrorRoutes) {
+      const sep = key.indexOf('\0');
+      const oaPath = key.slice(0, sep);
+      const verb = key.slice(sep + 1);
+      const op = paths[oaPath]?.[verb] as Record<string, unknown> | undefined;
+      const resMap = asObject(op?.responses);
+      if (!resMap) continue;
+      for (const r of routesForOp) {
+        applyDefaultErrorResponses(resMap, r);
+      }
     }
   }
 
