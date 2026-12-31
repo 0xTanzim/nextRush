@@ -14,6 +14,14 @@ export type AbstractConstructor<T = unknown> = abstract new (...args: never[]) =
 
 export type Token<T = unknown> = Constructor<T> | AbstractConstructor<T> | string | symbol;
 
+export declare const DI_TOKEN: unique symbol;
+
+export interface TokenCarrier<T = unknown> {
+  readonly [DI_TOKEN]: Token<T>;
+}
+
+export type TokenInput<T = unknown> = Token<T> | TokenCarrier<T>;
+
 export type ServiceKind = 'service' | 'repository' | 'config' | 'injectable';
 
 export interface ConfigOptions {
@@ -37,6 +45,7 @@ export interface InjectionDescriptor<T = unknown> {
 
 export type DependencySpec =
   | Token
+  | TokenCarrier
   | DelayedToken
   | InjectionDescriptor;
 
@@ -174,11 +183,11 @@ export interface CompiledContainer {
 }
 
 export interface Container {
-  register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): this;
-  resolve<T>(token: Token<T>): T;
-  resolveAsync<T>(token: Token<T>): Promise<T>;
-  resolveAll<T>(token: Token<T>): T[];
-  isRegistered(token: Token): boolean;
+  register<T>(token: TokenInput<T>, provider: Provider<T>, options?: RegisterOptions): this;
+  resolve<T>(token: TokenInput<T>): T;
+  resolveAsync<T>(token: TokenInput<T>): Promise<T>;
+  resolveAll<T>(token: TokenInput<T>): T[];
+  isRegistered(token: TokenInput): boolean;
   clearInstances(): void;
   reset(): void;
   createChild(): Container;

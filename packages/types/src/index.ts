@@ -100,8 +100,11 @@ export type {
   ShutdownOptions,
   StaticInjectableConstructor,
   Token,
+  TokenCarrier,
+  TokenInput,
   ValueProvider,
 } from './container';
+export type { DI_TOKEN } from './container';
 
 export type {
   AllowedMethodsResult,

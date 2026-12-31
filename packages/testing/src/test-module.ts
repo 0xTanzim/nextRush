@@ -2,8 +2,8 @@ import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { toFetchHandler } from '@nextrush/runtime/web';
-import { createContainer } from '@nextrush/di';
-import type { CompiledContainer, Container, Constructor, Token } from '@nextrush/di';
+import { createContainer, unwrapToken } from '@nextrush/di';
+import type { CompiledContainer, Container, Constructor, Token, TokenInput } from '@nextrush/di';
 import { registerControllers } from '@nextrush/class';
 import type {
   FilterInput,
@@ -71,7 +71,8 @@ export class TestModuleRef {
     this.fetchHandler = toFetchHandler(app);
   }
 
-  get<T>(token: Token<T>): T {
+  get<T>(tokenInput: TokenInput<T>): T {
+    const token = unwrapToken(tokenInput);
     if (this.compiled.has(token) && this.compiled.effectiveScopeOf(token) === 'singleton') {
       return this.compiled.getSingleton<T>(token);
     }
@@ -167,7 +168,8 @@ export class TestModuleBuilder {
     this.config = config;
   }
 
-  override(token: Token): OverrideBuilder {
+  override(tokenInput: TokenInput): OverrideBuilder {
+    const token = unwrapToken(tokenInput);
     return {
       useValue: (value: unknown): TestModuleBuilder => {
         this.overrides.set(token, { token, hasValue: true, useValue: value });

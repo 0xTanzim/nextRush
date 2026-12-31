@@ -171,6 +171,20 @@ pure-singleton graph keeps the memoized fast path.
 A class app is module-first: a feature is a `@Module`, features are composed into a root `AppModule`,
 and one `registerModule` call wires the graph.
 
+### Runtime Config (`@nextrush/config/class` / `nextrush/config`)
+
+`@Config({ prefix })` stores DI metadata only and does not load `.env` files or validate values.
+Use `@nextrush/config` (re-exported with class helpers via `nextrush/config`) for validated, frozen,
+secret-redacted configuration:
+
+- `createConfigToken<T>(name)`: creates a typed token upfront for async/deferred bootstrap (`ConfigModule.forRootAsync()`).
+- Direct injection (`DI_TOKEN` protocol): pass `dbConfig` directly in `static readonly inject = [dbConfig] as const`, `container.resolve(dbConfig)`, and `createTestModule(...).override(dbConfig).useValue(fakeDb)`. Raw symbol escape hatch: `dbConfig[DI_TOKEN]`.
+- `provideConfig(...configs)`: returns deduplicated `{ provide, useValue }` provider entries (throws on colliding distinct objects sharing a token).
+- `ConfigModule.forRoot(configs, { global? })`: defaults to `global: true`. Each call mints a unique scoped subclass so `{ global: false }` strictly enforces `ModuleVisibilityError` encapsulation.
+- `await ConfigModule.forRootAsync(factory, { global? })`: resolves async `loadConfig()` configs cleanly for deferred bootstrap.
+
+See `references/config-logging-ops.md` for all validation modes, remote secrets, and error codes.
+
 ```typescript
 import { Module, registerModule } from 'nextrush/class';
 

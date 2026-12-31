@@ -1,0 +1,89 @@
+{
+  "name": "@nextrush/config",
+  "version": "0.1.0-beta.1",
+  "description": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./files": {
+      "nextrush-source": "./src/files.ts",
+      "types": "./dist/files.d.ts",
+      "import": "./dist/files.js"
+    },
+    "./class": {
+      "nextrush-source": "./src/class.ts",
+      "types": "./dist/class.d.ts",
+      "import": "./dist/class.js"
+    },
+    "./testing": {
+      "nextrush-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo",
+    "lint": "oxlint src",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/schema": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "devDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/testing": "workspace:*",
+    "arktype": "catalog:",
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing",
+    "zod": "catalog:tooling"
+  },
+  "keywords": [
+    "nextrush",
+    "config",
+    "env",
+    "dotenv",
+    "secrets",
+    "standard-schema",
+    "typescript"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/config"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/config#readme",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

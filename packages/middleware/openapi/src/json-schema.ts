@@ -23,12 +23,12 @@ function loadVendorModule(specifier: string): Promise<unknown> {
   return loading;
 }
 
-function extractFn(mod: unknown, name: string): ((arg: unknown) => unknown) | undefined {
+function extractFn(mod: unknown, name: string): ((arg: unknown, opts?: unknown) => unknown) | undefined {
   if (mod === null || (typeof mod !== 'object' && typeof mod !== 'function')) {
     return undefined;
   }
   const candidate = readDataProperty(mod, name);
-  return typeof candidate === 'function' ? (candidate as (arg: unknown) => unknown) : undefined;
+  return typeof candidate === 'function' ? (candidate as (arg: unknown, opts?: unknown) => unknown) : undefined;
 }
 
 const DENIED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -55,23 +55,25 @@ export function stripNestedDollarSchema(
   }
 }
 
+export type SchemaIo = 'input' | 'output';
+
 export async function defaultConvert(
   schema: StandardSchemaV1,
-  direction: SchemaDirection = 'output'
+  io: SchemaIo = 'output'
 ): Promise<unknown> {
   const snap = readStandardSchema(schema);
   if (snap === undefined) return {};
 
   if (snap.jsonSchema !== null && typeof snap.jsonSchema === 'object') {
-    const primaryKey = direction === 'input' ? 'input' : 'output';
-    const fallbackKey = direction === 'input' ? 'output' : 'input';
-    const primary = readDataProperty(snap.jsonSchema, primaryKey);
+    const first = io;
+    const second: SchemaIo = io === 'input' ? 'output' : 'input';
+    const primary = readDataProperty(snap.jsonSchema, first);
     if (typeof primary === 'function') {
       return (primary as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
         target: 'draft-2020-12',
       });
     }
-    const fallback = readDataProperty(snap.jsonSchema, fallbackKey);
+    const fallback = readDataProperty(snap.jsonSchema, second);
     if (typeof fallback === 'function') {
       return (fallback as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
         target: 'draft-2020-12',
@@ -92,7 +94,12 @@ export async function defaultConvert(
     try {
       const mod = await loadVendorModule(entry.specifier);
       const convert = extractFn(mod, entry.fn);
-      if (convert) return convert(schema);
+      if (convert) {
+        if (vendor === 'zod' && io === 'input') {
+          return convert(schema, { io: 'input' });
+        }
+        return convert(schema);
+      }
     } catch {
       return {};
     }

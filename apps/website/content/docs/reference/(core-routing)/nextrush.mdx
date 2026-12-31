@@ -141,6 +141,7 @@ Install these packages separately only when you need them:
 | Body parsing and rate limits | `@nextrush/body-parser`, `@nextrush/rate-limit` |
 | Logging and static files | `@nextrush/logger`, `@nextrush/static` |
 | Class runtime and DI | `nextrush/class` (`@nextrush/class`), `@nextrush/di` |
+| Runtime config and secrets | `nextrush/config` (optional peer `@nextrush/config`) |
 | Non-Node adapters | `@nextrush/adapter-bun`, `@nextrush/adapter-edge`, `@nextrush/adapter-serverless`, `@nextrush/adapter-deno` |
 
 ## Common mistakes
@@ -198,6 +199,9 @@ import type { Context, Extension, Middleware, RouteHandler, RouterOptions, Runti
 <Cards>
   <Card title="@nextrush/core" href="/docs/reference/core">
     Minimal engine without the bundled Node.js adapter.
+  </Card>
+  <Card title="@nextrush/config" href="/docs/reference/config">
+    Vendor-agnostic config, .env loading, remote secrets, and redaction.
   </Card>
   <Card title="@nextrush/router" href="/docs/reference/router">
     Segment trie routing, constraints, and error codes.

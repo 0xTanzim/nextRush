@@ -42,6 +42,11 @@
       "types": "./dist/tenancy.d.ts",
       "import": "./dist/tenancy.js"
     },
+    "./config": {
+      "nextrush-source": "./src/config.ts",
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
     "./node": {
       "nextrush-source": "./src/node.ts",
       "types": "./dist/node.d.ts",
@@ -119,6 +124,7 @@
     "./dist/ax.js",
     "./dist/class.js",
     "./dist/cls.js",
+    "./dist/config.js",
     "./dist/tenancy.js"
   ],
   "dependencies": {
@@ -135,6 +141,7 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
+    "@nextrush/config": "workspace:^",
     "@nextrush/di": "workspace:^",
     "@nextrush/tenancy": "workspace:^"
   },
@@ -154,6 +161,9 @@
     "@nextrush/cls": {
       "optional": true
     },
+    "@nextrush/config": {
+      "optional": true
+    },
     "@nextrush/di": {
       "optional": true
     },
@@ -168,6 +178,7 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
+    "@nextrush/config": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",

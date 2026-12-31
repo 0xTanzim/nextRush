@@ -1,61 +1,68 @@
 ---
 title: Configuration
-description: Environment-based configuration, secrets handling, and multi-environment setup for NextRush apps.
-keywords: [configuration, nextrush, production]
+description: Layered, vendor-agnostic, secret-safe environment configuration and remote secrets with @nextrush/config.
+keywords: [configuration, env, dotenv, secrets, nextrush, production]
 ---
 
 <DocHero eyebrow="Build & Ship · Operations">
 
-NextRush does not ship a config file format or a built-in `.env` loader. Read environment variables once at startup, convert types explicitly, and crash before `listen()` if a required value is missing.
+NextRush ships `@nextrush/config` (also re-exported by `nextrush/config`) for fail-fast, secret-safe runtime configuration. Load `.env` files, runtime environment variables, and remote secrets into one deeply frozen object before binding a port.
 
-If you use the class runtime, `@nextrush/di` exports `@Config` to inject typed configuration singletons into services. Keep secrets in environment variables injected by your runtime or secrets manager, never in source control.
+Use zero-dependency `env.*` specs, any Standard Schema v1 library (Zod, Valibot, ArkType, Effect, TypeBox), or a custom validator function. The core entrypoint contains zero `node:*` imports so it runs across Bun, Node >= 24, Edge, Lambda, and Deno.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
   <DocHeroPill>Fail-fast startup</DocHeroPill>
-  <DocHeroPill>Zero-config defaults</DocHeroPill>
-  <DocHeroPill>@Config singleton</DocHeroPill>
-  <DocHeroPill>No hardcoded secrets</DocHeroPill>
+  <DocHeroPill>Zero validator lock-in</DocHeroPill>
+  <DocHeroPill>Auto secret redaction</DocHeroPill>
+  <DocHeroPill>Remote secrets ready</DocHeroPill>
 </div>
 
 </DocHero>
 
 <CheckListCard tone="ok" pill="What you learn">
-  <CheckItem>How to validate required environment variables before binding a port.</CheckItem>
-  <CheckItem>How `ApplicationOptions.env` controls production error redaction.</CheckItem>
-  <CheckItem>How to keep secrets out of source code, git history, and logs.</CheckItem>
-  <CheckItem>How to use `@Config` from `@nextrush/di` and map `staging` to production mode.</CheckItem>
+  <CheckItem>How to validate environment variables once with `defineConfig()` and `envFiles()`.</CheckItem>
+  <CheckItem>How to load remote secrets safely with `loadConfig()`, `ctx.current`, and `timeoutMs`.</CheckItem>
+  <CheckItem>How `ApplicationOptions.env` controls production error redaction and staging mode.</CheckItem>
+  <CheckItem>How to wire `ConfigModule.forRoot()` / `forRootAsync()` on the Class track and `fromBinding()` on Workers.</CheckItem>
 </CheckListCard>
 
-## Read environment variables once
+## Validate configuration once at boot
 
-`process.env` values are always `string | undefined`. Centralize reads in one module so handlers never scatter raw `process.env` lookups across your codebase.
+Centralize config in `src/config.ts` so handlers never scatter raw `process.env` reads. `defineConfig()` validates synchronously, aggregates all missing or invalid keys into one `ConfigValidationError`, and never mutates `process.env`.
 
-```ts
-// config.ts
-export const config = {
-  port: Number(process.env.PORT ?? 8080),
-  host: process.env.HOST ?? '0.0.0.0',
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  databaseUrl: process.env.DATABASE_URL,
-};
+```ts title="src/config.ts"
+import { defineConfig, env } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files';
 
-if (!config.databaseUrl) {
-  throw new Error('DATABASE_URL is required');
-}
+export const config = defineConfig(
+  {
+    NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+    PORT: env.port({ default: 8080 }),
+    DEBUG: env.bool({ default: false }),
+    CORS_ORIGINS: env.csv({ default: ['http://localhost:3000'] }),
+    DATABASE_URL: env.url({ secret: true }),
+    JWT_SECRET: env.secret({ minLength: 32 }),
+  },
+  {
+    from: envFiles(),
+  },
+);
 ```
 
-Pass `env` to `createApp()`. `Application.isProduction` derives from it and hides stack traces in production error responses (see [Reliability](/docs/production/reliability) and [Error Handling](/docs/reference/errors)).
+`envFiles()` reads `.env`, `.env.<NODE_ENV>`, and `.env.local`, then applies runtime env last so 12-factor overrides always win. When `NODE_ENV` is `'test'`, `envFiles()` skips `.env.local` so local dev credentials never contaminate automated tests.
 
-```ts
+Pass `config.NODE_ENV` to `createApp()`. `Application.isProduction` derives from it and hides stack traces in production error responses (see [Reliability](/docs/production/reliability) and [Error Handling](/docs/reference/errors)).
+
+```ts title="src/index.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { cors } from '@nextrush/cors';
 import { createApp } from 'nextrush';
-import { listen } from 'nextrush/serve';
 import { config } from './config';
 
-const app = createApp({
-  env: (process.env.NODE_ENV as 'development' | 'production' | 'test') ?? 'development',
-});
+const app = createApp({ env: config.NODE_ENV });
+app.use(cors({ origin: [...config.CORS_ORIGINS] }));
 
-listen(app, config.port);
+await serve(app, { port: config.PORT });
 ```
 
 <ApiTable
@@ -92,127 +99,138 @@ listen(app, config.port);
   ]}
 />
 
-## Protect secrets
+## Protect and load remote secrets
 
-Keep database passwords, API tokens, and signing keys in environment variables supplied by your orchestrator or secrets manager (AWS Secrets Manager, Vault, Doppler). Add `.env` to `.gitignore` for local development. NextRush does not read `.env` files automatically; Bun loads `.env` natively, while Node requires `--env-file=.env` or a loader package.
+`@nextrush/config` redacts values marked with `env.secret()`, `{ secret: true }`, `secrets: [...]`, or `source.secret: true`, plus keys matching secret patterns (`*SECRET*`, `*PASSWORD*`, `*TOKEN*`, `*PRIVATE_KEY*`, `*API_KEY*`). Non-enumerable `toJSON()` and inspect hooks mask secrets as `"[REDACTED]"` in `JSON.stringify(config)` and `console.log(config)` recursively across nested objects, `Map`, `Set`, and `URL` credentials, while direct code reads (`config.JWT_SECRET`) return the real value. When logging a config object through `@nextrush/logger`, pass `JSON.parse(JSON.stringify(config))` so `toJSON()` runs first (`@nextrush/log` copies enumerable keys directly instead of calling `toJSON()`).
 
 <PatternCompare
-  title="Validate secrets from the environment"
+  title="Load and protect credentials"
   track="shared"
   avoid={{
-    label: 'Hardcoded secret',
+    label: 'Raw env read and hardcoded fallback',
     filename: 'billing.ts',
-    code: `const apiKey = 'sk_live_51H8...';`,
-    consequence: 'Commits live credentials to git history and prevents rotation without a code change.',
+    code: `const apiKey = process.env.STRIPE_SECRET_KEY ?? 'sk_live_51H8...';
+console.log({ apiKey });`,
+    consequence: 'Commits credentials to source control and prints raw secrets to structured logs.',
   }}
   use={{
-    label: 'Validated env read',
-    filename: 'billing.ts',
-    code: `const apiKey = process.env.STRIPE_SECRET_KEY;
-if (!apiKey) {
-  throw new Error('STRIPE_SECRET_KEY is required');
-}`,
-    consequence: 'Crashes immediately on misconfigured startup and keeps credentials outside source control.',
+    label: 'Validated secret with redaction',
+    filename: 'config.ts',
+    code: `import { defineConfig, env } from '@nextrush/config';
+
+export const config = defineConfig({
+  STRIPE_SECRET_KEY: env.secret({ minLength: 20 }),
+});
+// JSON.stringify(config) prints {"STRIPE_SECRET_KEY":"[REDACTED]"}`,
+    consequence: 'Crashes at boot if missing and masks credentials in JSON.stringify(config), console.log(config), and config errors.',
   }}
 />
 
-Never log a resolved config object without redacting secret fields first.
+For AWS Secrets Manager, Vault, GCP Secret Manager, or Doppler, switch to `await loadConfig()`. Earlier sources appear on a frozen `ctx.current` snapshot so remote loaders can read bootstrap settings in one pass:
 
-## Inject typed config with `@Config`
+```ts title="src/config.remote.ts"
+import { env, loadConfig } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files';
 
-For class-based apps, `@nextrush/di` exports `@Config` to register configuration as an injectable singleton. Import it from `@nextrush/di`, not `nextrush/class`. Verified against `packages/class/src/index.ts`, `nextrush/class` re-exports only `Service`, `Repository`, `container`, `createContainer`, `inject`, and `Container`.
+declare function fetchVaultSecrets(arn: string, opts: { signal: AbortSignal }): Promise<Record<string, unknown>>;
 
-Signature from `packages/di/src/service-decorators.ts`:
-
-```ts
-function Config(options?: { prefix?: string }): ClassDecorator;
+export const config = await loadConfig(
+  {
+    SECRET_ARN: env.string(),
+    DB_PASSWORD: env.secret(),
+  },
+  {
+    from: [
+      ...envFiles(),
+      {
+        name: 'vault-prod',
+        kind: 'remote',
+        secret: true,
+        timeoutMs: 5_000,
+        async load({ current, signal }) {
+          return fetchVaultSecrets(String(current.SECRET_ARN), { signal });
+        },
+      },
+    ],
+  },
+);
 ```
 
-The `prefix` option is metadata only. It does not namespace `process.env` reads automatically, so read each variable explicitly inside the class.
+Remote sources fail closed by default with `CONFIG_SOURCE_FAILED` or `CONFIG_SOURCE_TIMEOUT`. Pass `optional: true` only when a fallback is intentional.
 
-```ts
-import { Config, Service } from '@nextrush/di';
+## Feature slices and Class/DI integration
 
-@Config({ prefix: 'DB' })
-class DatabaseConfig {
-  readonly host = process.env.DB_HOST ?? 'localhost';
-  readonly port = Number(process.env.DB_PORT ?? 5432);
-  readonly name = process.env.DB_NAME ?? 'mydb';
-}
+Split large apps with `{ prefix: 'DATABASE_' }`. Prefix stripping is deterministic (`DATABASE_URL` becomes `config.URL`) and errors still point back to `DATABASE_URL`.
+
+<TrackCodeTabs title="Inject config in Class/DI apps" defaultTrack="cls">
+  <TrackPanel track="cls">
+
+```ts title="src/app.module.ts"
+import { Module, Service } from 'nextrush/class';
+import { ConfigModule, defineConfig, env } from 'nextrush/config';
+
+export const dbConfig = defineConfig(
+  {
+    URL: env.url({ secret: true }),
+    POOL_SIZE: env.int({ default: 10, min: 1 }),
+  },
+  { prefix: 'DATABASE_' },
+);
 
 @Service()
-class UserRepository {
-  constructor(private config: DatabaseConfig) {}
-
-  connectionString(): string {
-    return `postgres://${this.config.host}:${this.config.port}/${this.config.name}`;
-  }
-}
-```
-
-<ApiTable
-  title="ConfigOptions"
-  track="cls"
-  rows={[
-    {
-      name: 'prefix',
-      type: 'string',
-      behavior: 'Recorded as metadata for documentation and introspection. Does not filter or namespace process.env reads.',
-    },
-  ]}
-/>
-
-## Multi-environment setup
-
-Gate environment-specific settings on `NODE_ENV` inside one typed module. Because `ApplicationOptions.env` accepts only `'development' | 'production' | 'test'` (`packages/core/src/application.ts`), map `'staging'` to `'production'` so staging hides stack traces like production.
-
-```ts
-// config.ts
-type Env = 'development' | 'staging' | 'production';
-
-interface AppConfig {
-  env: Env;
-  port: number;
-  logLevel: 'debug' | 'info' | 'warn' | 'error';
-  corsOrigins: string[];
+export class UserRepository {
+  static readonly inject = [dbConfig] as const;
+  constructor(private readonly db: typeof dbConfig) {}
 }
 
-const env = (process.env.NODE_ENV as Env) ?? 'development';
-
-const byEnv: Record<Env, Omit<AppConfig, 'env'>> = {
-  development: {
-    port: 8080,
-    logLevel: 'debug',
-    corsOrigins: ['http://localhost:3000'],
-  },
-  staging: {
-    port: Number(process.env.PORT ?? 8080),
-    logLevel: 'info',
-    corsOrigins: ['https://staging.example.com'],
-  },
-  production: {
-    port: Number(process.env.PORT ?? 8080),
-    logLevel: 'warn',
-    corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').filter(Boolean),
-  },
-};
-
-export const config: AppConfig = { env, ...byEnv[env] };
+@Module({
+  imports: [ConfigModule.forRoot([dbConfig], { global: false })],
+  providers: [UserRepository],
+})
+export class DatabaseModule {}
 ```
 
-```ts
-// index.ts
+  </TrackPanel>
+  <TrackPanel track="fn">
+
+```ts title="src/db/config.ts"
+import { defineConfig, env } from '@nextrush/config';
+
+export const dbConfig = defineConfig(
+  {
+    URL: env.url({ secret: true }),
+    POOL_SIZE: env.int({ default: 10, min: 1 }),
+  },
+  { prefix: 'DATABASE_' },
+);
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+The older `@Config({ prefix })` decorator (re-exported by both `@nextrush/di` and `nextrush/class`) remains available as a lightweight singleton metadata marker. It does not load `.env` files, validate variables, or redact secrets.
+
+## Multi-environment and Workers bindings
+
+Because `ApplicationOptions.env` accepts `'development' | 'production' | 'test'`, map a custom `'staging'` deployment stage to `'production'` so staging hides stack traces:
+
+```ts title="src/stage-config.ts"
+import { defineConfig, env } from '@nextrush/config';
 import { createApp } from 'nextrush';
-import { listen } from 'nextrush/serve';
-import { cors } from '@nextrush/cors';
-import { config } from './config';
 
-const app = createApp({ env: config.env === 'staging' ? 'production' : config.env });
+export const config = defineConfig({
+  APP_ENV: env.enum(['development', 'staging', 'production'], { default: 'development' }),
+  PORT: env.port({ default: 8080 }),
+});
 
-app.use(cors({ origin: config.corsOrigins }));
-
-listen(app, config.port);
+export const app = createApp({
+  env: config.APP_ENV === 'staging' ? 'production' : config.APP_ENV,
+});
 ```
+
+On Cloudflare Workers (where `process.env` is absent), validate per-request bindings with `defineConfig.fromBinding(schema)`. It memoizes each binding object in a `WeakMap` so validation runs once per binding instance.
+
+For unit tests, import `createTestConfig` from `@nextrush/config/testing` to construct frozen configs with zero filesystem I/O.
 
 <TerminalRun
   command="NODE_ENV=production PORT=8080 bun run src/index.ts"
@@ -229,30 +247,30 @@ listen(app, config.port);
   />
   <Mistake
     severity="warn"
-    title="Importing Config from nextrush/class"
-    symptom="TypeScript or bundler reports that module `nextrush/class` has no exported member `Config`."
-    cause="`@Config` is exported only by `@nextrush/di`, not re-exported by `nextrush/class`."
-    fix="Change the import to `import { Config } from '@nextrush/di'`."
+    title="Expecting @Config({ prefix }) to load .env files"
+    symptom="Class properties stay undefined even when `DATABASE_URL` is set."
+    cause="`@Config` from `@nextrush/di` / `nextrush/class` stores DI metadata only."
+    fix="Load and validate values with `defineConfig()` or `loadConfig()` from `@nextrush/config` and provide them via `ConfigModule.forRoot()`."
   />
   <Mistake
     severity="warn"
-    title="Expecting prefix to filter process.env"
-    symptom="Properties stay undefined even when `DB_HOST` is set."
-    cause="The `prefix` option on `@Config` stores metadata only and does not read environment variables."
-    fix="Read `process.env.DB_HOST` explicitly on each class property."
+    title="Importing @nextrush/config/files in Cloudflare Workers"
+    symptom="Edge bundle fails because `node:fs` is unavailable."
+    cause="File loaders live in `@nextrush/config/files` to keep the root package Edge-portable."
+    fix="Import `defineConfig` from `@nextrush/config` and call `defineConfig.fromBinding(schema)`."
   />
 </MistakeList>
 
 ## Next steps
 
 <Cards>
+  <Card title="@nextrush/config reference" href="/docs/reference/config">
+    Full API table, all error codes, validation modes, and subpath boundaries.
+  </Card>
   <Card title="Reliability" href="/docs/production/reliability">
     Graceful shutdown, health checks, and timeouts that read from this config.
   </Card>
   <Card title="Deployment" href="/docs/production/deployment">
     How environment variables reach the process in Docker and serverless runtimes.
-  </Card>
-  <Card title="Error Handling" href="/docs/reference/errors">
-    How `env` changes error response payloads and redaction.
   </Card>
 </Cards>

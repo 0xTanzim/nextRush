@@ -21,7 +21,7 @@ Hub: [nextrush.dev/skills/nextrush](https://nextrush.dev/skills/nextrush) ([SKIL
 ## Install and `tsconfig.json`
 
 ```bash
-bun add nextrush @nextrush/class @nextrush/di @nextrush/adapter-bun @nextrush/body-parser @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
+bun add nextrush @nextrush/class @nextrush/di @nextrush/config @nextrush/adapter-bun @nextrush/body-parser @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
 bun add -D @nextrush/testing vitest
 ```
 
@@ -98,6 +98,36 @@ registerModule(app, AppModule, { prefix: '/api' });
 ```
 
 For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. For **decoupled auth (`@nextrush/auth/class`, `createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`, `@Public`, `@AuthPolicy`)**, load [nextrush-auth](../nextrush-auth/SKILL.md). Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
+
+## Runtime Config & DI (`@nextrush/config/class` / `nextrush/config`)
+
+`@Config({ prefix })` is a metadata-only singleton marker. For actual `.env`/file/remote-secret loading, validation, and secret redaction, use `@nextrush/config` (zero validator lock-in: `env.*`, Standard Schema v1, or custom TS function):
+
+```typescript
+import { Module, Service } from 'nextrush/class';
+import { ConfigModule, defineConfig, env } from 'nextrush/config';
+
+export const dbConfig = defineConfig(
+  { URL: env.url({ secret: true }), POOL_SIZE: env.int({ default: 10, min: 1 }) },
+  { prefix: 'DATABASE_' },
+);
+
+@Service()
+export class UserRepo {
+  static readonly inject = [dbConfig] as const;
+  constructor(private readonly db: typeof dbConfig) {}
+}
+
+@Module({
+  imports: [ConfigModule.forRoot([dbConfig], { global: false })], // strictly module-scoped
+  providers: [UserRepo],
+})
+export class UsersModule {}
+```
+
+- For async bootstrap without top-level `await`, declare `export const DB_CONFIG = createConfigToken<DbConfig>('DB_CONFIG')`, pass `{ token: DB_CONFIG }` to `loadConfig(...)`, and use `await ConfigModule.forRootAsync(...)`.
+- In tests, use `createTestConfig(schema, overrides)` from `@nextrush/config/testing` with `createTestModule(...).override(dbConfig).useValue(fakeDb)`.
+- Full recipe & error codes: [config-logging-ops.md](../nextrush/references/config-logging-ops.md).
 
 ## Runtime Entrypoints
 

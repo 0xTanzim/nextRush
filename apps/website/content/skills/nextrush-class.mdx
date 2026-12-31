@@ -28,7 +28,7 @@ zero-dependency `WeakMap` DI with `static readonly inject` and zero
 
 - **Auth & Security** — stateless Bearer APIs with `helmet()` + `cors()` + `rateLimit()`, or cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
 - **CRUD, DB & Pagination** — controller/service/repository layering, validation decorators, and pagination patterns.
-- **Config, Logging & Health** — injected config tokens, structured logs, and health endpoints.
+- **Config, Logging & Health** — `@nextrush/config/class` (`nextrush/config`) with direct `[dbConfig]` injection (`DI_TOKEN`), `ConfigModule.forRoot()` / `forRootAsync()`, `createConfigToken()`, and `createTestConfig()`, plus structured logs and health endpoints. See [`/docs/reference/config`](/docs/reference/config).
 - **File Uploads & OpenAPI** — bounded multipart handling and OpenAPI documentation.
 - **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes plus opt-in `application/problem+json` filter wrappers.
 

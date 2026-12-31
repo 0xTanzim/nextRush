@@ -127,6 +127,23 @@ function mergeTags(
   return out;
 }
 
+function mergeResponseHeaders(
+  base: RouteDocMetadata['responseHeaders'],
+  next: RouteDocMetadata['responseHeaders'],
+): RouteDocMetadata['responseHeaders'] {
+  if (!base) return next;
+  if (!next) return base;
+  const out: Record<number, Record<string, { readonly description?: string; readonly schema?: StandardSchemaV1 }>> = {};
+  for (const [codeKey, headers] of Object.entries(base)) {
+    out[Number(codeKey)] = { ...headers };
+  }
+  for (const [codeKey, headers] of Object.entries(next)) {
+    const code = Number(codeKey);
+    out[code] = { ...out[code], ...headers };
+  }
+  return out;
+}
+
 function mergeRouteDoc(
   base: RouteDocMetadata | undefined,
   next: RouteDocMetadata | undefined,
@@ -136,6 +153,11 @@ function mergeRouteDoc(
   return {
     summary: next.summary ?? base.summary,
     description: next.description ?? base.description,
+    statusCode: next.statusCode ?? base.statusCode,
+    operationId: next.operationId ?? base.operationId,
+    security: next.security ?? base.security,
+    requestMediaType: next.requestMediaType ?? base.requestMediaType,
+    responseMediaType: next.responseMediaType ?? base.responseMediaType,
     tags: mergeTags(base.tags, next.tags),
     deprecated: next.deprecated ?? base.deprecated,
     visibility: next.visibility ?? base.visibility,
@@ -153,6 +175,7 @@ function mergeRouteDoc(
       base.responseDescriptions || next.responseDescriptions
         ? { ...base.responseDescriptions, ...next.responseDescriptions }
         : undefined,
+    responseHeaders: mergeResponseHeaders(base.responseHeaders, next.responseHeaders),
   };
 }
 

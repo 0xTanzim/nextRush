@@ -1,5 +1,6 @@
 export { createContainer, registerClass } from './container.js';
-export { createToken, isToken } from './token.js';
+export { createToken, isToken, unwrapToken } from './token.js';
+export { DI_TOKEN } from '@nextrush/stage-meta';
 
 export {
   Config,
@@ -78,5 +79,7 @@ export type {
   ShutdownOptions,
   StaticInjectableConstructor,
   Token,
+  TokenCarrier,
+  TokenInput,
   ValueProvider,
 } from './types.js';

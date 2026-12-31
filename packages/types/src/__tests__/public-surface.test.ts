@@ -181,6 +181,7 @@ import type {
   TelemetryObserver,
   TextStreamWriter,
   Token,
+  TokenInput,
   TransformIrPass,
   UniversalFetchHandler,
   ValueProvider,
@@ -342,6 +343,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       GlobalStackStages,
       TextStreamWriter,
       Token,
+      TokenInput,
       UniversalFetchHandler,
       ValueProvider<object>,
       WebStreamLike,
@@ -448,7 +450,7 @@ describe('Public API surface (AX model and compiler diagnostics)', () => {
     expectTypeOf<ReturnType<Container['register']>>().toEqualTypeOf<Container>();
     expectTypeOf<Container['compile']>().toBeFunction();
     expectTypeOf<ReturnType<Container['compile']>>().toEqualTypeOf<CompiledContainer>();
-    expectTypeOf<Container['isRegistered']>().toEqualTypeOf<(token: Token) => boolean>();
+    expectTypeOf<Container['isRegistered']>().toEqualTypeOf<(token: TokenInput) => boolean>();
     expectTypeOf<ClassProvider<object>>().toEqualTypeOf<{
       readonly useClass: Constructor<object>;
     }>();

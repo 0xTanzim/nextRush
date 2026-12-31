@@ -7,8 +7,8 @@
 | **Primary group** | `package-governance` |
 | **Secondary tags** | `release-process`, `repo-tooling`, `framework-composition` |
 | **Status** | Accepted · Implemented |
-| **Date** | 2026-12-31 |
-| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`) |
+| **Date** | 2026-12-30 (amended `2026-12-31`: added L3 `@nextrush/tenancy`, `@nextrush/schedule`, and `@nextrush/config`) |
+| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`; extended by RFC-064/065) |
 | **Related** | [ADR-0005](ADR-0005-package-tiers-sealed-surface-deprecation.md), [ADR-0046](ADR-0046-pure-type-only-types-package-and-domain-split.md), `docs/engineering/release-handbook.mdx` |
 
 ---
@@ -26,7 +26,7 @@ Source inspection established two coupled root causes:
 1. **Five-layer downward-only DAG (`L1`–`L5`, 49/49 public packages, 0 upward edges across all 4 dependency fields):**
    - **L1 (6):** `@nextrush/types`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/stage`
    - **L2 (6):** `@nextrush/di`, `@nextrush/cls`, `@nextrush/stream`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/core`
-   - **L3 (28):** `packages/middleware/*` (16), `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/class`, observability (4), extensions (2), interop (1), `@nextrush/ax`, `@nextrush/testing`
+   - **L3 (30):** `packages/middleware/*` (16), `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/schedule`, `@nextrush/class`, `@nextrush/config`, observability (4), extensions (2), interop (1), `@nextrush/ax`, `@nextrush/testing`
    - **L4 (6):** `@nextrush/adapter-node`, `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-serverless`
    - **L5 (3):** `nextrush`, `@nextrush/dev`, `create-nextrush`
 2. **100% independent versioning:** `.changeset/config.json` sets `"fixed": []`, `"linked": []`, and `"updateInternalDependencies": "minor"`. Published npm versions are never downgraded.

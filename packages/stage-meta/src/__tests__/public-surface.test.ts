@@ -22,6 +22,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'CLASS_REBIND_KEY',
       'CURRENT_IR_SCHEMA_VERSION',
       'DISPATCH_SETTLED_SYNC',
+      'DI_TOKEN',
       'DOCTOR_PROVIDER',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
       'EFFECTS_FORBIDDEN_AFTER_HANDLER',

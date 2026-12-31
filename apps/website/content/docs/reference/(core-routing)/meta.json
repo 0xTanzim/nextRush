@@ -2,5 +2,5 @@
   "title": "Core & Routing",
   "icon": "Boxes",
   "defaultOpen": false,
-  "pages": ["nextrush", "core", "router", "stage", "stage-meta", "runtime", "types", "errors"]
+  "pages": ["nextrush", "config", "core", "router", "stage", "stage-meta", "runtime", "types", "errors"]
 }

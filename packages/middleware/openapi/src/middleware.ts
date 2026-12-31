@@ -121,8 +121,27 @@ function createOpenApiHandlers(
     });
   };
 
+  const resolveAssetOrigin = (baseUrl: string | undefined): string => {
+    if (!baseUrl) {
+      return options.ui === 'scalar' ? ' https://cdn.jsdelivr.net' : ' https://unpkg.com';
+    }
+    try {
+      const parsed = new URL(baseUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return ` ${parsed.origin}`;
+      }
+    } catch {
+      // Relative same-origin path.
+    }
+    return '';
+  };
+
   const serveDocs = (ctx: Context): string | undefined => {
     const nonce = resolveNonce(ctx, options.getNonce);
+    if (nonce !== undefined && !/^[A-Za-z0-9+/=_-]+$/.test(nonce)) {
+      // ax-allow: web-spec
+      throw new TypeError('Invalid CSP nonce: must contain only base64/URL-safe characters');
+    }
     let html: string | undefined;
     if (nonce === undefined && typeof options.ui !== 'object') {
       cachedStaticDocsHtml ??= renderDocsHtml(specPath, title, {
@@ -139,22 +158,12 @@ function createOpenApiHandlers(
       });
     }
     if (html !== undefined) {
-      if (nonce !== undefined) {
-        if (!/^[A-Za-z0-9+/=_-]+$/.test(nonce)) {
-          // ax-allow: web-spec
-          throw new TypeError('Invalid CSP nonce: must contain only base64/URL-safe characters');
-        }
-        if (readExistingCsp(ctx) === undefined) {
-          const cdnOrigin = options.assetsBaseUrl
-            ? ''
-            : options.ui === 'scalar'
-              ? ' https://cdn.jsdelivr.net'
-              : ' https://unpkg.com';
-          ctx.set(
-            'Content-Security-Policy',
-            `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'${cdnOrigin}; script-src 'self' 'nonce-${nonce}'${cdnOrigin}`
-          );
-        }
+      if (nonce !== undefined && readExistingCsp(ctx) === undefined) {
+        const cdnOrigin = resolveAssetOrigin(options.assetsBaseUrl);
+        ctx.set(
+          'Content-Security-Policy',
+          `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'${cdnOrigin}; script-src 'self' 'nonce-${nonce}'${cdnOrigin}`
+        );
       }
       ctx.html(html);
     }

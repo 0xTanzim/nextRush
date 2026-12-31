@@ -130,8 +130,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createContainer } from '@nextrush/di'; const c = createContainer(); export default c;",
     platform: 'neutral',
-    maxMinifiedBytes: 42_900,
-    maxGzipBytes: 13_600,
+    maxMinifiedBytes: 43_600,
+    maxGzipBytes: 13_800,
   },
   {
     id: 'cookies-leaf',

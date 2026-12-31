@@ -1,0 +1,283 @@
+---
+title: 'Config'
+package: '@nextrush/config'
+description: Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush with zero-dep env specs, Standard Schema v1, custom validators, and remote secrets.
+keywords: [config, env, dotenv, secrets, nextrush, reference, standard-schema]
+---
+
+<DocHero eyebrow="Package reference">
+
+Scattered `process.env` reads break silently on `"false"` booleans, empty strings, missing secrets, and Edge runtimes that lack `node:fs`.
+
+`@nextrush/config` validates configuration once into a deeply frozen object with automatic secret redaction in `JSON.stringify()`, `console.log()`, and config errors. It runs with zero validator lock-in: built-in `env.*` specs, any Standard Schema v1 library, or a custom TypeScript function.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/config</DocHeroPill>
+  <DocHeroPill>Zero lock-in</DocHeroPill>
+  <DocHeroPill>L3 · Zero node:*</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/config" />
+
+<CheckListCard tone="info" pill="Subpath boundaries">
+  <CheckItem tone="info">`@nextrush/config` has zero `node:*` imports and runs on Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+  <CheckItem tone="info">File loaders live in `@nextrush/config/files`. Class DI helpers live in `@nextrush/config/class`. Zero-FS test overrides live in `@nextrush/config/testing`. The `nextrush/config` subpath re-exports core and class helpers when `@nextrush/config` is installed.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/config/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/config/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
+
+## How sources merge and redact
+
+Every source implements one `ConfigSource` contract: `.env` files, JSON files, runtime env, test overrides, and remote secret managers.
+
+<DiagramFrame
+  title="Layered config loading and redaction flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["envFiles() (.env, .env.NODE_ENV, .env.local)"]:::input --> B["Runtime env (process.env / Deno.env)"]:::input
+    B --> C["Remote source (ctx.current, signal, timeoutMs)"]:::gate
+    C --> D["Validate (env.*, Standard Schema, or fn)"]:::gate
+    D -->|Any issue| E["ConfigValidationError (redacted .fix)"]:::err
+    D -->|Valid| F["Frozen object + toJSON/inspect redaction + manifest"]:::ok`}
+  axFallback={`Sources load sequentially: envFiles() skips .env.local when NODE_ENV is test, runtime env overrides files, and remote sources receive a frozen ctx.current snapshot plus AbortSignal under timeoutMs. Validation aggregates every failure into ConfigValidationError or returns a deeply frozen object with non-enumerable redaction hooks and a nextrush.config.v1 manifest.`}
+/>
+
+<StepFlow cols={4} label="Configuration lifecycle">
+  <StepFlowItem step="01" title="Load sources" tone="bun">
+    Sources run in order. Each receives a frozen `ctx.current` snapshot so remote secret loaders can read bootstrap values like `SECRET_ARN`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Normalize inputs" tone="info">
+    Empty strings (`KEY=`) normalize to `undefined` by default so Docker and `.env` placeholders never defeat defaults.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Validate once" tone="ok">
+    Built-in `env.*` specs, Standard Schema v1 (Zod, Valibot, ArkType, Effect, TypeBox), or a custom function run in one pass.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Freeze and redact" tone="fn">
+    Plain objects and arrays freeze deeply. Non-enumerable `toJSON()` and inspect hooks mask secrets and URL credentials.
+  </StepFlowItem>
+</StepFlow>
+
+## Choose a validation mode
+
+`defineConfig()` is strictly synchronous. Use `await loadConfig()` when any source or validator returns a Promise.
+
+```ts title="src/config.ts"
+import { defineConfig, env, parseEnvBool, parseEnvPort } from '@nextrush/config';
+import { z } from 'zod';
+
+// Mode 1: zero external validator dependencies
+export const appConfig = defineConfig({
+  NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+  PORT: env.port({ default: 3000 }),
+  DEBUG: env.bool({ default: false }),
+  CORS_ORIGINS: env.csv({ default: [] }),
+  DATABASE_URL: env.url({ secret: true }),
+  JWT_SECRET: env.secret({ minLength: 32 }),
+});
+
+// Mode 2: any Standard Schema v1 library (Zod, Valibot, ArkType, Effect)
+export const zodConfig = defineConfig(
+  z.object({
+    PORT: z.preprocess(parseEnvPort, z.number().int()).default(3000),
+    DEBUG: z.preprocess(parseEnvBool, z.boolean()).default(false),
+    JWT_SECRET: z.string().min(32),
+  }),
+  { secrets: ['JWT_SECRET'] },
+);
+
+// Mode 3: custom function (Joi, Yup, Ajv, Typia, or plain TypeScript)
+export const customConfig = defineConfig(
+  (raw) => ({
+    port: parseEnvPort(raw.PORT ?? 3000),
+    apiKey: String(raw.API_KEY ?? ''),
+  }),
+  { secrets: ['apiKey'] },
+);
+```
+
+## Functional, Class, and Edge wiring
+
+<TrackCodeTabs title="Wire config across tracks" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```ts title="src/index.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, errorHandler } from 'nextrush';
+import { defineConfig, env } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files';
+
+export const config = defineConfig(
+  {
+    NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+    PORT: env.port({ default: 3000 }),
+    DATABASE_URL: env.url({ secret: true }),
+  },
+  { from: envFiles() },
+);
+
+const app = createApp({ env: config.NODE_ENV });
+app.use(errorHandler());
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+await serve(app, { port: config.PORT });
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```ts title="src/app.module.ts"
+import { Module, Service } from 'nextrush/class';
+import { ConfigModule, createConfigToken, DI_TOKEN } from 'nextrush/config';
+import { env, loadConfig } from 'nextrush/config';
+
+interface DbConfig {
+  readonly URL: string;
+  readonly POOL_SIZE: number;
+}
+
+export const DB_CONFIG = createConfigToken<DbConfig>('DB_CONFIG');
+
+@Service()
+export class UserRepository {
+  static readonly inject = [DB_CONFIG] as const;
+  constructor(private readonly db: DbConfig) {}
+}
+
+export async function createAppModule() {
+  const dbConfig = await loadConfig(
+    { URL: env.url({ secret: true }), POOL_SIZE: env.int({ default: 10, min: 1 }) },
+    { prefix: 'DATABASE_', token: DB_CONFIG },
+  );
+  // Each ConfigModule.forRoot() call mints a scoped class so global: false stays encapsulated.
+  @Module({
+    imports: [ConfigModule.forRoot([dbConfig], { global: false })],
+    providers: [UserRepository],
+  })
+  class UsersModule {}
+  return UsersModule;
+}
+
+export const tokenOf = (cfg: DbConfig) => (cfg as Record<symbol, unknown>)[DI_TOKEN];
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+For Cloudflare Workers bindings, `defineConfig.fromBinding(schema)` caches validated configs in a `WeakMap` per binding object:
+
+```ts title="src/worker.ts"
+import { defineConfig, env } from '@nextrush/config';
+
+const readEnv = defineConfig.fromBinding({
+  API_KEY: env.secret(),
+  PORT: env.port({ default: 8787 }),
+});
+
+export default {
+  fetch(_req: Request, cfEnv: Record<string, unknown>) {
+    const cfg = readEnv(cfEnv);
+    return new Response(JSON.stringify({ port: cfg.PORT }));
+  },
+};
+```
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Run without DATABASE_URL set to inspect the aggregated ConfigValidationError output."
+  outputs={[
+    {
+      label: 'Missing DATABASE_URL',
+      status: 'Exit 1',
+      statusTone: 'err',
+      log: '[@nextrush/config] Configuration validation failed with 1 issue(s):\n  - DATABASE_URL (DATABASE_URL): missing required url',
+    },
+    {
+      label: 'Valid environment',
+      status: 'Listening',
+      statusTone: 'ok',
+      log: 'Server listening on http://localhost:3000',
+    },
+  ]}
+/>
+
+## Exported API
+
+<ApiTable
+  title="@nextrush/config exports"
+  track="shared"
+  rows={[
+    { name: 'defineConfig(schema, options?)', type: 'Readonly<T>', behavior: 'Synchronously loads sources, validates once, freezes plain objects and arrays, and attaches redaction hooks.' },
+    { name: 'defineConfig.fromBinding(schema, options?)', type: '(binding) => Readonly<T>', behavior: 'Returns a WeakMap-memoized reader for per-request Workers or Edge env binding objects.' },
+    { name: 'loadConfig(schema, options?)', type: 'Promise<Readonly<T>>', behavior: 'Async loader supporting remote sources, AbortSignal, per-source timeoutMs (default 10000), and async validators.' },
+    { name: 'describeConfig(config)', type: 'ConfigManifestV1', behavior: 'Returns the nextrush.config.v1 manifest with validatorVendor, sources, key provenance, redaction flags, and typo nearMisses.' },
+    { name: 'env.*', type: 'field specs', behavior: 'Zero-dep specs: string, number, int, port, bool, url, enum, csv, json, secret.' },
+    { name: 'parseEnvBool / parseEnvNumber / parseEnvPort / parseEnvCsv / parseEnvJson', type: 'helpers', behavior: 'Standalone strict coercers for Standard Schema pipelines and custom validators.' },
+    { name: 'parseEnvText(text, options?)', type: 'Record<string, string>', behavior: 'Linear O(n) .env parser with no variable expansion by default, BOM/CRLF/multiline handling, and prototype-key rejection.' },
+    { name: 'REDACTED_VALUE / redactValue / scrubUrlCredentials', type: 'helpers', behavior: 'Redaction constant ("[REDACTED]") and linear URL userinfo/query credential scrubber.' },
+    { name: 'envFiles / dotenvFile / jsonFile', type: '@nextrush/config/files', behavior: 'Bounded, regular-file-only Node/Bun/Deno loaders. envFiles() skips .env.local when NODE_ENV is test.' },
+    { name: 'createConfigToken / provideConfig / ConfigModule', type: '@nextrush/config/class', behavior: 'Deferred DI tokens for async bootstrap, provider helpers, and ConfigModule.forRoot() / forRootAsync() with scoped global: false isolation. Config objects carry DI_TOKEN directly for static readonly inject and .override(cfg).' },
+    { name: 'createTestConfig(schema, overrides?, options?)', type: '@nextrush/config/testing', behavior: 'Zero-FS deterministic config builder for unit and integration tests.' },
+    { name: 'ConfigError / ConfigValidationError / ConfigSourceError', type: 'classes', behavior: 'NextRushError subclasses with scrubbed messages and machine-readable CONFIG_* codes.' },
+  ]}
+/>
+
+## Error codes
+
+<ApiTable
+  title="Configuration error codes"
+  track="shared"
+  rows={[
+    { name: 'CONFIG_VALIDATION_FAILED', type: 'ConfigValidationError', behavior: 'Aggregated schema or field validation failure with scrubbed issues and .fix lines.' },
+    { name: 'CONFIG_SOURCE_FAILED', type: 'ConfigSourceError', behavior: 'Source load threw or was aborted before completing.' },
+    { name: 'CONFIG_SOURCE_TIMEOUT', type: 'ConfigSourceError', behavior: 'Async source exceeded timeoutMs (default 10000).' },
+    { name: 'CONFIG_FILE_NOT_FOUND', type: 'ConfigSourceError', behavior: 'Required file source does not exist (skipped when optional: true).' },
+    { name: 'CONFIG_FILE_PARSE_FAILED', type: 'ConfigSourceError', behavior: 'Invalid .env/JSON syntax, null byte, non-regular file, or size over maxBytes. Never swallowed by optional: true.' },
+    { name: 'CONFIG_ASYNC_REQUIRED', type: 'ConfigError', behavior: 'Async source or async validator passed to synchronous defineConfig(). Switch to await loadConfig().' },
+    { name: 'CONFIG_INVALID_SOURCE / CONFIG_INVALID_SCHEMA', type: 'ConfigError', behavior: 'Invalid source object, unsafe NODE_ENV path segment, null binding, or unrecognized schema shape.' },
+    { name: 'CONFIG_INVALID_TOKEN / CONFIG_INVALID_INSTANCE / CONFIG_COERCE_FAILED', type: 'ConfigError', behavior: 'Empty token name, non-config instance passed to describeConfig()/provideConfig(), or strict coercion failure.' },
+    { name: 'CONFIG_PEER_MISSING', type: 'NextRushError', behavior: 'Thrown by nextrush/config when @nextrush/config is not installed.' },
+  ]}
+/>
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Passing an async source or remote vault into defineConfig()"
+    symptom="Boot throws CONFIG_ASYNC_REQUIRED."
+    cause="defineConfig() is strictly synchronous so apps avoid unnecessary top-level await."
+    fix="Switch to await loadConfig(schema, { from: [...] }) for async sources or async validators."
+  />
+  <Mistake
+    severity="warn"
+    title="Using z.coerce.boolean() on environment strings"
+    symptom="Setting DEBUG=false evaluates to true."
+    cause="JavaScript Boolean('false') returns true for any non-empty string."
+    fix="Use env.bool() or wrap with parseEnvBool in your Standard Schema or custom validator."
+  />
+  <Mistake
+    severity="warn"
+    title="Using optional: true to ignore broken JSON or .env files"
+    symptom="Boot still throws CONFIG_FILE_PARSE_FAILED on syntax errors."
+    cause="optional: true only skips missing files (CONFIG_FILE_NOT_FOUND) so corrupted config never passes silently."
+    fix="Fix the syntax error or remove the corrupted file."
+  />
+</MistakeList>
+
+## Related documentation
+
+<Cards>
+  <Card title="Production configuration guide" href="/docs/production/configuration">
+    Multi-environment setup, remote secrets, ApplicationOptions.env, and redaction practices.
+  </Card>
+  <Card title="DI reference" href="/docs/reference/class/di">
+    How `@Config({ prefix })` metadata differs from `@nextrush/config` runtime loading.
+  </Card>
+  <Card title="Error Explorer" href="/docs/errors">
+    Inspect how NextRushError subclasses serialize in development and production.
+  </Card>
+</Cards>
