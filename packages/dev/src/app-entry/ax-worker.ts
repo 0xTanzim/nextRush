@@ -3,6 +3,7 @@ import { cpus, release as osRelease } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NextRushError } from '@nextrush/errors';
 import { toFetchHandler } from '@nextrush/runtime/web';
 import { captureStdoutLines } from '../output/stdout-capture.js';
 import { cliError, toCliErrorEnvelope } from '../output/cli-output.js';
@@ -85,12 +86,27 @@ function buildRuntimeEnvironment(
   };
 }
 
+const MAX_LOOPBACK_BODY_BYTES = 16 * 1024 * 1024;
+
 async function readIncomingBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
+    total += buf.length;
+    if (total > MAX_LOOPBACK_BODY_BYTES) {
+      throw new NextRushError(
+        `Loopback request body exceeded ${String(MAX_LOOPBACK_BODY_BYTES)} bytes`,
+        {
+          code: 'PAYLOAD_TOO_LARGE',
+          status: 413,
+          fix: 'Reduce the benchmark request payload size below 16 MiB.',
+        },
+      );
+    }
+    chunks.push(buf);
   }
-  return Buffer.concat(chunks);
+  return Buffer.concat(chunks, total);
 }
 
 const LOOPBACK_INTERNAL_ERROR_JSON =

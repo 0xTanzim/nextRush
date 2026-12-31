@@ -168,7 +168,7 @@ export function analyzeSecurityPolicy(
       message: 'Production application has no registered error handler.',
       fix: 'Register app.setErrorHandler(fn) or app.use(errorHandler()) before routes.',
       retryable: false,
-      state: 'observed',
+      state: 'inferred',
     });
   }
 
@@ -183,7 +183,7 @@ export function analyzeSecurityPolicy(
       message: diag.message,
       fix: diag.fix ?? 'Resolve the compiler diagnostic reported on the compiled IR.',
       retryable: false,
-      state: 'observed',
+      state: 'inferred',
     });
   });
 
@@ -231,7 +231,7 @@ export function analyzeSecurityPolicy(
             message: `Route "${target}" is missing security effect(s) enforced by paired GET ${route.pattern}: ${missingNames}.`,
             fix: `Apply matching ${missingNames} middleware to "${target}" so HEAD cannot weaken GET security policy.`,
             retryable: false,
-            state: 'observed',
+            state: 'inferred',
           });
         }
         if (route.autoHead) continue;
@@ -254,7 +254,7 @@ export function analyzeSecurityPolicy(
         message: `Route "${target}" declares an invalid or non-data authPolicy (${policyResult.status}).`,
         fix: "Set metadata.authPolicy as a plain data property to one of: 'public', 'authenticated', 'authorized', 'webhook-hmac'.",
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       });
     }
 
@@ -363,7 +363,7 @@ export function analyzeSecurityPolicy(
         message,
         fix,
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       });
     }
 
@@ -381,7 +381,7 @@ export function analyzeSecurityPolicy(
         message,
         fix: 'Attach authorization middleware via tagStageEffects(authzMiddleware, StageEffects.ENFORCES_AUTHZ), or change authPolicy to "authenticated" if only authentication is required.',
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       });
     }
 
@@ -407,7 +407,7 @@ export function analyzeSecurityPolicy(
             ? "Move auth (StageEffects.ENFORCES_AUTHN, e.g. auth.protect()) and RATE_LIMITS middleware before body parsing (mount json() on the protected router after auth, e.g. `api.use(auth.protect()); api.use(json());`), or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks."
             : "Move auth (StageEffects.ENFORCES_AUTHN, e.g. auth.protect()) before body parsing (mount `api.use(auth.protect()); api.use(json());` instead of global `app.use(json())`), or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when intentionally unauthenticated.",
           retryable: false,
-          state: 'observed',
+          state: 'inferred',
         });
       }
     }
@@ -426,7 +426,7 @@ export function analyzeSecurityPolicy(
         message: `Route "${target}" reads the request body (READS_BODY) without VALIDATES_INPUT validation.`,
         fix: 'Add validate({ body: schema }) or tagStageEffects(validator, StageEffects.VALIDATES_INPUT) after the body reader.',
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       });
     }
 

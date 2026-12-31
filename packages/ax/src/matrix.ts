@@ -1,5 +1,6 @@
 import { StageEffects } from '@nextrush/stage-meta';
 import type { Application } from '@nextrush/core';
+import { matchesPathPrefix } from './explain-pattern';
 import { buildApplicationModel } from './model';
 import { effectBitNames } from './semantic-projection';
 
@@ -41,19 +42,23 @@ export interface SecurityMatrixReport {
   readonly markdown?: string;
 }
 
-const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE', '*']);
+
+function escapeMarkdownCell(value: string): string {
+  return value.replaceAll('|', '\\|').replaceAll('\n', ' ').replaceAll('\r', '');
+}
 
 function renderMarkdown(rows: readonly SecurityMatrixRow[]): string {
   const header = '| Method | Path | Policy | AuthN | AuthZ | Validated | RateLimit | Effects |';
   const sep = '|---|---|---|---|---|---|---|---|';
   const lines = rows.map((r) => {
-    const policy = r.authPolicy ?? '-';
+    const policy = escapeMarkdownCell(r.authPolicy ?? '-');
     const authn = r.authenticated ? 'yes' : 'no';
     const authz = r.authorized ? 'yes' : 'no';
     const val = r.validatesInput ? 'yes' : 'no';
     const rl = r.rateLimited ? 'yes' : 'no';
-    const eff = r.effectNames.length > 0 ? r.effectNames.join(', ') : '-';
-    return `| ${r.method} | ${r.path} | ${policy} | ${authn} | ${authz} | ${val} | ${rl} | ${eff} |`;
+    const eff = escapeMarkdownCell(r.effectNames.length > 0 ? r.effectNames.join(', ') : '-');
+    return `| ${r.method} | ${escapeMarkdownCell(r.path)} | ${policy} | ${authn} | ${authz} | ${val} | ${rl} | ${eff} |`;
   });
   return [header, sep, ...lines].join('\n');
 }
@@ -67,7 +72,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
     if (methodFilter !== undefined && methodFilter.length > 0 && r.method !== methodFilter && r.method !== '*') {
       return false;
     }
-    if (scopeFilter !== undefined && scopeFilter.length > 0 && !r.path.startsWith(scopeFilter)) {
+    if (scopeFilter !== undefined && scopeFilter.length > 0 && !matchesPathPrefix(r.path, scopeFilter)) {
       return false;
     }
     return true;
@@ -79,9 +84,14 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
       const effectNames = r.effectNames ?? effectBitNames(effects);
       const caps = r.securityCapabilities ?? [];
       const authenticated =
-        (effects & StageEffects.ENFORCES_AUTHN) !== 0 || caps.includes('authn');
+        (effects & StageEffects.ENFORCES_AUTHN) !== 0 ||
+        caps.includes('authn') ||
+        r.authPolicy === 'authenticated' ||
+        r.authPolicy === 'authorized';
       const authorized =
-        (effects & StageEffects.ENFORCES_AUTHZ) !== 0 || caps.includes('authz');
+        (effects & StageEffects.ENFORCES_AUTHZ) !== 0 ||
+        caps.includes('authz') ||
+        r.authPolicy === 'authorized';
       const validatesInput = (effects & StageEffects.VALIDATES_INPUT) !== 0;
       const rateLimited =
         (effects & StageEffects.RATE_LIMITS) !== 0 || caps.includes('rate-limit');

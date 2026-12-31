@@ -51,6 +51,7 @@ describe('Public API surface (runtime exports)', () => {
       'inspectCompiledIR',
       'inspectCompiledIRReport',
       'matchExplainPattern',
+      'matchesPathPrefix',
       'matrix',
       'middleware',
       'projectRoute',

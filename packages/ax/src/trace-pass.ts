@@ -1,5 +1,6 @@
 import type { Application } from '@nextrush/core';
 import { registerCompiler } from '@nextrush/core/compiler';
+import { isSensitiveHeader, REDACTED } from '@nextrush/http-codec/redact';
 import { monotonicNowMs as nowMs } from '@nextrush/http-codec/time';
 import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/runtime/core';
 import { settleHandlerReturn } from '@nextrush/stage/exec';
@@ -20,13 +21,7 @@ import type { TraceHop } from './types';
 
 type AxPlanObserver = Parameters<Application['addPlanObserver']>[0];
 
-const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
-const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
-
-export function isSensitiveHeader(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower);
-}
+export { isSensitiveHeader };
 
 export function redactHeaderRecord(
   headers: Readonly<Record<string, string>>,
@@ -35,7 +30,7 @@ export function redactHeaderRecord(
   let secretsRedacted = false;
   for (const [key, value] of Object.entries(headers)) {
     if (isSensitiveHeader(key)) {
-      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(redacted, key, { value: REDACTED, enumerable: true, writable: true, configurable: true });
       secretsRedacted = true;
     } else {
       Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
@@ -49,7 +44,7 @@ export function redactHeaders(headers: Headers): { redacted: Record<string, stri
   let secretsRedacted = false;
   for (const [key, value] of headers) {
     if (isSensitiveHeader(key)) {
-      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(redacted, key, { value: REDACTED, enumerable: true, writable: true, configurable: true });
       secretsRedacted = true;
     } else {
       Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });

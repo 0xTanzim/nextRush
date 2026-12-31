@@ -13,7 +13,8 @@ bun add -d @nextrush/dev
 | `bunx nextrush routes` | Lists every registered route, HTTP method, and path pattern |
 | `bunx nextrush inspect` | Shows mounted routers, middleware order, and route metadata (`--strict` exits 1 on issues) |
 | `bunx nextrush doctor` | Flags missing `errorHandler`, shadowed routes, DI scope problems, and body-before-auth ordering |
-| `bunx nextrush request /health --trace` | Runs one request in-process against your app and prints per-stage timing and status |
+| `bunx nextrush request /health` | Runs one request in-process against your app and prints per-stage timing, status, and redacted headers/JSON body |
+| `bunx nextrush benchmark --runs 3` (alias: `bunx nextrush bench`) | Closed-loop statistical route benchmark for regression gating (`--wire`, `--save`, `--baseline`, `--base HEAD`) |
 | `bunx nextrush diff --base HEAD` | Checks for unintended route, contract, or security changes against a git ref |
 
 ## Quick local verification workflow
@@ -22,7 +23,8 @@ bun add -d @nextrush/dev
 bunx nextrush routes --plain
 bunx nextrush inspect
 bunx nextrush doctor
-bunx nextrush request /users --method GET --trace
+bunx nextrush request /users --method GET
+bunx nextrush bench --runs 3 --plain
 bunx nextrush diff --base HEAD
 ```
 

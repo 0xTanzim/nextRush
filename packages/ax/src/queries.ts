@@ -12,6 +12,7 @@ import type {
   RouteExplainReport,
   SecurityProfile,
 } from '@nextrush/types';
+import { matchesPathPrefix } from './explain-pattern';
 import { matchExplainPattern } from './explain-pattern';
 import type { ApplicationModel } from './types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
@@ -110,7 +111,7 @@ function filterRoutes(
   }
   const prefix = opts?.prefix;
   if (prefix !== undefined && prefix.length > 0) {
-    const next = out.filter((r) => r.path.startsWith(prefix));
+    const next = out.filter((r) => matchesPathPrefix(r.path, prefix));
     if (next.length < out.length) omitted.push(`routes:prefix!=${prefix}`);
     out = next;
   }

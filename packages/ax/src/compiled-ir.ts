@@ -118,7 +118,7 @@ function collectSkippedOptimizations(
         fix: `Replace onion middleware "${raw.name}" with a BEFORE/POST/GUARD stage or remove await next() wrapping to restore route-first-lean/tier1-direct execution.`,
       });
     }
-    if (raw.kind !== StageKind.HANDLER && (raw.effects ?? 0) === 0) {
+    if (raw.kind !== StageKind.HANDLER && projected.effects === 0) {
       skipped.push({
         code: 'NR_OPT_SKIP_OPAQUE_STAGE',
         stage: raw.name,

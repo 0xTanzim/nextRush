@@ -13,6 +13,7 @@ export default defineConfig({
     'src/text.ts',
     'src/metadata.ts',
     'src/symbols.ts',
+    'src/redact.ts',
   ],
   format: ['esm'],
   dts: true,

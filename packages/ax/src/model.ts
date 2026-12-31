@@ -722,8 +722,8 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
     if (entry === undefined) return route;
     const { route: compiledRoute, projected } = entry;
     let combinedEffects = 0;
-    for (const stage of compiledRoute.stages) {
-      combinedEffects |= stage.effects ?? 0;
+    for (const stage of projected.stages) {
+      combinedEffects |= stage.effects;
     }
     const secMask = combinedEffects & SECURITY_EFFECT_MASK;
     if (secMask !== 0) {

@@ -1,3 +1,9 @@
+export function matchesPathPrefix(path: string, prefix: string): boolean {
+  if (prefix.length === 0 || prefix === '/') return path.startsWith('/');
+  const clean = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  return path === clean || path.startsWith(`${clean}/`);
+}
+
 export function matchExplainPattern(pattern: string, path: string): Record<string, string> | null {
   if ((pattern.length > 1 && pattern.endsWith('/')) !== (path.length > 1 && path.endsWith('/'))) {
     return null;

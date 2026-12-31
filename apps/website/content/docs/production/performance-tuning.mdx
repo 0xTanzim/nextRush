@@ -48,10 +48,10 @@ app.use(authMiddleware);`,
 app.use(cors());
 app.use(helmet());
 app.use(requestId());
-app.use(bodyParser());
 app.use(authMiddleware);
+app.use(bodyParser());
 app.route('/api', router);`,
-    consequence: 'Drops blocked requests before allocating or parsing request bodies.',
+    consequence: 'Drops blocked and unauthenticated requests before allocating or parsing request bodies.',
   }}
 />
 
@@ -125,10 +125,20 @@ Use an explicit upper bound on any in-memory `Map` cache, and stream large files
 
 ```typescript
 import { createReadStream } from 'node:fs';
+import { basename, resolve, sep } from 'node:path';
+
+const FILES_ROOT = resolve('./files');
 
 router.get('/download/:file', async (ctx) => {
+  const safeName = basename(ctx.params.file ?? '');
+  const target = resolve(FILES_ROOT, safeName);
+  if (!target.startsWith(`${FILES_ROOT}${sep}`)) {
+    ctx.status = 400;
+    ctx.json({ error: 'Invalid file name' });
+    return;
+  }
   ctx.set('content-type', 'application/octet-stream');
-  const stream = createReadStream(`./files/${ctx.params.file}`);
+  const stream = createReadStream(target);
   await ctx.stream(async (writer) => {
     for await (const chunk of stream) {
       await writer.write(chunk as Buffer);

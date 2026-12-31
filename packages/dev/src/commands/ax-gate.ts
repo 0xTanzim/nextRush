@@ -10,6 +10,13 @@ import {
   type CliNextAction,
 } from '../output/cli-output.js';
 import { findLockfile } from '../project/scan-project.js';
+import {
+  DEFAULT_SENSITIVE_KEYS,
+  isSensitiveHeader,
+  isSensitiveKey,
+  REDACTED,
+  SENSITIVE_HEADER_RE,
+} from '@nextrush/http-codec/redact';
 import { isRecord } from '../utils/guards.js';
 import type { AxArgs } from './ax-args.js';
 import { runBenchmark } from './ax-benchmark.js';
@@ -65,41 +72,6 @@ const VOLATILE_KEYS = new Set([
   'capturedat',
   'uptime',
 ]);
-const SECRET_KEYS = new Set([
-  'authorization',
-  'cookie',
-  'set-cookie',
-  'x-api-key',
-  'x-auth-token',
-  'x-access-token',
-  'x-csrf-token',
-  'proxy-authorization',
-  'www-authenticate',
-  'proxy-authenticate',
-  'password',
-  'passwd',
-  'secret',
-  'token',
-  'accesstoken',
-  'access_token',
-  'refreshtoken',
-  'refresh_token',
-  'apikey',
-  'api_key',
-  'clientsecret',
-  'client_secret',
-  'privatekey',
-  'private_key',
-  'sessiontoken',
-  'session_token',
-  'authtoken',
-  'auth_token',
-  'idtoken',
-  'id_token',
-  'jwt',
-]);
-const SECRET_BODY_KEY_RE = /(?:^|[-_])(?:secret|token|password|passwd|api[-_]?key|private[-_]?key|jwt)(?:$|[-_])/i;
-const SECRET_HEADER_RE = /(?:secret|token|password|api[-_]?key|auth|cookie|session)/i;
 const VOLATILE_HEADERS = new Set([
   'date',
   'etag',
@@ -207,9 +179,8 @@ function isGuardFailure(value: LockfileGuard | CliErrorEnvelope): value is CliEr
 
 export function normalizeDeterministicValue(value: unknown, keyHint?: string): unknown {
   if (keyHint !== undefined) {
-    const lowerKey = keyHint.toLowerCase();
-    if (SECRET_KEYS.has(lowerKey) || SECRET_BODY_KEY_RE.test(lowerKey)) return '[REDACTED]';
-    if (VOLATILE_KEYS.has(lowerKey)) return '<VOLATILE>';
+    if (isSensitiveKey(keyHint)) return REDACTED;
+    if (VOLATILE_KEYS.has(keyHint.toLowerCase())) return '<VOLATILE>';
   }
   if (typeof value === 'string') {
     if (ISO_DATE_RE.test(value)) return '<ISO_TIMESTAMP>';
@@ -235,8 +206,8 @@ function normalizeHeadersForDiff(headers: Record<string, string>): Record<string
   for (const key of Object.keys(headers).sort()) {
     const lower = key.toLowerCase();
     if (VOLATILE_HEADERS.has(lower)) continue;
-    if (SECRET_KEYS.has(lower) || SECRET_HEADER_RE.test(lower)) {
-      out[lower] = '[REDACTED]';
+    if (isSensitiveHeader(lower)) {
+      out[lower] = REDACTED;
     } else {
       out[lower] = headers[key] ?? '';
     }
@@ -325,7 +296,12 @@ function extractRouteKeys(model: Record<string, unknown>): string[] {
   if (!Array.isArray(model.routes)) return [];
   return (model.routes as Record<string, unknown>[])
     .filter((r) => typeof r.method === 'string' && typeof r.path === 'string')
-    .map((r) => `${String(r.method)} ${String(r.path)}`)
+    .map((r) => {
+      const mountPrefix = typeof r.mountPrefix === 'string' && r.mountPrefix.length > 0 ? r.mountPrefix : '';
+      return mountPrefix.length > 0
+        ? `${String(r.method)} ${String(r.path)} [${mountPrefix}]`
+        : `${String(r.method)} ${String(r.path)}`;
+    })
     .sort();
 }
 
@@ -587,8 +563,8 @@ export async function runDiff(args: AxArgs, cwd: string): Promise<AxOutcome> {
       },
       headerDiffPolicy: {
         ignoredVolatileHeaders: [...VOLATILE_HEADERS].sort(),
-        redactedHeaders: [...SECRET_KEYS].sort(),
-        redactedPattern: SECRET_HEADER_RE.source,
+        redactedHeaders: [...DEFAULT_SENSITIVE_KEYS].sort(),
+        redactedPattern: SENSITIVE_HEADER_RE.source,
       },
       responseDiffs,
     },

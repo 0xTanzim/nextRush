@@ -141,6 +141,7 @@ export interface RequestTraceReport {
   readonly eventsCaptured?: number;
   readonly overridesUsed: boolean;
   readonly secretsRedacted: boolean;
+  readonly traceMode?: 'instrumented' | 'fetch-only';
   readonly hops: readonly TraceHop[];
   readonly logs: readonly string[];
   readonly attribution?: {

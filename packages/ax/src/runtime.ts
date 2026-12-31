@@ -1,4 +1,5 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
+import { redactJsonValue } from '@nextrush/http-codec/redact';
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { toFetchHandler } from '@nextrush/runtime/web';
 import type { Context, HostInspectionPort, SecurityProfile } from '@nextrush/types';
@@ -313,66 +314,11 @@ function assertMethodAllowed(method: string, opts: TraceOptions): void {
   }
 }
 
-function redactStringWithPatterns(
-  input: string,
-  patterns: readonly (string | RegExp)[],
-): { readonly value: string; readonly redacted: boolean } {
-  let out = input;
-  let redacted = false;
-  for (const pat of patterns) {
-    if (typeof pat === 'string') {
-      if (pat.length > 0 && out.includes(pat)) {
-        out = out.replaceAll(pat, '[REDACTED]');
-        redacted = true;
-      }
-    } else {
-      const re = pat.global ? new RegExp(pat.source, pat.flags) : new RegExp(pat.source, `${pat.flags}g`);
-      if (re.test(out)) {
-        re.lastIndex = 0;
-        out = out.replace(re, '[REDACTED]');
-        redacted = true;
-      }
-    }
-  }
-  return { value: out, redacted };
-}
-
-function redactBodyPatterns(
-  value: unknown,
-  patterns: readonly (string | RegExp)[],
-  seen = new WeakSet<object>(),
-): { readonly value: unknown; readonly redacted: boolean } {
-  if (typeof value === 'string') {
-    return redactStringWithPatterns(value, patterns);
-  }
-  if (value === null || typeof value !== 'object') {
-    return { value, redacted: false };
-  }
-  if (seen.has(value)) return { value, redacted: false };
-  seen.add(value);
-  let redacted = false;
-  if (Array.isArray(value)) {
-    const out = value.map((item) => {
-      const next = redactBodyPatterns(item, patterns, seen);
-      if (next.redacted) redacted = true;
-      return next.value;
-    });
-    return { value: out, redacted };
-  }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const next = redactBodyPatterns(v, patterns, seen);
-    if (next.redacted) redacted = true;
-    out[k] = next.value;
-  }
-  return { value: out, redacted };
-}
-
 async function traceInternal(
   app: Application,
   pathOrUrl: string,
   opts: TraceOptions = {},
-): Promise<{ readonly report: RequestTraceReport; readonly rawHeaders: Headers }> {
+): Promise<{ readonly report: RequestTraceReport; readonly rawHeaders: Headers; readonly rawBody: unknown }> {
   const method = (opts.method ?? 'GET').toUpperCase();
   assertMethodAllowed(method, opts);
   const rawMaxBytes = opts.maxBodyBytes ?? opts.maxBytes;
@@ -460,8 +406,12 @@ async function traceInternal(
   const rawBody = parseBody(boundedText, contentType);
   let body = rawBody;
   let bodySecretsRedacted = false;
-  if (!showSecrets && opts.redactPatterns !== undefined && opts.redactPatterns.length > 0) {
-    const red = redactBodyPatterns(rawBody, opts.redactPatterns);
+  if (!showSecrets) {
+    const red = redactJsonValue(rawBody, {
+      ...(opts.redactPatterns !== undefined && opts.redactPatterns.length > 0
+        ? { extraPatterns: opts.redactPatterns }
+        : {}),
+    });
     body = red.value;
     bodySecretsRedacted = red.redacted;
   }
@@ -545,6 +495,7 @@ async function traceInternal(
 
   return {
     rawHeaders: res.headers,
+    rawBody,
     report: {
       schema: 'nextrush.trace.v1',
       method,
@@ -558,6 +509,10 @@ async function traceInternal(
       ...(streaming ? { ttfbMs, eventsCaptured } : {}),
       overridesUsed,
       secretsRedacted: reqSecretsRedacted || resSecretsRedacted || hopSecretsRedacted || bodySecretsRedacted,
+      traceMode:
+        typeof (app as unknown as Partial<Record<symbol, unknown>>)[HOST_INSPECTION_PORT] === 'function'
+          ? 'instrumented'
+          : 'fetch-only',
       hops,
       logs: [],
       ...(attribution !== undefined ? { attribution } : {}),
@@ -748,6 +703,7 @@ export async function batch(
 
     let report: RequestTraceReport;
     let rawHeaders: Headers;
+    let rawBody: unknown;
     try {
       const traced = await traceInternal(app, path, {
         method,
@@ -759,6 +715,7 @@ export async function batch(
       });
       report = traced.report;
       rawHeaders = traced.rawHeaders;
+      rawBody = traced.rawBody;
     } catch (err) {
       const codePrefix =
         err instanceof NextRushError && typeof err.code === 'string' && err.code.length > 0
@@ -822,7 +779,7 @@ export async function batch(
       }
       if (expectObj.body !== undefined) {
         const expStr = canonicalJson(expectObj.body);
-        const actStr = canonicalJson(report.body);
+        const actStr = canonicalJson(rawBody);
         if (expStr !== actStr) {
           diffs.push(`body: expected ${expStr}, got ${actStr}`);
         }
@@ -833,7 +790,7 @@ export async function batch(
     if (step.save && typeof step.save === 'object') {
       saved = Object.create(null) as Record<string, unknown>;
       for (const [varName, expr] of Object.entries(step.save)) {
-        const val = typeof expr === 'string' ? readPath(report.body, expr) : undefined;
+        const val = typeof expr === 'string' ? readPath(rawBody, expr) : undefined;
         Object.defineProperty(vars, varName, {
           value: val,
           enumerable: true,
