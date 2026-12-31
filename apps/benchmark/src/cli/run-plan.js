@@ -77,13 +77,26 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
   const perfConfig = resolvePerfConfig(args);
 
   const requestedTool = args.tool;
+  const wantsOpenLoop = Boolean(args.rate) || args['rate-sweep'] === true;
   let toolName;
   try {
-    toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
+    toolName = resolveToolName(requestedTool, () => {
+      if (wantsOpenLoop) {
+        const openLoop = driverIds().filter((id) => driverCapabilities(id).openLoop);
+        const available = openLoop.find((id) => driverAvailable(id));
+        if (available) return available;
+        if (args.plan === true) return openLoop[0] ?? 'oha';
+        throw new UsageError(`--rate/--rate-sweep needs an open-loop driver (${openLoop.join(', ') || 'none registered'}), but none is installed`, {
+          code: 'E_RATE_NEEDS_OHA',
+          fix: `Install ${openLoop[0] ?? 'oha'} and re-run.`,
+        });
+      }
+      return selectDefaultDriverId(driverAvailable);
+    });
   } catch (err) {
     if (!requestedTool && /No load driver is eligible/.test(err?.message || '')) {
       if (args.plan === true) {
-        toolName = args.rate || args['rate-sweep'] ? 'oha' : 'wrk';
+        toolName = wantsOpenLoop ? 'oha' : 'wrk';
       } else {
         throw new CliError({
           code: publish ? 'E_PUBLISH_TOOL' : 'E_TOOL_MISSING',
@@ -199,6 +212,9 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
       runs,
       rotated,
       parity: parityCheck,
+      rateSweep: invocation.rateSweep,
+      sweepRatesCount: invocation.sweepRates.length,
+      gcPass: invocation.gcPass,
     })
   );
   const requested = invocation.publish;

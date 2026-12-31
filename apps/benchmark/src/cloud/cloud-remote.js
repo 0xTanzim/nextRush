@@ -1,4 +1,4 @@
-export const REMOTE_TOOLCHAIN = Object.freeze({ node: '26.12.1', bun: '1.4.5', wrk: '4.2.0', oha: '1.17.0', pnpm: '12.23.0' });
+export const REMOTE_TOOLCHAIN = Object.freeze({ node: '26.15.1', bun: '1.5.0', wrk: '4.2.0', oha: '1.17.0', pnpm: '12.30.1' });
 
 export function setupScript(tool = REMOTE_TOOLCHAIN, { runtime = 'all', role = 'both' } = {}) {
   const installLoadTools = role !== 'server';
@@ -61,6 +61,7 @@ ${installLoadTools ? 'wrk_out="$(wrk -v 2>&1 || true)"\n' : ''}${verifyParts.joi
 
 export function buildAndRunScript({ benchArgs, runId, s3Bucket, s3Region = 'ap-southeast-1', autoShutdown = true, smokeFirst = false }) {
   const s3Uri = s3Bucket && runId ? `s3://${s3Bucket}/runs/${runId}` : '';
+  const smokeTarget = /(?:^|\s)--rt(?:=|\s+)bun(?:\s|$)/.test(benchArgs ?? '') ? 'nextrush-bun' : 'nextrush-node';
 
   const s3Block = s3Uri
     ? `
@@ -133,7 +134,7 @@ ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
 cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
-pnpm turbo run build --filter="nextrush-benchmark^..."
+pnpm turbo run build
 STAGE="cooldown"
 ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
@@ -165,7 +166,7 @@ ${
 ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
 echo "Running pre-flight smoke gate before full benchmark..."
-rm -rf /tmp/nb-smoke && node scripts/run.js --frameworks nextrush-v4 --scenario hello-world --duration 2s --runs 1 --connections 16 --no-pin --results-dir /tmp/nb-smoke --json
+rm -rf /tmp/nb-smoke && node scripts/run.js --frameworks ${smokeTarget} --scenario hello-world --duration 2s --runs 1 --connections 16 --no-pin --results-dir /tmp/nb-smoke --json
 rm -rf /tmp/nb-smoke`
     : ''
 }
@@ -215,7 +216,7 @@ trap finalize_server EXIT INT TERM
 bash "$HOME/setup.sh"
 cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
-pnpm turbo run build --filter="nextrush-benchmark^..."
+pnpm turbo run build
 cd apps/benchmark
 NB_AGENT_HOST="0.0.0.0" NB_AGENT_TOKEN="${agentToken}" NB_RUNTIME_LOCK="${runtime}" node scripts/remote-server-agent.js
 `;

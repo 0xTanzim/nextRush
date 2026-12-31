@@ -101,8 +101,8 @@ ${exits}
 Examples:
   node scripts/run.js --plan --profile modern --suite core
   node scripts/run.js --publish --suite core --rotate
-  node scripts/run.js --frameworks nextrush-v4,hono --suite core --duration 5s --runs 1 --connections 64
-  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --duration 5s --runs 1 --connections 64 --json
+  node scripts/run.js --frameworks nextrush-node,hono --suite core --duration 5s --runs 1 --connections 64
+  node scripts/run.js --framework nextrush-node --scenario hello-world --tool oha --duration 5s --runs 1 --connections 64 --json
 
 Related commands (pnpm --filter nextrush-benchmark <script>):
   describe, smoke-test, bench:validate, bench:validate:bun, bench:modern, bench:modern:bun

@@ -26,7 +26,7 @@ const cell = (mean, stddev = 0) => ({
 });
 
 function reportWithCappedScenario() {
-  const frameworks = ['raw-node', 'nextrush-v4'];
+  const frameworks = ['raw-node', 'nextrush-node'];
   const results = {};
   frameworks.forEach((id, index) => {
     results[id] = {

@@ -49,7 +49,7 @@ Sequential zero-observer-effect 5-layer profiler across Wire/Tail, PMU, CPU Flam
 
 Options:
   --rt <node|bun|deno>        Target runtime (default: node)
-  --framework <id>            Catalog framework id (e.g. nextrush-v4-class, nextrush-bun-class)
+  --framework <id>            Catalog framework id (e.g. nextrush-node-class, nextrush-bun-class)
   --scenario <id>             Catalog scenario (default: hello-world)
   --server <relpath>          Server relative to catalog/servers/ (default by --rt)
   --entry <devcheck-entry>    Dev-check source entry (e.g. serve-nextrush) built with --no-minify

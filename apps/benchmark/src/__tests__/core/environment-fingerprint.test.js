@@ -70,7 +70,7 @@ function makeV2Report(overrides = {}) {
       suiteManifest: { suiteHash: 'suite-abc123' },
     },
     results: {
-      'nextrush-v4': {
+      'nextrush-node': {
         scenarios: {
           'hello-world': {
             concurrencyResults: {
@@ -120,7 +120,7 @@ test('governor and pin mismatches produce explicit mismatches and INCOMPARABLE v
   cand.configuration.environmentStart.governors = ['performance'];
   cand.configuration.pinCores = '0,1';
   cand.configuration.clientPinCores = '2,3';
-  cand.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[64].stats = {
+  cand.results['nextrush-node'].scenarios['hello-world'].concurrencyResults[64].stats = {
     mean: 15000,
     stddev: 50,
     min: 14950,

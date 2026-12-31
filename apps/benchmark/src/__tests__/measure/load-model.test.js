@@ -100,7 +100,7 @@ function report(configuration) {
     tool: 'wrk',
     system: {},
     configuration: { connections: [64], runs: 3, scenarios: ['hello-world'], positionControl: 'rotated', ...configuration },
-    results: { 'raw-node': fw('raw-node', 9000), 'nextrush-v4': fw('nextrush-v4', 8000) },
+    results: { 'raw-node': fw('raw-node', 9000), 'nextrush-node': fw('nextrush-node', 8000) },
   };
 }
 

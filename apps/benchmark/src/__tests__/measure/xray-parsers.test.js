@@ -59,7 +59,7 @@ test('normalizeGcPassRow marks non-Node runtimes as unsupported with null counts
   assert.equal(bunRow.maxPauseMs, null);
 
   const nodeRow = normalizeGcPassRow({
-    frameworkId: 'nextrush-v4',
+    frameworkId: 'nextrush-node',
     framework: 'NextRush v4',
     runtime: 'node',
     scenarioId: 'hello-world',

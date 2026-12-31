@@ -52,7 +52,7 @@ test('each runtime is compared within itself, because Date and Connection header
 test('the catalog marks exactly the frameworks whose JSON Content-Type differs from the reference servers', () => {
   assert.deepEqual(
     [...wireDisclosedIds()].sort(),
-    ['elysia-bun', 'elysia-node', 'hono', 'hono-bun', 'nestjs-node', 'nextrush-bun', 'nextrush-bun-class', 'nextrush-v4', 'nextrush-v4-class']
+    ['elysia-bun', 'elysia-node', 'hono', 'hono-bun', 'nestjs-node', 'nextrush-bun', 'nextrush-bun-class', 'nextrush-node', 'nextrush-node-class']
   );
   for (const id of wireDisclosedIds()) assert.ok(FRAMEWORKS[id], id);
 });

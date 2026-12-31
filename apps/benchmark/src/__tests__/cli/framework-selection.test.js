@@ -7,10 +7,10 @@ import { resolveRunInvocation } from '../../cli/run-plan.js';
 
 const frameworks = {
   'raw-node': { name: 'Raw Node.js' },
-  'nextrush-v4': { name: 'NextRush v4', isTarget: true },
+  'nextrush-node': { name: 'NextRush v4', isTarget: true },
   fastify: { name: 'Fastify' },
 };
-const defaultFrameworks = ['raw-node', 'nextrush-v4', 'fastify'];
+const defaultFrameworks = ['raw-node', 'nextrush-node', 'fastify'];
 
 for (const profileName of ['standard', 'full', 'modern', 'stress']) {
   test(`${profileName} profile defaults to all comparison frameworks`, () => {
@@ -35,7 +35,7 @@ test('explicit framework selection stays single-framework', () => {
 test('quick profile remains NextRush-only when no framework is specified', () => {
   assert.deepEqual(
     selectFrameworkIds({ args: {}, frameworks, defaultFrameworks }),
-    ['nextrush-v4']
+    ['nextrush-node']
   );
 });
 
@@ -48,38 +48,38 @@ test('the quick default is whichever entry the catalog flags as the target, not 
 test('explicit framework set stays targeted and ordered', () => {
   assert.deepEqual(
     selectFrameworkIds({
-      args: { frameworks: 'nextrush-v4, raw-node' },
+      args: { frameworks: 'nextrush-node, raw-node' },
       frameworks,
       defaultFrameworks,
     }),
-    ['nextrush-v4', 'raw-node']
+    ['nextrush-node', 'raw-node']
   );
 });
 
 test('--rt bun includes raw-bun and --rt node selects default Node targets', () => {
   const mixed = {
     'raw-node': { runtime: 'node' },
-    'nextrush-v4': { runtime: 'node' },
+    'nextrush-node': { runtime: 'node' },
     'raw-bun': { runtime: 'bun' },
     'nextrush-bun': { runtime: 'bun' },
   };
   assert.deepEqual(
-    selectFrameworkIds({ args: { rt: 'bun' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
+    selectFrameworkIds({ args: { rt: 'bun' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-node'] }),
     ['raw-bun', 'nextrush-bun']
   );
   assert.deepEqual(
-    selectFrameworkIds({ args: { rt: 'node' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
-    ['raw-node', 'nextrush-v4']
+    selectFrameworkIds({ args: { rt: 'node' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-node'] }),
+    ['raw-node', 'nextrush-node']
   );
   assert.throws(
-    () => selectFrameworkIds({ args: { rt: 'binary' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
+    () => selectFrameworkIds({ args: { rt: 'binary' }, frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-node'] }),
     /No registered targets for --rt binary/
   );
 });
 
 test('comparison profiles are exactly the ones the catalog flags, and every publishable profile compares frameworks', () => {
   const flagged = Object.entries(PROFILES).filter(([, p]) => p.comparison === true).map(([id]) => id).sort();
-  assert.deepEqual(flagged, ['full', 'modern', 'standard', 'stress']);
+  assert.deepEqual(flagged, ['full', 'modern', 'release', 'standard', 'stress']);
   for (const [id, profile] of Object.entries(PROFILES)) {
     if (profile.publishable) assert.equal(profile.comparison, true, `${id} is publishable but would run a single target`);
   }

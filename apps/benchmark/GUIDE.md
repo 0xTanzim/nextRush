@@ -16,14 +16,14 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | **Fast dev sanity (Node)** | `pnpm --filter nextrush-benchmark bench:dev:node` | `~25s` | CI Gate |
 | **Verify every scenario route works** | `pnpm --dir apps/benchmark smoke-test` | `~1.5s` | Sanity |
 | **Check parity before timing** | `pnpm --dir apps/benchmark bench:validate` (or `:bun`, `--frameworks all`) | `~2.3s` | Gate |
-| **Compare 2 frameworks quickly** | `node apps/benchmark/scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64` | `~1.5 min` | No |
+| **Compare 2 frameworks quickly** | `node apps/benchmark/scripts/run.js --frameworks nextrush-node,hono --suite core --time 5s --runs 1 --connections 64` | `~1.5 min` | No |
 | **Compare Bun frameworks (1 route)** | `node apps/benchmark/scripts/run.js --frameworks nextrush-bun,hono-bun,elysia-bun --scenario hello-world --time 3s --runs 3 --connections 64 --rotate` | `~2 min` | No (`1c`) |
 | **Publishable core compare (Bun)** | `pnpm --filter nextrush-benchmark bench:modern:bun` | run `--plan` | Yes* |
 | **Publishable core compare (Node)** | `pnpm --filter nextrush-benchmark bench:modern` | run `--plan` | Yes* |
 | **Standard CI compare (Node)** | `pnpm --filter nextrush-benchmark bench:standard` | run `--plan` | Yes* |
 | **Full release compare, core suite (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` (about 5 h) | Yes* |
 | **Full release sweep, every scenario (Node)** | `pnpm --filter nextrush-benchmark bench:full:all` | run `--plan` (about 10.6 h) | Yes* |
-| **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
+| **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-node --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
 | **5-layer X-Ray profile** | `node apps/benchmark/scripts/xray.mjs --scenario route-params --diag-duration 15s` | `~25s` | Diagnostic |
 | **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:native-hello` | seconds | Micro-gate |
 
@@ -57,7 +57,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--profile <name>` | — | Profile preset (`quick`, `verify`, `modern`, `standard`, `full`, `stress`) |
 | `--suite <core\|all>` | — | `core` selects 8 key scenarios (`hello-world`, `json-serialize`, `route-params`, `query-string`, `post-json`, `realistic-api`, `middleware-stack`, `high-params`) |
 | `--scenario <id>` | — | Single scenario id (e.g. `--scenario unicode-emoji`) |
-| `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
+| `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-node,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
 | `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
 | `--tool <name>` | — | Load driver: `wrk` (default), `oha`, or `wrk2` (diagnostic-only) |

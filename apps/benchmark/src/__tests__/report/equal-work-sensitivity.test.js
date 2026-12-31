@@ -18,7 +18,7 @@ function cell(rps) {
 }
 
 function withQuery(report, rawNodeRps, nextrushRps) {
-  for (const [id, rps] of [['raw-node', rawNodeRps], ['nextrush-v4', nextrushRps]]) {
+  for (const [id, rps] of [['raw-node', rawNodeRps], ['nextrush-node', nextrushRps]]) {
     report.results[id].scenarios['query-string'] = {
       scenario: 'Query Strings',
       scenarioId: 'query-string',
@@ -45,7 +45,7 @@ test('the scoreboard scores an equal-work subset next to the like-for-like headl
 
 test('removing the unequal-work scenario changes the ratio, so the sensitivity is a real measurement', () => {
   const scoreboard = buildScoreboard(withQuery(composedReport(), 5000, 12000));
-  const ratioOf = (overall) => overall.rows.find((row) => row.fwId === 'nextrush-v4').ratio;
+  const ratioOf = (overall) => overall.rows.find((row) => row.fwId === 'nextrush-node').ratio;
   assert.ok(ratioOf(scoreboard.overall.likeForLike) > ratioOf(scoreboard.overall.equalWork));
 });
 

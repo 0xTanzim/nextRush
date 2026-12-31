@@ -97,7 +97,7 @@ app.route('/', router);
 let serverInstance;
 (async () => {
   serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST, keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS });
-  console.log(`NextRush v4 listening on http://${LISTEN_HOST}:${PORT}`);
+  console.log(`NextRush (Node) listening on http://${LISTEN_HOST}:${PORT}`);
 })();
 
 const shutdown = async () => {

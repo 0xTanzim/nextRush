@@ -156,7 +156,7 @@ test('Audit #4: check-regression CLI fails when workload p99 budget is violated 
         suiteManifest: { suiteHash: 'suite-hash' },
       },
       results: {
-        'nextrush-v4': {
+        'nextrush-node': {
           scenarios: {
             'hello-world': {
               concurrencyResults: {
@@ -228,7 +228,7 @@ test('Audit #4c: compareRuns marks mandatory coverage INCONCLUSIVE when the matc
       suiteManifest: { suiteHash: 'suite-hash' },
     },
     results: {
-      'nextrush-v4': {
+      'nextrush-node': {
         scenarios: {
           'hello-world': {
             concurrencyResults: {
@@ -240,10 +240,10 @@ test('Audit #4c: compareRuns marks mandatory coverage INCONCLUSIVE when the matc
     },
   });
   const cmp = compareRuns(mk(false), mk(true), {
-    mandatoryCells: ['nextrush-v4|hello-world|64'],
+    mandatoryCells: ['nextrush-node|hello-world|64'],
   });
   assert.equal(cmp.coverage.verdict, 'INCONCLUSIVE');
-  assert.deepEqual(cmp.coverage.missingCells, ['nextrush-v4|hello-world|64']);
+  assert.deepEqual(cmp.coverage.missingCells, ['nextrush-node|hello-world|64']);
 });
 
 test('Audit #5: quantileEligibility enforces trialCount >= 3 consistently for publishable flag', () => {

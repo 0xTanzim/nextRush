@@ -55,9 +55,15 @@ test('the setup script carries no credentials and never opens a listener', () =>
   assert.doesNotMatch(script, /nc -l|python -m http/);
 });
 
-test('the run script builds before measuring and records the doctor report', () => {
-  const script = buildAndRunScript({ benchArgs: '--publish --suite core --rt node' });
+test('the run script builds the full workspace before measuring and records the doctor report', () => {
+  const script = buildAndRunScript({ benchArgs: '--publish --suite core --rt node', smokeFirst: true });
   assert.ok(script.indexOf('turbo run build') < script.indexOf('scripts/run.js'));
+  assert.equal(script.includes('--filter="nextrush-benchmark^..."'), false);
+  assert.match(script, /--frameworks nextrush-node --scenario hello-world/);
   assert.match(script, /doctor\.js --json/);
   assert.match(script, /scripts\/run\.js --publish --suite core --rt node/);
+
+  const bunScript = buildAndRunScript({ benchArgs: '--publish --suite core --rt bun', smokeFirst: true });
+  assert.match(bunScript, /--frameworks nextrush-bun --scenario hello-world/);
+  assert.equal(bunScript.includes('--frameworks nextrush-node --scenario hello-world'), false);
 });

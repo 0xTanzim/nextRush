@@ -42,9 +42,9 @@ function fixture() {
           'middleware-stack': scenario('middleware-stack', 'Middleware Stack', { 1: cell(500), 64: cell(4000) }),
         },
       },
-      'nextrush-v4': {
+      'nextrush-node': {
         framework: 'NextRush v4',
-        frameworkId: 'nextrush-v4',
+        frameworkId: 'nextrush-node',
         scenarios: {
           'hello-world': scenario('hello-world', 'Hello World', { 1: cell(1200), 64: cell(8000) }),
           'middleware-stack': scenario('middleware-stack', 'Middleware Stack', { 1: cell(400), 64: cell(5000) }),
@@ -169,7 +169,7 @@ test('buildScoreboard excludes errored frameworks and keeps their ids reportable
 
   assert.deepEqual(
     sb.frameworks.map((f) => f.id),
-    ['raw-node', 'nextrush-v4', 'express']
+    ['raw-node', 'nextrush-node', 'express']
   );
   assert.deepEqual(sb.failed, [{ id: 'broken', name: 'Broken', error: 'failed to start' }]);
   assert.equal(sb.baselineId, 'raw-node');
@@ -183,15 +183,15 @@ test('buildScoreboard ranks every scenario at every concurrency level', () => {
 
   assert.deepEqual(
     sb.rankings['hello-world'][1].map((r) => r.fwId),
-    ['nextrush-v4', 'raw-node', 'express']
+    ['nextrush-node', 'raw-node', 'express']
   );
   assert.deepEqual(
     sb.rankings['hello-world'][64].map((r) => r.fwId),
-    ['raw-node', 'express', 'nextrush-v4']
+    ['raw-node', 'express', 'nextrush-node']
   );
   assert.deepEqual(
     sb.rankings['middleware-stack'][64].map((r) => r.fwId),
-    ['nextrush-v4', 'raw-node', 'express']
+    ['nextrush-node', 'raw-node', 'express']
   );
 });
 
@@ -199,7 +199,7 @@ test('buildScoreboard reports a winner per scenario at the primary concurrency l
   const sb = buildScoreboard(fixture());
 
   assert.equal(sb.winners['hello-world'].fwId, 'raw-node');
-  assert.equal(sb.winners['middleware-stack'].fwId, 'nextrush-v4');
+  assert.equal(sb.winners['middleware-stack'].fwId, 'nextrush-node');
   assert.equal(sb.winners['hello-world'].connection, 64);
 });
 
@@ -212,7 +212,7 @@ test('buildScoreboard headline ratio counts only like-for-like scenarios', () =>
     [
       ['raw-node', 1],
       ['express', 2],
-      ['nextrush-v4', 3],
+      ['nextrush-node', 3],
     ]
   );
   assert.deepEqual(sb.likeForLikeScenarioIds, ['hello-world']);
@@ -257,7 +257,7 @@ test('buildScoreboard marks a cell tied with its baseline when the ratio interva
   const ratios = sb.ratios['hello-world'][64];
 
   assert.equal(ratios.express.tie, true);
-  assert.equal(ratios['nextrush-v4'].tie, false);
+  assert.equal(ratios['nextrush-node'].tie, false);
   assert.equal(ratios['raw-node'].tie, true);
   assert.deepEqual(
     [ratios['raw-node'].ratio, ratios['raw-node'].lo, ratios['raw-node'].hi],
@@ -282,7 +282,7 @@ test('buildScoreboard uses each framework\'s own runtime baseline', () => {
 
   assert.equal(sb.ratios['hello-world'][64]['nextrush-bun'].baselineId, 'raw-bun');
   assert.ok(Math.abs(sb.ratios['hello-world'][64]['nextrush-bun'].ratio - 0.9) < 1e-6);
-  assert.equal(sb.ratios['hello-world'][64]['nextrush-v4'].baselineId, 'raw-node');
+  assert.equal(sb.ratios['hello-world'][64]['nextrush-node'].baselineId, 'raw-node');
 });
 
 test('buildScoreboard reports no ratio for a framework whose runtime has no baseline in the run', () => {
@@ -291,9 +291,9 @@ test('buildScoreboard reports no ratio for a framework whose runtime has no base
 
   const sb = buildScoreboard(report);
 
-  assert.equal(sb.ratios['hello-world'][64]['nextrush-v4'].ratio, null);
-  assert.equal(sb.ratios['hello-world'][64]['nextrush-v4'].baselineId, null);
-  const row = sb.overall.likeForLike.rows.find((r) => r.fwId === 'nextrush-v4');
+  assert.equal(sb.ratios['hello-world'][64]['nextrush-node'].ratio, null);
+  assert.equal(sb.ratios['hello-world'][64]['nextrush-node'].baselineId, null);
+  const row = sb.overall.likeForLike.rows.find((r) => r.fwId === 'nextrush-node');
   assert.equal(row.ratio, null);
   assert.equal(row.rank, null);
   assert.equal(sb.overall.likeForLike.baselineMissing, true);
@@ -318,7 +318,7 @@ test('buildScoreboard cannot rank overall when the runs are too few to build an 
 
 test('buildScoreboard all-scenarios ratio includes the non-like-for-like scenarios', () => {
   const sb = buildScoreboard(fixture());
-  const nextrush = sb.overall.all.rows.find((r) => r.fwId === 'nextrush-v4');
+  const nextrush = sb.overall.all.rows.find((r) => r.fwId === 'nextrush-node');
 
   assert.equal(nextrush.cells, 2);
   assert.equal(sb.overall.all.scenarioCount, 2);
@@ -330,7 +330,7 @@ test('buildScoreboard headline aggregates exclude c1 while ratioPerConnection st
   assert.ok(!('pointsPerConnection' in sb));
   assert.deepEqual(
     sb.ratioPerConnection[1].rows.map((r) => r.fwId),
-    ['nextrush-v4', 'raw-node', 'express']
+    ['nextrush-node', 'raw-node', 'express']
   );
   assert.equal(sb.ratioPerConnection[1].rows.find((r) => r.fwId === 'raw-node').ratio, 1);
 });
@@ -340,7 +340,7 @@ test('buildScoreboard computes overhead against the baseline framework', () => {
   const overhead = sb.overhead['hello-world'][64];
 
   assert.equal(overhead['raw-node'], 0);
-  assert.equal(overhead['nextrush-v4'], Math.round((1 - 8000 / 9000) * 1000) / 10);
+  assert.equal(overhead['nextrush-node'], Math.round((1 - 8000 / 9000) * 1000) / 10);
 });
 
 test('buildScoreboard passes through git provenance unchanged', () => {
@@ -362,7 +362,7 @@ test('buildScoreboard honours an explicit rankAt connection', () => {
   const sb = buildScoreboard(fixture(), { rankAt: 1 });
 
   assert.equal(sb.primaryConnection, 1);
-  assert.equal(sb.winners['hello-world'].fwId, 'nextrush-v4');
+  assert.equal(sb.winners['hello-world'].fwId, 'nextrush-node');
 });
 
 test('buildScoreboard tolerates a framework missing a scenario or level', () => {
@@ -372,7 +372,7 @@ test('buildScoreboard tolerates a framework missing a scenario or level', () => 
   const sb = buildScoreboard(report);
   const ranked = sb.rankings['hello-world'][64];
 
-  assert.deepEqual(ranked.map((r) => r.fwId), ['raw-node', 'nextrush-v4']);
+  assert.deepEqual(ranked.map((r) => r.fwId), ['raw-node', 'nextrush-node']);
   assert.equal(sb.cells.express['hello-world'][64], null);
 });
 
@@ -393,14 +393,14 @@ test('buildScoreboard surfaces non-2xx counts and latency per cell', () => {
 });
 
 function withoutAboveBaselineCells(report) {
-  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[1] = cell(900);
-  report.results['nextrush-v4'].scenarios['middleware-stack'].concurrencyResults[64] = cell(3000);
+  report.results['nextrush-node'].scenarios['hello-world'].concurrencyResults[1] = cell(900);
+  report.results['nextrush-node'].scenarios['middleware-stack'].concurrencyResults[64] = cell(3000);
   return report;
 }
 
 test('FA6: a framework whose whole interval sits above its own raw baseline is listed as a suspect cell', () => {
   const report = withoutAboveBaselineCells(fixture());
-  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[64] = cell(11000, {
+  report.results['nextrush-node'].scenarios['hello-world'].concurrencyResults[64] = cell(11000, {
     values: [10900, 11000, 11100],
   });
   report.results['raw-node'].scenarios['hello-world'].concurrencyResults[64] = cell(9000, {
@@ -411,7 +411,7 @@ test('FA6: a framework whose whole interval sits above its own raw baseline is l
 
   assert.deepEqual(
     sb.aboveBaseline.map((c) => [c.fwId, c.scenarioId, c.connection, c.baselineId]),
-    [['nextrush-v4', 'hello-world', 64, 'raw-node']]
+    [['nextrush-node', 'hello-world', 64, 'raw-node']]
   );
   assert.ok(sb.aboveBaseline[0].lo > 1);
 });
@@ -421,8 +421,8 @@ test('FA6: no suspect cell when intervals cross the baseline or the framework is
   assert.deepEqual(
     buildScoreboard(fixture()).aboveBaseline.map((c) => [c.fwId, c.scenarioId, c.connection]),
     [
-      ['nextrush-v4', 'hello-world', 1],
-      ['nextrush-v4', 'middleware-stack', 64],
+      ['nextrush-node', 'hello-world', 1],
+      ['nextrush-node', 'middleware-stack', 64],
     ],
     'the shared fixture has NextRush faster than raw in two cells, which is exactly what this check exists to surface'
   );

@@ -37,7 +37,7 @@ Runs the benchmark on a short-lived AWS instance so the host is quiet and every 
   sweep    tear down every run whose expiry tag has passed
 
 Flags: --profile <aws profile> --region <r> --instance-type <t> --runtime <node|bun> --max-hours <h> (default 3)
-       --max-usd <usd> (default 10, ceiling 30) --run <id> --bench-args "<run.js flags>"
+       --max-usd <usd> (default 10, ceiling 50) --run <id> --bench-args "<run.js flags>"
        --s3-bucket <bucket> --s3-region <r> --iam-profile <name> --no-s3 --no-auto-shutdown
        --two-machine --smoke-first --no-smoke-first --confirm --describe --json
 Every resource is tagged nextrush-bench:run and nextrush-bench:expires; the instance powers off at expiry.
@@ -54,7 +54,7 @@ function describeCloudSchema() {
       runtime: 'node',
       maxHours: 3,
       maxUsd: 10,
-      maxUsdCeiling: 30,
+      maxUsdCeiling: 50,
       s3Bucket: DEFAULT_S3_BUCKET,
       s3Region: 'ap-southeast-1',
       iamInstanceProfile: 'nextrush-bench-s3-uploader',

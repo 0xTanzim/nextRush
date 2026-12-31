@@ -243,10 +243,10 @@ test('multi-framework publishable runs require an observed position log', () => 
   });
   const results = {
     'raw-node': makeFrameworkResults(),
-    'nextrush-v4': makeFrameworkResults(),
+    'nextrush-node': makeFrameworkResults(),
   };
   const outcome = derivePublishable(
-    makePublishableConfig({ mode: 'controlled', runs: 8, frameworks: ['raw-node', 'nextrush-v4'], positionControl: 'rotated' }),
+    makePublishableConfig({ mode: 'controlled', runs: 8, frameworks: ['raw-node', 'nextrush-node'], positionControl: 'rotated' }),
     results
   );
   assert.equal(outcome.publishable, false);

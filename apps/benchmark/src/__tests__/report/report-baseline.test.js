@@ -59,19 +59,19 @@ test('FA4: a Node run still uses raw-node as its baseline', () => {
   const scoreboard = buildScoreboard(
     report([
       ['raw-node', 'Raw Node.js', 30000],
-      ['nextrush-v4', 'NextRush v4', 27000],
+      ['nextrush-node', 'NextRush v4', 27000],
     ])
   );
 
   assert.equal(scoreboard.baselineId, 'raw-node');
   assert.equal(scoreboard.baselineName, 'Raw Node.js');
-  assert.equal(scoreboard.overhead['hello-world'][64]['nextrush-v4'], 10);
+  assert.equal(scoreboard.overhead['hello-world'][64]['nextrush-node'], 10);
 });
 
 test('FA4: a run with no baseline framework reports none instead of inventing one', () => {
   const scoreboard = buildScoreboard(
     report([
-      ['nextrush-v4', 'NextRush v4', 27000],
+      ['nextrush-node', 'NextRush v4', 27000],
       ['hono', 'Hono', 25000],
     ])
   );

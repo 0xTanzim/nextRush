@@ -170,7 +170,7 @@ app.setErrorHandler((err, ctx) => {
 });
 
 const serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST, keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS });
-console.log(`NextRush v4 (class) listening on http://${LISTEN_HOST}:${PORT}`);
+console.log(`NextRush (Node class) listening on http://${LISTEN_HOST}:${PORT}`);
 
 const shutdown = async () => {
   if (serverInstance) await serverInstance.close();

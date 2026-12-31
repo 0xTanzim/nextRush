@@ -17,7 +17,7 @@ test('control: the compliant fixture is publishable, so every failure below is c
 
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
-    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-node'] : ['nextrush-node', 'raw-node'],
   }));
   const multiOutcome = derivePublishable(
     makePublishableConfig({ positionControl: 'rotated', runs: 8, positionLog }),

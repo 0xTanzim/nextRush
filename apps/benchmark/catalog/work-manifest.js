@@ -16,13 +16,13 @@ export const WORK_MANIFEST = Object.freeze({
     'static-file': 'exact-match on the single fixture path, read with fs.readFile; no traversal-safe resolver',
     staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
   }),
-  'nextrush-v4': entry({
+  'nextrush-node': entry({
     'middleware-stack': '5 route-level handlers chained on the route, each setting one header',
     'error-handling': 'app.setErrorHandler',
     'static-file': '`@nextrush/static` createSendFile mounted as a router route, with traversal and dotfile checks',
     staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
   }),
-  'nextrush-v4-class': entry({
+  'nextrush-node-class': entry({
     'middleware-stack': '5 header interceptors applied to the route through the class decorator pipeline',
     'error-handling': 'app.setErrorHandler',
     'static-file': '`@nextrush/static` createSendFile mounted as a router route, with traversal and dotfile checks',

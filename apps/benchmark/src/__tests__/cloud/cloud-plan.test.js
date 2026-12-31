@@ -39,9 +39,9 @@ test('a plan that could cost more than the cap is refused before anything is cre
   );
 });
 
-test('a cap above the user budget ceiling of 30 USD is refused, and 30 itself is allowed', () => {
-  assert.equal(buildCloudPlan({ ...base, maxUsd: 30 }).maxUsd, 30);
-  assert.throws(() => buildCloudPlan({ ...base, maxUsd: 31 }), (error) => error.code === 'E_CLOUD_BUDGET_CEILING');
+test('a cap above the user budget ceiling of 50 USD is refused, and 50 itself is allowed', () => {
+  assert.equal(buildCloudPlan({ ...base, maxUsd: 50 }).maxUsd, 50);
+  assert.throws(() => buildCloudPlan({ ...base, maxUsd: 51 }), (error) => error.code === 'E_CLOUD_BUDGET_CEILING');
 });
 
 test('a missing or non-positive price is refused instead of guessed', () => {
