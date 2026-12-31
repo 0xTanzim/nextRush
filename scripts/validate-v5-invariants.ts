@@ -41,6 +41,7 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/middleware/form-data/src/storage/memory.ts',
   'packages/create-nextrush/src/errors.ts',
   'packages/runtime/src/wait-until.ts',
+  'packages/config/src/symbols.ts',
 ];
 
 const PORTABLE_DIRS: readonly string[] = [
@@ -55,6 +56,7 @@ const PORTABLE_DIRS: readonly string[] = [
   'packages/di/src',
   'packages/class/src',
   'packages/cls/src',
+  'packages/config/src',
   'packages/identity/auth/src',
   'packages/core/src',
   'packages/router/src',
@@ -81,6 +83,7 @@ const PORTABLE_DIRS: readonly string[] = [
 
 const NODE_IMPORT_EXCEPTIONS = new Set<string>([
   'packages/cls/src/index.ts',
+  'packages/config/src/files.ts',
   'packages/middleware/form-data/src/storage/disk.ts',
 ]);
 
@@ -92,6 +95,7 @@ const PORTABLE_DIST_FILES: readonly string[] = [
 
 const DIST_NODE_IMPORT_EXCEPTIONS = new Set<string>([
   'packages/cls/dist/index.js',
+  'packages/config/dist/files.js',
   'packages/middleware/form-data/dist/disk.js',
 ]);
 

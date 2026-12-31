@@ -53,6 +53,7 @@ const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
   './fetch': 'Web-standard Fetch API entrypoint: `toFetchHandler` and `DEFAULT_UNIVERSAL_TIMEOUT_MS` (re-exported from `@nextrush/runtime/web`).',
   './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
   './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
+  './config': 'Optional vendor-agnostic, layered, secret-safe configuration subpath (`defineConfig`, `loadConfig`, `env`, `parseEnvText`, `describeConfig`; re-exported from `@nextrush/config`). Not included in `.` bundles.',
   './auth': 'Optional identity, authentication, authority resolution, and authorization subpath (`createAuth`, `getAuth`, `authenticate`, `resolveAuthority`, `authorize`; re-exported from `@nextrush/auth`). Not included in `.` bundles.',
   './nextjs': 'Next.js route handler adapter (`handle`).',
   './ax': 'Agent-experience engine: `CAPABILITIES`, `buildApplicationModel`, introspection queries, and the `trace`, `batch`, and `withOverrides` helpers. Not included in `.` bundles.',
