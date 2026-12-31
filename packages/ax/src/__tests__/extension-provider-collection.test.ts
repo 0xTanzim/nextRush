@@ -509,4 +509,12 @@ describe('extension provider failure isolation', () => {
     ]);
     expect(buildApplicationModel(app).extensionSnapshots).toEqual({ 'extension-0': 'ok' });
   });
+
+  it('includes extensionSnapshots in inspect() when extensions section is selected and omits when excluded', () => {
+    const app = appWithLedger([extension('schedule', { [INSPECT_PROVIDER]: () => ({ jobs: [] }) })]);
+    const included = inspect(app, { include: ['extensions'] });
+    expect(included.extensionSnapshots).toEqual({ schedule: { jobs: [] } });
+    const excluded = inspect(app, { include: ['routes'] });
+    expect(Object.hasOwn(excluded, 'extensionSnapshots')).toBe(false);
+  });
 });

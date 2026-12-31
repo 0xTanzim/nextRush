@@ -56,6 +56,7 @@ export interface FilteredInspection {
   readonly mounts?: ApplicationModel['mounts'];
   readonly middleware?: ApplicationModel['middleware'];
   readonly extensions?: ApplicationModel['extensions'];
+  readonly extensionSnapshots?: ApplicationModel['extensionSnapshots'];
   readonly di?: ApplicationModel['di'];
   readonly checks?: ApplicationModel['checks'];
   readonly summary?: InspectSummary;
@@ -197,6 +198,9 @@ export function inspect(app: Application, opts?: InspectOptions): FilteredInspec
     ...(includeSet.has('mounts') ? { mounts: model.mounts } : {}),
     ...(includeSet.has('middleware') ? { middleware: middlewareList } : {}),
     ...(includeSet.has('extensions') ? { extensions: model.extensions } : {}),
+    ...(includeSet.has('extensions') && model.extensionSnapshots !== undefined
+      ? { extensionSnapshots: model.extensionSnapshots }
+      : {}),
     ...(includeSet.has('di') && model.di !== undefined ? { di: model.di } : {}),
     ...(includeSet.has('checks') ? { checks: model.checks } : {}),
     ...(nextCursor !== undefined ? { nextCursor } : {}),

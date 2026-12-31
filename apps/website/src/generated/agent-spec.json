@@ -415,6 +415,16 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
     {
+      "name": "@nextrush/schedule",
+      "version": "1.0.0-beta.0",
+      "responsibility": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
+      "entrypoints": [
+        ".",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/schedule"
+    },
+    {
       "name": "@nextrush/schema",
       "version": "1.0.0-beta.3",
       "responsibility": "Portable Standard Schema v1 runtime validation helpers for NextRush",
