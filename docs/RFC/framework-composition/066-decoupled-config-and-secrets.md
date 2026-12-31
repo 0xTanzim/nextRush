@@ -1,8 +1,8 @@
-# RFC-064: `@nextrush/config` — Vendor-Agnostic, Layered, Secret-Safe Configuration
+# RFC-066: `@nextrush/config` — Vendor-Agnostic, Layered, Secret-Safe Configuration
 
 | Field | Value |
 |---|---|
-| **RFC ID** | `RFC-064` |
+| **RFC ID** | `RFC-066` |
 | **Template version** | `vNext` |
 | **Status** | `Approved` |
 | **Profile** | `High-impact` |
@@ -462,7 +462,7 @@ Rejected: leaves 36-file apps hand-rolling `dotenv` + untyped `process.env` read
 
 | ID | Milestone | Status | Exit condition | Evidence |
 |---|---|---|---|---|
-| M0 | RFC-064 & in-place updates to `ADR-0006` and `ADR-0023` | ✅ Done | RFC registered in `docs/RFC/INDEX.md`; `ADR-0006` and `ADR-0023` updated in place (`2026-12-31`) | `docs/RFC/framework-composition/064-decoupled-config-and-secrets.md`, `docs/RFC/INDEX.md` |
+| M0 | RFC-066 & in-place updates to `ADR-0006` and `ADR-0023` | ✅ Done | RFC registered in `docs/RFC/INDEX.md`; `ADR-0006` and `ADR-0023` updated in place (`2026-12-31`) | `docs/RFC/framework-composition/066-decoupled-config-and-secrets.md`, `docs/RFC/INDEX.md` |
 | M1 | Portable core `@nextrush/config` (`.`) | ✅ Done | 3-mode validator, `env.*`, `parseEnvText`, `ConfigSource` (`ctx.current`, `AbortSignal`, `secret: true`), `fromBinding`, redaction, `describeConfig`, TDD + `fast-check` tests green | `packages/config/src/{index,engine,validator,coercers,env-parser,redaction,errors}.ts`, `15/15` core tests |
 | M2 | File loaders (`@nextrush/config/files`) | ✅ Done | `envFiles()`, `jsonFile()`, `NODE_ENV=test` `.env.local` guard, strict `node:fs` isolation | `packages/config/src/files.ts`, `files-source.test.ts` (`3/3`), `validate:v5-invariants` |
 | M3 | Class/DI & testing subpaths (`/class`, `/testing`) | ✅ Done | Direct `DI_TOKEN` injection (`configToken` removed), `createConfigToken`, `provideConfig`, `ConfigModule.forRoot` / `forRootAsync`, `createTestConfig`, Stage 3 + Legacy tests | `packages/config/src/{class,testing}.ts`, `class-di-and-testing.test.ts` |
@@ -496,7 +496,7 @@ Purely additive independent L3 package. Rollback is reverting the feature branch
 
 | Date | Decision | Owner | Reference |
 |---|---|---|---|
-| `2026-12-31` | Adopt standalone L3 `@nextrush/config` with 3 vendor-agnostic validator modes, unified `ConfigSource` with `ctx.current` + `secret: true`, pure frozen data return, and in-place updates to `ADR-0006`, `ADR-0023`, `ADR-0050` | `@0xTanzim` | Issue `#179`, `RFC-064` |
+| `2026-12-31` | Adopt standalone L3 `@nextrush/config` with 3 vendor-agnostic validator modes, unified `ConfigSource` with `ctx.current` + `secret: true`, pure frozen data return, and in-place updates to `ADR-0006`, `ADR-0023`, `ADR-0050` | `@0xTanzim` | Issue `#179`, `RFC-066` |
 
 ---
 

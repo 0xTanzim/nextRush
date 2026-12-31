@@ -178,7 +178,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 060 | [Core IR Platform Lock — StageEffects, Phase-Strict PassManager, Always-On IR Verification & AX Semantic Intelligence](framework-composition/060-ir-platform-lock.md) | Implemented |
 | 063 | [Decoupled Multi-Tenant `@nextrush/auth` & `@nextrush/class` Guard/AX Parity](framework-composition/063-decoupled-auth-and-class-guard-parity.md) | Approved — Phase 0 in progress (see ADR-0049; §17 superseded by RFC-064) |
 | 064 | [Day-Zero Multi-Tenant Architecture (`@nextrush/tenancy`), Hierarchical Scoped Roles, Class DI Parity, and Distributed ERP Propagation](framework-composition/064-multi-tenant-architecture.md) | Verified — Architecture Freeze v1.1 (supersedes RFC-063 §17; includes `@nextrush/auth` `0.3.0-beta.0` clean-break) |
-| 064 | [`@nextrush/config` — Vendor-Agnostic, Layered, Secret-Safe Configuration](framework-composition/064-decoupled-config-and-secrets.md) | Approved — Implemented (#179; duplicate RFC number `064` pending renumber) |
+| 066 | [`@nextrush/config` — Vendor-Agnostic, Layered, Secret-Safe Configuration](framework-composition/066-decoupled-config-and-secrets.md) | Approved — Implemented (#179) |
 
 ### Scaffolding
 

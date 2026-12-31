@@ -7,7 +7,7 @@
 - **Governing RFC:** `docs/RFC/scaffolding/021-project-scaffolding-capability.md` (scaffolder capability; the env-config / manifest / Deno-parity decisions recorded here supersede the removed RFC-034/035/036 drafts — see git history)
 - **Supersedes:** `—`
 - **Superseded by:** `—`
-- **Related:** `ADR-0011` (per-package version resolution), `ADR-0008` (dev-tooling capability), `RFC-021`, `RFC-064` (`@nextrush/config`)
+- **Related:** `ADR-0011` (per-package version resolution), `ADR-0008` (dev-tooling capability), `RFC-021`, `RFC-066` (`@nextrush/config`)
 
 ---
 
@@ -70,8 +70,8 @@ loading mechanism and dependency model are the only seams.**
 - **Neutral:** `create-nextrush`'s public API and generated output are unchanged (byte-for-byte
   guard); the resolver is untouched.
 - **Follow-up:** `runtime-policy-management` (full per-runtime policies), `configuration-validation`
-  (typed env parsing — now governed by [`RFC-064`](../../RFC/framework-composition/064-decoupled-config-and-secrets.md),
-  with scaffolder migration from `dotenv/config` tracked in RFC-064 §17), and Deno `--env-file-if-exists`.
+  (typed env parsing — now governed by [`RFC-066`](../../RFC/framework-composition/066-decoupled-config-and-secrets.md),
+  with scaffolder migration from `dotenv/config` tracked in RFC-066 §17), and Deno `--env-file-if-exists`.
 
 ## Compliance / enforcement
 

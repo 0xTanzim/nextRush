@@ -1,6 +1,6 @@
 # ADR-0006 — Features Deferred to 1.x (not 1.0 blockers)
 
-- **Status:** Accepted (updated `2026-12-31`: Item #4 promoted to `RFC-064`)
+- **Status:** Accepted (updated `2026-12-31`: Item #4 promoted to `RFC-066`)
 - **Primary group:** `release-process`
 - **Date:** 2026-07 (amended `2026-12-31`)
 - **Addresses:** production-readiness review H1, M1, M3, #14
@@ -34,7 +34,7 @@ deferral is a decision, not an omission:
 
 4. **Typed layered configuration.** An env/file/defaults configuration convention for class
    and functional apps. **Promoted (`2026-12-31`):** governed by
-   [`docs/RFC/framework-composition/064-decoupled-config-and-secrets.md`](../../RFC/framework-composition/064-decoupled-config-and-secrets.md)
+   [`docs/RFC/framework-composition/066-decoupled-config-and-secrets.md`](../../RFC/framework-composition/066-decoupled-config-and-secrets.md)
    (`@nextrush/config`, Issue `#179`).
 
 ## Consequences

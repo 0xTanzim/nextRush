@@ -45,5 +45,5 @@ flowchart LR
 
 ## 4. Governing Records
 
-- [`docs/RFC/framework-composition/064-decoupled-config-and-secrets.md`](../../docs/RFC/framework-composition/064-decoupled-config-and-secrets.md)
+- [`docs/RFC/framework-composition/066-decoupled-config-and-secrets.md`](../../docs/RFC/framework-composition/066-decoupled-config-and-secrets.md)
 - [`docs/adr/package-governance/ADR-0050-five-layer-independent-package-architecture.md`](../../docs/adr/package-governance/ADR-0050-five-layer-independent-package-architecture.md)

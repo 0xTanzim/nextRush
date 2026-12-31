@@ -8,7 +8,7 @@
 | **Secondary tags** | `release-process`, `repo-tooling`, `framework-composition` |
 | **Status** | Accepted · Implemented |
 | **Date** | 2026-12-30 (amended `2026-12-31`: added L3 `@nextrush/tenancy`, `@nextrush/schedule`, and `@nextrush/config`) |
-| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`; extended by RFC-064/065) |
+| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`; extended by RFC-064/065/066) |
 | **Related** | [ADR-0005](ADR-0005-package-tiers-sealed-surface-deprecation.md), [ADR-0046](ADR-0046-pure-type-only-types-package-and-domain-split.md), `docs/engineering/release-handbook.mdx` |
 
 ---
