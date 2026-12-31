@@ -37,6 +37,11 @@
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js"
     },
+    "./config": {
+      "nextrush-source": "./src/config.ts",
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
     "./node": {
       "nextrush-source": "./src/node.ts",
       "types": "./dist/node.d.ts",
@@ -113,7 +118,8 @@
     "./dist/auth.js",
     "./dist/ax.js",
     "./dist/class.js",
-    "./dist/cls.js"
+    "./dist/cls.js",
+    "./dist/config.js"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:^",
@@ -129,6 +135,7 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
+    "@nextrush/config": "workspace:^",
     "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
@@ -147,6 +154,9 @@
     "@nextrush/cls": {
       "optional": true
     },
+    "@nextrush/config": {
+      "optional": true
+    },
     "@nextrush/di": {
       "optional": true
     }
@@ -158,6 +168,7 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
+    "@nextrush/config": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",

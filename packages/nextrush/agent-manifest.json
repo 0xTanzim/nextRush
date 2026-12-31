@@ -10,6 +10,7 @@
     "./ax",
     "./class",
     "./cls",
+    "./config",
     "./fetch",
     "./nextjs",
     "./node",
@@ -29,6 +30,7 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
+    "@nextrush/config": "workspace:^",
     "@nextrush/di": "workspace:^"
   },
   "engines": {

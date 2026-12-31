@@ -1084,6 +1084,43 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/config:
+    dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../errors
+      '@nextrush/schema':
+        specifier: workspace:^
+        version: link:../schema
+      '@nextrush/stage-meta':
+        specifier: workspace:^
+        version: link:../stage-meta
+      '@nextrush/types':
+        specifier: workspace:^
+        version: link:../types
+    devDependencies:
+      '@nextrush/class':
+        specifier: workspace:*
+        version: link:../class
+      '@nextrush/testing':
+        specifier: workspace:*
+        version: link:../testing
+      arktype:
+        specifier: 'catalog:'
+        version: 3.0.11
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      zod:
+        specifier: catalog:tooling
+        version: 4.6.7
+
   packages/core:
     dependencies:
       '@nextrush/errors':
@@ -1914,6 +1951,9 @@ importers:
       '@nextrush/cls':
         specifier: workspace:*
         version: link:../cls
+      '@nextrush/config':
+        specifier: workspace:*
+        version: link:../config
       '@nextrush/cors':
         specifier: workspace:*
         version: link:../middleware/cors
