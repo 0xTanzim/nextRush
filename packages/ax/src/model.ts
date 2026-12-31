@@ -1,5 +1,6 @@
-import { describeThrown } from '@nextrush/errors';
+import { describeThrown, safeReadString } from '@nextrush/errors';
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
@@ -89,6 +90,7 @@ interface RawRouterRoute {
 interface AppLedgerSnapshot {
   readonly middleware: readonly MiddlewareIdentity[];
   readonly mounts: readonly ApplicationMountRecord[];
+  readonly extensions?: unknown;
 }
 
 function resolveMiddlewareName(item: unknown): string | undefined {
@@ -374,9 +376,9 @@ function collectDoctorProviderChecks(
   seenChecks: Set<string>,
 ): void {
   if (target === null || typeof target !== 'object') return;
-  const provider = (target as Partial<Record<symbol, unknown>>)[DOCTOR_PROVIDER];
-  if (typeof provider !== 'function') return;
   try {
+    const provider = (target as Partial<Record<symbol, unknown>>)[DOCTOR_PROVIDER];
+    if (typeof provider !== 'function') return;
     const raw: unknown = (provider as () => unknown).call(target);
     const items = Array.isArray(raw)
       ? raw
@@ -406,6 +408,140 @@ function collectDoctorProviderChecks(
     seenChecks.add(`${check.code}\u0000${check.target}`);
     out.push(check);
   }
+}
+
+type ExtensionTarget = Partial<Record<string | symbol, unknown>>;
+
+function isExtensionTarget(value: unknown): value is ExtensionTarget {
+  return value !== null && typeof value === 'object';
+}
+
+interface DiscoveredExtension {
+  readonly target: ExtensionTarget;
+  readonly name: string;
+}
+
+function claimExtensionTarget(value: unknown, seen: Set<object>): ExtensionTarget | undefined {
+  if (!isExtensionTarget(value) || seen.has(value)) return undefined;
+  seen.add(value);
+  return mayExposeProvider(value, DOCTOR_PROVIDER) || mayExposeProvider(value, INSPECT_PROVIDER)
+    ? value
+    : undefined;
+}
+
+function mayExposeProvider(target: ExtensionTarget, key: symbol): boolean {
+  try {
+    return typeof target[key] === 'function';
+  } catch {
+    // Hostile accessors are reported by the collectors below.
+    return true;
+  }
+}
+
+function discoverExtensionTargets(
+  appRec: Record<string | symbol, unknown>,
+  ledgerExtensions: unknown,
+  decorations: Iterable<string>,
+  seen: Set<object>,
+): DiscoveredExtension[] {
+  const found: DiscoveredExtension[] = [];
+  if (Array.isArray(ledgerExtensions)) {
+    (ledgerExtensions as readonly unknown[]).forEach((entry, index) => {
+      const target = claimExtensionTarget(entry, seen);
+      if (target === undefined) return;
+      const name = safeReadString(target, 'name');
+      found.push({
+        target,
+        name: name !== undefined && name.length > 0 ? name : `extension-${String(index)}`,
+      });
+    });
+  }
+  for (const name of decorations) {
+    const target = claimExtensionTarget(appRec[name], seen);
+    if (target !== undefined) found.push({ target, name });
+  }
+  return found;
+}
+
+function claimExtensionKey(name: string, claimed: Set<string>): string {
+  let key = name;
+  for (let n = 2; claimed.has(key); n++) key = `${name}#${String(n)}`;
+  claimed.add(key);
+  return key;
+}
+
+function sortedRecord(entries: readonly (readonly [string, unknown])[]): Record<string, unknown> {
+  return Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+function sortJsonKeys(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(sortJsonKeys);
+  return sortedRecord(Object.entries(value).map(([key, item]) => [key, sortJsonKeys(item)]));
+}
+
+function recordInspectFailure(
+  label: string,
+  reason: string,
+  out: DoctorCheck[],
+  seenChecks: Set<string>,
+): void {
+  const target = `${label}.inspect`;
+  seenChecks.add(`NR_AX_PROVIDER_ERROR\u0000${target}`);
+  out.push({
+    id: `ax-provider-error-${target}`,
+    code: 'NR_AX_PROVIDER_ERROR',
+    severity: 'warning',
+    target,
+    message: `INSPECT_PROVIDER on ${label} failed: ${reason}`,
+    fix: `Inspect the [INSPECT_PROVIDER]() implementation on ${label} so it synchronously returns a JSON-serializable snapshot without throwing.`,
+    retryable: false,
+    state: 'observed',
+  });
+}
+
+function collectExtensionSnapshot(
+  target: ExtensionTarget,
+  label: string,
+  out: DoctorCheck[],
+  seenChecks: Set<string>,
+): { readonly value: unknown } | undefined {
+  try {
+    const provider = target[INSPECT_PROVIDER];
+    if (typeof provider !== 'function') return undefined;
+    const raw: unknown = (provider as () => unknown).call(target);
+    if (isThenable(raw)) {
+      void Promise.allSettled([raw]);
+      recordInspectFailure(label, 'returned a Promise', out, seenChecks);
+      return undefined;
+    }
+    const serialized = JSON.stringify(raw) as string | undefined;
+    if (serialized === undefined) {
+      recordInspectFailure(label, `returned a non-JSON ${typeof raw} value`, out, seenChecks);
+      return undefined;
+    }
+    return { value: sortJsonKeys(JSON.parse(serialized)) };
+  } catch (err) {
+    recordInspectFailure(label, describeThrown(err), out, seenChecks);
+    return undefined;
+  }
+}
+
+function collectExtensionProviders(
+  targets: readonly DiscoveredExtension[],
+  out: DoctorCheck[],
+  seenChecks: Set<string>,
+): Readonly<Record<string, unknown>> | undefined {
+  const claimed = new Set<string>();
+  const snapshots: [string, unknown][] = [];
+  for (const { target, name } of targets) {
+    const key = claimExtensionKey(name, claimed);
+    const label = `extension:${key}`;
+    collectDoctorProviderChecks(target, label, out, seenChecks);
+    const collected = collectExtensionSnapshot(target, label, out, seenChecks);
+    if (collected !== undefined) snapshots.push([key, collected.value]);
+  }
+  return snapshots.length > 0 ? sortedRecord(snapshots) : undefined;
 }
 
 interface WildcardPrefixEntry {
@@ -700,6 +836,16 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
   const container = appRec.container ?? appRec[CLASS_CONTAINER_KEY];
   if (container !== undefined) collectDoctorProviderChecks(container, 'Container', checks, seenChecks);
 
+  const inspectedTargets = new Set<object>([appRec]);
+  for (const known of [router, container, ...ledger.mounts.map((m) => m.router)]) {
+    if (isExtensionTarget(known)) inspectedTargets.add(known);
+  }
+  const extensionSnapshots = collectExtensionProviders(
+    discoverExtensionTargets(appRec, ledger.extensions, intro.decorations, inspectedTargets),
+    checks,
+    seenChecks,
+  );
+
   const compiled = tryCompileApplication(app);
   const projectedApp = compiled !== undefined ? projectAppWithRoutes(compiled.ir) : undefined;
   const compiledByKey = new Map<
@@ -780,6 +926,7 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
       mounts,
       middleware: ledger.middleware,
       extensions,
+      ...(extensionSnapshots !== undefined ? { extensionSnapshots } : {}),
       ...(di !== undefined ? { di } : {}),
       checks,
       missingProviders,
