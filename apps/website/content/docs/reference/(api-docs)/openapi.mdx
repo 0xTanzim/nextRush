@@ -24,7 +24,7 @@ Maintaining OpenAPI specs separately from runtime validation causes schemas to d
 
 <CheckListCard tone="info" pill="Source and runtime order">
   <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/openapi/ARCHITECTURE.md).</CheckItem>
-  <CheckItem tone="info">Zero runtime dependencies beyond `@nextrush/types`. Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+  <CheckItem tone="info">Workspace dependencies: `@nextrush/errors`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/types`. Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
 </CheckListCard>
 
 ## Generation pipeline
@@ -160,12 +160,22 @@ serve(app, { port: 3000 });
   title="OpenApiOptions"
   track="shared"
   rows={[
-    { name: 'router', type: 'Pick<Router, "getRoutes">', required: true, behavior: 'Router whose routes are documented. getRoutes() is called once on first spec request.' },
+    { name: 'app / router', type: 'OpenApiAppSource | Pick<Router, "compileRoutes">', required: true, behavior: 'Provide app (recommended; covers baked and unbaked mounts) or router. Compiled routes are read lazily on first spec request.' },
     { name: 'info', type: 'OpenApiInfo', defaultValue: "{ title: 'API', version: '1.0.0' }", behavior: 'OpenAPI document info object.' },
     { name: 'path', type: 'string', defaultValue: "'/openapi.json'", behavior: 'Path serving the generated JSON document.' },
-    { name: 'docs', type: 'string | false', defaultValue: "'/docs'", behavior: 'Path serving Swagger UI. Pass false to disable.' },
-    { name: 'exclude', type: 'readonly string[]', behavior: 'Path prefixes omitted from the generated spec.' },
+    { name: 'docs', type: 'string | false', defaultValue: "'/docs'", behavior: 'Path serving docs UI. Pass false to disable.' },
+    { name: 'ui', type: "'swagger' | 'scalar' | 'none' | { html }", defaultValue: "'swagger'", behavior: 'Docs UI preset or custom HTML renderer.' },
+    { name: 'assetsBaseUrl', type: 'string', behavior: 'Self-hosted asset base URL. Omits default CDN links/SRI and allows cross-origin origin in CSP.' },
+    { name: 'getNonce', type: '(ctx: Context) => string | undefined', behavior: 'CSP nonce resolver for inline and external docs scripts (defaults to ctx.state.cspNonce).' },
+    { name: 'exclude', type: 'readonly string[]', behavior: 'Segment-safe path prefixes omitted from the spec (/admin excludes /admin and /admin/*, not /admin-public).' },
     { name: 'enabled', type: 'boolean', defaultValue: 'true', behavior: 'Controls whether spec and UI routes are served.' },
+    { name: 'servers', type: 'readonly OpenApiServer[]', behavior: 'Top-level OpenAPI servers array.' },
+    { name: 'tags', type: 'readonly OpenApiTag[]', behavior: 'Top-level tag descriptions.' },
+    { name: 'externalDocs', type: '{ url: string; description?: string }', behavior: 'Top-level external documentation object.' },
+    { name: 'securitySchemes', type: 'Record<string, OpenApiSecurityScheme>', behavior: 'Reusable components.securitySchemes definitions.' },
+    { name: 'security', type: 'readonly Record<string, readonly string[]>[]', behavior: 'Global security requirements (overridden by authPolicy: "public" -> security: []).' },
+    { name: 'defaultErrorResponses', type: 'boolean', defaultValue: 'false', behavior: 'Emits NextRushErrorEnvelope (nextrush.error.v1) for 400, 401/403 (from authPolicy), and 415 (QUERY acceptQuery).' },
+    { name: 'onSchemaError', type: '(err, context) => void', behavior: 'Diagnostic callback when schema conversion throws instead of silently returning {}.' },
     { name: 'openapiVersion', type: "'3.1.0' | '3.2.0'", defaultValue: 'auto', behavior: "Emits '3.1.0' by default and auto-upgrades to '3.2.0' when active QUERY routes exist." },
     { name: 'toJsonSchema', type: '(schema: StandardSchemaV1) => unknown', behavior: 'Custom override for converting Standard Schema objects to JSON Schema.' },
   ]}
@@ -183,8 +193,14 @@ serve(app, { port: 3000 });
 | `validate({ query })` | query `parameters` decomposed from schema properties |
 | `validate({ params })` or path pattern | path `parameters` (`/users/:id` becomes `/users/{id}`) |
 | `endpoint({ responses })` | `responses` keyed by status code |
-| `endpoint({ summary, description, tags, deprecated })` | operation metadata |
+| `endpoint({ summary, description, tags, deprecated, operationId, security })` | operation metadata |
 | `endpoint({ visibility: 'internal' })` | omitted from the spec |
+| `authPolicy: 'public'` | emits `security: []` when global `security` is configured |
+| `authPolicy: 'authenticated' / 'authorized'` | emits `401` / `403` `NextRushErrorEnvelope` when `defaultErrorResponses: true` |
+
+Schema conversion is **direction-aware**: `request.*` targets convert via `input` (preserving `.default()` optionality and `.transform()` inputs), while `responses` and `responseHeaders` convert via `output`. Recursive `"$ref": "#"` and `#/$defs/*` references are hoisted into `components.schemas`. `router.all()` omits `requestBody` on `GET`/`HEAD`/`OPTIONS`, forbidden header names (`Accept`, `Content-Type`, `Authorization`) are filtered out, `allOf` query/header schemas are decomposed, and unbaked mount prefix param constraints are preserved.
+
+`nextrush/class` `RouteDocMetadata` supports the same `operationId`, `security`, `requestMediaType`, `responseMediaType`, `responseHeaders`, and `statusCode` fields.
 
 Converter packages load through dynamic `import()` based on `~standard.vendor`.
 
@@ -202,7 +218,7 @@ Use `generateDocument()` to emit the spec at build time without mounting middlew
 ```ts title="emit-spec.ts"
 import { extractPathParams, generateDocument, toOpenApiPath } from '@nextrush/openapi';
 
-const doc = await generateDocument(router.getRoutes(), {
+const doc = await generateDocument(app.compile().ir.routes, {
   info: { title: 'My API', version: '2.0.0' },
 });
 
@@ -211,7 +227,7 @@ extractPathParams('/users/:id/posts/:postId');
 ```
 
 <ConceptCard title="The spec is public by default" tone="warn" badge="Security">
-  Any caller who can reach `/openapi.json` can inspect every documented route, field name, and type. Gate it with `enabled: process.env.NODE_ENV !== 'production'`, hide single routes with `endpoint({ visibility: 'internal' })`, or drop prefixes with `exclude`. Swagger UI loads `swagger-ui-dist` from `unpkg`; self-host it if your CSP blocks third-party scripts.
+  Any caller who can reach `/openapi.json` can inspect every documented route, field name, and type. Gate it with `enabled: process.env.NODE_ENV !== 'production'`, hide single routes with `endpoint({ visibility: 'internal' })`, or drop prefixes with `exclude`. Default CDN assets for Swagger UI (`unpkg`) and Scalar (`jsdelivr`) include pinned SHA-384 SRI `integrity` and `crossorigin="anonymous"` attributes; set `assetsBaseUrl` to self-host them.
 </ConceptCard>
 
 ## Common mistakes

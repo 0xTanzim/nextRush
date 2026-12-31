@@ -61,10 +61,15 @@ export interface RouteDocMetadata {
   };
   readonly responses?: Readonly<Record<number, StandardSchemaV1>>;
   readonly responseDescriptions?: Readonly<Record<number, string>>;
+  readonly responseHeaders?: CoreRouteMetadata['responseHeaders'];
   readonly statusCode?: number;
   readonly summary?: string;
   readonly description?: string;
   readonly tags?: readonly string[];
+  readonly operationId?: string;
+  readonly security?: CoreRouteMetadata['security'];
+  readonly requestMediaType?: string;
+  readonly responseMediaType?: string;
   readonly deprecated?: boolean;
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];

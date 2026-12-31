@@ -6,9 +6,15 @@ import type {
   CompiledRouteIR,
   HostInspectionPort,
   ParamConstraintIR,
+  ParamDescriptorIR,
   StandardSchemaV1,
 } from '@nextrush/types';
-import { resolveConverter, stripNestedDollarSchema } from './json-schema.js';
+import {
+  defaultConvert,
+  resolveConverter,
+  stripNestedDollarSchema,
+  type SchemaIo,
+} from './json-schema.js';
 import type {
   OpenApiAppInspectionMount,
   OpenApiAppSource,
@@ -160,29 +166,146 @@ export function extractPathParams(path: string): string[] {
   return [...parsePathForOpenApi(path).params];
 }
 
+const FORBIDDEN_HEADER_PARAMS = new Set(['accept', 'content-type', 'authorization']);
+const BODYLESS_ANY_METHOD_VERBS = new Set(['get', 'head', 'options']);
+
 function isExcluded(path: string, exclude: readonly string[] | undefined): boolean {
   if (!exclude) return false;
-  return exclude.some((prefix) => path.startsWith(prefix));
+  return exclude.some((prefix) => {
+    if (prefix === '/') return true;
+    const normalized = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+    return path === normalized || path.startsWith(`${normalized}/`);
+  });
 }
 
 function asObject(v: unknown): Record<string, unknown> | undefined {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined;
 }
 
+function collectObjectProps(
+  schema: unknown,
+  out: Map<string, { schema: unknown; required: boolean }>,
+  seen: WeakSet<object>
+): void {
+  const obj = asObject(schema);
+  if (!obj || seen.has(obj)) return;
+  seen.add(obj);
+  const requiredList = Array.isArray(obj.required) ? (obj.required as unknown[]) : [];
+  const required = new Set(requiredList.filter((x): x is string => typeof x === 'string'));
+  const props = asObject(obj.properties);
+  if (props) {
+    for (const name of Object.keys(props)) {
+      const existing = out.get(name);
+      out.set(name, {
+        schema: props[name],
+        required: (existing?.required ?? false) || required.has(name),
+      });
+    }
+  }
+  if (Array.isArray(obj.allOf)) {
+    for (const sub of obj.allOf) {
+      collectObjectProps(sub, out, seen);
+    }
+  }
+}
+
 function objectProps(
   schema: unknown
 ): { name: string; schema: unknown; required: boolean }[] {
-  const obj = asObject(schema);
-  if (!obj) return [];
-  const props = asObject(obj.properties);
-  if (!props) return [];
-  const requiredList = Array.isArray(obj.required) ? (obj.required as unknown[]) : [];
-  const required = new Set(requiredList.filter((x): x is string => typeof x === 'string'));
-  return Object.keys(props).map((name) => ({
+  const collected = new Map<string, { schema: unknown; required: boolean }>();
+  collectObjectProps(schema, collected, new WeakSet<object>());
+  return [...collected.entries()].map(([name, info]) => ({
     name,
-    schema: props[name],
-    required: required.has(name),
+    schema: info.schema,
+    required: info.required,
   }));
+}
+
+function hasRootSelfRef(value: unknown, seen = new WeakSet<object>()): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => hasRootSelfRef(item, seen));
+  }
+  const obj = value as Record<string, unknown>;
+  if (obj.$ref === '#') return true;
+  for (const val of Object.values(obj)) {
+    if (hasRootSelfRef(val, seen)) return true;
+  }
+  return false;
+}
+
+function rewriteSchemaRefs(
+  value: unknown,
+  selfRefName: string | undefined,
+  defsMap: ReadonlyMap<string, string>,
+  seen = new WeakSet<object>()
+): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => rewriteSchemaRefs(item, selfRefName, defsMap, seen));
+    }
+    const obj = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === '$defs') continue;
+      if (k === '$ref' && typeof v === 'string') {
+        if (v === '#' && selfRefName !== undefined) {
+          out[k] = `#/components/schemas/${selfRefName}`;
+          continue;
+        }
+        if (v.startsWith('#/$defs/')) {
+          const defKey = v.slice('#/$defs/'.length);
+          const mapped = defsMap.get(defKey);
+          if (mapped !== undefined) {
+            out[k] = `#/components/schemas/${mapped}`;
+            continue;
+          }
+        }
+      }
+      out[k] = rewriteSchemaRefs(v, selfRefName, defsMap, seen);
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function parseParamConstraint(raw: string): ParamConstraintIR | undefined {
+  if (raw === 'int' || raw === 'uuid' || raw === 'slug' || raw === 'alpha' || raw === 'alnum') {
+    return { kind: raw, raw };
+  }
+  if (raw.includes('|')) {
+    return { kind: 'enum', raw, values: raw.split('|') };
+  }
+  return undefined;
+}
+
+function parsePrefixParams(prefix: string): {
+  readonly params: ParamDescriptorIR[];
+  readonly segmentCount: number;
+} {
+  const segs = prefix.split('/').filter(Boolean);
+  const params: ParamDescriptorIR[] = [];
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (!seg?.startsWith(':')) continue;
+    const rest = seg.slice(1);
+    const ltIdx = rest.indexOf('<');
+    if (ltIdx < 0) continue;
+    const gtIdx = rest.indexOf('>', ltIdx + 1);
+    const name = rest.slice(0, ltIdx).trim();
+    const rawConstraint = gtIdx > ltIdx ? rest.slice(ltIdx + 1, gtIdx).trim() : '';
+    const constraint = parseParamConstraint(rawConstraint);
+    if (name.length > 0 && constraint !== undefined) {
+      params.push({ name, segmentIndex: i, constraint });
+    }
+  }
+  return { params, segmentCount: segs.length };
 }
 
 const DENIED_OPENAPI_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -254,9 +377,20 @@ function allocateOperationId(
 }
 
 class SchemaRegistry {
-  private readonly counts = new Map<StandardSchemaV1, number>();
-  private readonly converted = new Map<StandardSchemaV1, unknown>();
-  private readonly refNames = new Map<StandardSchemaV1, string>();
+  private readonly totalCounts = new Map<StandardSchemaV1, number>();
+  private readonly counts: Record<SchemaIo, Map<StandardSchemaV1, number>> = {
+    input: new Map(),
+    output: new Map(),
+  };
+  private readonly converted: Record<SchemaIo, Map<StandardSchemaV1, unknown>> = {
+    input: new Map(),
+    output: new Map(),
+  };
+  private readonly refNames: Record<SchemaIo, Map<StandardSchemaV1, string>> = {
+    input: new Map(),
+    output: new Map(),
+  };
+  private readonly serializedByName = new Map<string, string>();
   private readonly usedComponentNames = new Set<string>(['NextRushErrorEnvelope']);
   readonly componentSchemas: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   private readonly convert: SchemaConverter;
@@ -274,39 +408,75 @@ class SchemaRegistry {
     const md = route.metadata;
     if (!md) return;
     const req = md.request;
-    if (req?.body) this.bump(req.body);
-    if (req?.query) this.bump(req.query);
-    if (req?.params) this.bump(req.params);
-    if (req?.headers) this.bump(req.headers);
+    if (req?.body) this.bump(req.body, 'input');
+    if (req?.query) this.bump(req.query, 'input');
+    if (req?.params) this.bump(req.params, 'input');
+    if (req?.headers) this.bump(req.headers, 'input');
     if (md.responses) {
       for (const schema of Object.values(md.responses)) {
-        this.bump(schema);
+        this.bump(schema, 'output');
       }
     }
     if (md.responseHeaders) {
       for (const hdrMap of Object.values(md.responseHeaders)) {
         for (const h of Object.values(hdrMap)) {
-          if (h.schema) this.bump(h.schema);
+          if (h.schema) this.bump(h.schema, 'output');
         }
       }
     }
   }
 
-  private bump(schema: StandardSchemaV1): void {
-    this.counts.set(schema, (this.counts.get(schema) ?? 0) + 1);
+  private bump(schema: StandardSchemaV1, io: SchemaIo): void {
+    const map = this.counts[io];
+    map.set(schema, (map.get(schema) ?? 0) + 1);
+    this.totalCounts.set(schema, (this.totalCounts.get(schema) ?? 0) + 1);
+  }
+
+  private allocateName(rawCandidate: string): string {
+    const rawSanitized = rawCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
+    const sanitized = DENIED_OPENAPI_KEYS.has(rawSanitized) ? 'Schema' : rawSanitized;
+    let candidate = sanitized;
+    let idx = 2;
+    while (this.usedComponentNames.has(candidate) || DENIED_OPENAPI_KEYS.has(candidate)) {
+      candidate = `${sanitized}_${String(idx++)}`;
+    }
+    this.usedComponentNames.add(candidate);
+    return candidate;
+  }
+
+  private hoistDefs(raw: unknown): Map<string, string> {
+    const defsMap = new Map<string, string>();
+    const defsObj = asObject(asObject(raw)?.$defs);
+    if (!defsObj) return defsMap;
+    const keys = Object.keys(defsObj);
+    for (const key of keys) {
+      defsMap.set(key, this.allocateName(key));
+    }
+    for (const key of keys) {
+      const targetName = defsMap.get(key);
+      if (targetName === undefined) continue;
+      this.componentSchemas[targetName] = rewriteSchemaRefs(defsObj[key], undefined, defsMap);
+    }
+    return defsMap;
   }
 
   async resolveRaw(
     schema: StandardSchemaV1,
+    io: SchemaIo,
     routeLabel: string,
     target: string
   ): Promise<unknown> {
-    if (this.converted.has(schema)) {
-      return this.converted.get(schema);
+    const isDefault = this.convert === defaultConvert;
+    const cacheIo: SchemaIo = isDefault ? io : 'output';
+    const cache = this.converted[cacheIo];
+    if (cache.has(schema)) {
+      return cache.get(schema);
     }
     let result: unknown = {};
     try {
-      const raw = await this.convert(schema);
+      const raw = isDefault
+        ? await defaultConvert(schema, io)
+        : await this.convert(schema);
       result = stripNestedDollarSchema(raw);
     } catch (err: unknown) {
       if (this.onSchemaError) {
@@ -314,39 +484,47 @@ class SchemaRegistry {
       }
       result = {};
     }
-    this.converted.set(schema, result);
+    cache.set(schema, result);
     return result;
   }
 
   async resolveSchemaOrRef(
     schema: StandardSchemaV1,
+    io: SchemaIo,
     routeLabel: string,
     target: string,
     fallbackHint: string
   ): Promise<unknown> {
-    const raw = await this.resolveRaw(schema, routeLabel, target);
-    const count = this.counts.get(schema) ?? 0;
-    if (count < 2) {
-      return raw;
+    const raw = await this.resolveRaw(schema, io, routeLabel, target);
+    const totalCount = this.totalCounts.get(schema) ?? 0;
+    const needsSelfHoist = hasRootSelfRef(raw);
+    const defsObj = asObject(asObject(raw)?.$defs);
+    if (totalCount < 2 && !needsSelfHoist) {
+      if (!defsObj) return raw;
+      const defsMap = this.hoistDefs(raw);
+      return rewriteSchemaRefs(raw, undefined, defsMap);
     }
-    let name = this.refNames.get(schema);
+    const refMap = this.refNames[io];
+    let name = refMap.get(schema);
     if (name === undefined) {
-      const obj = asObject(raw);
-      const titleCandidate =
-        obj && typeof obj.title === 'string' && /^[A-Za-z0-9._-]+$/.test(obj.title)
-          ? obj.title
-          : fallbackHint;
-      const rawSanitized = titleCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
-      const sanitized = DENIED_OPENAPI_KEYS.has(rawSanitized) ? 'Schema' : rawSanitized;
-      let candidate = sanitized;
-      let idx = 2;
-      while (this.usedComponentNames.has(candidate) || DENIED_OPENAPI_KEYS.has(candidate)) {
-        candidate = `${sanitized}_${String(idx++)}`;
+      const rawSerialized = JSON.stringify(raw);
+      const otherIo: SchemaIo = io === 'input' ? 'output' : 'input';
+      const otherName = this.refNames[otherIo].get(schema);
+      if (otherName !== undefined && this.serializedByName.get(otherName) === rawSerialized) {
+        name = otherName;
+        refMap.set(schema, name);
+      } else {
+        const obj = asObject(raw);
+        const titleCandidate =
+          obj && typeof obj.title === 'string' && /^[A-Za-z0-9._-]+$/.test(obj.title)
+            ? obj.title
+            : fallbackHint;
+        name = this.allocateName(titleCandidate);
+        refMap.set(schema, name);
+        this.serializedByName.set(name, rawSerialized);
+        const defsMap = this.hoistDefs(raw);
+        this.componentSchemas[name] = rewriteSchemaRefs(raw, name, defsMap);
       }
-      this.usedComponentNames.add(candidate);
-      name = candidate;
-      this.refNames.set(schema, name);
-      this.componentSchemas[name] = raw;
     }
     return { $ref: `#/components/schemas/${name}` };
   }
@@ -372,19 +550,41 @@ async function buildResponses(
           },
         }
       : { default: { description: 'Response' } };
-    if (
-      defaultErrorResponses &&
-      out['400'] === undefined &&
-      (md?.request?.body || md?.request?.query || md?.request?.params || md?.request?.headers)
-    ) {
-      out['400'] = {
-        description: 'Validation or request error',
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+    if (defaultErrorResponses) {
+      if (
+        out['400'] === undefined &&
+        (md?.request?.body || md?.request?.query || md?.request?.params || md?.request?.headers)
+      ) {
+        out['400'] = {
+          description: 'Validation or request error',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+            },
           },
-        },
-      };
+        };
+      }
+      const policy = md?.authPolicy;
+      if ((policy === 'authenticated' || policy === 'authorized') && out['401'] === undefined) {
+        out['401'] = {
+          description: HTTP_STATUS_MESSAGES[401] ?? 'Unauthorized',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+            },
+          },
+        };
+      }
+      if (policy === 'authorized' && out['403'] === undefined) {
+        out['403'] = {
+          description: HTTP_STATUS_MESSAGES[403] ?? 'Forbidden',
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+            },
+          },
+        };
+      }
     }
     return out;
   }
@@ -402,7 +602,12 @@ async function buildResponses(
         builtHeaders[hName] = {
           ...(hSpec.description !== undefined ? { description: hSpec.description } : {}),
           schema: hSpec.schema
-            ? await registry.resolveRaw(hSpec.schema, routeLabel, `response.${status}.header.${hName}`)
+            ? await registry.resolveRaw(
+                hSpec.schema,
+                'output',
+                routeLabel,
+                `response.${status}.header.${hName}`
+              )
             : { type: 'string' },
         };
       }
@@ -413,6 +618,7 @@ async function buildResponses(
         [responseMediaType]: {
           schema: await registry.resolveSchemaOrRef(
             schema,
+            'output',
             routeLabel,
             `response.${status}`,
             `Response_${status}`
@@ -435,6 +641,23 @@ async function buildResponses(
     ) {
       out['400'] = {
         description: HTTP_STATUS_MESSAGES[400],
+        content: {
+          'application/json': { schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' } },
+        },
+      };
+    }
+    const policy = md.authPolicy;
+    if ((policy === 'authenticated' || policy === 'authorized') && out['401'] === undefined) {
+      out['401'] = {
+        description: HTTP_STATUS_MESSAGES[401] ?? 'Unauthorized',
+        content: {
+          'application/json': { schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' } },
+        },
+      };
+    }
+    if (policy === 'authorized' && out['403'] === undefined) {
+      out['403'] = {
+        description: HTTP_STATUS_MESSAGES[403] ?? 'Forbidden',
         content: {
           'application/json': { schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' } },
         },
@@ -496,11 +719,40 @@ function mergeOperations(
     const mergedTags = new Set<string>([...existingTags, ...(incoming.tags as string[])]);
     existing.tags = [...mergedTags];
   }
-  if (incoming.requestBody && !existing.requestBody) {
-    existing.requestBody = incoming.requestBody;
+  if (incoming.requestBody) {
+    if (!existing.requestBody) {
+      existing.requestBody = incoming.requestBody;
+    } else {
+      const exContent = asObject(asObject(existing.requestBody)?.content);
+      const inContent = asObject(asObject(incoming.requestBody)?.content);
+      if (exContent && inContent) {
+        for (const [mt, inMedia] of Object.entries(inContent)) {
+          const exMedia = asObject(exContent[mt]);
+          const inMediaObj = asObject(inMedia);
+          if (exMedia && inMediaObj && exMedia.schema !== undefined && inMediaObj.schema !== undefined) {
+            exMedia.schema = mergeParamSchemas(exMedia.schema, inMediaObj.schema);
+          } else {
+            exContent[mt] = inMedia;
+          }
+        }
+      }
+    }
   }
-  if (incoming.security && !existing.security) {
-    existing.security = incoming.security;
+  if (Array.isArray(incoming.security)) {
+    if (!Array.isArray(existing.security)) {
+      existing.security = incoming.security;
+    } else {
+      const merged = [...(existing.security as unknown[])];
+      const seen = new Set(merged.map((item) => JSON.stringify(item)));
+      for (const req of incoming.security as unknown[]) {
+        const key = JSON.stringify(req);
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(req);
+        }
+      }
+      existing.security = merged;
+    }
   }
   if (incoming.deprecated === true) {
     existing.deprecated = true;
@@ -508,7 +760,32 @@ function mergeOperations(
 
   const existingRes = asObject(existing.responses) ?? {};
   const incomingRes = asObject(incoming.responses) ?? {};
-  existing.responses = { ...existingRes, ...incomingRes };
+  const mergedRes: Record<string, unknown> = { ...existingRes };
+  for (const [code, inRes] of Object.entries(incomingRes)) {
+    const exResObj = asObject(mergedRes[code]);
+    const inResObj = asObject(inRes);
+    const exContent = asObject(exResObj?.content);
+    const inContent = asObject(inResObj?.content);
+    if (exContent && inContent) {
+      const nextContent: Record<string, unknown> = { ...exContent };
+      for (const [mt, inMedia] of Object.entries(inContent)) {
+        const exMedia = asObject(nextContent[mt]);
+        const inMediaObj = asObject(inMedia);
+        if (exMedia && inMediaObj && exMedia.schema !== undefined && inMediaObj.schema !== undefined) {
+          nextContent[mt] = {
+            ...exMedia,
+            schema: mergeParamSchemas(exMedia.schema, inMediaObj.schema),
+          };
+        } else {
+          nextContent[mt] = inMedia;
+        }
+      }
+      mergedRes[code] = { ...exResObj, content: nextContent };
+    } else {
+      mergedRes[code] = inRes;
+    }
+  }
+  existing.responses = mergedRes;
   return existing;
 }
 
@@ -529,12 +806,16 @@ async function buildOperation(
   if (md?.description) op.description = md.description;
   if (md?.tags) op.tags = md.tags;
   if (md?.deprecated) op.deprecated = true;
-  if (md?.security) op.security = md.security;
+  if (md?.security) {
+    op.security = md.security;
+  } else if (md?.authPolicy === 'public' && options.security && options.security.length > 0) {
+    op.security = [];
+  }
 
   const parameters: unknown[] = [];
 
   const paramsSchema = md?.request?.params
-    ? await registry.resolveRaw(md.request.params, routeLabel, 'request.params')
+    ? await registry.resolveRaw(md.request.params, 'input', routeLabel, 'request.params')
     : undefined;
   const paramDescriptorByName = new Map(route.params.map((p) => [p.name, p]));
   const pathParamNames = extractPathParams(route.pattern);
@@ -551,15 +832,16 @@ async function buildOperation(
   }
 
   if (md?.request?.query) {
-    const querySchema = await registry.resolveRaw(md.request.query, routeLabel, 'request.query');
+    const querySchema = await registry.resolveRaw(md.request.query, 'input', routeLabel, 'request.query');
     for (const p of objectProps(querySchema)) {
       parameters.push({ name: p.name, in: 'query', required: p.required, schema: p.schema });
     }
   }
 
   if (md?.request?.headers) {
-    const headerSchema = await registry.resolveRaw(md.request.headers, routeLabel, 'request.headers');
+    const headerSchema = await registry.resolveRaw(md.request.headers, 'input', routeLabel, 'request.headers');
     for (const p of objectProps(headerSchema)) {
+      if (FORBIDDEN_HEADER_PARAMS.has(p.name.toLowerCase())) continue;
       parameters.push({ name: p.name, in: 'header', required: p.required, schema: p.schema });
     }
   }
@@ -571,10 +853,12 @@ async function buildOperation(
     verb === 'query' && acceptQuery !== undefined && acceptQuery.length > 0
       ? acceptQuery
       : undefined;
+  const omitBodyForAnyVerb = route.isAnyMethod === true && BODYLESS_ANY_METHOD_VERBS.has(verb);
 
-  if (md?.request?.body) {
+  if (md?.request?.body && !omitBodyForAnyVerb) {
     const bodySchema = await registry.resolveSchemaOrRef(
       md.request.body,
+      'input',
       routeLabel,
       'request.body',
       'RequestBody'
@@ -644,12 +928,24 @@ export function collectRoutesFromApp(app: OpenApiAppSource): readonly CompiledRo
           continue;
         }
         const prefix = m.prefix === '/' ? '' : m.prefix.replace(/\/+$/, '');
+        const prefixInfo = parsePrefixParams(prefix);
         for (const childRoute of m.router.compileRoutes()) {
           const suffix = childRoute.pattern === '/' ? '' : childRoute.pattern;
           const fullPattern = `${prefix}${suffix}` || '/';
+          const mergedParams =
+            prefixInfo.params.length > 0
+              ? [
+                  ...prefixInfo.params,
+                  ...childRoute.params.map((p) => ({
+                    ...p,
+                    segmentIndex: p.segmentIndex + prefixInfo.segmentCount,
+                  })),
+                ]
+              : childRoute.params;
           routes.push({
             ...childRoute,
             pattern: fullPattern,
+            params: mergedParams,
           });
         }
       }
@@ -712,7 +1008,9 @@ export async function generateDocument(
       (route.metadata?.request?.body ||
         route.metadata?.request?.query ||
         route.metadata?.request?.params ||
-        route.metadata?.request?.headers)
+        route.metadata?.request?.headers ||
+        route.metadata?.authPolicy === 'authenticated' ||
+        route.metadata?.authPolicy === 'authorized')
     ) {
       usesErrorEnvelope = true;
     }

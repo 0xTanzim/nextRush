@@ -3,7 +3,10 @@ import { escapeHtml } from '@nextrush/http-codec/text';
 import type { OpenApiDocsUiPreset } from './types.js';
 
 const SWAGGER_CDN_BASE = 'https://unpkg.com/swagger-ui-dist@5.31.0';
+const SWAGGER_CSS_SRI = 'sha384-KX9Rx9vM1AmUNAn07bPAiZhFD4C8jdNgG6f5MRNvR+EfAxs2PmMFtUUazui7ryZQ';
+const SWAGGER_JS_SRI = 'sha384-cxafBeQ+zYROeFafGFxtFbnp1ICqeS9mG7+f0WWSHzhnrUvwg9Za5CCw6wgrHA7K';
 const SCALAR_CDN_SCRIPT = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.40.0/dist/browser/standalone.js';
+const SCALAR_JS_SRI = 'sha384-u/N+3N6pIEeVXuHl0044cGfxEcIxJIqZ1ED0wZUypHj1v1mCDTc2rO1iVOo57KJD';
 
 function safeJsonLiteral(value: string): string {
   return JSON.stringify(value)
@@ -40,7 +43,8 @@ export function swaggerUiHtml(
   const cssHref = escapeHtml(`${base}/swagger-ui.css`);
   const scriptSrc = escapeHtml(`${base}/swagger-ui-bundle.js`);
   const nonce = nonceAttr(options?.nonce);
-  const crossOrigin = options?.assetsBaseUrl ? '' : ' crossorigin="anonymous"';
+  const cssIntegrity = options?.assetsBaseUrl ? '' : ` integrity="${SWAGGER_CSS_SRI}" crossorigin="anonymous"`;
+  const scriptIntegrity = options?.assetsBaseUrl ? '' : ` integrity="${SWAGGER_JS_SRI}" crossorigin="anonymous"`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -48,11 +52,11 @@ export function swaggerUiHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${safeTitle} — API Reference</title>
-  <link rel="stylesheet" href="${cssHref}" />
+  <link rel="stylesheet" href="${cssHref}"${cssIntegrity} />
 </head>
 <body>
   <div id="swagger-ui"></div>
-  <script src="${scriptSrc}"${crossOrigin}></script>
+  <script src="${scriptSrc}"${scriptIntegrity}${nonce}></script>
   <script${nonce}>
     window.ui = SwaggerUIBundle({ url: ${specLiteral}, dom_id: '#swagger-ui' });
   </script>
@@ -70,7 +74,7 @@ export function scalarUiHtml(
   const scriptSrc = options?.assetsBaseUrl
     ? escapeHtml(`${trimTrailingSlash(options.assetsBaseUrl)}/scalar-api-reference.js`)
     : SCALAR_CDN_SCRIPT;
-  const crossOrigin = options?.assetsBaseUrl ? '' : ' crossorigin="anonymous"';
+  const scriptIntegrity = options?.assetsBaseUrl ? '' : ` integrity="${SCALAR_JS_SRI}" crossorigin="anonymous"`;
   const nonce = nonceAttr(options?.nonce);
 
   return `<!DOCTYPE html>
@@ -82,7 +86,7 @@ export function scalarUiHtml(
 </head>
 <body>
   <script id="api-reference" data-url="${safeSpec}"${nonce}></script>
-  <script src="${scriptSrc}"${crossOrigin}></script>
+  <script src="${scriptSrc}"${scriptIntegrity}${nonce}></script>
 </body>
 </html>`;
 }

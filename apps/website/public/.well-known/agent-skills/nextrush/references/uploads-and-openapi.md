@@ -146,10 +146,15 @@ Key options verified from `@nextrush/openapi`:
 - `enabled: false` disables both spec and docs routes (for example, in production when docs are build-time only).
 - `ui` accepts `'swagger'` (default), `'scalar'`, `'none'`, or `{ html: (specUrl, ctx) => string }`.
 - `assetsBaseUrl` points Swagger/Scalar at self-hosted assets instead of public CDNs.
-- `getNonce` (or `ctx.state.cspNonce`) attaches a CSP nonce to docs UI inline scripts.
-- `defaultErrorResponses: true` adds canonical `nextrush.error.v1` 400/415/500 response schemas.
+- `getNonce` (or `ctx.state.cspNonce`) attaches a validated CSP nonce to docs UI inline and external `<script>` tags.
+- Default CDN assets for Swagger UI (`swagger-ui-dist@5.31.0`) and Scalar (`@scalar/api-reference@1.40.0`) include pinned SHA-384 SRI `integrity` and `crossorigin="anonymous"` attributes; cross-origin `assetsBaseUrl` origins are automatically allowed in the docs CSP and omit default CDN SRI hashes.
+- `defaultErrorResponses: true` adds canonical `nextrush.error.v1` error response schemas (`400` for validated routes, `401` for `authenticated`/`authorized`, `403` for `authorized`, and `415` for `QUERY` routes with `acceptQuery`).
+- `authPolicy: 'public'` automatically emits `security: []` when global `security` is configured.
+- `exclude` matching is segment-safe (`/admin` excludes `/admin` and `/admin/*`, not `/admin-public`).
+- Schema conversion is direction-aware (`input` for `request.*` targets, `output` for `responses`/`responseHeaders`), hoists recursive `"$ref": "#"` and `#/$defs/*` into `components.schemas`, and auto-dispatches Zod v4 (`z.toJSONSchema`), Valibot (`@valibot/to-json-schema`), and ArkType (`.toJsonSchema()`). Pass a custom `toJsonSchema` function for Zod 3.x or custom schema libraries.
 - `openapiVersion` defaults to `'3.1.0'` and auto-upgrades to `'3.2.0'` if any `QUERY` route exists.
-- Schema conversion auto-dispatches Zod v4 (`z.toJSONSchema`), Valibot (`@valibot/to-json-schema`), and ArkType (`.toJsonSchema()`). Pass a custom `toJsonSchema` function for Zod 3.x or custom schema libraries.
+- `router.all()` omits `requestBody` on `GET`/`HEAD`/`OPTIONS`; forbidden header parameters (`Accept`, `Content-Type`, `Authorization`) are filtered out; `allOf` query/header schemas are decomposed into parameters; unbaked mount prefix param constraints are preserved.
+- `nextrush/class` `RouteDocMetadata` has parity for `operationId`, `security`, `requestMediaType`, `responseMediaType`, `responseHeaders`, and `statusCode`.
 
 ## 3. Export OpenAPI JSON at build time
 
