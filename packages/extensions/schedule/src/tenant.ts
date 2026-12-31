@@ -1,10 +1,8 @@
-import * as stageMeta from '@nextrush/stage-meta';
+import { TENANT_CONTEXT_KEY } from '@nextrush/stage-meta';
 import { ScheduleError } from './errors.js';
 import type { ScheduleTenant, TenantBinding } from './types.js';
 
-const canonical: unknown = Reflect.get(stageMeta, 'TENANT_CONTEXT_KEY');
-// @nextrush/stage-meta owns the canonical key; the fallback only serves releases that predate it.
-export const TENANT_KEY: symbol = typeof canonical === 'symbol' ? canonical : Symbol('nextrush.tenant.context');
+export const TENANT_KEY: symbol = TENANT_CONTEXT_KEY;
 
 export async function resolveTenant(
   binding: TenantBinding,
