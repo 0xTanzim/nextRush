@@ -922,6 +922,13 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     };
     server.once('error', onStartupError);
 
+    const abortStartup = (error: unknown): void => {
+      shedder?.stop();
+      deadlines.dispose();
+      server.close();
+      reject(toError(error));
+    };
+
     const onListening = (): void => {
       try {
       server.removeListener('error', onStartupError);
@@ -965,22 +972,37 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
       const actualHost = addrObj ? addrObj.address : host;
       const info = { port: addrObj ? addrObj.port : port, host: actualHost, hostname: actualHost };
 
-      onListen?.(info);
+      const shutdown = (effectiveTimeout: number): Promise<void> =>
+        drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop, deadlines);
+      const finishStartup = (): void => {
+        onListen?.(info);
+        resolve({
+          server,
+          port: info.port,
+          host: actualHost,
+          address: () => info,
+          close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, shutdown),
+        });
+      };
 
-      resolve({
-        server,
-        port: info.port,
-        host: actualHost,
-        address: () => info,
-        close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop, deadlines)
-        ),
-      });
+      if (app.extensionCount > 0 && typeof app.notifyServed === 'function') {
+        void app
+          .notifyServed()
+          .then(finishStartup)
+          .catch(async (error: unknown) => {
+            try {
+              await shutdown(shutdownTimeout).catch((cleanupError: unknown) => {
+                logger.error('Startup cleanup failed:', cleanupError);
+              });
+            } finally {
+              reject(toError(error));
+            }
+          });
+      } else {
+        finishStartup();
+      }
       } catch (error) {
-        shedder?.stop();
-        deadlines.dispose();
-        server.close();
-        reject(toError(error));
+        abortStartup(error);
       }
     };
 

@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0051**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0052**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 50 ADRs · 14 registered groups (12 with records) · IDs remain global.
+**Current catalogue:** 51 ADRs · 14 registered groups (12 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -29,7 +29,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 
 | Group | Use for | Current records |
 | --- | --- | ---: |
-| `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 4 |
+| `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 5 |
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
 | `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 20 |
 | `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 6 |
@@ -72,7 +72,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0050`; the next expected ID is `ADR-0051`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0051`; the next expected ID is `ADR-0052`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -97,6 +97,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0003](class-runtime/ADR-0003-class-consolidation.md) | Class Runtime Consolidation (`@nextrush/class`) | Accepted · Shipped | `docs/RFC/class-runtime/007-class-consolidation.md` |
 | [ADR-0004](class-runtime/ADR-0004-application-graph-reflection-boundary.md) | Immutable Application Graph & single reflection boundary | Accepted · Shipped | `docs/RFC/class-runtime/007-class-consolidation.md` (§ IR/runtime redesign) |
 | [ADR-0012](class-runtime/ADR-0012-bounded-teardown-lifecycle.md) | Bounded, per-hook-isolated `Application.close()` teardown | Accepted · Shipped | `docs/RFC/class-runtime/022-bounded-teardown-lifecycle.md` |
+| [ADR-0051](class-runtime/ADR-0051-composable-occurrence-engine-and-onserve-activation.md) | Composable occurrence engine with `onServe` activation and safe scheduling defaults | Accepted | `docs/RFC/class-runtime/065-portable-cron-scheduler.md` |
 
 ## `request-data`
 

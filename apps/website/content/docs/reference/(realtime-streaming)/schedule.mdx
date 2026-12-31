@@ -1,0 +1,186 @@
+---
+title: 'Schedule'
+package: '@nextrush/schedule'
+description: 'Portable cron and occurrence engine with DST-aware IANA time zones, broker-safe IDs, multi-tenant binding, and Extension.onServe() activation.'
+keywords: [schedule, cron, scheduler, timezone, dst, bullmq, sqs, cloudflare, nextrush]
+---
+
+<DocHero eyebrow="Package reference">
+
+In-process cron libraries break on multiple replicas, DST transitions, and edge runtimes, while full queue brokers add heavy vendor lock-in.
+
+`@nextrush/schedule` owns calendar math, DST policy, broker-safe `Occurrence.id` identity, lifecycle drain, and AX diagnostics, while delegating durability, retries, and DLQs to your existing infrastructure (BullMQ, Redis, AWS SQS, Cloudflare Queues, or pg-boss).
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/schedule</DocHeroPill>
+  <DocHeroPill>Zero node:* Core</DocHeroPill>
+  <DocHeroPill>DST-Aware IANA Zones</DocHeroPill>
+  <DocHeroPill>onServe() Safe</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/schedule" />
+
+<CheckListCard tone="info" pill="Composition-first boundary">
+  <CheckItem tone="info">`setup()` is inert: `app.ready()`, `inspect()`, `doctor()`, and edge cold starts never launch background timers. Long-lived Node, Bun, and Deno servers activate the timer via `Extension.onServe()`.</CheckItem>
+  <CheckItem tone="info">No built-in retries, backoff, DLQ, or persistence. Inline execution is at-most-once per process; with `dispatch()`, delivery follows your broker.</CheckItem>
+  <CheckItem tone="info">Source docs: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/schedule/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/extensions/schedule/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
+
+## Quick start (single node)
+
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-node';
+import { createSchedule } from '@nextrush/schedule';
+import { createApp } from 'nextrush';
+
+const app = createApp();
+const schedule = createSchedule({ tz: 'Asia/Dhaka' });
+
+schedule.cron('cleanup', '0 3 * * *', ({ id, signal }) => purgeSessions(id, { signal }));
+app.extend(schedule);
+
+await serve(app, { port: 3000, gracefulShutdown: true });
+```
+
+## Production composition recipes
+
+### BullMQ / Redis
+
+```ts title="bullmq.ts"
+const schedule = createSchedule({
+  dispatch: (o) => queue.add(o.job, o, { jobId: o.id, attempts: 5 }),
+});
+
+schedule.cron('rollup', '*/5 * * * *', (run) => rollup(run.scheduledAt, run.id));
+new Worker('jobs', (job) => schedule.execute(job.data), { connection });
+app.extend(schedule);
+```
+
+For inline multi-replica deduplication without a queue, use `claim` instead of `dispatch`:
+
+```ts
+const claim = async (o, ttlMs) => (await redis.set(o.id, '1', 'PX', ttlMs, 'NX')) === 'OK';
+```
+
+### AWS EventBridge + SQS FIFO
+
+```ts title="sqs.ts"
+const schedule = createSchedule({
+  trigger: { everyMs: 60_000 },
+  dispatch: (o) =>
+    sqs.send(
+      new SendMessageCommand({
+        QueueUrl,
+        MessageBody: JSON.stringify(o),
+        MessageDeduplicationId: o.id,
+        MessageGroupId: o.tenantId ?? o.job,
+      }),
+    ),
+});
+
+schedule.cron('invoices', '0 2 * * *', (run) => sendInvoices({ idempotencyKey: run.id }));
+
+export const heartbeat = (event: { time: string }) => schedule.tick({ at: event.time });
+export const worker = async (event: { Records: { messageId: string; body: string }[] }) => ({
+  batchItemFailures: (
+    await Promise.all(
+      event.Records.map((m) =>
+        Promise.resolve()
+          .then(() => schedule.execute(JSON.parse(m.body)))
+          .then(
+            () => [],
+            () => [{ itemIdentifier: m.messageId }],
+          ),
+      ),
+    )
+  ).flat(),
+});
+```
+
+### Cloudflare Cron + Queues
+
+```ts title="worker.ts"
+const schedule = createSchedule({ trigger: { everyMs: 60_000 } });
+schedule.cron('digest', '0 9 * * MON-FRI', (run) => sendDigest(run.id), { tz: 'Europe/Berlin' });
+
+export default {
+  scheduled: (controller: ScheduledController, env: Env) =>
+    schedule.tick({ at: controller.scheduledTime, dispatch: (o) => env.JOBS.send(o) }),
+  queue: (batch: MessageBatch) =>
+    Promise.all(batch.messages.map((m) => schedule.execute(m.body).then(() => m.ack(), () => m.retry()))),
+};
+```
+
+### Multi-tenant schedules
+
+```ts title="tenants.ts"
+const schedule = createSchedule({
+  tenants: {
+    resolve: (id, signal) => findActiveTenant(id, signal),
+    run: (tenant, fn) => tenantScope.run(tenant, fn),
+  },
+});
+
+schedule.cron('digest', 'external', (run) => sendDigest(run.tenantId, run.key, run.id), {
+  scope: 'tenant',
+});
+
+schedule.cron('sweep', '* * * * *', async ({ scheduledAt }) => {
+  for (const s of await db.dueSchedules(scheduledAt, 500)) {
+    await schedule.trigger('digest', { at: s.dueAt, tenantId: s.tenantId, key: s.id, tz: s.tz });
+    await db.advance(s.id, s.dueAt, parseCron(s.cron, { tz: s.tz }).next(scheduledAt).at);
+  }
+});
+```
+
+## Public API
+
+<ApiTable
+  title="Exports (@nextrush/schedule)"
+  track="shared"
+  rows={[
+    { name: 'createSchedule(options?)', type: 'Scheduler', behavior: 'Creates a scheduler extension with one capped timer (60s max sleep) and claim/dispatch/execute seams.' },
+    { name: 'parseCron(expr, { tz?, dayMatch? })', type: 'CronSchedule', behavior: 'Pure next(after) and previous(atOrBefore) calendar evaluator with zero I/O.' },
+    { name: 'validateOccurrenceMessage(msg)', type: 'Occurrence', behavior: 'Validates a v1 wire envelope (own properties only) and recomputes its SHA-256 Occurrence.id.' },
+    { name: 'ScheduleError', type: 'class', behavior: 'NextRushError subclass carrying code, status, and actionable fix hints.' },
+    { name: 'createTestSchedule / createManualClock', type: 'testing subpath', behavior: 'Deterministic testing helpers from @nextrush/schedule/testing.' },
+  ]}
+/>
+
+## Key options and defaults
+
+<ApiTable
+  title="ScheduleOptions"
+  track="shared"
+  rows={[
+    { name: 'tz', type: 'string', defaultValue: "'UTC'", behavior: 'Default IANA time zone. Never reads host TZ; rejects Etc/* and raw offsets.' },
+    { name: 'trigger', type: "'auto' | 'manual' | { everyMs: number }", defaultValue: "'auto'", behavior: 'Auto activates only on Extension.onServe(). Use { everyMs } for platform heartbeats.' },
+    { name: 'claim', type: 'ClaimFn', behavior: 'Optional atomic claim-once guard (TTL = next gap + 1h, capped at 35d). Fails closed on error.' },
+    { name: 'dispatch', type: 'DispatchFn', behavior: 'Optional broker handoff (BullMQ, SQS, Cloudflare Queues, pg-boss). Can be overridden per tick()/trigger().' },
+    { name: 'tenants', type: 'TenantBinding', behavior: 'Optional resolver + scope runner invoked before every handler call.' },
+    { name: 'needs', type: 'readonly string[]', behavior: 'Teardown DAG dependency names destroyed after schedule drains.' },
+    { name: 'drainTimeoutMs', type: 'number', defaultValue: '10000', behavior: 'Bounded shutdown drain (clamped to remainingMs() - 500ms; aborts at 75%).' },
+    { name: 'onEvent', type: '(event: ScheduleEvent) => void', behavior: 'Structured lifecycle event sink (completed, dispatched, skipped, failed, drain-timeout).' },
+  ]}
+/>
+
+<ApiTable
+  title="JobOptions"
+  track="shared"
+  rows={[
+    { name: 'tz', type: 'string', behavior: 'Per-job IANA time zone override.' },
+    { name: 'overlap', type: "'skip' | 'allow'", defaultValue: "'skip'", behavior: 'Guards concurrent inline runs per (job, tenantId, key).' },
+    { name: 'missed', type: "'once' | 'skip'", defaultValue: "'once'", behavior: 'once coalesces missed runs to the latest due occurrence; skip drops runs late by >= max(60s, heartbeat).' },
+    { name: 'timeoutMs', type: 'number', behavior: 'Cooperative AbortSignal timeout failing with SCHEDULE_TIMEOUT.' },
+    { name: 'dayMatch', type: "'any' | 'all'", behavior: 'Required when both DOM and DOW fields are restricted (eliminates silent Vixie OR ambiguity).' },
+    { name: 'scope', type: "'global' | 'tenant'", defaultValue: "'global'", behavior: 'Tenant jobs execute only via trigger() and execute().' },
+  ]}
+/>
+
+## DST, identity, and AX introspection
+
+- **Occurrence identity (`Occurrence.id`):** `nr_<job>_<32 hex>` (128-bit SHA-256 over `[job, tenantId, key, slot]`), guaranteed `<= 80` chars, no `:`, non-numeric: compatible with BullMQ `jobId`, SQS FIFO `MessageDeduplicationId`, SQS batch `Id`, and pg-boss `singletonKey`.
+- **Fixed vs interval DST:** Expressions with `*` or a step in minute or hour are `interval` (skip gaps, run folds twice, slot is `@<utcMs>`). Other expressions are `fixed` (shift gaps to transition, run folds once, slot is local wall time).
+- **AX diagnostics:** `schedule.inspect()` returns clock-free sorted JSON; `schedule.explain(job, { from, count })` previews up to 100 runs with UTC/local times, offsets, and DST adjustments. Both `[INSPECT_PROVIDER]` and `[DOCTOR_PROVIDER]` are collected automatically by `@nextrush/ax` (`buildApplicationModel()`, `inspect()`, and `doctor()`), even before `app.ready()`.

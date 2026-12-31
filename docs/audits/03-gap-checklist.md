@@ -144,7 +144,7 @@ gated on all P0 + Phase 0-2 P1 items, not a chained dependency anymore.
 | Estimated engineering-months (to v1.0 = Phase 0–2 + release) | **≈ 4–6** remaining (revised down from 6–8: Phase 2 + T038 are largely closed, T005/T053 are now closed; the bulk of remaining critical-path work is T060's own gate + Phase 0/1 P0 items) |
 | Estimated engineering-months (full backlog incl. Phase 3–4) | **≈ 14–20** remaining (revised down proportionally; Phase 3–4 estimates not independently re-verified this pass) |
 | Breaking changes | **4** primary (T032, T033, T050, T053) + 2 conditional (T055, T002) — unchanged, not re-verified |
-| New packages | **15** remaining (was 16 — `@nextrush/adapter-serverless` now shipped, removed from the pending list): health, otel, metrics, auth, jwt, session, config, cache, redis, websocket-edge, queue, cron, webhooks, graphql, rpc |
+| New packages | **15** remaining (was 16 — `@nextrush/adapter-serverless` now shipped, removed from the pending list): health, otel, metrics, auth, jwt, session, config, cache, redis, websocket-edge, queue, schedule, webhooks, graphql, rpc |
 | Existing packages modified | **~18** (unchanged estimate, not re-verified) |
 | **Production Readiness (Node)** | **72%** *(carried forward, not re-verified this pass — see Phase 1 note)* |
 | **Edge Readiness** | **≈ 90%** *(revised up from 55% — T019/T020/T021/T022 confirmed ☑ this pass; T020's WinterCG allowed-global assertion shipped + passing 2026-07-17; the sole remaining edge gap is T024 edge-native WebSocket (P3), still open — RFC 016 authored, not built)* |
@@ -671,15 +671,17 @@ required for T060's own acceptance criteria.
 - **Risk if ignored:** No first-party async job story.
 - **Acceptance Criteria:** Enqueue/process/retry/backoff; graceful drain on shutdown.
 - **Validation Steps:** Enqueue N jobs → all processed; failure retries with backoff.
+- **Strategic note (2026-12-31):** Re-evaluate before building. The preferred direction is composition-first: integrate existing brokers such as BullMQ and SQS through thin seams and leave durability, retries, backoff, and DLQ to them, in line with ADR-0043 and [ADR-0051](../adr/class-runtime/ADR-0051-composable-occurrence-engine-and-onserve-activation.md). A first-party replacement for those brokers is not the goal. The original criteria above are kept for the record.
 
-### ☐ T046 · New package `@nextrush/cron`
-- **Domain:** Package Ecosystem · **Packages:** **NEW** `@nextrush/cron` · **Priority:** P3 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** □ Not Started
+### ☐ T046 · New package `@nextrush/schedule`
+- **Domain:** Package Ecosystem · **Packages:** **NEW** `@nextrush/schedule` · **Priority:** P3 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** □ Not Started
+- **Revised (2026-12-31):** Originally `@nextrush/cron` with start on `ready()`. Renamed and re-scoped by [RFC-065](../RFC/class-runtime/065-portable-cron-scheduler.md) and ADR-0051, because `ready()` also runs during `inspect --ir` (`packages/dev/src/commands/app-ax.ts`) and fetch cold starts (`packages/runtime/src/boot-gate.ts`).
 - **Dependencies:** —
-- **Description:** Scheduler on the `OnInit`/`OnShutdown` + Extension boot/teardown foundation; note edge/FaaS scheduling is platform-native (01/P3-2).
+- **Description:** Portable cron and occurrence engine on the Extension lifecycle; edge/FaaS scheduling stays platform-native and drives the engine through `tick()`, `trigger()`, and `execute()` (01/P3-2).
 - **Why it matters:** Scheduled tasks are a common need for long-running servers.
 - **Risk if ignored:** Users bolt on `node-cron` ad hoc without lifecycle integration.
-- **Acceptance Criteria:** Register cron jobs; start on `ready()`, stop on `close()`; overlap policy.
-- **Validation Steps:** Schedule a per-second job → fires; `close()` stops it cleanly.
+- **Acceptance Criteria:** Register cron jobs; start on `Extension.onServe()` after a long-lived server listens (never on `ready()`), stop and drain on `close()`; overlap policy; `claim`/`dispatch`/`execute` seams for external brokers.
+- **Validation Steps:** Schedule a per-second `{ everyMs: 1000 }` job → `ready()` alone does not fire it, `serve()` does; `close()` stops it cleanly.
 
 ### ☐ T047 · New package `@nextrush/webhooks`
 - **Domain:** Package Ecosystem · **Packages:** **NEW** `@nextrush/webhooks` · **Priority:** P3 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** □ Not Started
@@ -934,7 +936,7 @@ required for T060's own acceptance criteria.
 | **NEW** `@nextrush/cache` | New | T039 |
 | **NEW** `@nextrush/redis` | New | T040 |
 | **NEW** `@nextrush/queue` | New | T045 |
-| **NEW** `@nextrush/cron` | New | T046 |
+| **NEW** `@nextrush/schedule` | New | T046 |
 | **NEW** `@nextrush/webhooks` | New | T047 |
 | **NEW** `@nextrush/graphql` | New | T048 |
 | **NEW** `@nextrush/rpc` | New | T049 |
@@ -997,7 +999,7 @@ Legend: 🟢 proven · 🟡 implemented, unproven-in-CI · 🟠 works via caveat
 | `@nextrush/redis` | Data | P2 | T039 | T040 |
 | `@nextrush/websocket-edge` | Edge | P3 | T019 | T024 |
 | `@nextrush/queue` | Ecosystem | P3 | T040 | T045 |
-| `@nextrush/cron` | Ecosystem | P3 | — | T046 |
+| `@nextrush/schedule` (replaced `@nextrush/cron`) | Ecosystem | P3 | — | T046 |
 | `@nextrush/webhooks` | Ecosystem | P3 | — | T047 |
 | `@nextrush/graphql` | Ecosystem | P3 | T052 | T048 |
 | `@nextrush/rpc` | Ecosystem | P3 | T005 | T049 |

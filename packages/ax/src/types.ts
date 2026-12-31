@@ -80,6 +80,7 @@ export interface ApplicationModel {
   }[];
   readonly middleware: readonly MiddlewareIdentity[];
   readonly extensions: readonly string[];
+  readonly extensionSnapshots?: Readonly<Record<string, unknown>>;
   readonly di?: unknown;
   readonly checks: readonly DoctorCheck[];
   readonly missingProviders: readonly string[];

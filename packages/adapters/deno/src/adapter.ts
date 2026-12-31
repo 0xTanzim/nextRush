@@ -160,6 +160,8 @@ export async function serve(
   const handler = wrapWithLoadShedder(baseHandler, shedder);
 
   const abortController = new AbortController();
+  const runsServeHooks = app.extensionCount > 0 && typeof app.notifyServed === 'function';
+  let deferredListen: { port: number; host: string; hostname: string } | undefined;
 
   const denoOptions: DenoServeInit = {
     port,
@@ -170,7 +172,9 @@ export async function serve(
     onListen: (params) => {
       try {
         app.start();
-        onListen?.({ port: params.port, host: params.hostname, hostname: params.hostname });
+        const info = { port: params.port, host: params.hostname, hostname: params.hostname };
+        if (runsServeHooks) deferredListen = info;
+        else onListen?.(info);
       } catch (error: unknown) {
         shedder?.stop();
         disposeBaseHandler();
@@ -196,6 +200,37 @@ export async function serve(
     throw normalizeStartupError(error, { port, host });
   }
 
+  const shutdown = async (effectiveTimeout: number): Promise<void> => {
+    try {
+      await drainAndCloseServer(
+        (force) => {
+          if (force) {
+            abortController.abort();
+            return Promise.resolve();
+          }
+          return server.shutdown();
+        },
+        () => app.close({ timeout: effectiveTimeout }),
+        effectiveTimeout,
+        shedder ? () => { shedder.stop(); } : undefined
+      );
+    } finally {
+      disposeBaseHandler();
+    }
+  };
+
+  if (runsServeHooks) {
+    try {
+      await app.notifyServed();
+      if (deferredListen !== undefined) onListen?.(deferredListen);
+    } catch (error: unknown) {
+      await shutdown(shutdownTimeout).catch((cleanupError: unknown) => {
+        (options.logger ?? app.logger).error('Startup cleanup failed:', cleanupError);
+      });
+      throw error;
+    }
+  }
+
   return {
     server,
     port: server.addr.port,
@@ -205,24 +240,7 @@ export async function serve(
       host: server.addr.hostname,
       hostname: server.addr.hostname,
     }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
-      try {
-        await drainAndCloseServer(
-          (force) => {
-            if (force) {
-              abortController.abort();
-              return Promise.resolve();
-            }
-            return server.shutdown();
-          },
-          () => app.close({ timeout: effectiveTimeout }),
-          effectiveTimeout,
-          shedder ? () => { shedder.stop(); } : undefined
-        );
-      } finally {
-        disposeBaseHandler();
-      }
-    }),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, shutdown),
     finished: server.finished,
   };
 }

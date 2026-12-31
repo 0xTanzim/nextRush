@@ -146,6 +146,14 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/schedule",
+      "dir": "packages/extensions/schedule",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/websocket",
       "dir": "packages/extensions/websocket",
       "hasTsconfig": true,

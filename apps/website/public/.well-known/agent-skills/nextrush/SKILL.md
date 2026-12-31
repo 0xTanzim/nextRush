@@ -117,6 +117,7 @@ Load only the recipe you need:
 | SSE, NDJSON, and streams | [references/streaming.md](references/streaming.md) |
 | Testing with `toFetchHandler(app)` (`nextrush/fetch`) and `createTestModule` | [references/testing.md](references/testing.md) |
 | Continuation-Local Storage (`nextrush/cls` / `@nextrush/cls`) | [references/cls.md](references/cls.md) |
+| Cron & scheduling (`@nextrush/schedule`, BullMQ/SQS/Cloudflare/multi-tenant) | [references/schedule.md](references/schedule.md) |
 | Observability, OTel & Profiling (`@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`) | [references/observability.md](references/observability.md) |
 | AX CLI & programmatic `@nextrush/ax` (`nextrush/ax`) | [references/ax-cli.md](references/ax-cli.md) |
 | Project scaffolding (`bun create nextrush`) | [references/scaffolding.md](references/scaffolding.md) |

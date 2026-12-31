@@ -377,8 +377,38 @@ export async function serve(
   const actualPort = server.port ?? port;
   const actualHost = server.hostname ?? host;
 
-  if (onListen) {
-    onListen({ port: actualPort, host: actualHost, hostname: actualHost });
+  const shutdown = async (effectiveTimeout: number): Promise<void> => {
+    try {
+      await drainAndCloseServer(
+        (force) => server.stop(force),
+        () => app.close({ timeout: effectiveTimeout }),
+        effectiveTimeout,
+        () => shedder?.stop()
+      );
+    } finally {
+      serverDeadlines.dispose();
+      for (const disposeRetired of retiredDisposers) disposeRetired();
+      retiredDisposers.clear();
+    }
+  };
+
+  const announce = (): void => {
+    if (onListen) {
+      onListen({ port: actualPort, host: actualHost, hostname: actualHost });
+    }
+  };
+  if (app.extensionCount > 0 && typeof app.notifyServed === 'function') {
+    try {
+      await app.notifyServed();
+      announce();
+    } catch (error: unknown) {
+      await shutdown(shutdownTimeout).catch((cleanupError: unknown) => {
+        logger.error('Startup cleanup failed:', cleanupError);
+      });
+      throw error;
+    }
+  } else {
+    announce();
   }
 
   return {
@@ -386,20 +416,7 @@ export async function serve(
     port: actualPort,
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
-      try {
-        await drainAndCloseServer(
-          (force) => server.stop(force),
-          () => app.close({ timeout: effectiveTimeout }),
-          effectiveTimeout,
-          () => shedder?.stop()
-        );
-      } finally {
-        serverDeadlines.dispose();
-        for (const disposeRetired of retiredDisposers) disposeRetired();
-        retiredDisposers.clear();
-      }
-    }),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, shutdown),
     reload: (newOptions?: Partial<ServeOptions>) => {
       const reloadBodySize =
         newOptions?.maxRequestBodySize === undefined

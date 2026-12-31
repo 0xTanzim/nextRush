@@ -76,6 +76,7 @@ const PORTABLE_DIRS: readonly string[] = [
   'packages/middleware/security/src',
   'packages/middleware/validation/src',
   'packages/extensions/events/src',
+  'packages/extensions/schedule/src',
   'packages/adapters/edge/src',
   'packages/interop/express-bridge/src',
 ];
