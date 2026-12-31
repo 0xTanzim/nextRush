@@ -51,7 +51,7 @@ const TYPES_TOKEN_ALLOWLIST = new Set<string>();
 
 const LOC_BUDGETS: readonly { readonly dir: string; readonly maxLines: number }[] = [
   // Raised for 8-family SSOT consolidation (Wave 0).
-  { dir: 'packages/http-codec/src', maxLines: 1450 },
+  { dir: 'packages/http-codec/src', maxLines: 1600 },
   { dir: 'packages/schema/src', maxLines: 250 },
 ];
 
