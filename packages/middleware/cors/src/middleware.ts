@@ -189,7 +189,9 @@ export function cors(options: CorsOptions = {}): Middleware {
   if (allowedOriginSet?.has('*')) {
     securityWarning(
       "origin array contains '*', which is matched literally and never matches a request origin. " +
-        "Use the bare string origin: '*' to allow any origin, or list explicit origins."
+        (credentials
+          ? 'With credentials: true, list explicit origins or use a validating callback.'
+          : "Use the bare string origin: '*' to allow any origin, or list explicit origins.")
     );
   }
 

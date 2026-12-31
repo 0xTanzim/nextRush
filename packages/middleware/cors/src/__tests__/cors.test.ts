@@ -1041,6 +1041,16 @@ describe('production readiness', () => {
       }
     );
 
+    it("should not suggest the bare '*' string when credentials are enabled", () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      cors({ origin: ['*'], credentials: true });
+      const message = warnSpy.mock.calls[0]?.[0];
+      warnSpy.mockRestore();
+
+      expect(message).toContain('list explicit origins or use a validating callback');
+      expect(message).not.toContain('bare string');
+    });
+
     it("should not warn for explicit allowlists or the bare '*' string", () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       cors({ origin: ['https://app.example.com', 'https://admin.example.com'] });
