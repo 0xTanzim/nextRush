@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from '../runtime/fs.js';
-import { findEntry, getDefaultWatchPaths, validateDecoratorConfig } from '../utils/config.js';
+import { findEntry, getDefaultWatchPaths, loadConfig, validateDecoratorConfig } from '../utils/config.js';
+import { DevError } from '../errors.js';
 
 vi.mock('../runtime/fs.js', () => ({
   existsSync: vi.fn(),
@@ -135,6 +136,35 @@ describe('Config Utilities', () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
       expect(validateDecoratorConfig()).toEqual([]);
+    });
+  });
+
+  describe('loadConfig', () => {
+    it('returns an empty object when neither nextrush.config.ts nor package.json exists', async () => {
+      vi.mocked(fs.existsSync).mockReturnValue(false);
+
+      await expect(loadConfig()).resolves.toEqual({});
+    });
+
+    it('throws DevError instead of silently returning {} when nextrush.config.ts fails to load', async () => {
+      vi.mocked(fs.existsSync).mockImplementation((path: string) =>
+        path.endsWith('nextrush.config.ts')
+      );
+
+      await expect(loadConfig()).rejects.toThrow(DevError);
+      await expect(loadConfig()).rejects.toMatchObject({
+        code: 'DEV_CONFIG_LOAD_FAILED',
+      });
+    });
+
+    it('throws DevError instead of silently returning {} when package.json contains invalid JSON', async () => {
+      vi.mocked(fs.existsSync).mockImplementation((path: string) => path.endsWith('package.json'));
+      vi.mocked(fs.readFileSync).mockReturnValue('{ invalid json');
+
+      await expect(loadConfig()).rejects.toThrow(DevError);
+      await expect(loadConfig()).rejects.toMatchObject({
+        code: 'DEV_CONFIG_PARSE_FAILED',
+      });
     });
   });
 });

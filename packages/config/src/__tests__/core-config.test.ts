@@ -7,6 +7,7 @@ import {
   defineConfig,
   describeConfig,
   env,
+  loadConfig,
   parseEnvBool,
   parseEnvCsv,
   parseEnvJson,
@@ -237,5 +238,23 @@ describe('defineConfig — vendor-agnostic 3-mode validation, coercers, redactio
     expect(b1.port).toBe(9000);
     expect(calls).toBe(2);
     expect(JSON.stringify(a1)).not.toContain('k-alpha');
+  });
+
+  it('rejects non-function objects with an unrecognized ~standard version in sync and async loaders', async () => {
+    const futureSchema = {
+      '~standard': {
+        version: 2,
+        vendor: 'future-validator',
+        validate: (v: unknown) => ({ value: v }),
+      },
+    };
+
+    expect(() =>
+      defineConfig(futureSchema as unknown as Parameters<typeof defineConfig>[0], {})
+    ).toThrow(/Unrecognized Standard Schema version or shape/);
+
+    await expect(
+      loadConfig(futureSchema as unknown as Parameters<typeof loadConfig>[0], {})
+    ).rejects.toThrow(/Unrecognized Standard Schema version or shape/);
   });
 });

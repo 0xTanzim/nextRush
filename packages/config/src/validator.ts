@@ -203,6 +203,13 @@ function wrapCustomError(
   );
 }
 
+function isUnrecognizedStandardSchema(schema: unknown): boolean {
+  return (
+    ((typeof schema === 'object' && schema !== null) || typeof schema === 'function') &&
+    '~standard' in schema
+  );
+}
+
 export function validateSync(
   schema: ConfigSchemaInput,
   input: Record<string, unknown>,
@@ -231,7 +238,7 @@ export function validateSync(
     return settleStandardResult(res, snap.vendor, input, sourceByKey, prefix, secretValues);
   }
 
-  if (typeof schema === 'function' && '~standard' in schema) {
+  if (isUnrecognizedStandardSchema(schema)) {
     throw new ConfigError(
       '[@nextrush/config] Unrecognized Standard Schema version or shape.',
       'CONFIG_INVALID_SCHEMA',
@@ -289,7 +296,7 @@ export async function validateAsync(
     return settleStandardResult(res, snap.vendor, input, sourceByKey, prefix, secretValues);
   }
 
-  if (typeof schema === 'function' && '~standard' in schema) {
+  if (isUnrecognizedStandardSchema(schema)) {
     throw new ConfigError(
       '[@nextrush/config] Unrecognized Standard Schema version or shape.',
       'CONFIG_INVALID_SCHEMA',

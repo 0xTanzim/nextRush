@@ -8,7 +8,9 @@ describe("dev() — watch-argument decision (task 4.1)", () => {
 
   beforeEach(() => {
     vi.spyOn(runtime, 'getCwd').mockReturnValue(FIXTURE_DIR);
-    vi.spyOn(runtime, 'existsSync').mockReturnValue(true);
+    vi.spyOn(runtime, 'existsSync').mockImplementation(
+      (path: string) => !path.endsWith('nextrush.config.ts') && !path.endsWith('package.json')
+    );
     vi.spyOn(runtime, 'spawn').mockResolvedValue({
       kill: vi.fn(),
       onExit: vi.fn(),
