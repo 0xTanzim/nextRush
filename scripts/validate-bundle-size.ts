@@ -130,8 +130,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createContainer } from '@nextrush/di'; const c = createContainer(); export default c;",
     platform: 'neutral',
-    maxMinifiedBytes: 42_900,
-    maxGzipBytes: 13_600,
+    maxMinifiedBytes: 43_600,
+    maxGzipBytes: 13_800,
   },
   {
     id: 'cookies-leaf',
@@ -211,8 +211,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 253_500,
-    maxGzipBytes: 82_000,
+    maxMinifiedBytes: 254_500,
+    maxGzipBytes: 82_500,
     forbiddenModules: Object.freeze([
       FORBIDDEN_PLAN_BUILDER,
       FORBIDDEN_TELEMETRY_ENVELOPE,

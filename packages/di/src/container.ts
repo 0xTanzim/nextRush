@@ -18,6 +18,7 @@ import {
   isDelayedToken,
   unwrapDelayedToken,
 } from './metadata.js';
+import { unwrapToken } from './token.js';
 import {
   CONTAINER,
   type CompileOptions,
@@ -28,6 +29,7 @@ import {
   type RegisterOptions,
   type Scope,
   type Token,
+  type TokenInput,
 } from './types.js';
 
 class NextRushContainer implements Container {
@@ -44,7 +46,8 @@ class NextRushContainer implements Container {
     this.parent = parent;
   }
 
-  register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): this {
+  register<T>(tokenInput: TokenInput<T>, provider: Provider<T>, options?: RegisterOptions): this {
+    const token = unwrapToken(tokenInput);
     validateProvider(token, provider);
 
     let declaredScope: Scope = options?.scope ?? 'singleton';
@@ -77,20 +80,23 @@ class NextRushContainer implements Container {
     return this;
   }
 
-  isRegistered(token: Token): boolean {
+  isRegistered(tokenInput: TokenInput): boolean {
+    const token = unwrapToken(tokenInput);
     if (this.records.has(token)) return true;
     return this.parent ? this.parent.isRegistered(token) : false;
   }
 
-  resolve<T>(token: Token<T>): T {
+  resolve<T>(tokenInput: TokenInput<T>): T {
+    const token = unwrapToken(tokenInput);
     return this.resolveInternal(token, []) as T;
   }
 
-  async resolveAsync<T>(token: Token<T>): Promise<T> {
-    return await this.resolve(token);
+  async resolveAsync<T>(tokenInput: TokenInput<T>): Promise<T> {
+    return await this.resolve(tokenInput);
   }
 
-  resolveAll<T>(token: Token<T>): T[] {
+  resolveAll<T>(tokenInput: TokenInput<T>): T[] {
+    const token = unwrapToken(tokenInput);
     const collected = this.collectMultiRecords(token);
     if (collected.length === 0) {
       throw new DependencyResolutionError(token);

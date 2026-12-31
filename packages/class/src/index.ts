@@ -1,5 +1,6 @@
 export {
   CONTAINER,
+  DI_TOKEN,
   CircularDependencyError,
   Config,
   DIError,
@@ -21,6 +22,7 @@ export {
   isOnRequestEnd,
   isOnShutdown,
   isToken,
+  unwrapToken,
 } from '@nextrush/di';
 
 export type {

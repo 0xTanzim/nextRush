@@ -9,6 +9,7 @@ import {
   trackTransientDisposable,
 } from './lifecycle.js';
 import { isDelayedToken, unwrapDelayedToken } from './metadata.js';
+import { unwrapToken } from './token.js';
 import {
   CONTAINER,
   type CompileOptions,
@@ -20,6 +21,7 @@ import {
   type RegisterOptions,
   type Scope,
   type Token,
+  type TokenInput,
 } from './types.js';
 
 export type RawResolverFn = (
@@ -118,12 +120,13 @@ export class ScopedContainerView implements Container {
     this._slots = EMPTY_DISPOSED_SLOTS;
   }
 
-  register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): this {
-    this._base.register(token, provider, options);
+  register<T>(tokenInput: TokenInput<T>, provider: Provider<T>, options?: RegisterOptions): this {
+    this._base.register(unwrapToken(tokenInput), provider, options);
     return this;
   }
 
-  isRegistered(token: Token): boolean {
+  isRegistered(tokenInput: TokenInput): boolean {
+    const token = unwrapToken(tokenInput);
     if (token === CONTAINER) return true;
     return (
       this._compiledSingletons.has(token) ||
@@ -132,8 +135,9 @@ export class ScopedContainerView implements Container {
     );
   }
 
-  resolve<T>(token: Token<T>): T {
+  resolve<T>(tokenInput: TokenInput<T>): T {
     this.assertActive();
+    const token = unwrapToken(tokenInput);
     if (token === CONTAINER) return this as unknown as T;
     const chain = this._chains.chainFor(this._slots);
     if (chain.includes(token)) {
@@ -150,13 +154,13 @@ export class ScopedContainerView implements Container {
     return runWithScopeSlots(this._slots, () => this._base.resolve(token));
   }
 
-  async resolveAsync<T>(token: Token<T>): Promise<T> {
-    return await this.resolve(token);
+  async resolveAsync<T>(tokenInput: TokenInput<T>): Promise<T> {
+    return await this.resolve(tokenInput);
   }
 
-  resolveAll<T>(token: Token<T>): T[] {
+  resolveAll<T>(tokenInput: TokenInput<T>): T[] {
     this.assertActive();
-    return this._base.resolveAll(token);
+    return this._base.resolveAll(unwrapToken(tokenInput));
   }
 
   clearInstances(): void {
