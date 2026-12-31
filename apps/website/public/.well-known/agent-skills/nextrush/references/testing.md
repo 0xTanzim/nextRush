@@ -102,6 +102,30 @@ expect(ctx.json).toHaveBeenCalledWith({ pong: true });
 
 For real HTTP, use `serve(app, { port: 0 })` from `nextrush/serve` (or `@nextrush/adapter-bun`) (ephemeral port) and `fetch`.
 
+## Config overrides (`@nextrush/config/testing`)
+
+Build zero-FS deterministic config objects with `createTestConfig()` and override them directly with `.override(dbConfig).useValue(...)` (any object carrying `DI_TOKEN` unwraps automatically):
+
+```typescript
+import { createTestConfig } from '@nextrush/config/testing';
+import { provideConfig } from '@nextrush/config/class';
+import { env } from '@nextrush/config';
+import { createTestModule } from '@nextrush/testing';
+
+const fakeDb = createTestConfig(
+  { URL: env.url({ secret: true }), POOL_SIZE: env.int({ default: 1 }) },
+  { URL: 'postgres://test:test@localhost:5432/app' },
+);
+
+const ref = await createTestModule({
+  controllers: [UsersController],
+  providers: [...provideConfig(dbConfig), UserRepository],
+})
+  .override(dbConfig)
+  .useValue(fakeDb)
+  .compile();
+```
+
 ## Rules
 
 - Always `await ref.close()` (lifecycle hooks / resources)

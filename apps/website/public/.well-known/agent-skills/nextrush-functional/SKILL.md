@@ -21,7 +21,7 @@ Hub: [nextrush.dev/skills/nextrush](https://nextrush.dev/skills/nextrush) ([SKIL
 ## Install
 
 ```bash
-bun add nextrush @nextrush/adapter-bun @nextrush/body-parser @nextrush/validation @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
+bun add nextrush @nextrush/config @nextrush/adapter-bun @nextrush/body-parser @nextrush/validation @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
 bun add -D vitest
 ```
 
@@ -36,6 +36,7 @@ src/
 ├── routes/           # createRouter() HTTP handlers
 ├── services/         # Pure business logic (no Request/Response coupling)
 ├── repositories/     # Data access and external APIs
+├── config/           # @nextrush/config validated env & remote secrets
 └── schemas/          # Zod / Standard Schema validators (@nextrush/validation)
 ```
 
@@ -88,6 +89,30 @@ app.route(['/api', '/v1'], usersRouter);
 For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security()` from `@nextrush/security` and pass explicit CSRF options: `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'` to opt out). Never call bare `security()`.
 
 For **decoupled authentication, tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, and webhook HMAC**, load [nextrush-auth](../nextrush-auth/SKILL.md) (`@nextrush/auth`).
+
+## Runtime Config & Secrets (`@nextrush/config` / `nextrush/config`)
+
+Validate env once at boot with zero validator lock-in (built-in `env.*`, any Standard Schema v1 library, or custom TS function):
+
+```typescript
+import { defineConfig, env } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files'; // Node/Bun/Deno only; omit on Edge
+
+export const config = defineConfig(
+  {
+    NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+    PORT: env.port({ default: 8080 }),
+    DATABASE_URL: env.url({ secret: true }),
+    JWT_SECRET: env.secret({ minLength: 32 }),
+  },
+  { from: envFiles() }, // .env -> .env.<NODE_ENV> -> .env.local (skipped in test) -> runtime env
+);
+```
+
+- Use `await loadConfig(...)` for async remote secret sources (`ctx.current`, `secret: true`, `timeoutMs`, `signal`).
+- On Cloudflare Workers, omit `@nextrush/config/files` and use `const readEnv = defineConfig.fromBinding(schema);`.
+- In tests, use `createTestConfig(schema, overrides)` from `@nextrush/config/testing`.
+- Full recipe (Zod/Valibot/custom modes, redaction, error codes, `describeConfig()`): [config-logging-ops.md](../nextrush/references/config-logging-ops.md).
 
 ## Entrypoint (`src/index.ts`) and Runtime Table
 

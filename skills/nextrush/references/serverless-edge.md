@@ -126,7 +126,23 @@ Detection order (edge): Cloudflare UA → `VERCEL_REGION` → Netlify (`Deno` + 
 
 - Short CPU budgets
 - Prefer `ctx.sse` / `ctx.ndjson` over long-lived WS
-- No `process.env` on Workers — use bindings / platform env
+- No `process.env` on Workers — use bindings / platform env. Validate binding objects once per instance with `defineConfig.fromBinding(schema)` from `@nextrush/config` (omit `@nextrush/config/files`, which uses `node:fs`):
+
+```typescript
+import { defineConfig, env } from '@nextrush/config';
+
+const readEnv = defineConfig.fromBinding({
+  API_KEY: env.secret(),
+  PORT: env.port({ default: 8787 }),
+});
+
+export default {
+  fetch(req: Request, cfEnv: Record<string, unknown>) {
+    const cfg = readEnv(cfEnv); // WeakMap-memoized per binding object
+    return new Response(String(cfg.PORT));
+  },
+};
+```
 
 ---
 

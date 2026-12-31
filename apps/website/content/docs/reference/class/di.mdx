@@ -111,7 +111,7 @@ If a constructor has parameters (`Ctor.length > 0`) without `static readonly inj
   rows={[
     { name: '@Service(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Marks a class as injectable with singleton, transient, or request scope.' },
     { name: '@Repository(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Semantic alias for @Service() storing service type metadata as "repository".' },
-    { name: '@Config(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Singleton-only configuration class. Accepts optional { prefix } stored for getConfigPrefix(). Re-exported by nextrush/class.' },
+    { name: '@Config(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Singleton-only metadata marker storing optional { prefix } for getConfigPrefix(). Does not load .env or validate values; use @nextrush/config with ConfigModule for runtime config. Re-exported by nextrush/class.' },
     { name: '@Injectable()', type: 'class', defaultValue: "scope: 'transient'", behavior: 'Marks a class resolvable with transient scope (new instance per resolve). Re-exported by nextrush/class.' },
     { name: '@inject(token)', type: 'param', behavior: 'Explicitly binds a constructor parameter token. Requires experimentalDecorators: true; prefer static readonly inject when possible.' },
     { name: '@Optional()', type: 'param', behavior: 'Injects undefined instead of throwing when a dependency is missing. Or pass { token, optional: true } in static readonly inject.' },

@@ -160,6 +160,18 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/compression"
     },
     {
+      "name": "@nextrush/config",
+      "version": "0.1.0-beta.1",
+      "responsibility": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
+      "entrypoints": [
+        ".",
+        "./class",
+        "./files",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/config"
+    },
+    {
       "name": "@nextrush/cookies",
       "version": "1.0.3-beta.3",
       "responsibility": "Cookie parsing and serialization middleware for NextRush",
@@ -553,6 +565,7 @@
         "./ax",
         "./class",
         "./cls",
+        "./config",
         "./fetch",
         "./nextjs",
         "./node",

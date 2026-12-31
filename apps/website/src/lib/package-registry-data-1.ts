@@ -130,6 +130,15 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
   {
+    name: '@nextrush/config',
+    category: 'Core',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Vendor-agnostic, layered, secret-safe configuration with zero-dep env specs, Standard Schema v1, custom validators, remote secret sources, and Workers bindings.',
+    sinceVersion: '0.1.0-beta.1',
+  },
+  {
     name: '@nextrush/testing',
     category: 'Class Runtime',
     type: 'Tool',

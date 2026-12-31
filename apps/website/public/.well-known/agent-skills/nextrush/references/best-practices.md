@@ -14,7 +14,7 @@
 src/
   app.ts              # buildApp(): compose middleware, routers, and health checks
   index.ts            # adapter startup, env loading, gracefulShutdown, DB teardown
-  config/env.ts       # Zod-validated configuration
+  config/env.ts       # @nextrush/config (env.*, Standard Schema v1, or custom validator)
   features/           # routes/controllers, services, repositories, schemas, tests
 ```
 

@@ -28,7 +28,7 @@ track-pure.
 
 - **Auth & Security** — stateless Bearer APIs with `helmet()` + `cors()` + `rateLimit()`, or cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
 - **CRUD, DB & Pagination** — typed routes, validation boundaries, and paginated list queries.
-- **Config, Logging & Health** — centralized env config, structured logs, and health checks.
+- **Config, Logging & Health** — `@nextrush/config` (`defineConfig`, `envFiles()`, `loadConfig()`, `fromBinding()`) with zero validator lock-in and secret redaction, plus structured logs and health checks. See [`/docs/reference/config`](/docs/reference/config).
 - **File Uploads & OpenAPI** — bounded multipart handling and OpenAPI spec generation.
 - **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes plus opt-in `application/problem+json` interop.
 
