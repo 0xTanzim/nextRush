@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/schedule",
+  "version": "1.0.0-beta.0",
+  "description": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
+  "source": "packages/extensions/schedule",
+  "entrypoints": [
+    ".",
+    "./testing"
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

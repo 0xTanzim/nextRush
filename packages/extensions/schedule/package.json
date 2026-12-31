@@ -1,0 +1,79 @@
+{
+  "name": "@nextrush/schedule",
+  "version": "1.0.0-beta.0",
+  "description": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "nextrush-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "lint": "oxlint src",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist coverage .turbo",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
+  },
+  "keywords": [
+    "nextrush",
+    "schedule",
+    "cron",
+    "scheduler",
+    "timezone",
+    "typescript"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/extensions/schedule"
+  },
+  "bugs": {
+    "url": "https://github.com/0xTanzim/nextRush/issues"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/schedule#readme",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "devDependencies": {
+    "@nextrush/core": "workspace:*",
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false
+}
