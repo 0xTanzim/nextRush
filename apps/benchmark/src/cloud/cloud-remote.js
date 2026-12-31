@@ -134,7 +134,7 @@ ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
 cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
-pnpm turbo run build
+pnpm turbo run build --filter="!website"
 STAGE="cooldown"
 ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
@@ -216,7 +216,7 @@ trap finalize_server EXIT INT TERM
 bash "$HOME/setup.sh"
 cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
-pnpm turbo run build
+pnpm turbo run build --filter="!website"
 cd apps/benchmark
 NB_AGENT_HOST="0.0.0.0" NB_AGENT_TOKEN="${agentToken}" NB_RUNTIME_LOCK="${runtime}" node scripts/remote-server-agent.js
 `;

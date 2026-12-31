@@ -59,6 +59,7 @@ test('the run script builds the full workspace before measuring and records the 
   const script = buildAndRunScript({ benchArgs: '--publish --suite core --rt node', smokeFirst: true });
   assert.ok(script.indexOf('turbo run build') < script.indexOf('scripts/run.js'));
   assert.equal(script.includes('--filter="nextrush-benchmark^..."'), false);
+  assert.match(script, /turbo run build --filter="!website"/);
   assert.match(script, /--frameworks nextrush-node --scenario hello-world/);
   assert.match(script, /doctor\.js --json/);
   assert.match(script, /scripts\/run\.js --publish --suite core --rt node/);

@@ -192,8 +192,16 @@ export async function measureRun(tool, scenario, conn, session) {
     if (result?.evidence?.validity?.status === 'INVALID_CONTAMINATED') {
       const reasons = result.evidence.validity.reasonCodes?.join(', ') || 'unknown';
       logWarn(`    Contaminated run (${reasons}) — run excluded from stats.`);
-    } else {
+    } else if (typeof result?.requests === 'number' && result.requests <= 0) {
+      logWarn('    No requests recorded — run excluded from stats.');
+    } else if (result?.distributionIntegrity?.valid === false) {
+      logWarn('    Invalid latency/status distribution — run excluded from stats.');
+    } else if ((result?.errors?.nonOk || 0) > 0) {
       logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
+    } else {
+      const errs = result?.errors ?? {};
+      const detail = `connect=${errs.connect ?? 0}, read=${errs.read ?? 0}, write=${errs.write ?? 0}, timeout=${errs.timeout ?? 0}, total=${errs.total ?? 0}`;
+      logWarn(`    Invalid run (${detail}) — run excluded from stats.`);
     }
   }
   logResult('    RPS', Math.round(result.rps).toLocaleString());

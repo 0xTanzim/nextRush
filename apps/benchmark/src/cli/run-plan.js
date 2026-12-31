@@ -35,10 +35,11 @@ export function driverInstalled(id) {
   return DRIVER_REGISTRY[id].isAvailable();
 }
 
-export function resolvePinning(args, { platform = process.platform } = {}) {
+export function resolvePinning(args, { platform = process.platform, env = process.env } = {}) {
   let pinCores = typeof args.pin === 'string' ? args.pin : null;
   let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
-  if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
+  const isTwoMachineClient = Boolean(env?.REMOTE_AGENT_URL?.trim());
+  if (!isTwoMachineClient && args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
     const autoPins = allocateDisjointPins();
     pinCores = autoPins.serverPin;
     clientPinCores = autoPins.clientPin;
@@ -47,11 +48,12 @@ export function resolvePinning(args, { platform = process.platform } = {}) {
   return { pinCores, clientPinCores, sharesPhysicalCore };
 }
 
-export async function resolvePinningAsync(args, { platform = process.platform, sampleMs = 500 } = {}) {
+export async function resolvePinningAsync(args, { platform = process.platform, sampleMs = 500, env = process.env } = {}) {
   let pinCores = typeof args.pin === 'string' ? args.pin : null;
   let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
   let coreBusySnapshot = null;
-  if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
+  const isTwoMachineClient = Boolean(env?.REMOTE_AGENT_URL?.trim());
+  if (!isTwoMachineClient && args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
     const autoPins = await selectQuietestDisjointPins({ sampleMs });
     pinCores = autoPins.serverPin;
     clientPinCores = autoPins.clientPin;
