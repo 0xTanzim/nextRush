@@ -77,6 +77,7 @@ export function captureEnvironmentSnapshot() {
   return {
     capturedAt: new Date().toISOString(),
     hostLoadAvg: hostLoadAverage(),
+    logicalCpus: os.cpus().length,
     governors,
     turboDisabled,
   };

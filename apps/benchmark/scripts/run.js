@@ -549,6 +549,7 @@ async function main() {
     threads: clientThreads,
     threadsRequested: profile.threads,
     clientPinnedCpus: pinnedCpus,
+    logicalCpus: sysInfo.cpuCores,
     hostLoadAvgAtStart: environmentStart.hostLoadAvg,
     warmupDuration: profile.warmupDuration,
     scenarioWarmupDuration: profile.scenarioWarmupDuration,
