@@ -499,7 +499,8 @@ export function buildOhaArgs({
   }
   if (disableKeepalive) args.push('--disable-keepalive');
   if (http2) args.push('--http2');
-  if (rate) args.push('-q', String(rate), '--latency-correction', '-w');
+  args.push('-w');
+  if (rate) args.push('-q', String(rate), '--latency-correction');
   for (const [k, v] of Object.entries(headers || {})) {
     args.push('-H', `${k}: ${v}`);
   }
