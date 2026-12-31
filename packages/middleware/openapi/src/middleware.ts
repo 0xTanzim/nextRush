@@ -125,13 +125,12 @@ function createOpenApiHandlers(
     if (!baseUrl) {
       return options.ui === 'scalar' ? ' https://cdn.jsdelivr.net' : ' https://unpkg.com';
     }
-    try {
-      const parsed = new URL(baseUrl);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return ` ${parsed.origin}`;
-      }
-    } catch {
-      // Relative same-origin path.
+    if (!URL.canParse(baseUrl)) {
+      return '';
+    }
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return ` ${parsed.origin}`;
     }
     return '';
   };

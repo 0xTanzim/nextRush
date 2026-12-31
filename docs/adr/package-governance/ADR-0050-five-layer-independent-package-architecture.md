@@ -23,7 +23,7 @@ Source inspection established two coupled root causes:
 
 ## 2. Decision
 
-1. **Five-layer downward-only DAG (`L1`–`L5`, 49/49 public packages, 0 upward edges across all 4 dependency fields):**
+1. **Five-layer downward-only DAG (`L1`–`L5`, 51/51 public packages, 0 upward edges across all 4 dependency fields):**
    - **L1 (6):** `@nextrush/types`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/stage`
    - **L2 (6):** `@nextrush/di`, `@nextrush/cls`, `@nextrush/stream`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/core`
    - **L3 (30):** `packages/middleware/*` (16), `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/schedule`, `@nextrush/class`, `@nextrush/config`, observability (4), extensions (2), interop (1), `@nextrush/ax`, `@nextrush/testing`

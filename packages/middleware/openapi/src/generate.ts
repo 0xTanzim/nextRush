@@ -394,7 +394,6 @@ class SchemaRegistry {
   private readonly usedComponentNames = new Set<string>(['NextRushErrorEnvelope']);
   readonly componentSchemas: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   private readonly convert: SchemaConverter;
-  private readonly hasCustomConverter: boolean;
   private readonly onSchemaError?: OpenApiGeneratorOptions['onSchemaError'];
 
   constructor(
@@ -402,7 +401,6 @@ class SchemaRegistry {
     onSchemaError?: OpenApiGeneratorOptions['onSchemaError']
   ) {
     this.convert = convert;
-    this.hasCustomConverter = convert !== defaultConvert;
     this.onSchemaError = onSchemaError;
   }
 
@@ -466,8 +464,7 @@ class SchemaRegistry {
     schema: StandardSchemaV1,
     io: SchemaIo,
     routeLabel: string,
-    target: string,
-    direction: SchemaDirection = 'output'
+    target: string
   ): Promise<unknown> {
     const isDefault = this.convert === defaultConvert;
     const cacheIo: SchemaIo = isDefault ? io : 'output';
@@ -476,19 +473,17 @@ class SchemaRegistry {
       return cache.get(schema);
     }
     let result: unknown = {};
-    let serialized: string;
     try {
       const raw = isDefault
         ? await defaultConvert(schema, io)
         : await this.convert(schema);
       result = stripNestedDollarSchema(raw);
-      serialized = JSON.stringify(result);
+      JSON.stringify(result);
     } catch (err: unknown) {
       if (this.onSchemaError) {
         this.onSchemaError(err, { route: routeLabel, target });
       }
       result = {};
-      serialized = '{}';
     }
     cache.set(schema, result);
     return result;
@@ -499,8 +494,7 @@ class SchemaRegistry {
     io: SchemaIo,
     routeLabel: string,
     target: string,
-    fallbackHint: string,
-    direction: SchemaDirection = 'output'
+    fallbackHint: string
   ): Promise<unknown> {
     const raw = await this.resolveRaw(schema, io, routeLabel, target);
     const totalCount = this.totalCounts.get(schema) ?? 0;
@@ -641,8 +635,7 @@ async function buildResponses(
             'output',
             routeLabel,
             `response.${status}`,
-            `Response_${status}`,
-            'output'
+            `Response_${status}`
           ),
         },
       };
@@ -850,8 +843,7 @@ async function buildOperation(
       'input',
       routeLabel,
       'request.body',
-      'RequestBody',
-      'input'
+      'RequestBody'
     );
     const defaultMedia = md.requestMediaType ?? 'application/json';
     const mediaTypes = queryAccept ?? [defaultMedia];

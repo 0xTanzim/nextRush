@@ -28,7 +28,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 13 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 4 |
-| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 7 |
+| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 8 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
 | [`documentation/`](documentation/) | Documentation-site information architecture and content experience | 2 |
 | [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 2 |

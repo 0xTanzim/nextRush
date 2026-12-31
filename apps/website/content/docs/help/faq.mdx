@@ -11,7 +11,7 @@ Common questions about NextRush, answered directly: setup, design decisions, mig
 <div className="not-prose mt-5 flex flex-wrap gap-2">
   <DocHeroPill>Node &gt;= 24</DocHeroPill>
   <DocHeroPill>Core group 4.4.0</DocHeroPill>
-  <DocHeroPill>49 packages</DocHeroPill>
+  <DocHeroPill>51 packages</DocHeroPill>
   <DocHeroPill>Zero runtime deps</DocHeroPill>
 </div>
 
@@ -21,11 +21,11 @@ Common questions about NextRush, answered directly: setup, design decisions, mig
     <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">The required runtime baseline, from the root engines field.</p>
   </div>
   <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">49 independent</p>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">51 independent</p>
     <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">5-layer downward-only DAG with independent versioning and <code>workspace:^</code> ranges.</p>
   </div>
   <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
-    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">49 packages</p>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">51 packages</p>
     <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Install only what you need, from one strict dependency chain.</p>
   </div>
 </div>
@@ -88,7 +88,7 @@ Different projects need different levels of structure. A 50-line microservice do
 
 <div className="my-3 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
 
-NextRush is **49 publishable packages** in the monorepo (including the `nextrush` meta-package and the `create-nextrush` scaffolder), organized in a strict dependency chain:
+NextRush is **51 publishable packages** in the monorepo (including the `nextrush` meta-package and the `create-nextrush` scaffolder), organized in a strict dependency chain:
 
 ```
 types → errors → core → router → runtime → di → class → adapters → middleware
