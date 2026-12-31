@@ -224,6 +224,13 @@ export type {
 } from './telemetry';
 
 export type {
+  ScopedGrant,
+  ScopeNode,
+  Tenant,
+  TenantScopePath,
+} from './tenancy';
+
+export type {
   AXFragment,
   CliEnvelope,
   CliFailureEnvelope,

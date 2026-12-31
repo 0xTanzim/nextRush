@@ -10,6 +10,7 @@ import type {
   AuthProvider,
   AuthResolution,
   Principal,
+  ScopedGrant,
   TenantScope,
 } from './types.js';
 
@@ -51,6 +52,7 @@ export interface JwksClaimMapping {
   readonly principal: Partial<Principal> & { readonly id: string };
   readonly roles?: readonly string[];
   readonly permissions?: readonly string[];
+  readonly grants?: readonly ScopedGrant[];
   readonly scope?: TenantScope;
   readonly sessionId?: string;
   readonly claims?: Readonly<Record<string, unknown>>;
@@ -657,22 +659,62 @@ function readFirstString(
   return undefined;
 }
 
+export interface JwksScopeClaimMapping {
+  readonly claim: string;
+  readonly kind: string;
+}
+
 function readOptionalScope(
   payload: Readonly<Record<string, unknown>>,
   tenantKeys: readonly string[],
-  orgKeys: readonly string[]
+  orgKeys: readonly string[],
+  scopeClaims?: readonly JwksScopeClaimMapping[],
+  allowOrgIdAsTenantId = false
 ): TenantScope | undefined {
   const tenant = readFirstString(payload, tenantKeys);
   const org = readFirstString(payload, orgKeys);
-  const tenantId = tenant ?? org;
+  const tenantId = tenant ?? (allowOrgIdAsTenantId ? org : undefined);
   if (tenantId === undefined) return undefined;
-  return {
-    tenantId,
-    ...(org !== undefined ? { orgId: org } : {}),
-  };
+  const path: { readonly kind: string; readonly id: string }[] = [];
+  if (scopeClaims !== undefined && scopeClaims.length > 0) {
+    for (const mapping of scopeClaims) {
+      const val = readFirstString(payload, [mapping.claim]);
+      if (val !== undefined) path.push({ kind: mapping.kind, id: val });
+    }
+  } else if (org !== undefined && tenant !== undefined) {
+    path.push({ kind: 'org', id: org });
+  }
+  return path.length > 0 ? { tenantId, path } : { tenantId, path: [] };
 }
 
-export function keycloakClaimMapper(options: { readonly clientId?: string } = {}): JwksClaimMapper {
+function buildMappedAuthorityFields(
+  roles: readonly string[],
+  permissions: readonly string[],
+  scope: TenantScope | undefined
+) {
+  if (scope !== undefined) {
+    return {
+      scope,
+      grants: [
+        {
+          tenantId: scope.tenantId,
+          path: scope.path ?? [],
+          roles,
+          permissions,
+        },
+      ],
+    };
+  }
+  return { roles, permissions };
+}
+
+export function keycloakClaimMapper(
+  options: {
+    readonly clientId?: string;
+    readonly scopeClaims?: readonly JwksScopeClaimMapping[];
+    readonly allowOrgIdAsTenantId?: boolean;
+  } = {}
+): JwksClaimMapper {
   const clientId = options.clientId;
   return (payload, providerName) => {
     const id = requireSub(payload);
@@ -688,7 +730,13 @@ export function keycloakClaimMapper(options: { readonly clientId?: string } = {}
       }
     }
     const permissions = splitScopeString(payload.scope);
-    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
+    const scope = readOptionalScope(
+      payload,
+      ['tenant_id'],
+      ['org_id'],
+      options.scopeClaims,
+      options.allowOrgIdAsTenantId
+    );
     return {
       principal: {
         id,
@@ -700,9 +748,7 @@ export function keycloakClaimMapper(options: { readonly clientId?: string } = {}
             ? { name: payload.preferred_username }
             : {}),
       },
-      roles,
-      permissions,
-      ...(scope !== undefined ? { scope } : {}),
+      ...buildMappedAuthorityFields(roles, permissions, scope),
       ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
       claims: payload,
     };
@@ -710,7 +756,12 @@ export function keycloakClaimMapper(options: { readonly clientId?: string } = {}
 }
 
 export function oktaClaimMapper(
-  options: { readonly rolesClaim?: string; readonly permissionsClaim?: string } = {}
+  options: {
+    readonly rolesClaim?: string;
+    readonly permissionsClaim?: string;
+    readonly scopeClaims?: readonly JwksScopeClaimMapping[];
+    readonly allowOrgIdAsTenantId?: boolean;
+  } = {}
 ): JwksClaimMapper {
   const rolesClaim = options.rolesClaim ?? 'groups';
   const permissionsClaim = options.permissionsClaim ?? 'scp';
@@ -721,7 +772,13 @@ export function oktaClaimMapper(
     const permissions = Array.isArray(rawPerms)
       ? readStringArray(rawPerms)
       : splitScopeString(rawPerms ?? payload.scope);
-    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
+    const scope = readOptionalScope(
+      payload,
+      ['tenant_id'],
+      ['org_id'],
+      options.scopeClaims,
+      options.allowOrgIdAsTenantId
+    );
     return {
       principal: {
         id,
@@ -729,15 +786,19 @@ export function oktaClaimMapper(
         ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
         ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
       },
-      roles,
-      permissions,
-      ...(scope !== undefined ? { scope } : {}),
+      ...buildMappedAuthorityFields(roles, permissions, scope),
       claims: payload,
     };
   };
 }
 
-export function auth0ClaimMapper(options: { readonly namespace?: string } = {}): JwksClaimMapper {
+export function auth0ClaimMapper(
+  options: {
+    readonly namespace?: string;
+    readonly scopeClaims?: readonly JwksScopeClaimMapping[];
+    readonly allowOrgIdAsTenantId?: boolean;
+  } = {}
+): JwksClaimMapper {
   const ns = options.namespace ?? '';
   return (payload, providerName) => {
     const id = requireSub(payload);
@@ -749,7 +810,9 @@ export function auth0ClaimMapper(options: { readonly namespace?: string } = {}):
     const scope = readOptionalScope(
       payload,
       [`${ns}tenant_id`, 'tenant_id'],
-      [`${ns}org_id`, 'org_id']
+      [`${ns}org_id`, 'org_id'],
+      options.scopeClaims,
+      options.allowOrgIdAsTenantId
     );
     return {
       principal: {
@@ -758,15 +821,18 @@ export function auth0ClaimMapper(options: { readonly namespace?: string } = {}):
         ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
         ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
       },
-      roles,
-      permissions,
-      ...(scope !== undefined ? { scope } : {}),
+      ...buildMappedAuthorityFields(roles, permissions, scope),
       claims: payload,
     };
   };
 }
 
-export function clerkClaimMapper(): JwksClaimMapper {
+export function clerkClaimMapper(
+  options: {
+    readonly scopeClaims?: readonly JwksScopeClaimMapping[];
+    readonly allowOrgIdAsTenantId?: boolean;
+  } = {}
+): JwksClaimMapper {
   return (payload, providerName) => {
     const id = requireSub(payload);
     const roles: string[] = [];
@@ -778,7 +844,13 @@ export function clerkClaimMapper(): JwksClaimMapper {
       ...readStringArray(payload.org_permissions),
       ...readStringArray(payload.permissions),
     ];
-    const scope = readOptionalScope(payload, ['tenant_id'], ['org_id']);
+    const scope = readOptionalScope(
+      payload,
+      ['tenant_id'],
+      ['org_id'],
+      options.scopeClaims,
+      options.allowOrgIdAsTenantId
+    );
     return {
       principal: {
         id,
@@ -786,9 +858,7 @@ export function clerkClaimMapper(): JwksClaimMapper {
         ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
         ...(typeof payload.name === 'string' ? { name: payload.name } : {}),
       },
-      roles,
-      permissions,
-      ...(scope !== undefined ? { scope } : {}),
+      ...buildMappedAuthorityFields(roles, permissions, scope),
       ...(typeof payload.sid === 'string' ? { sessionId: payload.sid } : {}),
       claims: payload,
     };
@@ -887,6 +957,7 @@ export function jwksAuthProvider(options: JwksAuthProviderOptions): AuthProvider
           permissions,
           claims,
         },
+        ...(mapped.grants !== undefined ? { grants: mapped.grants } : {}),
         ...(mapped.scope !== undefined ? { scope: mapped.scope } : {}),
         ...(mapped.sessionId !== undefined ? { sessionId: mapped.sessionId } : {}),
         ...(typeof iat === 'number' && Number.isFinite(iat) ? { issuedAt: iat * 1000 } : {}),

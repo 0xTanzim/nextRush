@@ -566,7 +566,10 @@ describe('jwks pure Web Crypto verification', () => {
     expect(okta.roles).toEqual(['Engineering', 'Admins']);
     expect(okta.permissions).toEqual(['orders:read', 'orders:write']);
 
-    const auth0 = auth0ClaimMapper({ namespace: 'https://app.example.com/' })(
+    const auth0 = auth0ClaimMapper({
+      namespace: 'https://app.example.com/',
+      allowOrgIdAsTenantId: true,
+    })(
       {
         sub: 'a0-1',
         'https://app.example.com/roles': ['owner'],
@@ -576,11 +579,14 @@ describe('jwks pure Web Crypto verification', () => {
       },
       'auth0'
     );
-    expect(auth0.roles).toEqual(['owner']);
-    expect(auth0.permissions).toEqual(['write:docs', 'read:docs']);
-    expect(auth0.scope).toEqual({ tenantId: 'org_99', orgId: 'org_99' });
+    expect(auth0.roles).toBeUndefined();
+    expect(auth0.permissions).toBeUndefined();
+    expect(auth0.grants).toEqual([
+      { tenantId: 'org_99', path: [], roles: ['owner'], permissions: ['write:docs', 'read:docs'] },
+    ]);
+    expect(auth0.scope).toEqual({ tenantId: 'org_99', path: [] });
 
-    const clerk = clerkClaimMapper()(
+    const clerk = clerkClaimMapper({ allowOrgIdAsTenantId: true })(
       {
         sub: 'clk_1',
         sid: 'sess_clk',
@@ -592,9 +598,17 @@ describe('jwks pure Web Crypto verification', () => {
     );
     expect(clerk.principal.id).toBe('clk_1');
     expect(clerk.sessionId).toBe('sess_clk');
-    expect(clerk.roles).toEqual(['org:admin']);
-    expect(clerk.permissions).toEqual(['org:members:manage']);
-    expect(clerk.scope).toEqual({ tenantId: 'org_clerk', orgId: 'org_clerk' });
+    expect(clerk.roles).toBeUndefined();
+    expect(clerk.permissions).toBeUndefined();
+    expect(clerk.grants).toEqual([
+      {
+        tenantId: 'org_clerk',
+        path: [],
+        roles: ['org:admin'],
+        permissions: ['org:members:manage'],
+      },
+    ]);
+    expect(clerk.scope).toEqual({ tenantId: 'org_clerk', path: [] });
 
     // Provider integration + abstain on missing bearer
     const provider = jwksAuthProvider({
@@ -602,7 +616,7 @@ describe('jwks pure Web Crypto verification', () => {
       jwksUri: 'https://clerk.example.com/.well-known/jwks.json',
       clock: () => nowSec * 1000,
       fetch: makeJwksFetch([key.publicJwk]),
-      mapClaims: clerkClaimMapper(),
+      mapClaims: clerkClaimMapper({ allowOrgIdAsTenantId: true }),
     });
 
     expect(await provider.authenticate(createMockContext({ headers: {} }))).toMatchObject({
@@ -625,7 +639,10 @@ describe('jwks pure Web Crypto verification', () => {
     if (res.status === 'authenticated') {
       expect(res.auth.principal.id).toBe('clk_9');
       expect(res.auth.scope?.tenantId).toBe('org_1');
-      expect(res.auth.roles).toEqual(['org:member']);
+      expect(res.auth.grants).toEqual([
+        { tenantId: 'org_1', path: [], roles: ['org:member'], permissions: [] },
+      ]);
+      expect(res.auth.roles).toEqual([]);
       expect(Object.isFrozen(res.auth)).toBe(true);
     }
   });
@@ -870,24 +887,39 @@ describe('jwks pure Web Crypto verification', () => {
       'kc'
     );
     expect(kc.principal.name).toBe('Full Name');
-    expect(kc.roles).toEqual(['r1']);
-    expect(kc.permissions).toEqual([]);
-    expect(kc.scope).toEqual({ tenantId: 't-kc' });
+    expect(kc.roles).toBeUndefined();
+    expect(kc.permissions).toBeUndefined();
+    expect(kc.grants).toEqual([{ tenantId: 't-kc', path: [], roles: ['r1'], permissions: [] }]);
+    expect(kc.scope).toEqual({ tenantId: 't-kc', path: [] });
     expect(kc.sessionId).toBe('sid-kc');
 
     const kcDistinct = keycloakClaimMapper()(
       { sub: 'k2', tenant_id: 't-real', org_id: 'org-real' },
       'kc'
     );
-    expect(kcDistinct.scope).toEqual({ tenantId: 't-real', orgId: 'org-real' });
+    expect(kcDistinct.scope).toEqual({ tenantId: 't-real', path: [{ kind: 'org', id: 'org-real' }] });
 
-    const okta = oktaClaimMapper({ rolesClaim: 'custom_roles', permissionsClaim: 'custom_scp' })(
+    const okta = oktaClaimMapper({
+      rolesClaim: 'custom_roles',
+      permissionsClaim: 'custom_scp',
+      allowOrgIdAsTenantId: true,
+    })(
       { sub: 'o1', name: 'Okta User', scope: 'read write', org_id: 'org-ok' },
       'okta'
     );
     expect(okta.principal.name).toBe('Okta User');
-    expect(okta.permissions).toEqual(['read', 'write']);
-    expect(okta.scope).toEqual({ tenantId: 'org-ok', orgId: 'org-ok' });
+    expect(okta.permissions).toBeUndefined();
+    expect(okta.grants).toEqual([
+      { tenantId: 'org-ok', path: [], roles: [], permissions: ['read', 'write'] },
+    ]);
+    expect(okta.scope).toEqual({ tenantId: 'org-ok', path: [] });
+
+    const oktaNoFallback = oktaClaimMapper()(
+      { sub: 'o2', scope: 'read', org_id: 'org-only' },
+      'okta'
+    );
+    expect(oktaNoFallback.scope).toBeUndefined();
+    expect(oktaNoFallback.grants).toBeUndefined();
 
     const auth0Default = auth0ClaimMapper()(
       { sub: 'a1', email: 'a@x.com', name: 'A0', roles: ['member'], tenant_id: 't-a0' },
@@ -895,14 +927,17 @@ describe('jwks pure Web Crypto verification', () => {
     );
     expect(auth0Default.principal.email).toBe('a@x.com');
     expect(auth0Default.principal.name).toBe('A0');
-    expect(auth0Default.roles).toEqual(['member']);
-    expect(auth0Default.scope).toEqual({ tenantId: 't-a0' });
+    expect(auth0Default.roles).toBeUndefined();
+    expect(auth0Default.grants).toEqual([
+      { tenantId: 't-a0', path: [], roles: ['member'], permissions: [] },
+    ]);
+    expect(auth0Default.scope).toEqual({ tenantId: 't-a0', path: [] });
 
     const auth0Distinct = auth0ClaimMapper()(
       { sub: 'a2', tenant_id: 't-a0-real', org_id: 'org-a0-real' },
       'auth0'
     );
-    expect(auth0Distinct.scope).toEqual({ tenantId: 't-a0-real', orgId: 'org-a0-real' });
+    expect(auth0Distinct.scope).toEqual({ tenantId: 't-a0-real', path: [{ kind: 'org', id: 'org-a0-real' }] });
 
     const clerk = clerkClaimMapper()(
       { sub: 'c1', email: 'c@x.com', name: 'Clk', roles: ['r'], permissions: ['p'], tenant_id: 't-c' },
@@ -910,8 +945,9 @@ describe('jwks pure Web Crypto verification', () => {
     );
     expect(clerk.principal.email).toBe('c@x.com');
     expect(clerk.principal.name).toBe('Clk');
-    expect(clerk.roles).toEqual(['r']);
-    expect(clerk.permissions).toEqual(['p']);
+    expect(clerk.roles).toBeUndefined();
+    expect(clerk.permissions).toBeUndefined();
+    expect(clerk.grants).toEqual([{ tenantId: 't-c', path: [], roles: ['r'], permissions: ['p'] }]);
 
     const provider = jwksAuthProvider({
       jwksUri: 'https://idp.example.com/.well-known/jwks.json',

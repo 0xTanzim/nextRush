@@ -18,6 +18,9 @@ function SidebarFooterLinks() {
           <Link href="/docs" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Docs
           </Link>
+          <Link href="/docs/tenancy" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
+            Tenant
+          </Link>
           <Link href="/docs/auth" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Auth
           </Link>
@@ -78,6 +81,12 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
       ),
     },
     {
+      title: 'Tenant',
+      description: 'Pre-auth multi-tenancy, hierarchical narrowing, fenced L1/L2 caching, propagation, and resource pools.',
+      url: '/docs/tenancy',
+      urls: buildTabUrls(['/docs/tenancy']),
+    },
+    {
       title: 'Auth',
       description: 'Identity verification, multi-tenant authority, authorization, Better Auth, JWKS, and webhooks.',
       url: '/docs/auth',
@@ -85,7 +94,7 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
     },
     {
       title: 'Reference',
-      description: 'Complete API reference for all 48 packages and Error Explorer.',
+      description: 'Complete API reference for all 49 packages and Error Explorer.',
       url: '/docs/reference',
       urls: buildTabUrls(['/docs/reference', '/docs/errors']),
     },

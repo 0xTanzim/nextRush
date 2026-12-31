@@ -1,4 +1,5 @@
 import type { Constructor } from '@nextrush/di';
+import type { Middleware as CoreMiddleware } from '@nextrush/types';
 import { joinNormalizedPath } from '@nextrush/http-codec/text';
 import { acceptQuery } from '@nextrush/router';
 import { CLASS_PARAM_DECORATOR_FACTORY_KEY, isRouteAuthPolicy } from '@nextrush/stage-meta';
@@ -530,7 +531,14 @@ export function Public(): DualClassAndMethodDecorator {
 
 export function UseMiddleware(
   ...middlewares: MiddlewareFn[]
+): DualClassAndMethodDecorator;
+export function UseMiddleware(
+  ...middlewares: (MiddlewareFn | CoreMiddleware)[]
+): DualClassAndMethodDecorator;
+export function UseMiddleware(
+  ...middlewares: (MiddlewareFn | CoreMiddleware)[]
 ): DualClassAndMethodDecorator {
+  const fns = middlewares as MiddlewareFn[];
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -539,19 +547,19 @@ export function UseMiddleware(
       if (propertyKey.kind === 'class') {
         mergeStage3MetaInto(target, propertyKey.metadata);
         const ctrl = getOrCreateControllerMeta(target);
-        ctrl.middlewares.unshift(...middlewares);
+        ctrl.middlewares.unshift(...fns);
       } else {
         const route = resolveMethodRouteTarget(target, propertyKey);
-        route.middlewares.unshift(...middlewares);
+        route.middlewares.unshift(...fns);
       }
       return;
     }
     if (propertyKey === undefined) {
       const ctrl = getOrCreateControllerMeta(target);
-      ctrl.middlewares.unshift(...middlewares);
+      ctrl.middlewares.unshift(...fns);
     } else {
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
-      route.middlewares.unshift(...middlewares);
+      route.middlewares.unshift(...fns);
     }
   }) as DualClassAndMethodDecorator;
 }

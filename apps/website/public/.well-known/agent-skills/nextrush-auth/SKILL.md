@@ -99,7 +99,7 @@ export const auth = createAuth<Role, Permission>({
     },
     mandatoryAudit: true, // locked: route-level options cannot downgrade to false
     minimizeAuditIdentifiers: true,
-    auditHashSalt: process.env.AUDIT_HASH_SALT, // sync pure-JS SHA-256 -> redacted:<32-hex>
+    auditHashSalt: process.env.AUDIT_HASH_SALT, // >= 16 non-whitespace chars; sync pure-JS SHA-256 -> redacted:<32-hex>
     crossTenantDenialMode: '404',
   },
 });
@@ -178,10 +178,16 @@ Key contract details:
 - When `authority` is configured on `createAuth()`, `auth.optional()` runs `resolveAuthority` only if `authenticate` succeeded.
 - Passing `evaluate` together with `mode: 'optional'` in `createClassAuthGuard()` throws `500 AUTH_CONFIG_INVALID`.
 - `@CurrentAuth()` throws `401 AUTH_REQUIRED` if unauthenticated. `@CurrentScope()` throws `401 AUTH_REQUIRED` if unauthenticated or `403 AUTHZ_SCOPE_DENIED` if no canonical `scope` is attached.
+- `auth.optional()` tags `StageEffects.PARSES_IDENTITY` only (never `StageEffects.ENFORCES_AUTHZ`). `auth.protect()` composes cleanly after `auth.optional()`, after an earlier `auth.protect()` (reusing same-provider auth state), or across a second step-up provider with `{ reauthenticate: true }`. Direct `setAuth()` without `{ replace: true }` still fails closed with `AUTH_STATE_MUTATION_ERROR`.
+- `getAuth<TRole, TPermission>(ctx)` and `requireAuth<TRole, TPermission>(ctx)` accept optional type parameters (defaulting to `string`).
+- `resolveAuthority()` honors `crossTenantDenialMode: '404'` identically to `authorize()` for `not_member`, `inactive`, and `tenantId` scope mismatches.
+- `requireScope()` and `normalizeScope()` fail closed (`AUTHZ_SCOPE_DENIED`) on empty, whitespace, non-string, inherited, prototype-pollution (`__proto__`, `constructor`, `prototype`), and zero-field scope objects. `requireScope()` also fails closed on unknown scope keys.
+- `auditHashSalt`, when provided (`!== undefined`), must have at least 16 non-whitespace characters or construction throws `AUTH_CONFIG_INVALID`.
+- `verifyWebhook()` reads `ctx.rawBody` (`Uint8Array`) when `bodySource` was already consumed by global `bodyParser({ rawBody: true })`.
 - `auth.protect()` accepts:
   - a single `PolicyEvaluator` function or `{ name?, evaluate }` object (without protect-option keys),
   - 2-arg `auth.protect(evaluator, options)` where `options` is `Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>`, or
-  - a single `AuthProtectOptions` object (`{ evaluate?, name?, timeoutMs?, action?, allowImpersonation?, crossTenantDenialMode?, extractRequestedScope?, constraintValidation?, onDecision?, mandatoryAudit?, minimizeAuditIdentifiers?, hashIdentifier?, auditHashSalt?, clock? }`).
+  - a single `AuthProtectOptions` object (`{ evaluate?, name?, timeoutMs?, action?, allowImpersonation?, crossTenantDenialMode?, extractRequestedScope?, allowCrossTenantAmbient?, constraintValidation?, reauthenticate?, refreshAuthority?, onDecision?, mandatoryAudit?, minimizeAuditIdentifiers?, hashIdentifier?, auditHashSalt?, clock? }`).
 - For **brownfield middleware wrappers**, import `forwardStageMeta` from `'nextrush'` (also exported from `@nextrush/core` and `@nextrush/stage-meta`) so wrapped auth middleware preserves `GUARD_DENY_STATUS_KEY`, `STAGE_SECURITY_CAPABILITIES`, `STAGE_KIND`, `STAGE_EFFECTS`, `MIDDLEWARE_NAME_KEY`, and wrapped-origin metadata:
 
 ```typescript
@@ -220,7 +226,8 @@ authenticate(provider)  ──▶  resolveAuthority(resolver)  ──▶  author
 | Mount auth once globally, authorize per route | `authenticate()` + per-route `authorize()` (or `createAuthGuard` / `createAuthorizeGuard`) |
 | Insert custom work between authn and tenant lookup | `authenticate()` -> custom mw -> `resolveAuthority()` -> `authorize()` |
 | Compose multiple credentials (API key, JWT, cookie) | `composeProviders()` passed into `createAuth({ provider })` or `authenticate()` |
-| Enforce tenant-scoped DB filters from untrusted hints | `resolveAuthority({ extractRequestedScope })` + `buildScopedFilter()` |
+| Pre-auth subdomain/custom-domain tenant resolution | `defineTenancy().from(subdomain(...), customDomain()).resolve(...).build()` (`@nextrush/tenancy`) |
+| Enforce tenant-scoped DB filters from untrusted hints | `resolveAuthority({ extractRequestedScope })` (or the tenant resolved by `@nextrush/tenancy`) + `buildScopedFilter()` |
 
 Low-level Functional example:
 
@@ -286,7 +293,36 @@ Downgrade-prevention rules enforced by `composeProviders()`:
 
 ## 4. Multi-Tenant SaaS (`Tenant -> Org -> Branch`) Recipe
 
-Canonical scope uses `TenantScope` (`{ tenantId, orgId?, branchId?, workspaceId?, metadata? }`). Client-supplied headers, params, or query values are **untrusted `requested` hints** — never copy them directly into `auth.scope` or SQL.
+Canonical scope uses `TenantScope` (`{ tenantId, path, metadata? }`). `path` is an ordered list of `{ kind, id }` nodes. Legacy `orgId`, `branchId`, and `workspaceId` fields were removed in `@nextrush/auth` `0.3.0-beta.0`. Client-supplied headers, params, or query values are **untrusted `requested` hints** — never copy them directly into `auth.scope` or SQL.
+
+### Pre-Auth Multi-Tenancy (`@nextrush/tenancy`)
+
+For public storefronts, subdomain or custom-domain routing, and hierarchical ERPs, load the dedicated [nextrush-tenancy](../nextrush-tenancy/SKILL.md) skill (`https://nextrush.dev/docs/tenancy`) and mount `tenancy.middleware()` from `@nextrush/tenancy` (or `nextrush/tenancy`) before `auth.protect()`. It stores a frozen strict-JSON `Tenant<TData, K>` (`{ tenantId, path, data, region?, cell?, version? }`) at `ctx.state[TENANT_CONTEXT_KEY]`.
+
+```typescript
+import { customDomain, defineTenancy, okTenant, subdomain, tenantDenied, tenantNotFound } from '@nextrush/tenancy';
+
+const tenancy = defineTenancy('app')
+  .from(subdomain({ rootDomain: 'example.com' }), customDomain({ ignoreDomains: ['example.com'] }))
+  .denyMode('404')
+  .cache({ ttlMs: 30_000, negativeTtlMs: 5_000 })
+  .resolve(async ({ source, value, signal }) => {
+    const row = await findTenant(source, value, signal);
+    if (!row) return tenantNotFound();
+    if (row.suspended) return tenantDenied('TENANT_SUSPENDED', 423);
+    return okTenant(row.id, { plan: row.plan }, { path: [{ kind: 'org', id: row.orgId }] });
+  })
+  .build();
+
+app.use(tenancy.middleware());
+```
+
+- **One-way scoped grants (`@nextrush/auth` `0.3.0-beta.0+`):** Multi-tenant roles and permissions live in `grants: readonly ScopedGrant[]` (`<= 256` cap; legacy `orgId`/`branchId`/`workspaceId` removed). `bindingCoversPath()` checks strictly one-way ancestor-to-descendant containment (`inherit: false` = exact node). Unscoped authenticated principals fail closed when an ambient tenant is present unless `allowCrossTenantAmbient: true`.
+- **Rebind & order parity:** `narrow()` invokes `AUTH_REBIND_HOOK_KEY` synchronously if auth ran first (failing closed `500` if missing). `ALLOW_CROSS_TENANT_AMBIENT_KEY` makes `allowCrossTenantAmbient: true` symmetric in both mount orders. Use `grantedScopes(auth, filter?)` to list authorized scopes.
+- **Subpaths:** `@nextrush/tenancy/class` (`defineClassTenancy`, `createTenantGuard`, `CurrentTenant`), `@nextrush/tenancy/propagation` (`createTenantSigner`, `createTenantVerifier`, `trustSigned`, queue envelopes), `@nextrush/tenancy/cls` (`createTenantClsStore`, `tenantClsMiddleware`), `@nextrush/tenancy/testing` (`createTestTenant`, `seedTestTenant`, `createMemoryTenantStore`).
+- Database isolation such as Postgres RLS stays in your repository code.
+
+### Authority Resolution Without `@nextrush/tenancy`
 
 ```typescript
 import {
@@ -393,7 +429,7 @@ app.get(
 
 What `resolveAuthority()` and `buildScopedFilter()` enforce:
 - **Canonical replacement:** On `'active'`, `roles`, `permissions`, `entitlements`, `authorityVersion`, `scope`, and `claims` replace token values via `setAuth(ctx, nextAuth, { replace: true })` and set `authoritySource: 'authority'`. Stale token roles/permissions are **never** merged.
-- **Untrusted `requested` check:** If any field among `tenantId`, `orgId`, `branchId`, `workspaceId` in `requested` disagrees with the canonical scope, `resolveAuthority()` throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`.
+- **Untrusted `requested` check:** If any field among `tenantId`, `orgId`, `branchId`, `workspaceId`, `path` in `requested` disagrees with the canonical scope, `resolveAuthority()` throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`. Unknown scope keys fail closed with `AUTHZ_SCOPE_DENIED`.
 - **Constraint defense:** `validateScopeConstraints()` and `buildScopedFilter()` throw `403 AUTHZ_CONSTRAINT_INVALID` on prototype-pollution keys (`__proto__`, `constructor`, `prototype`), non-allowlisted fields/ops, non-array values for `in`/`not_in`, or any attempt to override `tenantId`.
 - **Masked 404:** When `authorize()` sees `{ allow: false, crossTenant: true }` with `crossTenantDenialMode: '404'`, the HTTP response is a generic `404 NOT_FOUND` (no fix hint or internal reason leaked), and `GUARD_DENY_STATUS_KEY` is set to `404`.
 - **Data layer:** Always apply the returned `safeFilter` inside your repository query builder or database RLS policy.
@@ -639,7 +675,7 @@ export const opaGuard = authorize(
     timeoutMs: 250, // aborts signal -> 503 AUTHZ_EVALUATOR_TIMEOUT (retryable: true, 0 retries)
     mandatoryAudit: true, // missing onDecision throws 500 AUTHZ_AUDIT_REQUIRED at startup
     minimizeAuditIdentifiers: true, // defaults to '[REDACTED]'; pass auditHashSalt or hashIdentifier to pseudonymize
-    auditHashSalt: process.env.AUDIT_HASH_SALT, // sync pure-JS SHA-256 -> redacted:<32-hex>
+    auditHashSalt: process.env.AUDIT_HASH_SALT, // >= 16 non-whitespace chars; sync pure-JS SHA-256 -> redacted:<32-hex>
     onDecision: sendToAuditSink,
   },
 );
@@ -649,7 +685,7 @@ Audit minimization and event fields:
 - `AuthAuditEvent` records `durationMs` (non-negative elapsed ms from `clock ?? Date.now`) and `requestId` (from `ctx.requestId` or the `x-request-id` header) across `authenticate`, `authority`, and `authorize` stages.
 - `minimizeAuditIdentifiers: true` drops `reason` and `metadata`, sets `minimized: true`, keeps `requestId` and `durationMs`, and redacts `principalId`, `tenantId`, `sessionId`, and `impersonatorId` in this precedence order:
   1. Custom `hashIdentifier(value)` callback when provided.
-  2. Synchronous pure-JS SHA-256 (`redacted:<32-hex>`, first 128 bits of `SHA-256("${auditHashSalt}\0${value}")`) when a non-empty `auditHashSalt` is provided.
+  2. Synchronous pure-JS SHA-256 (`redacted:<32-hex>`, first 128 bits of `SHA-256("${salt.length}:${salt}\0${value}")`) when an `auditHashSalt` with at least 16 non-whitespace characters is provided.
   3. Literal `'[REDACTED]'` by default when neither `hashIdentifier` nor `auditHashSalt` is configured.
 - `mandatoryAudit: true` fails closed: missing `onDecision` throws `500 AUTHZ_AUDIT_REQUIRED` synchronously; throwing/rejecting `onDecision` throws `500 AUTHZ_AUDIT_FAILED`.
 
@@ -915,7 +951,7 @@ if (isAuthError(err)) {
 | `AUTH_PEER_MISSING` | `InternalServerError` | 500 | Imported `nextrush/auth` without installing `@nextrush/auth` | Install `@nextrush/auth` (`bun add @nextrush/auth`) |
 | `AUTH_CLS_CONTEXT_NOT_ACTIVE` | `InternalServerError` | 500 | `authCls.getOrThrow()` / `require()` / `requireScope()` called outside an active CLS scope | Mount `authClsMiddleware(store)` before routes/services or wrap execution in `store.run(auth, fn)` |
 | `AUTHZ_DENIED` | `ForbiddenError` | 403 | Policy evaluator, `requireRole()`, or `requirePermission()` denied access | Grant required role/permission or satisfy the policy evaluator |
-| `AUTHZ_SCOPE_DENIED` | `ForbiddenError` | 403 | Inactive/non-member authority result, mismatched `requested` scope hint, or missing canonical scope | Verify active membership and match requested tenant/org/branch/workspace IDs to canonical scope |
+| `AUTHZ_SCOPE_DENIED` | `ForbiddenError` | 403 | Inactive/non-member authority result, mismatched `requested` scope hint, mismatch with the `@nextrush/tenancy` tenant, unknown scope key, or missing canonical scope | Verify active membership and match requested tenant/org/branch/workspace IDs and `path` to canonical scope |
 | `AUTHZ_CONSTRAINT_INVALID` | `ForbiddenError` | 403 | `ScopeConstraint` uses forbidden proto key, non-allowlisted field/op, non-array for `in`/`not_in`, or overrides `tenantId` | Restrict constraints to `allowedFields`/`allowedOps` and keep canonical `tenantId` anchored via `buildScopedFilter()` |
 | `AUTHZ_EVALUATOR_TIMEOUT` | `ServiceUnavailableError` | 503 (`retryable: true`) | Async policy evaluator exceeded `timeoutMs` (0 default retries) | Reduce evaluator latency, honor `AbortSignal`, or raise `timeoutMs` intentionally |
 | `AUTHZ_EVALUATION_FAILED` | `InternalServerError` | 500 | Policy evaluator threw/rejected unexpectedly | Fix the throwing evaluator or return `{ allow: false, reasonCode }` for expected denials |

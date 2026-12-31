@@ -76,6 +76,9 @@ export interface RouteContext {
   readonly path: string;
   readonly url?: string;
   readonly signal?: AbortSignal | undefined;
+  readonly raw?: unknown;
+  readonly ip?: string | undefined;
+  readonly originalPath?: string | undefined;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -143,6 +146,9 @@ export interface GuardContext {
   readonly body: unknown;
   readonly state: Record<string, unknown>;
   readonly signal?: AbortSignal | undefined;
+  readonly raw?: unknown;
+  readonly ip?: string | undefined;
+  readonly originalPath?: string | undefined;
   readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
   getMetadata(key: string | symbol): unknown;

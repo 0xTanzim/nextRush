@@ -1,6 +1,12 @@
 import { isThenable } from '@nextrush/http-codec/thenable';
-import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
-import type { Context, Middleware, Next } from '@nextrush/types';
+import {
+  checkTenantAuthScopeBinding,
+  GUARD_DENY_STATUS_KEY,
+  StageEffects,
+  StageKind,
+  type AmbientTenantBinding,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Next, ScopeNode } from '@nextrush/types';
 import {
   afterAudit,
   assertMandatoryAuditConfig,
@@ -11,12 +17,21 @@ import {
   throwIfRequestAborted,
 } from './audit.js';
 import {
+  ambientMismatchError,
+  assertNoRolesAndGrantsMix,
+  findAmbientTenantFailure,
   freezeStringList,
+  grantCoversScopePath,
+  hasUnsupportedScopeField,
   isValidScopeIdentifier,
+  normalizeGrants,
   normalizePrincipal,
   normalizeScope,
+  normalizeScopePath,
+  readEnforcedAmbientTenant,
   requireAuth,
   setAuth,
+  UNSUPPORTED_SCOPE_FIELD,
 } from './context.js';
 import {
   authAuthorityFailedError,
@@ -83,16 +98,99 @@ export function validateImpersonation(
   return impersonation;
 }
 
-const SCOPE_KEYS = ['tenantId', 'orgId', 'branchId', 'workspaceId'] as const;
+const SCOPE_KEYS = ['tenantId'] as const;
+
+function mergeAmbientTenant(
+  requested: Partial<TenantScope> | undefined,
+  ambient: AmbientTenantBinding | undefined
+): Partial<TenantScope> | undefined {
+  if (ambient === undefined) return requested;
+  const raw: unknown = requested;
+  if (raw !== undefined && (typeof raw !== 'object' || raw === null)) return requested;
+  const merged: {
+    tenantId?: string;
+    path?: readonly ScopeNode[];
+  } = { ...requested };
+  // Explicit conflicting hints stay in place; the ambient binding is enforced separately.
+  merged.tenantId ??= ambient.tenantId;
+  if (merged.path === undefined && ambient.path.length > 0) merged.path = ambient.path;
+  return merged;
+}
+
+export function denyScope(
+  ctx: Context,
+  auth: AuthenticatedAuthContext,
+  tenantId: string | undefined,
+  cause: unknown,
+  mode: CrossTenantDenialMode | undefined,
+  audit: AuthAuditOptions | undefined,
+  startedAt: number,
+  stage: 'authenticate' | 'authority' = 'authority'
+): void | Promise<void> {
+  const internalErr = isPassThroughAuthError(cause) ? cause : authScopeDeniedError();
+  const err = mode === '404' ? authMaskedNotFoundError() : internalErr;
+  const onDecision = audit?.onDecision;
+  if (onDecision === undefined) {
+    throw err;
+  }
+  const now = (audit?.clock ?? Date.now)();
+  const auditResult = emitAudit(
+    onDecision,
+    audit?.mandatoryAudit === true,
+    {
+      timestamp: now,
+      durationMs: computeDurationMs(startedAt, now),
+      stage,
+      decision: 'deny',
+      reasonCode: internalErr.code,
+      reason: internalErr.message,
+      httpStatus: err.status,
+      provider: auth.provider,
+      method: ctx.method,
+      path: ctx.path,
+      requestId: readRequestId(ctx),
+      principalId: auth.principal.id,
+      tenantId,
+      sessionId: auth.sessionId,
+      impersonatorId: auth.impersonation?.actorId,
+      crossTenant: true,
+    },
+    audit?.minimizeAuditIdentifiers === true,
+    audit
+  );
+  return afterAudit(auditResult, () => {
+    throw err;
+  });
+}
+
+export function continueWithAmbientTenant(
+  ctx: Context,
+  auth: AuthenticatedAuthContext,
+  next: Next,
+  downstream: Middleware | undefined,
+  mode: CrossTenantDenialMode | undefined,
+  audit: AuthAuditOptions
+): void | Promise<void> {
+  const failure = findAmbientTenantFailure(ctx, auth);
+  if (failure !== undefined) {
+    const startedAt = audit.onDecision !== undefined ? (audit.clock ?? Date.now)() : 0;
+    return denyScope(ctx, auth, auth.scope?.tenantId, failure, mode, audit, startedAt);
+  }
+  return downstream !== undefined ? downstream(ctx, next) : next();
+}
 
 function assertRequestedMatchesCanonical(
   requested: Partial<TenantScope> | undefined,
-  canonical: TenantScope
+  canonical: TenantScope,
+  explicit: Partial<TenantScope> | undefined
 ): void {
   if (requested === undefined) return;
   const raw: unknown = requested;
   if (typeof raw !== 'object' || raw === null) {
     throw authScopeDeniedError('Requested scope hint must be an object');
+  }
+  if (explicit !== undefined && hasUnsupportedScopeField(explicit)) {
+    throw authScopeDeniedError(UNSUPPORTED_SCOPE_FIELD);
   }
   for (const key of SCOPE_KEYS) {
     if (!Object.hasOwn(requested, key)) continue;
@@ -105,6 +203,15 @@ function assertRequestedMatchesCanonical(
       );
     }
   }
+  // Only caller-supplied paths are one-way; the merged ambient path was checked two-way already.
+  if (explicit !== undefined && Object.hasOwn(explicit, 'path') && explicit.path !== undefined) {
+    if (!grantCoversScopePath(canonical, normalizeScopePath(explicit.path))) {
+      throw authScopeDeniedError(
+        'Requested scope hint "path" does not match canonical authority scope',
+        { details: { field: 'path' } }
+      );
+    }
+  }
 }
 
 export interface ResolveAuthorityOptions<
@@ -113,11 +220,18 @@ export interface ResolveAuthorityOptions<
 > extends AuthAuditOptions {
   readonly name?: string;
   readonly crossTenantDenialMode?: CrossTenantDenialMode;
+  readonly allowCrossTenantAmbient?: boolean;
   readonly extractRequestedScope?: (
     ctx: Context,
     auth: AuthenticatedAuthContext<TRole, TPermission>
   ) => Partial<TenantScope> | undefined;
 }
+
+export type AuthorityStage<TRole extends string = string, TPermission extends string = string> = (
+  ctx: Context,
+  next: Next,
+  pending?: AuthenticatedAuthContext<TRole, TPermission>
+) => void | Promise<void>;
 
 export function resolveAuthority<
   TRole extends string = string,
@@ -126,6 +240,16 @@ export function resolveAuthority<
   resolver: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
   options?: ResolveAuthorityOptions<TRole, TPermission>
 ): Middleware {
+  return createAuthorityStage(resolver, options).middleware;
+}
+
+export function createAuthorityStage<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  resolver: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
+  options?: ResolveAuthorityOptions<TRole, TPermission>
+): { readonly middleware: Middleware; readonly run: AuthorityStage<TRole, TPermission> } {
   const rawResolve =
     typeof resolver === 'function'
       ? resolver
@@ -143,6 +267,8 @@ export function resolveAuthority<
   const minimize = options?.minimizeAuditIdentifiers === true;
   const crossTenantDenialMode: CrossTenantDenialMode = options?.crossTenantDenialMode ?? '403';
   const masked404 = crossTenantDenialMode === '404';
+  const enforceAmbient = options?.allowCrossTenantAmbient !== true;
+  const storeOptions = { replace: true, allowCrossTenantAmbient: !enforceAmbient };
   const clock = options?.clock ?? Date.now;
   const name =
     options?.name ??
@@ -153,6 +279,8 @@ export function resolveAuthority<
     next: Next,
     auth: AuthenticatedAuthContext<TRole, TPermission>,
     requested: Partial<TenantScope> | undefined,
+    explicit: Partial<TenantScope> | undefined,
+    ambient: AmbientTenantBinding | undefined,
     resolution: AuthorityResolution<TRole, TPermission>,
     startedAt: number
   ): void | Promise<void> => {
@@ -203,46 +331,40 @@ export function resolveAuthority<
       });
     }
 
-    const canonicalScope = normalizeScope(resolution.scope);
-    try {
-      assertRequestedMatchesCanonical(requested, canonicalScope);
-    } catch (cause) {
-      const internalErr = isPassThroughAuthError(cause) ? cause : authScopeDeniedError();
-      const err = masked404 ? authMaskedNotFoundError() : internalErr;
-      if (onDecision === undefined) {
-        throw err;
-      }
-      const now = clock();
-      const auditResult = emitAudit(
-        onDecision,
-        mandatory,
-        {
-          timestamp: now,
-          durationMs: computeDurationMs(startedAt, now),
-          stage: 'authority',
-          decision: 'deny',
-          reasonCode: internalErr.code,
-          reason: internalErr.message,
-          httpStatus: err.status,
-          provider: auth.provider,
-          method: ctx.method,
-          path: ctx.path,
-          requestId: readRequestId(ctx),
-          principalId: auth.principal.id,
-          tenantId: canonicalScope.tenantId,
-          sessionId: auth.sessionId,
-          impersonatorId: auth.impersonation?.actorId,
-          crossTenant: true,
-        },
-        minimize,
-        options
+    const canonicalGrants =
+      resolution.grants !== undefined ? normalizeGrants(resolution.grants) : undefined;
+    assertNoRolesAndGrantsMix(resolution.roles, resolution.permissions, canonicalGrants);
+    const canonicalScope =
+      resolution.scope !== undefined ? normalizeScope(resolution.scope) : undefined;
+    if (canonicalScope === undefined && canonicalGrants === undefined) {
+      return denyScope(
+        ctx,
+        auth,
+        undefined,
+        authScopeDeniedError('Authority resolution must supply scope or grants'),
+        crossTenantDenialMode,
+        options,
+        startedAt
       );
-      return afterAudit(auditResult, () => {
-        throw err;
-      });
+    }
+    try {
+      if (canonicalScope !== undefined) {
+        const mismatch = checkTenantAuthScopeBinding(ambient, canonicalScope);
+        if (mismatch !== null) throw ambientMismatchError(mismatch);
+        assertRequestedMatchesCanonical(requested, canonicalScope, explicit);
+      }
+    } catch (cause) {
+      return denyScope(
+        ctx,
+        auth,
+        canonicalScope?.tenantId,
+        cause,
+        crossTenantDenialMode,
+        options,
+        startedAt
+      );
     }
 
-    // Canonical replacement: never merge stale token roles/permissions/entitlements/version with live authority.
     const canonicalRoles = freezeStringList(resolution.roles) as readonly TRole[];
     const canonicalPermissions = freezeStringList(resolution.permissions) as readonly TPermission[];
     const nextPrincipal = normalizePrincipal(
@@ -257,7 +379,8 @@ export function resolveAuthority<
       authenticated: true,
       principal: nextPrincipal,
       provider: auth.provider,
-      scope: canonicalScope,
+      ...(canonicalScope !== undefined ? { scope: canonicalScope } : {}),
+      ...(canonicalGrants !== undefined ? { grants: canonicalGrants } : {}),
       roles: canonicalRoles,
       permissions: canonicalPermissions,
       authoritySource: 'authority',
@@ -275,7 +398,13 @@ export function resolveAuthority<
         : {}),
     };
 
-    const stored = setAuth(ctx, nextAuth, { replace: true });
+    let stored: AuthenticatedAuthContext<TRole, TPermission>;
+    try {
+      stored = setAuth(ctx, nextAuth, storeOptions);
+    } catch (cause) {
+      if (!isPassThroughAuthError(cause) || cause.code !== 'AUTHZ_SCOPE_DENIED') throw cause;
+      return denyScope(ctx, auth, canonicalScope?.tenantId, cause, crossTenantDenialMode, options, startedAt);
+    }
     if (onDecision === undefined) {
       throwIfRequestAborted(ctx);
       return next();
@@ -296,7 +425,7 @@ export function resolveAuthority<
         path: ctx.path,
         requestId: readRequestId(ctx),
         principalId: stored.principal.id,
-        tenantId: canonicalScope.tenantId,
+        tenantId: canonicalScope?.tenantId,
         sessionId: stored.sessionId,
         impersonatorId: stored.impersonation?.actorId,
       },
@@ -349,13 +478,31 @@ export function resolveAuthority<
     });
   };
 
-  const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
+  const run: AuthorityStage<TRole, TPermission> = (ctx, next, pending) => {
     const startedAt = onDecision !== undefined ? clock() : 0;
-    const auth = requireAuth<TRole, TPermission>(ctx);
+    const auth = pending ?? requireAuth<TRole, TPermission>(ctx);
     if (Object.hasOwn(auth, 'impersonation') && auth.impersonation !== undefined) {
       validateImpersonation(auth.impersonation, { now: onDecision !== undefined ? startedAt : clock() });
     }
-    const requested = extractRequestedScope?.(ctx, auth);
+    let ambient: AmbientTenantBinding | undefined;
+    if (enforceAmbient) {
+      try {
+        ambient = readEnforcedAmbientTenant(ctx.state);
+      } catch (cause) {
+        return denyScope(
+          ctx,
+          auth,
+          auth.scope?.tenantId,
+          cause,
+          crossTenantDenialMode,
+          options,
+          startedAt
+        );
+      }
+    }
+    const explicit =
+      extractRequestedScope !== undefined ? extractRequestedScope(ctx, auth) : undefined;
+    const requested = mergeAmbientTenant(explicit, ambient);
     let result: AuthorityResolution<TRole, TPermission> | Promise<AuthorityResolution<TRole, TPermission>>;
     try {
       result = resolveFn({ ctx, auth, requested, signal: ctx.signal });
@@ -364,13 +511,14 @@ export function resolveAuthority<
     }
     if (isThenable(result)) {
       return Promise.resolve(result).then(
-        (resolved) => handleResolution(ctx, next, auth, requested, resolved, startedAt),
+        (resolved) => handleResolution(ctx, next, auth, requested, explicit, ambient, resolved, startedAt),
         (cause: unknown) => handleFailure(ctx, auth, cause, startedAt)
       );
     }
-    return handleResolution(ctx, next, auth, requested, result, startedAt);
+    return handleResolution(ctx, next, auth, requested, explicit, ambient, result, startedAt);
   };
 
+  const mw: Middleware = (ctx, next) => run(ctx, next);
   const tagged = tagAuthMiddleware(mw, {
     name,
     category: 'auth',
@@ -382,5 +530,5 @@ export function resolveAuthority<
     (tagged as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
   }
 
-  return tagged;
+  return { middleware: tagged, run };
 }

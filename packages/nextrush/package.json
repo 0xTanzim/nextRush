@@ -37,6 +37,11 @@
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js"
     },
+    "./tenancy": {
+      "nextrush-source": "./src/tenancy.ts",
+      "types": "./dist/tenancy.d.ts",
+      "import": "./dist/tenancy.js"
+    },
     "./node": {
       "nextrush-source": "./src/node.ts",
       "types": "./dist/node.d.ts",
@@ -113,7 +118,8 @@
     "./dist/auth.js",
     "./dist/ax.js",
     "./dist/class.js",
-    "./dist/cls.js"
+    "./dist/cls.js",
+    "./dist/tenancy.js"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:^",
@@ -129,7 +135,8 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^"
+    "@nextrush/di": "workspace:^",
+    "@nextrush/tenancy": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
@@ -149,6 +156,9 @@
     },
     "@nextrush/di": {
       "optional": true
+    },
+    "@nextrush/tenancy": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -163,6 +173,7 @@
     "@nextrush/helmet": "workspace:*",
     "@nextrush/openapi": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/tenancy": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

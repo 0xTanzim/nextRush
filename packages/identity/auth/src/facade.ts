@@ -1,13 +1,25 @@
 import { GUARD_DENY_STATUS_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { afterAudit, assertMandatoryAuditConfig, computeDurationMs, emitAudit, readRequestId, tagAuthMiddleware } from './audit.js';
-import { resolveAuthority, type ResolveAuthorityOptions } from './authority.js';
+import {
+  continueWithAmbientTenant,
+  createAuthorityStage,
+  type AuthorityStage,
+  type ResolveAuthorityOptions,
+} from './authority.js';
 import { authorize, type AuthorizeOptions } from './authorize.js';
-import { getAuth } from './context.js';
+import {
+  getAuth,
+  rebindAuthForAmbientTenant,
+  recordCrossTenantOptOut,
+  setAuth,
+} from './context.js';
+import { readAmbientTenantBinding } from '@nextrush/stage-meta';
 import { authConfigError, authRequiredError } from './errors.js';
-import { authenticate } from './provider.js';
+import { createAuthenticateStage } from './provider.js';
 import type {
   AuthAuditOptions,
+  AuthenticatedAuthContext,
   AuthProvider,
   AuthorityResolver,
   AuthorityResolverFn,
@@ -39,6 +51,8 @@ export interface AuthOptionalOptions<
   TPermission extends string = string,
 > extends AuthAuditOptions {
   readonly name?: string;
+  readonly crossTenantDenialMode?: AuthorizeOptions['crossTenantDenialMode'];
+  readonly allowCrossTenantAmbient?: boolean;
   readonly extractRequestedScope?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'];
 }
 
@@ -52,6 +66,7 @@ export interface AuthProtectOptions<
   readonly action?: string;
   readonly allowImpersonation?: boolean;
   readonly crossTenantDenialMode?: AuthorizeOptions['crossTenantDenialMode'];
+  readonly allowCrossTenantAmbient?: boolean;
   readonly extractRequestedScope?: ResolveAuthorityOptions<TRole, TPermission>['extractRequestedScope'];
   readonly constraintValidation?: AuthorizeOptions['constraintValidation'];
   readonly reauthenticate?: boolean;
@@ -79,6 +94,7 @@ const PROTECT_OPTION_KEYS = new Set<string>([
   'action',
   'allowImpersonation',
   'crossTenantDenialMode',
+  'allowCrossTenantAmbient',
   'extractRequestedScope',
   'constraintValidation',
   'reauthenticate',
@@ -148,39 +164,29 @@ export function createAuth<
       const audit = mergeAudit(defaults, options);
       assertMandatoryAuditConfig(audit);
 
-      const authnMw = authenticate(provider, {
+      const name = options?.name ?? `auth:optional:${provider.name}`;
+      const crossTenantDenialMode =
+        options?.crossTenantDenialMode ?? defaults?.crossTenantDenialMode;
+      const allowCrossTenantAmbient = options?.allowCrossTenantAmbient === true;
+
+      const authnOptions = {
         ...audit,
         mode: 'optional',
-        name: options?.name ?? `auth:optional:${provider.name}`,
+        name,
+        crossTenantDenialMode,
+        allowCrossTenantAmbient,
+      } as const;
+      if (authority === undefined) return createAuthenticateStage(provider, authnOptions);
+
+      const stage = createAuthorityStage(authority, {
+        ...audit,
+        crossTenantDenialMode,
+        allowCrossTenantAmbient,
+        extractRequestedScope: options?.extractRequestedScope ?? defaults?.extractRequestedScope,
       });
-
-      const authorityMw =
-        authority !== undefined
-          ? resolveAuthority(authority, {
-              ...audit,
-              crossTenantDenialMode: defaults?.crossTenantDenialMode,
-              extractRequestedScope:
-                options?.extractRequestedScope ?? defaults?.extractRequestedScope,
-            })
-          : undefined;
-
-      if (authorityMw === undefined) {
-        return authnMw;
-      }
-
-      const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> =>
-        authnMw(ctx, () => {
-          if (getAuth(ctx)?.status === 'authenticated') {
-            return authorityMw(ctx, next) as Promise<void>;
-          }
-          return next();
-        });
-
-      return tagAuthMiddleware(mw, {
-        name: options?.name ?? `auth:optional:${provider.name}`,
-        category: 'auth',
-        kind: StageKind.GUARD,
-        effects: StageEffects.PARSES_IDENTITY,
+      return createAuthenticateStage(provider, authnOptions, {
+        authority: stage.run,
+        afterStored: stage.middleware,
       });
     },
 
@@ -211,29 +217,22 @@ export function createAuth<
       const reauthenticate = opts.reauthenticate === true;
       const refreshAuthority = opts.refreshAuthority === true;
       const crossTenantDenialMode = opts.crossTenantDenialMode ?? defaults?.crossTenantDenialMode;
+      const allowCrossTenantAmbient = opts.allowCrossTenantAmbient === true;
       const onDecision = audit.onDecision;
       const mandatory = audit.mandatoryAudit === true;
       const minimize = audit.minimizeAuditIdentifiers === true;
       const clock = audit.clock ?? Date.now;
 
-      const authnMw = authenticate(provider, {
-        ...audit,
-        mode: 'required',
-      });
-      const authnReplaceMw = authenticate(provider, {
-        ...audit,
-        mode: 'required',
-        replace: true,
-      });
-
-      const authorityMw =
+      const stage =
         authority !== undefined
-          ? resolveAuthority(authority, {
+          ? createAuthorityStage(authority, {
               ...audit,
               crossTenantDenialMode,
+              allowCrossTenantAmbient,
               extractRequestedScope: opts.extractRequestedScope ?? defaults?.extractRequestedScope,
             })
           : undefined;
+      const authorityMw = stage?.middleware;
 
       const authzMw =
         evaluator !== undefined
@@ -243,31 +242,68 @@ export function createAuth<
               action: opts.action,
               allowImpersonation: opts.allowImpersonation ?? defaults?.allowImpersonation,
               crossTenantDenialMode,
+              allowCrossTenantAmbient,
               constraintValidation: opts.constraintValidation ?? defaults?.constraintValidation,
             })
           : undefined;
 
-      const runAfterAuthn = (ctx: Context, next: Next, needsAuthority: boolean): void | Promise<void> => {
-        if (authorityMw !== undefined && needsAuthority) {
-          return authorityMw(ctx, () =>
-            authzMw !== undefined ? Promise.resolve(authzMw(ctx, next)) : next()
-          );
-        }
+      const runStage = stage?.run;
+      const runAuthority: AuthorityStage<TRole, TPermission> | undefined =
+        runStage !== undefined && authzMw !== undefined
+          ? (ctx, next, pending) => runStage(ctx, () => Promise.resolve(authzMw(ctx, next)), pending)
+          : runStage;
+      const authnOptions = {
+        ...audit,
+        mode: 'required',
+        crossTenantDenialMode,
+        allowCrossTenantAmbient,
+      } as const;
+      const runAfterAuthn: Middleware = (ctx, next) => {
+        if (runAuthority !== undefined) return runAuthority(ctx, next);
         return authzMw !== undefined ? authzMw(ctx, next) : next();
+      };
+      const chain = { authority: runAuthority, afterStored: runAfterAuthn };
+      const authnMw = createAuthenticateStage(provider, authnOptions, chain);
+      const authnReplaceMw = createAuthenticateStage(provider, { ...authnOptions, replace: true }, chain);
+
+      const runReused = (
+        ctx: Context,
+        next: Next,
+        existing: AuthenticatedAuthContext
+      ): void | Promise<void> => {
+        if (runAuthority !== undefined && (refreshAuthority || existing.authoritySource !== 'authority')) {
+          return runAuthority(ctx, next);
+        }
+        const active =
+          existing.grants !== undefined
+            ? (() => {
+                const rebound = rebindAuthForAmbientTenant(
+                  existing,
+                  readAmbientTenantBinding(ctx.state)
+                );
+                if (rebound !== existing) {
+                  setAuth(ctx, rebound, { replace: true, allowCrossTenantAmbient });
+                }
+                return rebound;
+              })()
+            : existing;
+        if (allowCrossTenantAmbient) {
+          recordCrossTenantOptOut(ctx, active);
+          return authzMw !== undefined ? authzMw(ctx, next) : next();
+        }
+        return continueWithAmbientTenant(ctx, active, next, authzMw, crossTenantDenialMode, audit);
       };
 
       const mw: Middleware = (ctx: Context, next: Next): void | Promise<void> => {
         const existing = getAuth(ctx);
         if (existing === undefined) {
-          return authnMw(ctx, () => runAfterAuthn(ctx, next, true) as Promise<void>);
+          return authnMw(ctx, next);
         }
         if (existing.status === 'authenticated') {
           if (!reauthenticate && existing.provider === provider.name) {
-            const needsAuthority =
-              refreshAuthority || existing.authoritySource !== 'authority';
-            return runAfterAuthn(ctx, next, needsAuthority);
+            return runReused(ctx, next, existing);
           }
-          return authnReplaceMw(ctx, () => runAfterAuthn(ctx, next, true) as Promise<void>);
+          return authnReplaceMw(ctx, next);
         }
         if (!reauthenticate && existing.provider === provider.name) {
           const startedAt = onDecision !== undefined ? clock() : 0;
@@ -299,7 +335,7 @@ export function createAuth<
             throw err;
           });
         }
-        return authnReplaceMw(ctx, () => runAfterAuthn(ctx, next, true) as Promise<void>);
+        return authnReplaceMw(ctx, next);
       };
 
       const effects =

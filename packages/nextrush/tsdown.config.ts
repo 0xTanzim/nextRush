@@ -17,6 +17,7 @@ export default defineConfig({
     'src/nextjs.ts',
     'src/node.ts',
     'src/serve.ts',
+    'src/tenancy.ts',
   ],
   format: ['esm'],
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as

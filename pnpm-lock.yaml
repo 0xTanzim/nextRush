@@ -1333,6 +1333,58 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/identity/tenancy:
+    dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:^
+        version: link:../../http-codec
+      '@nextrush/schema':
+        specifier: workspace:^
+        version: link:../../schema
+      '@nextrush/stage-meta':
+        specifier: workspace:^
+        version: link:../../stage-meta
+      '@nextrush/types':
+        specifier: workspace:^
+        version: link:../../types
+    devDependencies:
+      '@nextrush/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@nextrush/class':
+        specifier: workspace:*
+        version: link:../../class
+      '@nextrush/cls':
+        specifier: workspace:*
+        version: link:../../cls
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@nextrush/router':
+        specifier: workspace:*
+        version: link:../../router
+      '@nextrush/runtime':
+        specifier: workspace:*
+        version: link:../../runtime
+      arktype:
+        specifier: 'catalog:'
+        version: 3.0.11
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      zod:
+        specifier: catalog:tooling
+        version: 4.6.7
+
   packages/integration-tests:
     devDependencies:
       '@nextrush/adapter-edge':
@@ -1929,6 +1981,9 @@ importers:
       '@nextrush/stage-meta':
         specifier: workspace:*
         version: link:../stage-meta
+      '@nextrush/tenancy':
+        specifier: workspace:*
+        version: link:../identity/tenancy
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)

@@ -142,6 +142,35 @@ app.use(notFoundHandler({ render: (ctx) => ({ ok: false, error: 'Not found', pat
 
 For request timing headers, use `responseTime()` / `serverTiming()` from `@nextrush/telemetry` or `@nextrush/observe` (replaces removed `@nextrush/timer`).
 
+## Multi-Tenancy (`@nextrush/tenancy`)
+
+Resolve the tenant before auth with `@nextrush/tenancy` (or `nextrush/tenancy`). A `Tenant<TData, K>` is `{ tenantId, path, data, region?, cell?, version? }`, where `path` lists `{ kind, id }` scope nodes and `data` is strictly validated pure JSON.
+
+```typescript
+import { defineTenancy, okTenant, subdomain, tenantKey, tenantNotFound } from '@nextrush/tenancy';
+
+const tenancy = defineTenancy()
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .resolve(async ({ value, signal }) =>
+    value === 'acme' ? okTenant('t-acme', { plan: 'pro' }) : tenantNotFound()
+  )
+  .cache({ ttlMs: 30_000 })
+  .build();
+
+app.use(tenancy.middleware());
+app.get('/tenant', (ctx) => {
+  const tenant = tenancy.require(ctx);
+  ctx.json({ tenantId: tenant.tenantId, plan: tenant.data.plan, key: tenantKey(tenant, 'cache', 'home') });
+});
+```
+
+- Selectors: `subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`. Pass multiple to `.from(...)`.
+- Builder methods: `.scopes(...)`, `.schema(std)`, `.regions(...)`, `.cells(...)`, `.resolve(...)`, `.resolveScope(...)`, `.admit(...)`, `.cache(...)`, `.cacheStore(store, opts?)`, `.limits(...)`, `.denyMode('403' | '404')`, `.skip(...)`, `.onEvent(...)`, `.build()`.
+- Instance: `middleware({ optional?, bypassCache? })`, `narrow(kind, paramOrSelector, opts?)`, `load(tenantId, { path?, minVersion?, actorId?, signal? })`, `resolve(ref, signal?)`, `get(ctx)`, `require(ctx)`, `invalidate(tenantId?)`, `invalidateLocal(tenantId?)`.
+- Rate-limit per tenant with `keyGenerator` returning `tenantKey(tenant, 'rl', ctx.ip || 'unknown')`. Keep RLS and other database isolation in your repository code.
+- `@nextrush/tenancy/propagation` exports `createTenantSigner`, `createTenantVerifier`, `trustSigned`, `packTenantEnvelope`, `unpackTenantEnvelope`. Shared pools use `createTenantResourcePool()`.
+- `@nextrush/auth` (`0.3.0-beta.0+`) enforces strictly one-way `ScopedGrant` containment against the active tenant path. See [nextrush-auth](../nextrush-auth/SKILL.md).
+
 ## Real-Pipeline Tests (`src/app.test.ts`)
 
 ```typescript

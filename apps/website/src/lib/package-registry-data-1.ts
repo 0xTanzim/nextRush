@@ -145,7 +145,16 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     status: 'New',
     summary:
       'Portable L1 authentication verification, live multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, and HMAC webhooks.',
-    sinceVersion: '0.1.0',
+    sinceVersion: '0.2.0-beta.2',
+  },
+  {
+    name: '@nextrush/tenancy',
+    category: 'Security',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Pre-auth multi-tenancy: hardened selectors, hierarchical narrowing, strict JSON caching, signed propagation, lease-safe resource pools, and one-way @nextrush/auth binding.',
+    sinceVersion: '0.1.0-beta.1',
   },
   {
     name: '@nextrush/helmet',

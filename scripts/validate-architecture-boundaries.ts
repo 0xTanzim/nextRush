@@ -2170,6 +2170,7 @@ const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
   '@nextrush/runtime': 2,
   '@nextrush/core': 2,
   '@nextrush/auth': 3,
+  '@nextrush/tenancy': 3,
   '@nextrush/class': 3,
   '@nextrush/telemetry': 3,
   '@nextrush/profiler': 3,

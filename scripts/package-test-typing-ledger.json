@@ -386,6 +386,14 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/tenancy",
+      "dir": "packages/identity/tenancy",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/testing",
       "dir": "packages/testing",
       "hasTsconfig": true,

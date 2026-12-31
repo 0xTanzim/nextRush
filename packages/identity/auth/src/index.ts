@@ -63,6 +63,7 @@ export {
 
 export {
   forbidImpersonation,
+  grantedScopes,
   requirePermission,
   requireRole,
   requireScope,
@@ -105,6 +106,8 @@ export type {
   ScopeConstraint,
   ScopeConstraintOp,
   ScopeConstraintValidationOptions,
+  ScopedGrant,
+  ScopeNode,
   StateCarrier,
   TenantScope,
   UnauthenticatedAuthContext,

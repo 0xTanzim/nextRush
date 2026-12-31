@@ -1,5 +1,11 @@
-import type { Context } from '@nextrush/types';
-import { isValidScopeIdentifier } from './context.js';
+import type { Context, TenantScopePath } from '@nextrush/types';
+import {
+  grantCoversScopePath,
+  hasUnsupportedScopeField,
+  isValidScopeIdentifier,
+  normalizeScopePath,
+  UNSUPPORTED_SCOPE_FIELD,
+} from './context.js';
 import type {
   AuthenticatedAuthContext,
   AuthorizationDecision,
@@ -79,7 +85,13 @@ export function requirePermission<
   };
 }
 
-const SCOPE_FIELDS = ['tenantId', 'orgId', 'branchId', 'workspaceId'] as const;
+const SCOPE_FIELDS = ['tenantId'] as const;
+const PATH_MISMATCH: AuthorizationDecision = Object.freeze({
+  allow: false,
+  reasonCode: 'AUTHZ_SCOPE_DENIED',
+  reason: 'Scope mismatch on path',
+  crossTenant: false,
+});
 
 export function requireScope<
   TRole extends string = string,
@@ -113,6 +125,9 @@ export function requireScope<
           reason: 'Authenticated context has no canonical tenant scope',
         };
       }
+      if (hasUnsupportedScopeField(safeTarget)) {
+        return { allow: false, reasonCode: 'AUTHZ_SCOPE_DENIED', reason: UNSUPPORTED_SCOPE_FIELD };
+      }
       let checked = 0;
       for (const field of SCOPE_FIELDS) {
         if (!Object.hasOwn(safeTarget, field)) continue;
@@ -123,7 +138,7 @@ export function requireScope<
             allow: false,
             reasonCode: 'AUTHZ_SCOPE_DENIED',
             reason: `Invalid scope identifier on ${field}`,
-            crossTenant: field === 'tenantId',
+            crossTenant: true,
           };
         }
         checked += 1;
@@ -132,9 +147,31 @@ export function requireScope<
             allow: false,
             reasonCode: 'AUTHZ_SCOPE_DENIED',
             reason: `Scope mismatch on ${field}`,
-            crossTenant: field === 'tenantId',
+            crossTenant: true,
           };
         }
+      }
+      const targetPath = Object.hasOwn(safeTarget, 'path') ? safeTarget.path : undefined;
+      if (targetPath !== undefined) {
+        if (!Object.hasOwn(safeTarget, 'tenantId') || safeTarget.tenantId === undefined) {
+          return {
+            allow: false,
+            reasonCode: 'AUTHZ_SCOPE_DENIED',
+            reason: 'Scope path requires a tenantId',
+            crossTenant: true,
+          };
+        }
+        let covered: boolean;
+        try {
+          covered = grantCoversScopePath(actual, normalizeScopePath(targetPath));
+        } catch (cause) {
+          return {
+            allow: false,
+            reasonCode: 'AUTHZ_SCOPE_DENIED',
+            reason: cause instanceof Error ? cause.message : 'Invalid scope path',
+          };
+        }
+        return covered ? true : PATH_MISMATCH;
       }
       if (checked === 0) {
         return {
@@ -143,9 +180,36 @@ export function requireScope<
           reason: 'Required scope contains no valid scope fields',
         };
       }
+      // A target without a path names the tenant root, which a sub-scoped grant does not cover.
+      const grantedPath: unknown = actual.path;
+      if (grantedPath !== undefined && !(Array.isArray(grantedPath) && grantedPath.length === 0)) {
+        return PATH_MISMATCH;
+      }
       return true;
     },
   };
+}
+
+export function grantedScopes<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  auth: AuthenticatedAuthContext<TRole, TPermission>,
+  filter?: { readonly role?: TRole; readonly permission?: TPermission }
+): readonly TenantScopePath[] {
+  const grants = auth.grants;
+  if (grants === undefined || grants.length === 0) return Object.freeze([]);
+  const seen = new Set<string>();
+  const out: TenantScopePath[] = [];
+  for (const grant of grants) {
+    if (filter?.role !== undefined && !grant.roles.includes(filter.role)) continue;
+    if (filter?.permission !== undefined && !grant.permissions.includes(filter.permission)) continue;
+    const key = `${String(grant.tenantId.length)}:${grant.tenantId}|${grant.path.map((n) => `${String(n.kind.length)}:${n.kind}=${String(n.id.length)}:${n.id}`).join('/')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(Object.freeze({ tenantId: grant.tenantId, path: grant.path }));
+  }
+  return Object.freeze(out);
 }
 
 export function forbidImpersonation<

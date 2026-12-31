@@ -13,7 +13,8 @@
     "./fetch",
     "./nextjs",
     "./node",
-    "./serve"
+    "./serve",
+    "./tenancy"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:^",
@@ -29,7 +30,8 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^"
+    "@nextrush/di": "workspace:^",
+    "@nextrush/tenancy": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

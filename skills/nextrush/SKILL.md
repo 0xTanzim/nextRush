@@ -98,8 +98,9 @@ Load only the recipe you need:
 
 | Area | Reference |
 |---|---|
+| Pre-auth multi-tenancy (`@nextrush/tenancy`: `defineTenancy()`, `narrow()`, fenced L1/L2 cache, propagation, pools) | [nextrush-tenancy](../nextrush-tenancy/SKILL.md) |
+| Decoupled auth (`@nextrush/auth`, Better Auth, JWKS, webhooks) & automatic `@nextrush/tenancy` scope binding | [nextrush-auth](../nextrush-auth/SKILL.md) |
 | Auth, JWT, cookies, CSRF, CORS | [references/auth-and-security.md](references/auth-and-security.md) |
-| Decoupled auth (`@nextrush/auth`, Better Auth, JWKS, webhooks) | [nextrush-auth](../nextrush-auth/SKILL.md) |
 | CRUD, databases, pagination | [references/crud-db-pagination.md](references/crud-db-pagination.md) |
 | Config, logging, health, ops | [references/config-logging-ops.md](references/config-logging-ops.md) |
 | File uploads and OpenAPI docs | [references/uploads-and-openapi.md](references/uploads-and-openapi.md) |

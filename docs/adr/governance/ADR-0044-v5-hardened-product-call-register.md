@@ -5,10 +5,10 @@
 | **ADR ID** | `ADR-0044` |
 | **Primary group** | `governance` |
 | **Secondary tags** | `lifecycle`, `runtime`, `compatibility`, `security`, `release-process`, `testing`, `benchmarking` |
-| **Decision status** | `Accepted — Wave 3 follow-ups complete; v3 (2026-12-28) amends Call 1 and reconciles Call 3 per ADR-0048` |
+| **Decision status** | `Accepted — Wave 3 follow-ups complete; v3 (2026-12-28) amends Call 1 and reconciles Call 3 per ADR-0048; v4 (2026-12-31) amends Call 2 per RFC-063 v2.2` |
 | **Implementation status** | `Implemented in source (v2 scope)` (Calls 1–4, Call 5 RFC-062 explicit `bodyParser` opt-in on `@nextrush/testing@1.0.6`, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-defaults 1–2). `v3` Call 1 immutable-after-boot default (`NR_APP_CLOSED` + `@nextrush/core/restartable`) and Call 3 `nextrush/{node,serve,fetch}` subpath decoupling are **Not started** (pending Wave 2 implementation under `ADR-0048`). `@nextrush/testing` `2.0.0` remains unpublished; the major changeset is still pending. |
 | **Decision date** | `2026-12-25` (maintainer approval of all eight items, recorded as "approve all"); `2026-12-28` (`v3` Call 1 amendment & Call 3 reconciliation proposed with `ADR-0048`) |
-| **Last updated** | `2026-12-28` |
+| **Last updated** | `2026-12-31` |
 | **Decision owner** | `Project maintainer` |
 | **Deciders** | `Project maintainer` |
 | **Contributors consulted** | `Final council execution manifest; Goldfish Red Team security-default review; ADR-0044 evidence dossiers and judge verification (2026-12-25)` |
@@ -33,7 +33,7 @@
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
 | Call 1 (`Application` post-close reuse) decided | Project maintainer | §6.1, §8.5, §8.7, `ADR-0048` | ✅ Decided (`v2` Option A; amended `v3` `2026-12-28` to immutable-after-boot default + opt-in `createRestartableApp()` per `ADR-0048`) |
-| Call 2 (Canonical multi-tenancy unit) decided | Project maintainer | §6.1, §8.5 | ✅ Decided — Option A |
+| Call 2 (Canonical multi-tenancy unit) decided | Project maintainer | §6.1, §8.5, `RFC-063` | ✅ Decided — Option A (amended `v4 (2026-12-31)` to add `@nextrush/tenancy` + L1 `ScopeNode`/`TENANT_CONTEXT_KEY` per `RFC-063` v2.2) |
 | Call 3 (Release trains / `nextrush/node`) decided | Project maintainer | §6.1, §8.5, §8.7, `ADR-0048` | ✅ Decided — Option A (8 fixed + 39 independent preserved; reconciled `v3` `2026-12-28` to add `nextrush/{node,serve,fetch}` subpaths per `ADR-0048`) |
 | Call 4 (`workerd` conformance coverage) decided | Project maintainer | §6.1, §8.5 | ✅ Decided — Option B |
 | Call 5 (`@nextrush/testing` body auto-parse parity) decided | Project maintainer | §6.1, §8.5 | ✅ Decided — Option B (RFC-gated) |
@@ -50,6 +50,7 @@
 | `v1` | `2026-12-24` | Wave 2 Layer 1 Owner C | Initial proposed product-call register | Consolidate the 6 open maintainer-owned product calls from the final council execution manifest and the 2 security-default confirmations flagged by Goldfish Red Team |
 | `v2` | `2026-12-25` | Project maintainer | Recorded decisions for all 8 items per judge-verified recommendations; corrected stale facts (Call 1 bug status, Call 5 current behavior, Call 6 committed state, helmet/cookies line references, package name) | Maintainer instruction "approve all"; evidence dossiers and judge verification at `9210d90b` |
 | `v3` | `2026-12-28` | Architecture governance (Wave 2–4 prep) | Amended Call 1 (`Application` post-close reuse) from restartable-by-default to immutable-after-boot default (`close()` runs teardown DAG, marks app permanently closed, rejects subsequent `ready()` with `NR_APP_CLOSED`) + opt-in `createRestartableApp()` in `@nextrush/core/restartable`; reconciled Call 3 to keep the 8 fixed + 39 independent release trains (`.changeset/config.json` unchanged, Option 1) while explicitly noting `nextrush` root decoupling from `@nextrush/adapter-node` via `nextrush/node`, `nextrush/serve`, and `nextrush/fetch` subpaths per `ADR-0048`. Historical `v1`/`v2` decisions preserved verbatim. | Wave 2–4 bundle and coupling audit at `3ccd67f0`: `packages/core/src/application-boot.ts` (`1,360` LOC) carries the router snapshot/replay VM in default production bundles, and `packages/nextrush/src/index.ts` eagerly imports `@nextrush/adapter-node`; governed jointly with [`ADR-0048`](../runtime-adapters/ADR-0048-runtime-three-subpath-split-and-pure-stream.md) |
+| `v4` | `2026-12-31` | Architecture governance | Amended Call 2 to add opt-in `@nextrush/tenancy` with L1 `ScopeNode` and `TENANT_CONTEXT_KEY` per `RFC-063` v2.2. Historical entries preserved. | Pre-auth tenant resolution governed by [`RFC-063`](../../RFC/framework-composition/063-decoupled-auth-and-class-guard-parity.md) §17 |
 
 ---
 
@@ -118,7 +119,7 @@
 | Item | Current state | Decision | Contract or owner | Evidence / reference |
 | --- | --- | --- | --- | --- |
 | Call 1: Application post-close reuse | `v2`: restartable V5 lifecycle (`application-boot.ts`, `1,360` LOC at `3ccd67f0`); `v3`: Wave 2 implementation not started | **`v2`: Option A (keep restartable) → `v3` (`2026-12-28`) amended per `ADR-0048`: immutable-after-boot default (`NR_APP_CLOSED`) + opt-in `createRestartableApp()` in `@nextrush/core/restartable`** | `@nextrush/core` | `packages/core/src/application-boot.ts:781-1360`, `ADR-0048` |
-| Call 2: Canonical multi-tenancy unit | Application-level; no tenant scope primitive exists | **Option A — application-level** | `@nextrush/core` / governance | `packages/types/src/container.ts:20` |
+| Call 2: Canonical multi-tenancy unit | Application-level; no tenant scope primitive exists | **Option A — application-level**; **`v4 (2026-12-31)` amended per `RFC-063` v2.2: opt-in `@nextrush/tenancy` + L1 `ScopeNode`/`TENANT_CONTEXT_KEY`** | `@nextrush/core` / governance | `packages/types/src/container.ts:20` |
 | Call 3: Release trains / `nextrush/node` | 8 fixed packages at `4.4.0`; 39 independent public packages (47 total public packages at `3ccd67f0`); `packages/nextrush/src/index.ts:39-40` currently imports `@nextrush/adapter-node` | **Option A — keep 8 fixed + 39 independent release trains (`.changeset/config.json` unchanged, Option 1); `v3` (`2026-12-28`) reconciled per `ADR-0048`: decouple `nextrush` root from `@nextrush/adapter-node` via `nextrush/node`, `nextrush/serve`, and `nextrush/fetch` subpaths** | Release governance / `nextrush` | `.changeset/config.json:5-16`, `packages/nextrush/package.json:9-35`, `ADR-0048` |
 | Call 4: `workerd` conformance coverage | 15 of 93 scenarios mapped; 78 report `WORKERD_SCENARIO_NOT_EXERCISED` | **Option B — versioned capability subset, 93 denominator preserved** | `@nextrush/adapter-conformance` | `packages/adapters/conformance/src/suite.ts:17-111`, `packages/adapters/conformance/workerd-runner/conformance.workerd.test.mjs` |
 | Call 5: `@nextrush/testing` body auto-parse parity | Hand-rolled auto-parser (not "explicit setup") | **Option B — explicit opt-in delegating to `@nextrush/body-parser`; hand-rolled copy removed under a major version** | `@nextrush/testing` | `packages/testing/src/test-module.ts:191-233` |
@@ -193,7 +194,7 @@
 | Call | Option A | Option B | Decision (2026-12-25) |
 | --- | --- | --- | --- |
 | **Call 1 — Application post-close reuse** | Preserve restartable V5 lifecycle; fix the narrow remaining guards | Make `close()` terminal (breaking; requires major-version RFC/ADR) | **`v2` (`2026-12-25`): Option A — approved**; **`v3` (`2026-12-28`): amended per `ADR-0048` to immutable-after-boot default (`close()` runs teardown DAG, marks app permanently closed, rejects subsequent `ready()` with `NR_APP_CLOSED`) + opt-in `createRestartableApp()` in `@nextrush/core/restartable`** |
-| **Call 2 — Canonical multi-tenancy unit** | Application-level boundary; do not claim isolation beyond tested boundary | Introduce explicit tenant scope object (new public contract; requires RFC and demonstrated consumer demand) | **Option A — approved** |
+| **Call 2 — Canonical multi-tenancy unit** | Application-level boundary; do not claim isolation beyond tested boundary | Introduce explicit tenant scope object (new public contract; requires RFC and demonstrated consumer demand) | **Option A — approved**; **`v4 (2026-12-31)`: amended per [RFC-063 v2.2](../../RFC/framework-composition/063-decoupled-auth-and-class-guard-parity.md) to add opt-in `@nextrush/tenancy` with L1 `ScopeNode` (`@nextrush/types`) and `TENANT_CONTEXT_KEY` (`@nextrush/stage-meta`); data isolation remains application-owned** |
 | **Call 3 — Release trains / `nextrush/node`** | Keep 8 fixed + 39 independent trains (`.changeset/config.json` unchanged, Option 1); `v2` deferred `nextrush/node` | Lockstep expansion or new `nextrush/node` subpath | **Option A — approved** (8 fixed + 39 independent trains unchanged); **`v3` (`2026-12-28`) reconciled per `ADR-0048`**: decouple `nextrush` root from `@nextrush/adapter-node` by adding subpath exports `nextrush/node`, `nextrush/serve`, and `nextrush/fetch` without altering `.changeset/config.json` or package count |
 | **Call 4 — `workerd` conformance coverage** | Attempt all 93 via shared suite (requires breaking driver rewrite; not reversible-cheap) | Versioned capability subset with the 93 denominator preserved and every scenario categorized | **Option B — approved** |
 | **Call 5 — `@nextrush/testing` body auto-parse parity** | Keep hand-rolled auto-parser and document it (rejected: silent divergence) | Explicit opt-in delegating to `@nextrush/body-parser`; remove hand-rolled copy under `@nextrush/testing` v2.0.0 | **Option B — approved** (RFC-gated) |
@@ -355,7 +356,7 @@ No quiet-host variance study is attached. The Call 6 decision is a cost-versus-r
 | Surface | Existing contract / behaviour | Approved decision impact |
 | --- | --- | --- |
 | `@nextrush/core` `Application.close()` | `v2`: Restartable V5 (`application-boot.ts` replay VM) | `v2`: None (bug-fix guards only) → **`v3` (`2026-12-28`, `ADR-0048`): Breaking (pre-v5)** — default `close()` is terminal (`NR_APP_CLOSED` on subsequent `ready()`); reboot callers migrate to `createRestartableApp()` in `@nextrush/core/restartable` |
-| Multi-tenancy boundary | Application-level | None |
+| Multi-tenancy boundary | Application-level | None → **`v4 (2026-12-31)`, `RFC-063` v2.2: Additive** — opt-in `@nextrush/tenancy` + L1 `ScopeNode`/`TENANT_CONTEXT_KEY` |
 | Release trains / `nextrush/node` | Fixed-core (8) + independent (39); `nextrush` root eagerly imports `@nextrush/adapter-node` | Release trains unchanged (Option 1, `.changeset/config.json` intact); **`v3` (`2026-12-28`, `ADR-0048`): Breaking (pre-v5)** on `nextrush` root — `serve`/`listen`/`createHandler` move to `nextrush/node` & `nextrush/serve`, Fetch invocation lives in `nextrush/fetch` |
 | `workerd` conformance | 93-scenario denominator | Reporting schema change; denominator stays 93 (additive) |
 | `@nextrush/testing` body parsing | Explicit `bodyParser` opt-in; no auto-parse | **Breaking** already in current source (`1.0.6`); `2.0.0` publish still pending |

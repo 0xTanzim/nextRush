@@ -56,6 +56,7 @@ const PORTABLE_DIRS: readonly string[] = [
   'packages/class/src',
   'packages/cls/src',
   'packages/identity/auth/src',
+  'packages/identity/tenancy/src',
   'packages/core/src',
   'packages/router/src',
   'packages/runtime/src',

@@ -68,7 +68,7 @@ describe('@nextrush/auth/cls concurrency isolation and fail-closed scope checks'
       status: 'active',
       scope: {
         tenantId: ctx.get('x-tenant-id') ?? 'missing-tenant',
-        branchId: ctx.get('x-branch-id') ?? 'missing-branch',
+        path: [{ kind: 'branch', id: ctx.get('x-branch-id') ?? 'missing-branch' }],
       },
       roles: ['member'],
       permissions: ['read'],
@@ -90,7 +90,7 @@ describe('@nextrush/auth/cls concurrency isolation and fail-closed scope checks'
         const mid = await Promise.resolve().then(() => ({
           actorId: authCls.require().principal.id,
           tenantId: authCls.requireScope().tenantId,
-          branchId: authCls.requireScope().branchId,
+          branchId: authCls.requireScope().path?.[0]?.id,
         }));
 
         await delay((idx % 5) + 1);
@@ -102,13 +102,13 @@ describe('@nextrush/auth/cls concurrency isolation and fail-closed scope checks'
           before: {
             actorId: before.principal.id,
             tenantId: beforeScope.tenantId,
-            branchId: beforeScope.branchId,
+            branchId: beforeScope.path?.[0]?.id,
           },
           mid,
           after: {
             actorId: after.principal.id,
             tenantId: afterScope.tenantId,
-            branchId: afterScope.branchId,
+            branchId: afterScope.path?.[0]?.id,
           },
         });
       }

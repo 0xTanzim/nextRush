@@ -12,7 +12,13 @@ import {
   throwIfRequestAborted,
 } from './audit.js';
 import { validateImpersonation } from './authority.js';
-import { cloneAndFreezeValue, requireAuth } from './context.js';
+import {
+  cloneAndFreezeValue,
+  findAmbientTenantFailure,
+  hasCrossTenantOptOut,
+  normalizeScope,
+  requireAuth,
+} from './context.js';
 import {
   authConfigError,
   authMaskedNotFoundError,
@@ -96,6 +102,34 @@ export function validateScopeConstraints(
   return Object.freeze(out);
 }
 
+function buildPathAnchors(
+  scope: TenantScope,
+  pathFieldMap: Readonly<Record<string, string>>
+): readonly ScopeConstraint[] {
+  const map: unknown = pathFieldMap;
+  if (typeof map !== 'object' || map === null) {
+    throw authzConstraintInvalidError('pathFieldMap must be an object mapping path kinds to fields');
+  }
+  let path: NonNullable<TenantScope['path']>;
+  try {
+    path = normalizeScope(scope).path ?? [];
+  } catch (cause) {
+    throw authzConstraintInvalidError('Cannot build a scoped filter from an invalid scope', { cause });
+  }
+  const anchored = new Set<string>(['tenantId']);
+  return path.map(({ kind, id }) => {
+    const field: unknown = Object.hasOwn(pathFieldMap, kind) ? pathFieldMap[kind] : undefined;
+    if (typeof field !== 'string' || field.length === 0 || isForbiddenProtoKey(field)) {
+      throw authzConstraintInvalidError('pathFieldMap has no valid field for a scope path kind');
+    }
+    if (anchored.has(field)) {
+      throw authzConstraintInvalidError('pathFieldMap maps more than one scope node to the same field');
+    }
+    anchored.add(field);
+    return Object.freeze({ field, op: 'eq', value: id });
+  });
+}
+
 export function buildScopedFilter(
   tenantScope: TenantScope,
   userConstraints: readonly ScopeConstraint[],
@@ -110,7 +144,18 @@ export function buildScopedFilter(
     op: 'eq',
     value: tenantScope.tenantId,
   });
-  return Object.freeze([anchor, ...validated]);
+  if (options.pathFieldMap === undefined) {
+    return Object.freeze([anchor, ...validated]);
+  }
+  const pathAnchors = buildPathAnchors(tenantScope, options.pathFieldMap);
+  for (const { field, value } of pathAnchors) {
+    if (validated.some((c) => c.field === field && (c.op !== 'eq' || c.value !== value))) {
+      throw authzConstraintInvalidError(
+        'User-supplied constraints must not override a canonical scope path field'
+      );
+    }
+  }
+  return Object.freeze([anchor, ...pathAnchors, ...validated]);
 }
 
 export interface AuthorizeOptions extends AuthAuditOptions {
@@ -119,6 +164,7 @@ export interface AuthorizeOptions extends AuthAuditOptions {
   readonly action?: string;
   readonly allowImpersonation?: boolean;
   readonly crossTenantDenialMode?: CrossTenantDenialMode;
+  readonly allowCrossTenantAmbient?: boolean;
   readonly constraintValidation?: ScopeConstraintValidationOptions;
 }
 
@@ -253,6 +299,7 @@ export function authorize<
   const action = options?.action;
   const allowImpersonation = options?.allowImpersonation;
   const crossTenantDenialMode: CrossTenantDenialMode = options?.crossTenantDenialMode ?? '403';
+  const allowCrossTenantAmbient = options?.allowCrossTenantAmbient;
   const constraintValidation = options?.constraintValidation;
   const onDecision = options?.onDecision;
   const mandatory = options?.mandatoryAudit === true;
@@ -439,6 +486,21 @@ export function authorize<
         allowImpersonation,
         requiredAction: action,
       });
+    }
+    if (auth.grants === undefined && allowCrossTenantAmbient !== true) {
+      const failure = findAmbientTenantFailure(ctx, auth);
+      if (
+        failure !== undefined &&
+        !(allowCrossTenantAmbient === undefined && hasCrossTenantOptOut(ctx, auth))
+      ) {
+        return handleDecision(
+          ctx,
+          next,
+          auth,
+          { allow: false, reasonCode: failure.code, reason: failure.message, crossTenant: true },
+          startedAt
+        );
+      }
     }
     let result: AuthorizationDecision | Promise<AuthorizationDecision>;
     try {

@@ -494,6 +494,19 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/template"
     },
     {
+      "name": "@nextrush/tenancy",
+      "version": "0.1.0-beta.1",
+      "responsibility": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
+      "entrypoints": [
+        ".",
+        "./class",
+        "./cls",
+        "./propagation",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/tenancy"
+    },
+    {
       "name": "@nextrush/testing",
       "version": "2.0.0-beta.5",
       "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
@@ -556,7 +569,8 @@
         "./fetch",
         "./nextjs",
         "./node",
-        "./serve"
+        "./serve",
+        "./tenancy"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
     }

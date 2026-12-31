@@ -3,6 +3,7 @@ import { isThenable } from '@nextrush/http-codec/thenable';
 import {
   GUARD_DENY_STATUS_KEY,
   StageEffects,
+  TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
 } from '@nextrush/stage-meta';
@@ -85,12 +86,14 @@ interface GuardSecurityMeta {
   readonly effects: StageEffectsMask;
   readonly securityCapabilities: readonly SecurityCapability[];
   readonly denyStatus: 401 | 403;
+  readonly isTenancy?: boolean;
 }
 
 function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMeta {
   let effects: StageEffectsMask = StageEffects.NONE;
   let caps: Set<SecurityCapability> | undefined;
   let explicitDenyStatus: 401 | 403 | undefined;
+  let isTenancy = false;
   for (const source of sources) {
     if (source === undefined || source === null) continue;
     if (typeof source !== 'function' && typeof source !== 'object') continue;
@@ -103,6 +106,7 @@ function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMet
     }
     const rawDeny = (source as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY];
     if (rawDeny === 401 || rawDeny === 403) explicitDenyStatus = rawDeny;
+    if ((source as Record<symbol, unknown>)[TENANCY_STAGE_KEY] === true) isTenancy = true;
   }
   const denyStatus: 401 | 403 =
     explicitDenyStatus ??
@@ -114,6 +118,7 @@ function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMet
     securityCapabilities:
       caps !== undefined ? Object.freeze(Array.from(caps).sort()) : EMPTY_SECURITY_CAPS,
     denyStatus,
+    isTenancy,
   };
 }
 
@@ -138,6 +143,7 @@ export interface CompiledGuardEntry {
   readonly effects: StageEffectsMask;
   readonly securityCapabilities: readonly SecurityCapability[];
   readonly denyStatus: 401 | 403;
+  readonly isTenancy?: boolean;
 }
 
 export interface CompiledInterceptorEntry {

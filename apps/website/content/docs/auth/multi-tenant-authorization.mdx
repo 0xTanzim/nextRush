@@ -74,9 +74,15 @@ const tenantAuthority: AuthorityResolver = {
     if (!m) return { status: 'not_member', reason: 'No active tenant membership' };
     return {
       status: 'active',
-      scope: { tenantId: m.tenantId, orgId: m.orgId, workspaceId: m.workspaceId },
-      roles: m.roles,
-      permissions: m.permissions,
+      scope: { tenantId: m.tenantId, path: [{ kind: 'org', id: m.orgId }, { kind: 'workspace', id: m.workspaceId }] },
+      grants: [
+        {
+          tenantId: m.tenantId,
+          path: [{ kind: 'org', id: m.orgId }, { kind: 'workspace', id: m.workspaceId }],
+          roles: m.roles,
+          permissions: m.permissions,
+        },
+      ],
       entitlements: m.entitlements,
       authorityVersion: m.version,
     };
@@ -108,7 +114,7 @@ export const auth = createAuth({
 });
 ```
 
-`requested` is an untrusted lookup hint. `resolveAuthority()` checks `tenantId`, `orgId`, `branchId`, and `workspaceId` in `requested` against the returned canonical `scope`. Any mismatch throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`.
+`requested` is an untrusted lookup hint. `resolveAuthority()` checks `tenantId`, `orgId`, `branchId`, `workspaceId`, and `path` in `requested` against the returned canonical `scope`. Any mismatch throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`. An unknown key on a requested scope, or on the target passed to `requireScope()`, also fails closed with `AUTHZ_SCOPE_DENIED`.
 
 <TrackCodeTabs title="Evaluate policies and anchor tenant queries" defaultTrack="fn">
   <TrackPanel track="fn">
@@ -181,6 +187,73 @@ export class InvoicesController {
   </TrackPanel>
 </TrackCodeTabs>
 
+## Bind auth scope to the resolved tenant
+
+When [`@nextrush/tenancy`](/docs/tenancy) stores a `Tenant` at `ctx.state[TENANT_CONTEXT_KEY]`, `@nextrush/auth` (`0.3.0-beta.0+`) enforces strictly one-way containment through `bindingCoversPath()` and `checkTenantAuthScopeBinding()` in `@nextrush/stage-meta`.
+
+Each `ScopedGrant` requires `tenantId` and explicit `path: ScopeNode[]`. A grant covers the active tenant only when `grant.tenantId === tenant.tenantId` and either `grant.path` equals `tenant.path` (`inherit: false`) or is an ancestor prefix of `tenant.path` (`inherit !== false`). Branch-only roles never escalate to tenant-root routes, and unscoped authenticated principals fail closed unless `allowCrossTenantAmbient: true` is set explicitly.
+
+Use `grantedScopes(auth, { role?, permission? })` to list authorized scopes for multi-branch queries. Legacy `orgId`, `branchId`, and `workspaceId` scope fields are removed.
+
+```typescript title="src/tenant-auth.ts"
+import { createApp, errorHandler } from 'nextrush';
+import { createAuth, type AuthProvider } from '@nextrush/auth';
+import { defineTenancy, okTenant, subdomain, tenantNotFound } from '@nextrush/tenancy';
+
+declare const provider: AuthProvider;
+
+const tenancy = defineTenancy('app')
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .denyMode('404')
+  .resolve(({ value }) =>
+    value === 'acme'
+      ? okTenant('t-acme', { plan: 'pro' }, { path: [{ kind: 'org', id: 'o-1' }] })
+      : tenantNotFound()
+  )
+  .build();
+
+const auth = createAuth({
+  provider,
+  authority: ({ requested }) =>
+    requested?.tenantId === 't-acme'
+      ? {
+          status: 'active',
+          scope: { tenantId: 't-acme', path: [{ kind: 'org', id: 'o-1' }] },
+          grants: [
+            {
+              tenantId: 't-acme',
+              path: [{ kind: 'org', id: 'o-1' }],
+              roles: ['member'],
+              permissions: [],
+            },
+          ],
+        }
+      : { status: 'not_member' },
+  defaults: { crossTenantDenialMode: '404' },
+});
+
+export const app = createApp();
+app.use(errorHandler());
+app.use(tenancy.middleware());
+app.get('/dashboard', auth.protect(), (ctx) => {
+  ctx.json({ tenantId: tenancy.require(ctx).tenantId });
+});
+```
+
+The check runs in each of these setups:
+
+- `auth.protect()` and `auth.optional()` with an `authority` resolver.
+- `auth.protect()` and `auth.optional()` without `authority`, using the `scope` your provider returns.
+- An `extractRequestedScope` that returns `undefined` or leaves out `tenantId`.
+- Authority reused from an earlier `auth.optional()` or router guard.
+- Auth mounted before tenancy. In that order `@nextrush/tenancy` runs the check and throws `403 TENANT_AUTH_MISMATCH`.
+
+`@nextrush/auth` throws `403 AUTHZ_SCOPE_DENIED` on a mismatch. Set both `denyMode: '404'` and `crossTenantDenialMode: '404'` so either side answers with a generic `404 NOT_FOUND`.
+
+The check fails closed when `auth.scope` and `auth.grants` are absent on an ambient tenant route. Configure `authority`, return `scope`/`grants`, or set `allowCrossTenantAmbient: true` explicitly for cross-tenant platform-admin routes (symmetric in both mount orders via `ALLOW_CROSS_TENANT_AMBIENT_KEY`).
+
+For an admin route that must cross tenants, pass `auth.protect(isPlatformAdmin, { allowCrossTenantAmbient: true })`. `auth.optional()` and `resolveAuthority()` accept the same option.
+
 ## Options, error codes, and impersonation
 
 `authorize()` accepts either a plain function `(ctx, auth, signal) => ...` or an object `{ name?, evaluate }`. `validateImpersonation()` runs inside `authenticate()`, `resolveAuthority()`, and `authorize()` whenever `auth.impersonation` is set.
@@ -190,6 +263,8 @@ export class InvoicesController {
   track="shared"
   rows={[
     { name: 'crossTenantDenialMode', type: "'403' | '404'", defaultValue: "'403'", behavior: "When '404' and decision.crossTenant is true, throws generic 404 NOT_FOUND with no code or fix hint; audit retains reasonCode." },
+    { name: 'allowCrossTenantAmbient', type: 'boolean', defaultValue: 'false', behavior: 'Symmetrically allows unscoped platform-admin routes on ambient @nextrush/tenancy requests in either mount order via ALLOW_CROSS_TENANT_AMBIENT_KEY.' },
+    { name: 'TenantScope.path', type: 'readonly ScopeNode[]', behavior: 'Required ordered { kind, id } hierarchy evaluated strictly one-way by bindingCoversPath(). Legacy orgId/branchId/workspaceId fields are removed.' },
     { name: 'timeoutMs', type: 'number', behavior: 'Finite positive ms. Aborts the linked AbortSignal and throws 503 AUTHZ_EVALUATOR_TIMEOUT (retryable: true).' },
     { name: 'AUTHZ_EVALUATION_FAILED', type: 'HTTP 500', behavior: 'Returned when a policy evaluator throws unexpectedly (expose: false). Return { allow: false, reasonCode } for denials.' },
     { name: 'buildScopedFilter()', type: '(scope, constraints, opts) => readonly ScopeConstraint[]', behavior: "Validates ops ('eq', 'neq', 'in', 'not_in', 'exists'), blocks prototype keys and tenantId overrides (403 AUTHZ_CONSTRAINT_INVALID), and prepends the canonical tenantId eq anchor." },
@@ -198,7 +273,7 @@ export class InvoicesController {
     { name: 'minimizeAuditIdentifiers', type: 'boolean', defaultValue: 'false', behavior: "Drops reason and metadata, sets minimized: true, preserves durationMs and requestId, and redacts principalId, tenantId, sessionId, and impersonatorId. Precedence: hashIdentifier(), then SHA-256 salted redacted:<32-hex> via auditHashSalt, or '[REDACTED]' by default." },
     { name: 'auditHashSalt', type: 'string', behavior: 'Optional salt enabling synchronous pure-JS SHA-256 identifier pseudonymization (redacted:<32-hex>, first 128 bits) when minimizeAuditIdentifiers is true.' },
     { name: 'hashIdentifier', type: '(value: string) => string', behavior: 'Custom identifier redaction callback. Overrides auditHashSalt when minimizeAuditIdentifiers is true.' },
-    { name: 'AuthAuditEvent.durationMs / requestId', type: 'number / string', behavior: 'Records elapsed stage duration in ms (from clock ?? Date.now) and requestId (from ctx.requestId or the x-request-id header) on audit events.' },
+    { name: 'AuthAuditEvent.durationMs / requestId', type: 'number / string', behavior: 'Records elapsed stage duration in ms (from clock ?? Date.now) and requestId (from the active request ID, ctx.requestId, or the x-request-id header) on audit events.' },
     { name: 'authCls.requireScope()', type: '() => TenantScope', behavior: 'Reads canonical TenantScope in CLS. Throws 500 AUTH_CLS_CONTEXT_NOT_ACTIVE outside authClsMiddleware() or store.run().' },
   ]}
 />
@@ -249,6 +324,7 @@ export class InvoicesController {
 ## Next steps
 
 <Cards>
+  <Card title="Pre-auth tenancy (@nextrush/tenancy)" description="Resolve tenants from subdomains, custom domains, or paths before auth runs." href="/docs/tenancy" />
   <Card title="Authentication overview" description="Wire createAuth(), auth.optional(), auth.protect(), and class guards." href="/docs/auth" />
   <Card title="Authentication providers" description="Compose Better Auth and JWKS/OIDC providers without downgrade." href="/docs/auth/providers" />
   <Card title="Webhook verification" description="Authenticate machine-to-machine HMAC callbacks separately." href="/docs/auth/webhooks" />

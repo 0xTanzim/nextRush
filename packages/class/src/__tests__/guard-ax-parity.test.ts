@@ -7,6 +7,7 @@ import {
   GUARD_DENY_STATUS_KEY,
   ROUTE_METADATA,
   StageEffects,
+  TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
   tagSecurityCapabilities,
@@ -813,6 +814,58 @@ describe('@nextrush/class guard and AX parity', () => {
       registerControllers(app, [Override403Controller]);
       const res = await toFetchHandler(app)(new Request('http://localhost/override-403/blocked'));
       expect(res.status).toBe(403);
+    });
+
+    it('rejects auth guard registered ahead of a tenancy guard at route compilation with TENANT_CONFIG_INVALID', () => {
+      class AuthGuard implements CanActivate {
+        canActivate() {
+          return true;
+        }
+      }
+      tagStageEffects(AuthGuard as unknown as Middleware, StageEffects.ENFORCES_AUTHN);
+
+      class TenancyGuard implements CanActivate {
+        canActivate() {
+          return true;
+        }
+      }
+      (TenancyGuard as unknown as Record<symbol, boolean>)[TENANCY_STAGE_KEY] = true;
+
+      @Controller('/inverted')
+      class InvertedController {
+        @Get('/items')
+        @UseGuard(AuthGuard, TenancyGuard)
+        items() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp();
+      expect(() => registerControllers(app, [InvertedController])).toThrow(
+        expect.objectContaining({ code: 'TENANT_CONFIG_INVALID' })
+      );
+    });
+
+    it('accepts canonical @nextrush/types Middleware directly inside @UseMiddleware', async () => {
+      const coreMw: Middleware = (ctx, next) => {
+        ctx.set('x-core-mw', 'applied');
+        return next();
+      };
+
+      @Controller('/core-mw')
+      @UseMiddleware(coreMw)
+      class CoreMwController {
+        @Get('/ping')
+        ping() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp();
+      registerControllers(app, [CoreMwController]);
+      const res = await toFetchHandler(app)(new Request('http://localhost/core-mw/ping'));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-core-mw')).toBe('applied');
     });
   });
 });

@@ -245,7 +245,7 @@ describe('resolveAuthority crossTenantDenialMode 404 masking parity', () => {
 
 describe('strict scope validation and fail-closed requireScope()', () => {
   it('rejects empty, whitespace, proto keys, inherited keys, and empty-target requireScope()', async () => {
-    const authCtx = createTestAuthContext({ scope: { tenantId: 't-1', orgId: 'o-1' } });
+    const authCtx = createTestAuthContext({ scope: { tenantId: 't-1', path: [{ kind: 'org', id: 'o-1' }] } });
     const ctx = createMockContext();
     const signal = new AbortController().signal;
 
@@ -273,10 +273,10 @@ describe('strict scope validation and fail-closed requireScope()', () => {
     expect(() => normalizeScope({ tenantId: '' })).toThrow(ForbiddenError);
     expect(() => normalizeScope({ tenantId: '   ' })).toThrow(ForbiddenError);
     expect(() => normalizeScope({ tenantId: '__proto__' })).toThrow(ForbiddenError);
-    expect(() => normalizeScope({ tenantId: 't-1', orgId: 'constructor' })).toThrow(ForbiddenError);
+    expect(() => normalizeScope({ tenantId: 't-1', orgId: 'constructor' } as unknown as Parameters<typeof normalizeScope>[0])).toThrow(ForbiddenError);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 
-    const validDecision = requireScope({ tenantId: 't-1' }).evaluate(ctx, authCtx, signal);
+    const validDecision = requireScope({ tenantId: 't-1', path: [{ kind: 'org', id: 'o-1' }] }).evaluate(ctx, authCtx, signal);
     expect(validDecision).toBe(true);
   });
 

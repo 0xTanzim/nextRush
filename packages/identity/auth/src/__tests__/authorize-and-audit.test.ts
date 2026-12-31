@@ -405,11 +405,13 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
     ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_SCOPE_DENIED' });
 
     const scopedCtx = createMockContext();
-    setAuth(scopedCtx, createTestAuthContext({ scope: { tenantId: 't-1', branchId: 'main' } }));
+    const mainScope = { tenantId: 't-1', path: [{ kind: 'branch', id: 'main' }] };
+    const otherScope = { tenantId: 't-1', path: [{ kind: 'branch', id: 'other' }] };
+    setAuth(scopedCtx, createTestAuthContext({ scope: mainScope }));
     const scopeEvents: AuthAuditEvent[] = [];
     await expect(
       runMiddleware(
-        authorize(requireScope({ tenantId: 't-1', branchId: 'other' }), {
+        authorize(requireScope(otherScope), {
           onDecision: (e) => void scopeEvents.push(e),
         }),
         scopedCtx,
@@ -418,9 +420,9 @@ describe('authorize, evaluators, timeout, constraints, and audit', () => {
     ).rejects.toMatchObject({ status: 403, code: 'AUTHZ_SCOPE_DENIED' });
     expect(scopeEvents[0]?.crossTenant).toBeUndefined();
     expect(
-      requireScope({ tenantId: 't-1', branchId: 'other' }).evaluate(
+      requireScope(otherScope).evaluate(
         scopedCtx,
-        createTestAuthContext({ scope: { tenantId: 't-1', branchId: 'main' } }),
+        createTestAuthContext({ scope: mainScope }),
         new AbortController().signal
       )
     ).toMatchObject({ allow: false, reasonCode: 'AUTHZ_SCOPE_DENIED', crossTenant: false });

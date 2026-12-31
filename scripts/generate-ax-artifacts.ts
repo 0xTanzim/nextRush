@@ -54,6 +54,7 @@ const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
   './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
   './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
   './auth': 'Optional identity, authentication, authority resolution, and authorization subpath (`createAuth`, `getAuth`, `authenticate`, `resolveAuthority`, `authorize`; re-exported from `@nextrush/auth`). Not included in `.` bundles.',
+  './tenancy': 'Optional pre-auth multi-tenancy subpath (`defineTenancy`, `subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`, `okTenant`, `tenantNotFound`, `tenantDenied`, `createTenantResourcePool`, `getTenant`, `requireTenant`, `tenantKey`; re-exported from `@nextrush/tenancy`). Not included in `.` bundles.',
   './nextjs': 'Next.js route handler adapter (`handle`).',
   './ax': 'Agent-experience engine: `CAPABILITIES`, `buildApplicationModel`, introspection queries, and the `trace`, `batch`, and `withOverrides` helpers. Not included in `.` bundles.',
 };

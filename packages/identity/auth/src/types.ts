@@ -1,4 +1,6 @@
-import type { Context } from '@nextrush/types';
+import type { Context, ScopedGrant, ScopeNode } from '@nextrush/types';
+
+export type { ScopedGrant, ScopeNode };
 
 export interface StateCarrier {
   readonly state: Record<string | symbol, unknown>;
@@ -26,9 +28,7 @@ export interface Principal<
 
 export interface TenantScope {
   readonly tenantId: string;
-  readonly orgId?: string;
-  readonly branchId?: string;
-  readonly workspaceId?: string;
+  readonly path?: readonly ScopeNode[];
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
@@ -52,6 +52,7 @@ export interface AuthenticatedAuthContext<
   readonly method?: AuthMethod;
   readonly sessionId?: string;
   readonly scope?: TenantScope;
+  readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
   readonly roles: readonly TRole[];
   readonly permissions: readonly TPermission[];
   readonly entitlements?: readonly string[];
@@ -123,6 +124,7 @@ export interface ScopeConstraintValidationOptions {
   readonly allowedFields: readonly string[] | ReadonlySet<string>;
   readonly allowedOps?: readonly ScopeConstraintOp[] | ReadonlySet<ScopeConstraintOp>;
   readonly tenantId?: string;
+  readonly pathFieldMap?: Readonly<Record<string, string>>;
 }
 
 export type AuthorityResolution<
@@ -131,9 +133,10 @@ export type AuthorityResolution<
 > =
   | {
       readonly status: 'active';
-      readonly scope: TenantScope;
-      readonly roles: readonly TRole[];
-      readonly permissions: readonly TPermission[];
+      readonly scope?: TenantScope;
+      readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
+      readonly roles?: readonly TRole[];
+      readonly permissions?: readonly TPermission[];
       readonly entitlements?: readonly string[];
       readonly authorityVersion?: string | number;
       readonly claims?: Readonly<Record<string, unknown>>;

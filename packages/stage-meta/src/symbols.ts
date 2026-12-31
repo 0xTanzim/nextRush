@@ -61,6 +61,18 @@ export const STAGE_DESCRIPTOR_VERSION_KEY: unique symbol = /* @__PURE__ */ Symbo
 );
 export const JSON_FAST_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.jsonFast');
 export const AUTH_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nextrush.auth.context');
+export const AUTH_REBIND_HOOK_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.rebindHook'
+);
+export const ALLOW_CROSS_TENANT_AMBIENT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.allowCrossTenantAmbient'
+);
+export const TENANT_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.tenant.context'
+);
+export const TENANCY_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.tenancy.stage'
+);
 export const GUARD_DENY_STATUS_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.guard.denyStatus'
 );

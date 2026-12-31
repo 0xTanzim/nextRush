@@ -1,0 +1,32 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/tenancy",
+  "version": "0.1.0-beta.1",
+  "description": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
+  "source": "packages/identity/tenancy",
+  "entrypoints": [
+    ".",
+    "./class",
+    "./cls",
+    "./propagation",
+    "./testing"
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/schema": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

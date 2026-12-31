@@ -140,6 +140,43 @@ describe('users module', () => {
 });
 ```
 
+## Multi-Tenancy (`@nextrush/tenancy/class`)
+
+```typescript
+import { Controller, Get, Module, UseGuard } from 'nextrush/class';
+import { okTenant, subdomain, tenantNotFound, type InferTenant } from '@nextrush/tenancy';
+import { defineClassTenancy } from '@nextrush/tenancy/class';
+
+export const erp = defineClassTenancy('erp')
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .scopes('company', 'branch')
+  .inject(DbService)
+  .resolve((db) => ({ value, signal }) => db.findTenant(value, { signal }))
+  .resolveScope((db) => ({ tenant, kind, value }) => db.resolveScope(tenant, kind, value))
+  .build();
+
+type ErpTenant = InferTenant<typeof erp>;
+
+@Module({ imports: [DatabaseModule, erp.module({ imports: [DatabaseModule] })] })
+export class AppModule {}
+
+@Controller('/companies/:companyId')
+@UseGuard(erp.Guard)
+@erp.Narrow('company', 'companyId')
+export class TenantController {
+  @Get('/branches/:branchId')
+  @erp.Narrow('branch', 'branchId')
+  show(@erp.CurrentTenant() tenant: ErpTenant) {
+    return { tenantId: tenant.tenantId, path: tenant.path };
+  }
+}
+```
+
+- `erp.TENANT` uses request-scoped `ROUTE_CONTEXT` DI (zero `AsyncLocalStorage`). Use `erp.CURRENT` + `app.use(erp.clsMiddleware())` for singleton services needing CLS read-through.
+- `@erp.Skip()` and `@erp.Optional()` are independent of `@Public()`. Registering an auth guard ahead of `erp.Guard` fails at compile time with `TENANT_CONFIG_INVALID`.
+- Functional `tenancy.middleware()` works directly with `@UseMiddleware(tenancy.middleware())` and `createTenantGuard(tenancy)`.
+- Build test fixtures with `createTestTenant()`, `seedTestTenant()`, and `createMemoryTenantStore()` from `@nextrush/tenancy/testing`.
+
 ## Optional (when you have a terminal)
 
 `bunx nextrush routes` | `bunx nextrush inspect --json` | `bunx nextrush doctor --json` | `bunx nextrush request /api/users/1 --trace`

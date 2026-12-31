@@ -9,7 +9,7 @@ Part of [NextRush](https://nextrush.dev/) - a TypeScript-first backend framework
 [Website](https://nextrush.dev/) | [Documentation](https://nextrush.dev/docs) | [Package catalogue](https://nextrush.dev/packages) | [Source](https://github.com/0xTanzim/nextRush)
 
 - **Role:** L1 identity integration, context propagation, route enforcement, and AX security metadata
-- **Release status:** `0.1.0` (`sideEffects: false`, ESM-only)
+- **Release status:** `0.2.0-beta.2` (next changeset bumps to `0.3.0-beta.0`; `sideEffects: false`, ESM-only)
 - **Runtime:** Node.js `>=24`, Bun, Deno, Cloudflare Workers, and Edge (Web Crypto `crypto.subtle` only; zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun` imports)
 - **Included in `nextrush`:** Optional peer subpath via `nextrush/auth` (install `@nextrush/auth` alongside `nextrush`; importing `nextrush/auth` without it throws `AUTH_PEER_MISSING`)
 
@@ -69,9 +69,15 @@ const auth = createAuth<Role, Permission>({
   // Optional: resolve live tenant membership, roles, and permissions per request.
   authority: ({ auth: current }) => ({
     status: 'active',
-    scope: { tenantId: 'tenant-1' },
-    roles: current.roles,
-    permissions: current.permissions,
+    scope: { tenantId: 'tenant-1', path: [] },
+    grants: [
+      {
+        tenantId: 'tenant-1',
+        path: [],
+        roles: current.roles,
+        permissions: current.permissions,
+      },
+    ],
   }),
 });
 
@@ -159,7 +165,7 @@ class ItemsController {
 2. **Resolve authority (`AuthorityResolver`, `resolveAuthority`, `validateImpersonation`)**
    - Optional post-AuthN stage returning `'active' | 'inactive' | 'not_member'`.
    - On `'active'`, returned `roles`, `permissions`, `entitlements`, `authorityVersion`, `claims`, and canonical `scope` (`TenantScope`) **replace** token-derived permissions via `setAuth(ctx, nextAuth, { replace: true })`. Stale token roles/permissions are never merged.
-   - Requested scope hints from `extractRequestedScope(ctx, auth)` are checked against the canonical scope (`tenantId`, `orgId`, `branchId`, `workspaceId`) and rejected with `403 AUTHZ_SCOPE_DENIED` on mismatch.
+   - Requested scope hints from `extractRequestedScope(ctx, auth)` are checked against the canonical scope (`tenantId`, `orgId`, `branchId`, `workspaceId`, `path`) and rejected with `403 AUTHZ_SCOPE_DENIED` on mismatch.
    - Impersonation requires a finite future `expiresAt` (epoch ms), non-empty `actorId` and `reason`, forbids nested impersonation, and intersects `allowedActions`.
 3. **Authorize (`PolicyEvaluator`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`)**
    - Runs a local sync/async callback `(ctx, auth, signal)` or `{ name?, evaluate }` object.
@@ -176,6 +182,14 @@ class ItemsController {
    - `resolveAuthority()` honors `crossTenantDenialMode: '404'` identically to `authorize()`, masking `not_member`, `inactive`, and `tenantId` scope mismatches to a generic `404 NOT_FOUND` wire response while keeping exact internal `reasonCode` and `crossTenant: true` in audit events.
    - `verifyWebhook()` falls back to `ctx.rawBody` (`Uint8Array`) when `bodySource` is already consumed behind global `bodyParser({ rawBody: true })`.
    - `crossTenantDenialMode: '404'` masks cross-tenant denials (`decision.crossTenant === true`) to `404 NOT_FOUND` while keeping the real reason code in the audit event.
+
+### Tenant binding and scope paths
+
+- When `ctx.state[TENANT_CONTEXT_KEY]` holds a tenant, `authenticate()`, `setAuth()`, `resolveAuthority()`, `authorize()`, and `createAuth()` enforce strictly one-way binding via `bindingCoversPath()` and `checkTenantAuthScopeBinding()`.
+- Multi-tenant authorization uses `grants: readonly ScopedGrant[]` (no legacy `orgId`, `branchId`, or `workspaceId` fields). A grant covers the ambient tenant only when `grant.tenantId === tenant.tenantId` and either `grant.path` equals `tenant.path` (`inherit: false`) or is an ancestor prefix (`inherit !== false`).
+- Unscoped authenticated principals and `grants: []` or non-matching-tenant grants fail closed with `403 AUTHZ_SCOPE_DENIED` (or masked `404`) when an ambient tenant is present, unless `allowCrossTenantAmbient: true` is set explicitly (`ALLOW_CROSS_TENANT_AMBIENT_KEY`, symmetric in both mount orders).
+- `TenantScope.path` is a required ordered list of `{ kind, id }` nodes (at most 16). `normalizeScope()` rejects unknown, legacy (`orgId`, `branchId`, `workspaceId`), and inherited scope fields.
+- `buildScopedFilter(scope, constraints, { allowedFields, pathFieldMap: { org: 'org_id' } })` adds an `eq` anchor per path node. An unmapped kind throws `AUTHZ_CONSTRAINT_INVALID`.
 
 ## Adapters
 
@@ -333,6 +347,17 @@ Thrown errors use canonical `@nextrush/errors` subclasses (`UnauthorizedError` f
 - Functional-vs-Class track parity
 
 `@nextrush/ax` does **not** mathematically prove that authorization callback business logic is correct. For example, `authorize(() => true)` declares `ENFORCES_AUTHZ` while allowing every request. Treat AX output as structural verification, and cover policy logic with unit, property, and adversarial tests.
+
+## Migration (`0.2.x -> 0.3.0-beta.0`)
+
+`@nextrush/auth` `0.3.0-beta.0` removes legacy multi-tenant duality before `1.0`:
+
+1. **`TenantScope` fields:** `orgId`, `branchId`, and `workspaceId` are removed. Replace them with `path: [{ kind: 'org', id }, { kind: 'branch', id }]`.
+2. **Multi-tenant `grants[]`:** Move scoped `roles` and `permissions` into `grants: [{ tenantId, path: [], roles, permissions, inherit? }]` (`<= 256` entries). Combining top-level `roles`/`permissions` with `grants` throws `AUTH_CONFIG_INVALID`. Single-tenant apps without `@nextrush/tenancy` may continue using top-level `roles`/`permissions`.
+3. **Fail-closed ambient tenant binding:** Unscoped authenticated principals now fail closed (`403 AUTHZ_SCOPE_DENIED` / masked `404`) whenever an ambient `@nextrush/tenancy` tenant is present unless `allowCrossTenantAmbient: true` is set explicitly.
+4. **One-way containment:** `bindingCoversPath()` requires `grant.tenantId === targetTenantId` and either exact equality (`inherit: false`) or ancestor-to-descendant prefix (`inherit !== false`). Branch-only roles never escalate to tenant-root routes.
+5. **JWKS mappers:** Replace hardcoded `orgId` mappings with `scopeClaims: [{ claim, kind }]` emitting `path: ScopeNode[]`.
+6. **Helpers:** Use `grantedScopes(auth, { role?, permission? })` to list authorized scopes for multi-branch queries.
 
 ## Architecture and decisions
 
