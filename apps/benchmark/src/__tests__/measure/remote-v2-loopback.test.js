@@ -169,6 +169,9 @@ test('remote-server-agent v2 loopback lifecycle runs health, clock-sync, start, 
     assert.equal(startRes.data.protocolVersion, REMOTE_AGENT_SCHEMA_V2);
     assert.ok(startRes.data.sessionId);
     assert.equal(startRes.data.bootId, health.data.bootId);
+    if (process.platform === 'linux') {
+      assert.equal(startRes.data.placement?.placementStrength, 'cgroup_contained');
+    }
     serverPid = startRes.data.pid;
     assert.equal(isPidAlive(serverPid), true);
 
@@ -198,6 +201,12 @@ test('remote-server-agent v2 loopback lifecycle runs health, clock-sync, start, 
     assert.equal(endRes.data.bootId, startRes.data.bootId);
     assert.ok(endRes.data.serverCellEvidence);
     assert.equal(endRes.data.serverCellEvidence.cellId, cellId);
+    if (process.platform === 'linux') {
+      assert.equal(
+        (endRes.data.serverCellEvidence.validity?.reasonCodes ?? []).includes('UNVERIFIED_PLACEMENT'),
+        false
+      );
+    }
 
     const stopRes = await agent.request('POST', '/stop', { warnOnStarved: false });
     assert.equal(stopRes.status, 200);

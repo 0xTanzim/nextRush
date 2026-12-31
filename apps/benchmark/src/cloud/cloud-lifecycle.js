@@ -178,8 +178,10 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
     const launched = await withRetries(sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), () => aws(runArgs));
     const instanceIds = launched.Instances.map((i) => i.InstanceId);
     if (plan.twoMachine && instanceIds.length >= 2) {
-      await aws(['ec2', 'create-tags', '--resources', instanceIds[0], '--tags', `Key=${TAG_KEY}:role,Value=server`]);
-      await aws(['ec2', 'create-tags', '--resources', instanceIds[1], '--tags', `Key=${TAG_KEY}:role,Value=client`]);
+      await aws(['ec2', 'create-tags', '--resources', instanceIds[0], '--tags', `Key=Name,Value=${runId}-server`, `Key=${TAG_KEY}:role,Value=server`]);
+      await aws(['ec2', 'create-tags', '--resources', instanceIds[1], '--tags', `Key=Name,Value=${runId}-client`, `Key=${TAG_KEY}:role,Value=client`]);
+    } else if (instanceIds.length >= 1) {
+      await aws(['ec2', 'create-tags', '--resources', instanceIds[0], '--tags', `Key=Name,Value=${runId}`]);
     }
     await aws(['ec2', 'wait', 'instance-running', '--instance-ids', ...instanceIds]);
     const described = await aws(['ec2', 'describe-instances', '--instance-ids', ...instanceIds]);

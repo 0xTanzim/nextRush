@@ -46,6 +46,9 @@ test('two-machine server and client scripts wire runtime lock, health wait, real
   });
   assert.match(client, /http:\/\/10\.77\.1\.10:8081\/health/);
   assert.match(client, /TARGET_HOST="10\.77\.1\.10" REMOTE_AGENT_URL="http:\/\/10\.77\.1\.10:8081" NB_AGENT_TOKEN="tok123"/);
+  assert.match(client, /systemd-run --user --scope --unit "nextrush-bench-nb-bun-test-driver-\$\$\.scope"/);
+  assert.match(client, /loginctl enable-linger/);
+  assert.match(server, /loginctl enable-linger/);
   assert.match(client, /http:\/\/10\.77\.1\.10:8081\/shutdown/);
 });
 

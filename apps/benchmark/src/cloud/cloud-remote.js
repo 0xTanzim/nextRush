@@ -180,8 +180,15 @@ node scripts/run.js ${benchArgs}
 export function buildTwoMachineClientScript({ benchArgs, runId, serverHost, agentToken = '', s3Bucket, s3Region = 'ap-southeast-1', autoShutdown = true }) {
   const base = buildAndRunScript({ benchArgs, runId, s3Bucket, s3Region, autoShutdown, smokeFirst: false });
   const agentUrl = `http://${serverHost}:8081`;
+  const safeRunId = String(runId ?? 'remote')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'remote';
   const waitSnippet = `STAGE="wait_server_agent"
 ${runId ? 'write_status "running" 0' : ''}
+sudo loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 for attempt in $(seq 1 180); do
   if curl -fsS ${agentToken ? `-H "x-nb-token: ${agentToken}" ` : ''}"${agentUrl}/health" >/dev/null 2>&1; then
     break
@@ -195,14 +202,17 @@ done
 STAGE="benchmark"`;
 
   const shutdownRemote = `  curl -fsS -X POST ${agentToken ? `-H "x-nb-token: ${agentToken}" ` : ''}"${agentUrl}/shutdown" >/dev/null 2>&1 || true`;
+  const driverLaunch = `TARGET_HOST="${serverHost}" REMOTE_AGENT_URL="${agentUrl}" NB_AGENT_TOKEN="${agentToken}" `;
+  const scopedRunner = `if type -P systemd-run >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
+  ${driverLaunch}systemd-run --user --scope --unit "nextrush-bench-${safeRunId}-driver-$$.scope" -p MemoryAccounting=yes node scripts/run.js ${benchArgs}
+else
+  ${driverLaunch}node scripts/run.js ${benchArgs}
+fi`;
 
   return base
-    .replace('STAGE="benchmark"', waitSnippet)
-    .replace(
-      'node scripts/run.js ',
-      `TARGET_HOST="${serverHost}" REMOTE_AGENT_URL="${agentUrl}" NB_AGENT_TOKEN="${agentToken}" node scripts/run.js `
-    )
-    .replace('local rc=$?\n', `local rc=$?\n${shutdownRemote}\n`);
+    .replace('STAGE="benchmark"', () => waitSnippet)
+    .replace(`node scripts/run.js ${benchArgs}`, () => scopedRunner)
+    .replace('local rc=$?\n', () => `local rc=$?\n${shutdownRemote}\n`);
 }
 
 export function buildTwoMachineServerScript({ agentToken = '', runtime = 'node', ttlMinutes = 180, autoShutdown = true } = {}) {
@@ -214,6 +224,9 @@ ${autoShutdown ? `sudo shutdown -h +${safeTtl} >/dev/null 2>&1 || true\n` : ''}f
 }
 trap finalize_server EXIT INT TERM
 bash "$HOME/setup.sh"
+sudo loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
 pnpm turbo run build --filter="!website"

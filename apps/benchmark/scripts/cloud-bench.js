@@ -162,7 +162,7 @@ async function publicCidrs() {
   return [...seen];
 }
 
-const stamp = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+const stamp = () => `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomBytes(2).toString('hex')}`;
 const requireRun = () => {
   if (typeof args.run !== 'string') {
     throw new UsageError(`${command} needs --run <id>`, { code: 'E_CLOUD_RUN', fix: 'Use the run id printed by `up`.' });
@@ -451,10 +451,10 @@ async function main() {
       rmSync(scratch, { recursive: true, force: true });
     }
     if (clientInstance) {
-      sshRun(instance.ip, runId, 'tar -xzf repo.tgz && (setsid nohup bash "$HOME/server-init.sh" > "$HOME/server.log" 2>&1 < /dev/null &)');
+      sshRun(instance.ip, runId, 'rm -rf "$HOME/nextrush" && tar -xzf repo.tgz && (setsid nohup bash "$HOME/server-init.sh" > "$HOME/server.log" 2>&1 < /dev/null &)');
     }
     const driverIp = clientInstance ? clientInstance.ip : instance.ip;
-    const remote = 'tar -xzf repo.tgz && (setsid nohup bash "$HOME/run.sh" > "$HOME/run.log" 2>&1 < /dev/null &) ; sleep 2 ; test -f "$HOME/status.json"';
+    const remote = 'rm -rf "$HOME/nextrush" && tar -xzf repo.tgz && (setsid nohup bash "$HOME/run.sh" > "$HOME/run.log" 2>&1 < /dev/null &) ; sleep 2 ; test -f "$HOME/status.json"';
     const launched = sshRun(driverIp, runId, remote);
     if (launched.status !== 0) {
       throw new CliError({
