@@ -12,6 +12,7 @@
     "./json",
     "./metadata",
     "./net",
+    "./redact",
     "./symbols",
     "./text",
     "./thenable",
