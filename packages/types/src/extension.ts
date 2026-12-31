@@ -27,6 +27,8 @@ export interface Extension<TDecorated = Record<string, never>> {
   /** Asserted at `app.ready()` in registration order; not auto-sorted. */
   readonly needs?: readonly string[];
   setup(ctx: ExtensionContext): void | Promise<void>;
+  /** Runs once per lifecycle epoch after a long-lived server starts listening; never during `app.ready()` or fetch-only dispatch. */
+  onServe?(): void | Promise<void>;
   destroy?(ctx: TeardownContext): void | Promise<void>;
   readonly __decorated?: TDecorated;
 }
