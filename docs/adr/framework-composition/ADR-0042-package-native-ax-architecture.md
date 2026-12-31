@@ -15,6 +15,8 @@
 
 `Proposed ▶ Accepted ▶ Shipped` · `[█████████████░░░░░░░]` **Accepted** — 2 / 3 (Wave 0 contracts shipped; Waves 1–10 in progress)
 
+> **As-built update (2026-12-31):** Implementation extracted the shared AX engine into standalone `@nextrush/ax` (with `nextrush/ax` as a peer-guarded facade and no `@nextrush/core/ax` subpath), emits **6** SHA-256 hashes (`apiHash`, `topologyHash`, `securityHash`, `semanticHash`, `planHash`, `modelHash`), consolidates shared header/JSON secret redaction in `@nextrush/http-codec/redact`, marks static security-analyzer checks `state: 'inferred'`, and wires `toOperatorErrorRecord()` into `@nextrush/telemetry` error capture (`nextrush.error.operator_fingerprint`, `code`, `fix`, `docs`, `retryable`) surfaced on `@nextrush/observe` `nextrush.agent-report.v2`. Isolated `.tgz` consumer tarball proofs and live Edge/Deno conformance remain `UNMEASURED`.
+
 ---
 
 ## Context
