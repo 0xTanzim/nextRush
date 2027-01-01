@@ -582,7 +582,7 @@
     {
       "name": "nextrush",
       "version": "5.0.0-beta.3",
-      "responsibility": "Minimal, modular, blazing fast Node.js framework",
+      "responsibility": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
       "entrypoints": [
         ".",
         "./auth",

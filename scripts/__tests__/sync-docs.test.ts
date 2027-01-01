@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -11,8 +11,8 @@ function createCleanCheckoutFixture(): string {
   const trackedFiles = [
     'scripts/sync-docs.ts',
     'README.md',
-    'apps/website/src/data/benchmark-data.generated.json',
-    'apps/website/content/docs/getting-started/benchmarking.mdx',
+    'apps/website/src/data/benchmark-v5.generated.json',
+    'apps/website/content/docs/benchmarks/index.mdx',
   ];
   for (const rel of trackedFiles) {
     const dest = join(root, rel);
@@ -68,12 +68,12 @@ describe('scripts/sync-docs.ts', () => {
     }
   });
 
-  it('fails --check in a clean checkout when benchmark-data.generated.json is invalid', () => {
+  it('fails --check in a clean checkout when benchmark-v5.generated.json is invalid', () => {
     const cleanRoot = createCleanCheckoutFixture();
     try {
       writeFileSync(
-        join(cleanRoot, 'apps/website/src/data/benchmark-data.generated.json'),
-        '{"overallScore": []}',
+        join(cleanRoot, 'apps/website/src/data/benchmark-v5.generated.json'),
+        '{"nextrushSuites": {}}',
         'utf8'
       );
       const res = spawnSync('bun', [join(cleanRoot, 'scripts/sync-docs.ts'), '--check'], {
@@ -86,15 +86,11 @@ describe('scripts/sync-docs.ts', () => {
     }
   });
 
-  it('fails --check in a clean checkout when README.md benchmark block diverges from benchmark-data.generated.json', () => {
+  it('fails --check in a clean checkout when README.md benchmark block diverges from benchmark-v5.generated.json', () => {
     const cleanRoot = createCleanCheckoutFixture();
     try {
       const readmePath = join(cleanRoot, 'README.md');
-      const data = JSON.parse(
-        readFileSync(join(cleanRoot, 'apps/website/src/data/benchmark-data.generated.json'), 'utf8')
-      ) as { overallScore: Array<{ ratio: number }> };
-      const firstRatio = data.overallScore[0]!.ratio.toFixed(3);
-      const staleReadme = readFileSync(readmePath, 'utf8').replaceAll(firstRatio, '9.999');
+      const staleReadme = readFileSync(readmePath, 'utf8').replace('0.994', '9.999');
       writeFileSync(readmePath, staleReadme, 'utf8');
       const res = spawnSync('bun', [join(cleanRoot, 'scripts/sync-docs.ts'), '--check'], {
         cwd: cleanRoot,
@@ -106,28 +102,24 @@ describe('scripts/sync-docs.ts', () => {
     }
   });
 
-  it('writes v7-safe benchmarking MDX without legacy Callout tags', () => {
+  it('keeps v5 benchmarks MDX compliant with Design System v7.0 without legacy Callout tags or prose dashes', () => {
     const mdx = readFileSync(
-      join(REPO_ROOT, 'apps/website/content/docs/getting-started/benchmarking.mdx'),
+      join(REPO_ROOT, 'apps/website/content/docs/benchmarks/index.mdx'),
       'utf8'
     );
-    const generator = readFileSync(join(REPO_ROOT, 'scripts/sync-docs.ts'), 'utf8');
-    expect(generator).not.toContain('<Callout');
     expect(mdx).not.toContain('<Callout');
-    expect(mdx).toContain('<CheckListCard');
+    expect(mdx).toContain('<DocHero');
+    expect(mdx).toContain('<BenchmarkSuiteNav');
+    expect(mdx).toContain('<NextRushSuiteExplorer');
     expect(mdx).not.toMatch(/[—–]/);
-    expect(mdx).not.toMatch(/cells : /);
   });
 
-  it('fails --check in a clean checkout when benchmarking.mdx diverges from benchmark-data.generated.json', () => {
+  it('fails --check in a clean checkout when benchmarks/index.mdx drops the interactive explorer', () => {
     const cleanRoot = createCleanCheckoutFixture();
     try {
-      const mdxPath = join(cleanRoot, 'apps/website/content/docs/getting-started/benchmarking.mdx');
-      const data = JSON.parse(
-        readFileSync(join(cleanRoot, 'apps/website/src/data/benchmark-data.generated.json'), 'utf8')
-      ) as { runMeta: { runId: string } };
-      const staleMdx = readFileSync(mdxPath, 'utf8').replaceAll(data.runMeta.runId, 'stale-run-id');
-      writeFileSync(mdxPath, staleMdx, 'utf8');
+      const mdxPath = join(cleanRoot, 'apps/website/content/docs/benchmarks/index.mdx');
+      const brokenMdx = readFileSync(mdxPath, 'utf8').replace('<NextRushSuiteExplorer />', 'stale');
+      writeFileSync(mdxPath, brokenMdx, 'utf8');
       const res = spawnSync('bun', [join(cleanRoot, 'scripts/sync-docs.ts'), '--check'], {
         cwd: cleanRoot,
         encoding: 'utf8',

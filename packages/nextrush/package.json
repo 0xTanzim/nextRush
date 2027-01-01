@@ -1,7 +1,7 @@
 {
   "name": "nextrush",
   "version": "5.0.0-beta.3",
-  "description": "Minimal, modular, blazing fast Node.js framework",
+  "description": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

@@ -1,635 +1,416 @@
+<div align="center">
+
+<img src="./apps/website/public/logo.svg" alt="NextRush logo" width="64" height="64" />
+
 # NextRush
 
-> Minimal, modular, high-performance TypeScript backend framework
+**Compiled-IR, multi-runtime TypeScript backend framework.**<br />
+Write functional routes or zero-`reflect-metadata` Class/DI controllers on one portable core, verified at boot.
 
-[![npm version](https://badge.fury.io/js/nextrush.svg)](https://www.npmjs.com/package/nextrush)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-≥24-339933?logo=node.js)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?logo=typescript)](https://www.typescriptlang.org)
-[![ESM only](https://img.shields.io/badge/module-ESM--only-blue.svg)](https://nodejs.org/api/esm.html)
+[![npm version](https://img.shields.io/npm/v/nextrush.svg)](https://www.npmjs.com/package/nextrush)
+[![Runtimes](https://img.shields.io/badge/runtimes-Node%20%E2%89%A524%20%7C%20Bun%20%7C%20Deno%20%7C%20Edge-339933)](https://nextrush.dev/docs/reference/platforms)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![ESM only](https://img.shields.io/badge/module-ESM--only-0f766e)](https://nextrush.dev/docs/architecture/versioning)
+[![License: MIT](https://img.shields.io/badge/License-MIT-amber)](./LICENSE)
 
-<details>
-<summary><strong>Table of contents</strong></summary>
+**[Docs](https://nextrush.dev/docs)** ·
+**[Benchmarks](https://nextrush.dev/docs/benchmarks)** ·
+**[Packages (51)](https://nextrush.dev/packages)** ·
+**[Tenancy](https://nextrush.dev/docs/tenancy)** ·
+**[Auth](https://nextrush.dev/docs/auth)** ·
+**[IR Compiler](https://nextrush.dev/docs/architecture/ir-compiler)** ·
+**[AI Skills](https://nextrush.dev/skills)**
 
-<br>
+</div>
 
-[Why NextRush?](#why-nextrush) ·
-[Module Format](#module-format-policy) ·
-[Dependency Footprint](#dependency-footprint) ·
-[Performance](#performance) ·
-[Quick Start](#quick-start) ·
-[Modules](#modules) ·
-[Packages](#packages) ·
-[Documentation](#documentation) ·
-[Contributing](#contributing)
+---
 
-</details>
+## Why NextRush v5?
 
-## Why NextRush?
+- **Compiled-IR boot checks** — `compileApp()` lowers routes, middleware, and guards into an immutable `CompiledAppIR`; `verifyCompiledAppFast()` enforces 12 invariants (`IR-INV-01..12`) at boot with `NR_IR_*` errors.
+- **Two tracks, one core** — Use functional routes (`nextrush`) or `@Module` / `@Controller` / `@Service` with `static readonly inject` (`nextrush/class`, zero `reflect-metadata`, boot-enforced `DI_MODULE_VISIBILITY`). Class/DI overhead is **1.7%–1.9%** in Release & Node Stress (`8.4%` in Bun Stress).
+- **Competitive speed, lowest Node RSS** — Two-machine `oha` runs: **99.4%** of Raw Bun in Release (behind Elysia `100.6%`), **#1 framework (8 wins, `93.8%`)** in Bun Stress, **91.8%** of Raw Node in Release (behind Fastify `95.5%`), and **1.33×** faster than NestJS 12 in Node Class Release. On SaltyAom, `nextrush` posts the **lowest after-load RSS of all 15 Node targets (`127.1 MB`)**.
+- **6 native runtimes** — Core, router, middleware, auth, tenancy, config, and telemetry use Web-standard APIs with zero `node:*` imports.
+- **Built-in SaaS primitives** — Pre-auth tenancy (`@nextrush/tenancy`), decoupled L1 auth/RBAC (`@nextrush/auth`), secret-safe config (`@nextrush/config`), Standard Schema + OpenAPI 3.1/3.2, streaming (`SSE`/`NDJSON`), cron (`@nextrush/schedule`), and observability (`@nextrush/observe`).
+- **Zero-dep cores & AX-first** — Both functional and Class/DI cores have **0 third-party runtime deps**, ship native **ESM-only**, and bundle `agent-manifest.json`, `errors.json`, `llms.txt`, and `AGENTS.md`.
 
-- **Minimal Core** — Under 3,000 lines of code
-- **Modular** — Install only what you need
-- **Fast** — benchmarked against Fastify, Hono, Koa, and Express on a parity-validated suite
-  (~89% of raw Node.js geometric mean throughput) — see [Performance](#performance)
-- **Type-Safe** — Full TypeScript with zero `any`
-- **ESM-only, permanently** — No package ever publishes a `require` condition; CommonJS output
-  is not supported and will not be added. This is a ratified architectural decision, not a
-  temporary state — see [Module Format Policy](#module-format-policy) below.
-- **Zero-dependency runtime** — Both the functional core and class/DI (`nextrush/class`) have
-  **zero third-party runtime dependencies**; optional features stay off disk until you install them
-  — see [Dependency Footprint](#dependency-footprint)
-- **Modern DX** — Clean context API, async/await native
+### At a glance
 
-## Module Format Policy
+| Capability | NextRush v5 | Hono | Fastify | Elysia | NestJS 12 |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Functional track | Yes | Yes | Yes | Yes | — |
+| Class/DI track (zero `reflect-metadata`) | Yes | — | — | — | Uses `reflect-metadata` |
+| Boot-time IR invariants (`IR-INV-01..12`) | Yes | — | — | — | — |
+| Multi-runtime | 6 adapters | Web Standard | Node-first | Bun-first | Node-first |
+| Pre-auth Tenancy + decoupled Auth core | Built-in | Plugins | Plugins | Plugins | DIY / ecosystem |
+| Schema validation + OpenAPI | Standard Schema + 3.1/3.2 | Ecosystem | JSON Schema / type providers | TypeBox + OpenAPI | Standard Schema + Swagger |
 
-**NextRush is ESM-only. Permanently.** No `@nextrush/*` package's `exports` map will ever
-declare a `require` condition. CommonJS output is not supported and will not be added.
+> Hono (`@hono/cli`, `llms.txt`, `honojs/skills`), Elysia (`llms.txt`, `elysiajs/skills`), NestJS (`@nestjs/skills`), and Fastify (`fastify.dev/llms.txt`, plus community `TheCodePace/fastify-skills` / `mcollina/skills`) also ship AI/agent tooling in their ecosystems.
 
-**Enforced in CI:** `pnpm validate:esm-only` fails the build if any package gains a `require`
-condition.
-
-<details>
-<summary><strong>Why ESM-only (and not dual-publish)</strong></summary>
-
-<br>
-
-Node ≥24 already gives CommonJS consumers native `require(esm)` for synchronous import graphs on
-current LTS (22.12+) — the strongest historical reason to dual-publish is covered by the engine
-floor NextRush requires. Dual-publishing would double the build/test/publish matrix across all
-workspace packages and risk ESM/CJS dual-package singleton splits.
-
-Full rationale:
-[Module Format & Compatibility](https://nextrush.dev/docs/architecture/versioning).
-
-</details>
-
-## Dependency Footprint
-
-NextRush is modular on purpose: **both the functional core and the class/DI runtime have zero
-third-party runtime dependencies**, while optional capabilities stay off disk until you install them.
-
-| Path | How you import it | Third-party runtime deps | What you install |
-| ---- | ----------------- | ------------------------ | ---------------- |
-| **Functional core** | `createApp`, `createRouter` from `nextrush`; `listen` from `nextrush/serve` | **None** | `pnpm add nextrush` |
-| **Class / DI** | `@Controller`, `@Service`, guards… from `nextrush/class` | **None** | `pnpm add nextrush @nextrush/class` (or a class/full scaffold) |
-
-```bash
-# Functional-only — class/DI packages stay off disk (optional peers)
-pnpm add nextrush
-
-# Class / DI — brings in @nextrush/class and @nextrush/di (also zero external deps)
-pnpm add nextrush @nextrush/class
-```
-
-<details>
-<summary><strong>How optional peers keep functional installs minimal</strong></summary>
-
-<br>
-
-The `nextrush` meta-package declares `@nextrush/class`, `@nextrush/di`, `@nextrush/cls`,
-`@nextrush/telemetry`, and `@nextrush/adapter-nextjs` as **optional peer dependencies**. A
-functional-only install never resolves them onto disk. `create-nextrush` class-based and full
-templates add `@nextrush/class` for you.
-
-| Package | Role | External runtime deps |
-| ------- | ---- | --------------------- |
-| `@nextrush/types` | Shared types | none |
-| `@nextrush/errors` | HTTP errors | none (→ types) |
-| `@nextrush/core` | App + middleware composition | none (→ types, errors) |
-| `@nextrush/router` | Segment-trie router | none (→ types) |
-| `@nextrush/di` | Lightweight DI container | none (→ types) |
-| `@nextrush/class` | Controllers, guards, modules | none (→ di, errors, router, types) |
-
-Middleware and adapters (`cors`, `helmet`, `body-parser`, edge/serverless adapters, …) are
-**separate packages** — install only what you use.
-
-</details>
-
-## Performance
-
-Run `pnpm --filter nextrush-benchmark describe` for the current harness contract.
-
-<!-- SYNC:BENCHMARK:START -->
-### Headline scoreboard
-
-6 like-for-like scenarios × 3 concurrency levels × 6 frameworks. Geometric mean throughput ratio vs Raw Node.js baseline (1.000) with 95% bootstrap CI.
-
-| Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI |
-| ---- | --------- | ------- | ------------------- | ------ |
-| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000-1.000 |
-| 🥈 | Fastify | `5.11.2` | **0.921** | 0.917-0.926 |
-| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890-0.897 |
-| 4 | Hono | `4.13.0` | **0.837** | 0.833-0.840 |
-| 5 | Koa | `3.2.1` | **0.666** | 0.663-0.669 |
-| 6 | Express | `5.2.1` | **0.584** | 0.582-0.586 |
-
-### Throughput @ 512 connections (req/s)
-
-Mean of 6 runs · **wrk** · 5s+2s warm-up · CPU-pinned (server `7,15`, client `1,2,3,4,5,6`). **Bold** = fastest framework in row.
-
-| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
-| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
-| Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 81,934 | 70,802 |
-| JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 79,938 | 69,343 |
-| Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 75,653 | 64,718 |
-| Query Strings | **83,260** | 76,586 | **80,527** | 76,187 | 62,277 | 55,040 |
-| POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 52,587 | 48,617 |
-| Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 71,511 | 62,660 |
-| High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 72,505 | 65,220 |
-
-### p99 Latency @ 512 connections (ms)
-
-Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
-
-| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
-| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
-| Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 254.89ms | 390.05ms |
-| JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 222.42ms | 348.13ms |
-| Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 300.56ms | 459.06ms |
-| Query Strings | **224.11ms** | **268.15ms** | 271.10ms | 307.11ms | 471.67ms | 631.27ms |
-| POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 665.43ms | 741.79ms |
-| Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 370.30ms | 474.76ms |
-| High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 373.52ms | 465.45ms |
-
-> **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
-> **[Benchmarks on the docs site](https://nextrush.dev/docs/getting-started/benchmarking)** ·
-> [suite source](./apps/benchmark) · [suite README](./apps/benchmark/README.md)
-
-<details>
-<summary><strong>Measurement environment (2026-12-08T01-16-22)</strong></summary>
-
-<br>
-
-| | |
-| --- | --- |
-| **Run ID** | `2026-12-08T01-16-22` |
-| **Tool** | wrk 4.2.0 (process-isolated load generator) |
-| **Profile** | `full` · 15s · 6 runs · connections 1 · 64 · 256 · 512 · order rotated |
-| **Warm-up** | 5s framework + 2s per-scenario |
-| **Load & CPU Isolation** | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
-| **Load Model & GC** | closed-loop (coordinated omission not corrected) · GC tracing off |
-| **Runtime** | Node v26.12.1 |
-| **CPU** | Intel(R) Xeon(R) 6975P-C · 16 logical cores |
-| **Timed cells** | 1008 × 15s |
-| **Frameworks** | Raw Node.js (`Node v26.12.1`) · NextRush v4 (`4.2.0 (workspace)`) · Fastify (`5.11.2`) · Hono (`4.13.0`) · Koa (`3.2.1`) · Express (`5.2.1`) |
-| **Note** | 17 socket timeout(s) recorded across cells — a saturated run is not a fair comparison |
-
-Absolute RPS is machine-specific. Use **relative rankings on identical hardware** — re-run the suite on your box before capacity planning.
-
-</details>
-<!-- SYNC:BENCHMARK:END -->
-
-<details>
-<summary><strong>What the harness guarantees</strong></summary>
-
-<br>
-
-- **Fairness is validated, not assumed** — `pnpm bench:validate` asserts byte-identical bodies,
-  statuses, content types, framing, and headers across all six servers before any timing.
-- **Multi-run statistics** — mean ± sample stddev + CV%; adjacent gaps smaller than combined
-  stddev are scored as **ties**, never as leads.
-- **Identical runtime config** — same Node flags, `NODE_ENV=production`, keep-alive, backlog,
-  listen address, and shared payloads. Deviations from stock defaults are **disclosed** in the report.
-- **Honest scope** — like-for-like measures identical *output*, not always identical *work*
-  (query/body parser safety differs). Middleware, error handling, and static file are
-  **idiomatic** (per-framework mechanism) and excluded from the 108-point headline.
-- **Process isolation** — wrk does not share the server’s event loop (autocannon is the optional
-  child-process fallback for quick local checks and is never publishable).
-
-Full methodology: [`apps/benchmark/README.md`](./apps/benchmark/README.md).
-
-</details>
-
-<details>
-<summary><strong>Run the suite yourself</strong></summary>
-
-<br>
-
-```bash
-cd apps/benchmark
-pnpm install
-pnpm bench:validate   # abort if any server breaks parity
-# Multi-run compare (CPU pin when you have cores to spare)
-node scripts/run.js --compare --profile standard --runs 6 --pin 2-7 --client-pin 0-1
-pnpm report:generate  # regenerate REPORT.md + tables from results.json
-```
-
-| Profile | Duration | Connections | Runs | Notes |
-| ------- | -------- | ----------- | ---- | ----- |
-| `quick` | 10s | 64, 128 | 1 | Dev smoke only — not publishable |
-| `standard` | 30s | 1, 64, 256 | 3+ | CI / daily comparison |
-| `full` | 60s | 1, 64, 256, 512 | 5 | Release-grade |
-
-</details>
+---
 
 ## Quick Start
 
-### Scaffold a Project (Recommended)
+### 1. Scaffold a project (recommended)
 
 ```bash
 pnpm create nextrush my-api
 cd my-api && pnpm dev
 ```
 
-The `create nextrush` form (with a space) installs the `create-nextrush` package. You can also use `npx create-nextrush@latest` or `pnpm dlx create-nextrush@latest`. See the [create-nextrush docs](https://github.com/0xTanzim/nextRush/tree/main/packages/create-nextrush#usage).
+Choose functional, class-based, or full style, pick a middleware preset, and select your runtime target. See the [`create-nextrush` guide](./packages/create-nextrush/README.md).
 
-The interactive scaffolder lets you choose between functional, class-based, or full style, pick a middleware preset, and select your runtime target.
-
-### Manual Setup
+### 2. Functional track
 
 ```bash
-pnpm add nextrush
+pnpm add nextrush @nextrush/body-parser
 ```
 
 ```typescript
 import { createApp, createRouter } from 'nextrush';
 import { listen } from 'nextrush/serve';
+import { json } from '@nextrush/body-parser';
 
 const app = createApp();
+app.use(json());
 
-// Create feature routers
 const users = createRouter();
-users.get('/', (ctx) => ctx.json([]));
-users.get('/:id', (ctx) => ctx.json({ id: ctx.params.id }));
-users.post('/', (ctx) => ctx.json({ received: ctx.body }));
+users.get('/', (ctx) => ctx.json([{ id: 1, name: 'Alice' }]));
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+users.post('/', (ctx) => {
+  ctx.status = 201;
+  ctx.json({ received: ctx.body });
+});
 
-// Mount routers — Hono-style composition
 app.route('/users', users);
-
-// Simple routes directly on app
-const router = createRouter();
-router.get('/', (ctx) => ctx.json({ message: 'Hello NextRush!' }));
-app.route('/', router);
-
-listen(app, 8080);
+await listen(app, 8080);
 ```
 
-### Class-Based Controllers
+### 3. Class / DI track (zero `reflect-metadata`)
 
 ```bash
 pnpm add nextrush @nextrush/class
 ```
 
 ```typescript
-import { Controller, Get, Post, Body, Param, Service } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
+import { Controller, Get, Module, Param, Service, registerModule } from 'nextrush/class';
 
 @Service()
 class UserService {
-  async findAll() {
-    return [{ id: 1, name: 'Alice' }];
+  findById(id: string) {
+    return { id, name: 'Alice' };
   }
 }
 
 @Controller('/users')
 class UserController {
-  constructor(private userService: UserService) {}
-
-  @Get()
-  findAll() {
-    return this.userService.findAll();
-  }
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
 
   @Get('/:id')
   findOne(@Param('id') id: string) {
-    return { id };
+    return this.users.findById(id);
   }
-
-  @Post()
-  create(@Body() data: unknown) {
-    return data;
-  }
-}
-```
-
-### Service Scopes
-
-Services are singletons by default. Pass `scope` for other lifecycles:
-
-```typescript
-import { Service } from 'nextrush/class';
-
-@Service()                        // singleton — one shared instance
-class ConfigService {}
-
-@Service({ scope: 'transient' })  // a fresh instance on every resolve
-class Formatter {}
-
-@Service({ scope: 'request' })    // one instance per request, shared within it
-class RequestId {
-  readonly id = crypto.randomUUID();
-}
-```
-
-Request scope is backed by a per-request child container. When a controller (or anything in its
-dependency graph) is request-scoped, `registerControllers` resolves it fresh per request; a
-purely-singleton controller keeps the memoized fast path with zero added per-request cost. This
-bubbling is automatic — see the class-based guide and `docs/RFC/class-runtime/008-request-scope.md`.
-Services read the request via the controller's `@Ctx` parameter, not constructor injection.
-
-## Modules
-
-As an app grows, a **module** groups a feature's controllers, providers, and the
-sub-features it composes behind one declaration. `registerModule` wires the whole
-graph in one call — it reuses the same pipeline as `registerControllers` (route
-building, DI validation, lifecycle hooks, request scope).
-
-```typescript
-import { createApp } from 'nextrush';
-import { listen } from 'nextrush/serve';
-import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
-
-@Service()
-class UserService {
-  findAll() { return [{ id: 1, name: 'Alice' }]; }
-}
-
-@Controller('/users')
-class UserController {
-  constructor(private users: UserService) {}
-  @Get() findAll() { return this.users.findAll(); }
 }
 
 @Module({
   controllers: [UserController],
   providers: [UserService],
+  exports: [UserService], // Enforced at boot (DI_MODULE_VISIBILITY)
 })
 class UserModule {}
 
-// Compose feature modules through `imports`
 @Module({ imports: [UserModule] })
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
-listen(app, 8080);
+registerModule(app, AppModule, { prefix: '/api' });
+await listen(app, 8080);
 ```
 
-`@Module` takes four optional fields:
-
-| Field         | Purpose                                                     |
-| ------------- | ----------------------------------------------------------- |
-| `imports`     | Other `@Module` classes this module composes                |
-| `controllers` | `@Controller` classes owned by this module                  |
-| `providers`   | Services/values/factories registered with DI                |
-| `exports`     | Providers made visible to importers (recorded, not yet enforced) |
-
-Providers are either a bare class (registered with its declared `@Service`
-scope) or a config binding a token: `{ provide, useClass }`, `{ provide,
-useValue }`, or `{ provide, useFactory, inject, scope }`. Imports are walked
-safely — diamond/duplicate imports register once and import cycles are guarded.
-
-> **Modules group, they do not yet encapsulate.** Every provider in the graph is
-> visible to every module through the shared DI container; `exports` is recorded
-> but not enforced. True per-module encapsulation (module-private providers) is
-> planned follow-up work — see `docs/RFC/class-runtime/012-modules.md`.
-
-## Context API
-
-NextRush uses a unified context object for clean, intuitive code:
-
-```typescript
-// Request (Input)
-ctx.method; // GET, POST, etc.
-ctx.path; // /users/123
-ctx.params; // { id: '123' }
-ctx.query; // { page: '1' }
-ctx.body; // Parsed request body
-ctx.headers; // Request headers
-ctx.get('header'); // Get specific header
-
-// Response (Output)
-ctx.status = 201; // Set status code
-ctx.json(data); // Send JSON
-ctx.send(text); // Send text
-ctx.html(content); // Send HTML
-ctx.redirect(url); // Redirect
-ctx.set('header', 'value'); // Set header
-
-// Middleware
-ctx.next(); // Call next middleware
-ctx.state; // Share data between middleware
-```
-
-## Packages
-
-### Core (included in `nextrush`)
-
-| Package                  | Description                          |
-| ------------------------ | ------------------------------------ |
-| `@nextrush/core`         | Application & middleware composition |
-| `@nextrush/router`       | High-performance segment trie router   |
-| `@nextrush/adapter-node` | Node.js HTTP adapter                 |
-| `@nextrush/types`        | Shared TypeScript types              |
-| `@nextrush/errors`       | HTTP error classes                   |
-| `@nextrush/http-codec`   | Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs |
-| `@nextrush/stage-meta`   | Stage metadata, security capabilities, auth-policy helpers, and `defineMiddleware` |
-| `@nextrush/schema`       | Portable Standard Schema v1 runtime validation helpers |
-| `@nextrush/stage`        | Middleware composition, unrolled fastpaths, stage executor, and handler settlement |
-| `@nextrush/runtime`      | Runtime detection & cross-runtime abstractions (ships with `@nextrush/adapter-node`) |
-| `@nextrush/stream`       | Response streaming — SSE, NDJSON, built for AI/agentic apps (ships with `@nextrush/adapter-node`; add as a direct dependency only to import its API yourself) |
-
-### Optional peers of `nextrush` (install when needed)
-
-| Package              | Description |
-| -------------------- | ----------- |
-| `@nextrush/ax`       | Agent Experience: model, doctor, trace, benchmark (`nextrush/ax`) |
-| `@nextrush/class`    | Decorators, modules, guards (`nextrush/class`) |
-| `@nextrush/di`       | Dependency injection |
-| `@nextrush/cls`      | Async context / CLS (`nextrush/cls`) |
-| `@nextrush/observe`  | Application observability (`observe()`, not a `nextrush` peer — install directly) |
-
-### Runtime Adapters (install for non-Node targets)
-
-| Package                       | Description                                                |
-| ----------------------------- | ---------------------------------------------------------- |
-| `@nextrush/adapter-bun`        | Bun native `Bun.serve()` adapter                           |
-| `@nextrush/adapter-deno`       | Deno native `Deno.serve()` adapter                         |
-| `@nextrush/adapter-edge`       | Cloudflare Workers, Vercel Edge, Netlify Edge adapter      |
-| `@nextrush/adapter-serverless` | AWS Lambda, GCF, Azure Functions, Vercel Node.js adapter   |
-| `@nextrush/adapter-nextjs`     | Next.js App Router (`route.ts`) adapter (`nextrush/nextjs`)|
-
-### Middleware & Registrars (install separately)
-
-| Package                 | Description                 |
-| ----------------------- | --------------------------- |
-| `@nextrush/body-parser` | JSON/form/text body parsing |
-| `@nextrush/form-data`   | File upload (multipart) parsing |
-| `@nextrush/cors`        | CORS headers                |
-| `@nextrush/helmet`      | Security headers            |
-| `@nextrush/security`    | Unified security middleware preset |
-| `@nextrush/csrf`        | CSRF protection             |
-| `@nextrush/rate-limit`  | Rate limiting               |
-| `@nextrush/compression` | Response compression        |
-| `@nextrush/cookies`     | Cookie handling             |
-| `@nextrush/validation`  | Standard Schema request validation (Zod/Valibot/ArkType) |
-| `@nextrush/request-id`  | Request ID generation       |
-| `@nextrush/health`      | Liveness/readiness endpoints for orchestrator probes |
-| `@nextrush/static`      | Static file serving         |
-| `@nextrush/template`    | Template rendering          |
-| `@nextrush/logger`      | Structured logging          |
-| `@nextrush/openapi`     | Zero-config OpenAPI 3.1 generation from route metadata |
-
-### Extensions & Observability (install separately)
-
-Long-lived, stateful services — registered with `app.extend()`, booted at `app.ready()`.
-
-| Package               | Description             |
-| --------------------- | ------------------------ |
-| `@nextrush/events`    | Type-safe event emitter (Extension) |
-| `@nextrush/websocket` | WebSocket support (factory + middleware) |
-| `@nextrush/cls`       | AsyncLocalStorage request-scoped context (`nextrush/cls`) |
-| `@nextrush/observe` | Observability meta-package: `observe()`, OTLP + profiler wiring |
-| `@nextrush/telemetry` | L1 telemetry core (spans, metrics, W3C, timing) |
-| `@nextrush/otel` | OTLP export + OpenTelemetry bridge |
-| `@nextrush/profiler` | CPU/heap profiler + leak watchdog |
-| `@nextrush/express-bridge` | Mount Express middleware inside NextRush |
-
-### Class-Based Development (install separately)
-
-| Package                 | Description                 |
-| ----------------------- | --------------------------- |
-| `@nextrush/class`       | Class runtime — decorators, controllers, guards, filters, interceptors, lifecycle, request scope, modules (import via `nextrush/class`) |
-| `@nextrush/di`          | Dependency injection (independent) |
-| `@nextrush/testing`     | Test harness — `createTestModule().override().compile()` |
-
-### Development
-
-| Package           | Description                                                   |
-| ----------------- | ------------------------------------------------------------- |
-| `@nextrush/dev`   | Hot reload dev server, production builds, and code generators |
-| `create-nextrush` | Project scaffolder — `pnpm create nextrush`, `npx create-nextrush` ([usage](https://github.com/0xTanzim/nextRush/blob/main/packages/create-nextrush/README.md)) |
-
-## Adding Middleware
-
-```bash
-pnpm add @nextrush/cors @nextrush/body-parser @nextrush/helmet
-```
+### 4. Portable Web-Standard Fetch (Workers, Deno, Edge)
 
 ```typescript
 import { createApp } from 'nextrush';
-import { listen } from 'nextrush/serve';
-import { cors } from '@nextrush/cors';
+import { toFetchHandler } from 'nextrush/fetch';
+
+const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+
+export default { fetch: toFetchHandler(app) };
+```
+
+---
+
+## Compiled-IR Architecture
+
+NextRush separates boot-time planning from hot-path dispatch. Every registered route, middleware stage, guard, and extension lowers into a single immutable `CompiledAppIR`, verified across three checkpoints (`pre-pass`, `post-transform`, and `final`) before the server accepts traffic.
+
+```mermaid
+flowchart LR
+  A["Application<br/>routes, middleware, modules"] --> B["plan-builder.ts<br/>CompiledAppIR"]
+  B --> C{"verifyCompiledAppFast()<br/>IR-INV-01..12"}
+  C -->|fail| E["NR_IR_INVARIANT_VIOLATION<br/>fail fast at boot"]
+  C -->|pass| D["compile-app.ts<br/>observers & telemetry"]
+  D --> F["CompiledApp<br/>unrolled fastpaths"]
+```
+
+Why this matters in production:
+
+- **Security invariants cannot be bypassed silently** — placing `ENFORCES_AUTHZ` before `ENFORCES_AUTHN`, moving `READS_BODY` ahead of a security gate, or stripping stage effects aborts boot with `NR_IR_INVARIANT_VIOLATION`.
+- **Lean routes stay zero-overhead** — routes without onion wrappers execute on unrolled `route-first-lean` fastpaths in `@nextrush/stage`, and Class/DI controllers pre-compile their dependency resolution plans in `@nextrush/di`.
+- **Deterministic agent introspection** — `inspectCompiledIR()` from `nextrush/ax` exposes the exact compiled stage graph for tooling, audits, and CI checks.
+
+Read the full spec: [IR compiler and invariants](https://nextrush.dev/docs/architecture/ir-compiler) · [Package hierarchy](https://nextrush.dev/docs/architecture/package-hierarchy).
+
+---
+
+## Performance
+
+Run `pnpm --filter nextrush-benchmark describe` for the active harness contract.
+
+<!-- SYNC:BENCHMARK:START -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme-benchmarks-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme-benchmarks-light.svg" />
+  <img alt="NextRush v5 two-machine benchmark summary across Bun and Node.js Release and Stress suites" src="./docs/assets/readme-benchmarks-light.svg" width="100%" />
+</picture>
+
+<br />
+
+### NextRush v5 Two-Machine Suite (`oha 1.17.0` · AWS `c8i.2xlarge`)
+
+Client and server run on separate 8-vCPU instances (pipelining `1`, parity-validated before timing). Scores are geometric mean throughput ratios vs the bare runtime baseline (`1.000`).
+
+| Suite | Profile & Connections | Run Scope | NextRush & Competitors (Geomean Ratio) |
+| --- | --- | --- | --- |
+| **Bun Functional** | `release` `8×30s` · `64c, 256c` | Functional vs Elysia/Hono | Elysia `1.006` · Raw `1.000` · **NextRush Fn `0.994`** _(0.992-0.995)_ · Hono `0.879` |
+| **Bun Class / DI** | `release` `8×30s` · `64c, 256c` | Fn + Class/DI vs Hono | Raw `1.000` · **NextRush Fn `0.995`** · **Class/DI `0.975`** _(0.974-0.977)_ · Hono `0.880` |
+| **Bun Stress** | `stress` `3×20s` · `256c, 512c, 1024c` | All 5 targets | Raw `1.000` · **NextRush Fn `0.938`** _(#1 fw, 8 wins)_ · **Class/DI `0.860`** · Elysia `0.819` · Hono `0.728` |
+| **Node Functional** | `release` `8×30s` · `64c, 256c` | Functional vs Fastify/Hono | Raw `1.000` · Fastify `0.955` · **NextRush Fn `0.918`** _(0.915-0.922)_ · Hono `0.707` |
+| **Node Class / DI** | `release` `8×30s` · `64c, 256c` | Fn + Class/DI vs NestJS 12 | Raw `1.000` · **NextRush Fn `0.917`** · **Class/DI `0.901`** _(0.898-0.904)_ · NestJS 12 `0.679` (**1.33×** faster) |
+| **Node Stress** | `stress` `3×20s` · `256c, 512c, 1024c` | All 5 targets | Raw `1.000` · Fastify `0.933` · **NextRush Fn `0.896`** · **Class/DI `0.880`** · Hono `0.735` |
+
+### Independent Community Suites (Single-Machine `c8i.2xlarge`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme-community-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme-community-light.svg" />
+  <img alt="Independent community benchmark highlights for fastify/benchmarks and SaltyAom suites" src="./docs/assets/readme-community-light.svg" width="100%" />
+</picture>
+
+<br />
+
+| Upstream Suite | Tool & Topology | Workload | Result |
+| --- | --- | --- | --- |
+| **`fastify/benchmarks`** ([repo](https://github.com/fastify/benchmarks) · [results](https://nextrush.dev/docs/benchmarks/fastify-suite)) | `autocannon -c 100 -p 10 -d 40` · Node | `GET /` (25 targets) | **#1 full `nextrush-class` (184,496 req/s, p99 11ms)** · **#2 full `nextrush` (183,946 req/s)** · `fastify` (181,037 req/s) |
+| **`fastify/benchmarks`** ([repo](https://github.com/fastify/benchmarks) · [results](https://nextrush.dev/docs/benchmarks/fastify-suite)) | `autocannon -c 100 -p 10 -d 40` · Node | `POST /` Echo (10 targets) | **#2 overall `nextrush-class` (102,771 req/s, p99 18ms)** · `fastify` (102,565 req/s) |
+| **`SaltyAom Mode 1`** ([repo](https://github.com/SaltyAom/bun-http-framework-benchmark) · [results](https://nextrush.dev/docs/benchmarks/saltyaom-suite)) | `bombardier v1.2.6` · 32/32 verified | Node (15 targets) | **`nextrush` 17,376** geomean (**lowest RSS of 15 Node: 127.1 MB**) · **`nextrush-class` 17,339** (**2.34×** vs `nest` 7,395) |
+| **`SaltyAom Mode 1`** ([repo](https://github.com/SaltyAom/bun-http-framework-benchmark) · [results](https://nextrush.dev/docs/benchmarks/saltyaom-suite)) | `bombardier v1.2.6` · 32/32 verified | Bun (11 targets) | **`nextrush` 42,763** geomean (Ping 175,509), ahead of `hono` (41,972) |
+
+> Single-machine loopback RPS is never mixed with two-machine `oha` ratios above.
+> Explore every workload interactively at **[nextrush.dev/docs/benchmarks](https://nextrush.dev/docs/benchmarks)** · [archive manifest](./apps/benchmark/archives/v5-2026-12-31/MANIFEST.md) · [harness source](./apps/benchmark).
+<!-- SYNC:BENCHMARK:END -->
+
+Explore the full breakdown:
+[Two-Machine Suite](https://nextrush.dev/docs/benchmarks) ·
+[Fastify Community Suite](https://nextrush.dev/docs/benchmarks/fastify-suite) ·
+[SaltyAom Community Suite](https://nextrush.dev/docs/benchmarks/saltyaom-suite) ·
+[Methodology & SHA-256 Archive](https://nextrush.dev/docs/benchmarks/methodology)
+
+---
+
+## Production SaaS Capabilities
+
+### Multi-tenant resolution + L1 Auth
+
+Resolve tenants before authentication with strict JSON freezing and synchronous L1 cache hits ([Tenancy docs](https://nextrush.dev/docs/tenancy)), then verify tokens/cookies and replace stale claims with live membership ([Auth docs](https://nextrush.dev/docs/auth)).
+
+```typescript
+import { createApp, errorHandler } from 'nextrush';
+import { defineTenancy, okTenant, subdomain, tenantNotFound } from '@nextrush/tenancy';
+import { createAuth, requirePermission, type AuthProvider } from '@nextrush/auth';
+
+// Replace with your real repository and identity provider (Better Auth, JWKS/OIDC, etc.)
+declare const db: { findTenant(slug: string, opts: { signal?: AbortSignal }): Promise<{ id: string; plan: string } | null> };
+declare const sessionProvider: AuthProvider<'admin' | 'member', 'reports:write'>;
+
+const tenancy = defineTenancy()
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .resolve(async ({ value, signal }) => {
+    const row = await db.findTenant(value, { signal });
+    return row ? okTenant(row.id, { plan: row.plan }) : tenantNotFound();
+  })
+  .cache({ ttlMs: 30_000 })
+  .build();
+
+const auth = createAuth({ provider: sessionProvider, defaults: { crossTenantDenialMode: '404' } });
+
+const app = createApp();
+app.use(errorHandler());
+app.use(tenancy.middleware());
+
+app.patch('/reports/:id', auth.protect(requirePermission('reports:write')), (ctx) => {
+  const tenant = tenancy.require(ctx);
+  ctx.json({ tenantId: tenant.tenantId, updated: ctx.params.id });
+});
+```
+
+### Standard Schema validation + Zero-config OpenAPI 3.1/3.2
+
+Describe schemas once with Zod, Valibot, or ArkType — serve runtime validation and live `/openapi.json` + docs UI from the same route metadata ([Validation](https://nextrush.dev/docs/reference/validation) · [OpenAPI](https://nextrush.dev/docs/reference/openapi)).
+
+```typescript
+import { createApp, endpoint } from 'nextrush';
 import { json } from '@nextrush/body-parser';
-import { helmet } from '@nextrush/helmet';
+import { validate } from '@nextrush/validation';
+import { mountOpenApi } from '@nextrush/openapi';
+import { z } from 'zod';
+
+const CreateUser = z.object({ name: z.string().min(1), email: z.string().email() });
+const app = createApp();
+app.use(json());
+
+app.post('/users', validate(CreateUser), endpoint({ summary: 'Create user', responses: { 201: CreateUser } }), (ctx) => {
+  ctx.status = 201;
+  ctx.json(ctx.body);
+});
+
+mountOpenApi(app, { info: { title: 'My API', version: '1.0.0' } });
+```
+
+### AI / Realtime streaming (SSE & NDJSON)
+
+Stream tokens, events, and logs across runtimes with backpressure and abort handling ([Streaming docs](https://nextrush.dev/docs/reference/stream)).
+
+```typescript
+import { createApp } from 'nextrush';
+import { sse } from '@nextrush/stream';
 
 const app = createApp();
 
-app.use(helmet());
-app.use(cors());
-app.use(json());
-
-app.post('/api/users', (ctx) => {
-  const { name, email } = ctx.body;
-  ctx.status = 201;
-  ctx.json({ id: Date.now(), name, email });
-});
-
-listen(app, 8080);
+app.get('/events', (ctx) =>
+  sse(ctx, async (writer) => {
+    await writer.write({ event: 'token', data: { text: 'Hello from NextRush' } });
+  }),
+);
 ```
 
-## Error Handling
+### Zero-port & DI-isolated testing
+
+Test real dispatch pipelines in milliseconds with Web `Request`/`Response` or override DI bindings per test ([Testing docs](https://nextrush.dev/docs/reference/testing)).
 
 ```typescript
-import { NotFoundError, BadRequestError } from 'nextrush';
+import { createTestModule } from '@nextrush/testing';
 
-app.get('/users/:id', async (ctx) => {
-  const user = await db.findUser(ctx.params.id);
-
-  if (!user) {
-    throw new NotFoundError('User not found');
-  }
-
-  ctx.json(user);
-});
-
-// Or use ctx.throw()
-app.get('/users/:id', (ctx) => {
-  ctx.throw(404, 'User not found');
-});
+const moduleRef = await createTestModule({
+  controllers: [UserController],
+  providers: [UserService],
+})
+  .override(UserService)
+  .useValue({ findById: (id: string) => ({ id, name: 'Mock' }) })
+  .compile();
 ```
 
-## CLI Tools
+---
 
-### Dev Server & Build
+## Deploy Everywhere
+
+| Runtime | Package / Entry | Docs |
+| --- | --- | --- |
+| **Node.js `>=24`** | `listen` / `serve` from `nextrush/serve` (`@nextrush/adapter-node`) | [Node guide](https://nextrush.dev/docs/reference/platforms/node) |
+| **Bun** | `@nextrush/adapter-bun` (or `nextrush/fetch`) | [Bun guide](https://nextrush.dev/docs/reference/platforms/bun) |
+| **Deno** | `@nextrush/adapter-deno` (or `nextrush/fetch`) | [Deno guide](https://nextrush.dev/docs/reference/platforms/deno) |
+| **Cloudflare Workers / Vercel & Netlify Edge** | `@nextrush/adapter-edge` or `nextrush/fetch` | [Edge guide](https://nextrush.dev/docs/reference/platforms/edge) |
+| **AWS Lambda / GCF / Azure Functions** | `@nextrush/adapter-serverless` | [Serverless guide](https://nextrush.dev/docs/reference/platforms/serverless) |
+| **Next.js App Router (`route.ts`)** | `nextrush/nextjs` (`@nextrush/adapter-nextjs`) | [Next.js guide](https://nextrush.dev/docs/reference/platforms/nextjs) |
+
+---
+
+## Modular Ecosystem (51 Public Packages)
+
+Install only what you use. Below are the primary developer-facing packages — **[browse all 51 packages](https://nextrush.dev/packages)** or view the **[A–Z package reference](https://nextrush.dev/docs/reference/packages)**.
+
+| Category | Key Packages | Reference |
+| --- | --- | --- |
+| **Core & Tracks** | `nextrush`, `@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, `@nextrush/class`, `@nextrush/di`, `@nextrush/cls` | [Core](https://nextrush.dev/docs/reference/core) · [Router](https://nextrush.dev/docs/reference/router) · [Class/DI](https://nextrush.dev/docs/reference/class) |
+| **Identity & Tenancy** | `@nextrush/auth` (Better Auth, JWKS/OIDC, Webhooks), `@nextrush/tenancy` (subdomain, domain, header, CLS pools) | [Auth](https://nextrush.dev/docs/auth) · [Tenancy](https://nextrush.dev/docs/tenancy) |
+| **Security & Validation** | `@nextrush/security`, `@nextrush/helmet`, `@nextrush/cors`, `@nextrush/csrf`, `@nextrush/rate-limit`, `@nextrush/validation`, `@nextrush/openapi` | [Security](https://nextrush.dev/docs/reference/security) · [Validation](https://nextrush.dev/docs/reference/validation) · [OpenAPI](https://nextrush.dev/docs/reference/openapi) |
+| **Parsing & Responses** | `@nextrush/body-parser`, `@nextrush/form-data`, `@nextrush/cookies`, `@nextrush/compression`, `@nextrush/static`, `@nextrush/template` | [Reference index](https://nextrush.dev/docs/reference) |
+| **Realtime, Streaming & Jobs** | `@nextrush/stream` (SSE/NDJSON), `@nextrush/websocket`, `@nextrush/events`, `@nextrush/schedule` (DST-aware cron) | [Stream](https://nextrush.dev/docs/reference/stream) · [WebSocket](https://nextrush.dev/docs/reference/websocket) · [Schedule](https://nextrush.dev/docs/reference/schedule) |
+| **Config & Observability** | `@nextrush/config`, `@nextrush/observe`, `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`, `@nextrush/logger`, `@nextrush/health`, `@nextrush/request-id` | [Config](https://nextrush.dev/docs/reference/config) · [Observe](https://nextrush.dev/docs/reference/observe) · [OTEL](https://nextrush.dev/docs/reference/otel) |
+| **AX, CLI & Testing** | `@nextrush/ax`, `@nextrush/dev`, `@nextrush/testing`, `@nextrush/express-bridge`, `create-nextrush` | [AX](https://nextrush.dev/docs/reference/ax) · [Dev CLI](https://nextrush.dev/docs/reference/dev) · [Testing](https://nextrush.dev/docs/reference/testing) |
+
+<details>
+<summary><strong>Module format & zero-dependency policy</strong></summary>
+
+<br>
+
+- **ESM-only, permanently** — No `@nextrush/*` package publishes a `require` condition (`pnpm validate:esm-only` enforces this in CI). Node `>=24` supports native `require(esm)` for CommonJS callers needing synchronous graphs. See [Module Format & Compatibility](https://nextrush.dev/docs/architecture/versioning).
+- **Zero-dependency cores** — Both `nextrush` (functional) and `nextrush/class` (Class/DI) have zero third-party runtime dependencies. Optional peers (`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, `@nextrush/ax`, `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/config`, `@nextrush/adapter-nextjs`) stay off disk until installed.
+
+</details>
+
+---
+
+## Built for AI Agents & LLMs (AX-First)
+
+Every public contract exposes flat types, structured `NextRushError` codes with actionable fixes, and machine-readable manifests.
+
+| Surface | URL / Import | Purpose |
+| --- | --- | --- |
+| **Agent Skills** | [`nextrush.dev/skills`](https://nextrush.dev/skills) · [`/skills.json`](https://nextrush.dev/skills.json) | Installable skills for functional, class/DI, auth, and tenancy workflows |
+| **LLM Context** | [`/llms.txt`](https://nextrush.dev/llms.txt) · [`/llms-full.txt`](https://nextrush.dev/llms-full.txt) | Concise and full documentation bundles for coding agents |
+| **Track-Scoped LLM Context** | [`/llms-functional.txt`](https://nextrush.dev/llms-functional.txt) · [`/llms-class.txt`](https://nextrush.dev/llms-class.txt) | Zero cross-track contamination for functional or class/DI prompts |
+| **Machine Spec & Errors** | [`/agent-spec.json`](https://nextrush.dev/agent-spec.json) · [Error Explorer](https://nextrush.dev/docs/errors) | Structured API surface and every canonical `NextRushError` code |
+| **Runtime Introspection** | `import { doctor, inspectCompiledIR, trace } from 'nextrush/ax'` | App model, security matrix, IR diagnostics, and request tracing ([AX docs](https://nextrush.dev/docs/reference/ax)) |
+
+Every published `nextrush` tarball also bundles `agent-manifest.json`, `errors.json`, `llms.txt`, and `AGENTS.md` directly inside `node_modules/nextrush/`.
+
+---
+
+## v5 Status & v6 Roadmap
+
+| Milestone | Status | Highlights |
+| --- | --- | --- |
+| **v5.0 (`5.0.0-beta.3`)** | Current Beta | `CompiledAppIR` + 12 boot invariants (`IR-INV-01..12`), unrolled `route-first-lean` fastpaths, zero-`reflect-metadata` Class/DI with enforced module visibility (`DI_MODULE_VISIBILITY`), `@nextrush/tenancy`, `@nextrush/auth`, `@nextrush/config`, `@nextrush/schedule`, `@nextrush/observe`, `nextrush/ax`, and two-machine `oha` benchmark suite across 6 runtimes. |
+| **v6 (Planned)** | Roadmap | Deeper AOT IR optimization passes (specialized route lowering and static serialization hooks), extended multi-tenant ERP & workflow primitives, and richer automated AX verification harnesses. |
+
+---
+
+## Documentation Map
+
+> Note: New v5 docs pages (`/docs/benchmarks`, `/docs/tenancy`, `/docs/reference/config`, `/docs/reference/schedule`) are generated from this branch and go live with the v5 website deploy.
+
+| Area | Links |
+| --- | --- |
+| **Getting Started** | [Quick Start](https://nextrush.dev/docs/getting-started/quick-start) · [CLI](https://nextrush.dev/docs/getting-started/cli) · [All Docs](https://nextrush.dev/docs) |
+| **Architecture** | [IR Compiler & Invariants](https://nextrush.dev/docs/architecture/ir-compiler) · [Package Hierarchy](https://nextrush.dev/docs/architecture/package-hierarchy) · [Adapters](https://nextrush.dev/docs/architecture/adapters) · [Versioning & ESM](https://nextrush.dev/docs/architecture/versioning) |
+| **Core Features** | [Tenant Resolution](https://nextrush.dev/docs/tenancy) · [Authentication](https://nextrush.dev/docs/auth) · [Modules & DI](https://nextrush.dev/docs/reference/class/modules) · [Errors](https://nextrush.dev/docs/errors) |
+| **Performance** | [Benchmarks Explorer](https://nextrush.dev/docs/benchmarks) · [Methodology](https://nextrush.dev/docs/benchmarks/methodology) · [Performance Tuning](https://nextrush.dev/docs/production/performance-tuning) |
+| **Production Ops** | [Security Guide](https://nextrush.dev/docs/production/security) · [Packages Directory](https://nextrush.dev/packages) · [AI Skills](https://nextrush.dev/skills) |
+
+---
+
+## CLI & Development
 
 ```bash
-nextrush dev                    # Hot reload dev server
-nextrush build                  # Production build with decorator metadata
-```
+# Project CLI (install @nextrush/dev as a devDependency)
+nextrush dev                      # Hot reload dev server
+nextrush build                    # Production build
+nextrush generate controller user # Scaffolds controller, service, middleware, guard, or route
 
-### Code Generators
-
-```bash
-nextrush generate controller user    # Class-based controller
-nextrush g service user-profile      # Injectable service
-nextrush g middleware request-logger # Async middleware
-nextrush g guard auth               # Guard function
-nextrush g route product            # Functional route
-```
-
-## Development
-
-```bash
-# Install dependencies (does not run a full compile — use build/verify when you need artifacts)
+# Monorepo contributors
 pnpm install
-
-# Build all packages
 pnpm build
-
-# Run tests
 pnpm test
-
-# Run benchmarks
-cd apps/benchmark && pnpm bench
-
-# Type check
 pnpm typecheck
 ```
 
-## Project Structure
+## Contributing & License
 
-```
-nextrush/
-├── packages/
-│   ├── nextrush/        # Meta package (what you npm install)
-│   ├── core/            # App + middleware composition
-│   ├── router/          # Segment-trie router
-│   ├── class/           # Controllers, modules, guards (optional)
-│   ├── di/              # Dependency injection (optional)
-│   ├── adapters/        # node, bun, deno, edge, …
-│   ├── middleware/      # cors, helmet, body-parser, validation, …
-│   ├── extensions/      # events, websocket
-│   ├── dev/             # CLI: dev server, build, generators
-│   └── create-nextrush/ # Project scaffolder
-├── apps/
-│   ├── website/         # Documentation site (Fumadocs)
-│   ├── benchmark/       # Parity-validated HTTP benchmark suite
-│   └── playground/      # Local experiments
-└── docs/                # RFCs, ADRs, architecture notes
-```
-
-## Documentation
-
-- [Docs site](https://nextrush.dev/docs) — full guides, concepts, production ops
-- [Benchmarks dashboard](https://nextrush.dev/docs/getting-started/benchmarking) — interactive charts + methodology
-- [Performance tuning](https://nextrush.dev/docs/production/performance-tuning)
-- [Benchmark suite](./apps/benchmark) — reproduce every number in this README
-
-## Versioning
-
-NextRush follows [Semantic Versioning](https://semver.org/). We use [Changesets](https://github.com/changesets/changesets) to manage releases.
-
-- **Major** (x.0.0) — Breaking API changes
-- **Minor** (0.x.0) — New features, backward-compatible
-- **Patch** (0.0.x) — Bug fixes, security patches
-- **Pre-release** (`-alpha.x`, `-beta.x`) — Unstable, API may change
-
-See [CHANGELOG.md](CHANGELOG.md) for release history and [release-process RFC](docs/RFC/release-process/001-hybrid-versioning.md) for release process.
-
-## Contributing
-
-Contributions are welcome! Please read the [contribution guidelines](CONTRIBUTING.md) first.
-
-## License
+Contributions are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md) for workspace layout, commit conventions, and release workflow, and [CHANGELOG.md](./CHANGELOG.md) for release history.
 
 MIT © [Tanzim Hossain](https://github.com/0xTanzim)
