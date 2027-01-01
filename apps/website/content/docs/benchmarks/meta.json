@@ -1,0 +1,13 @@
+{
+  "title": "Benchmarks",
+  "icon": "Gauge",
+  "description": "Reproducible NextRush v5 throughput, tail latency, stress scaling, and independent community benchmarks.",
+  "pages": [
+    "index",
+    "---Community Suites---",
+    "fastify-suite",
+    "saltyaom-suite",
+    "---Verification---",
+    "methodology"
+  ]
+}

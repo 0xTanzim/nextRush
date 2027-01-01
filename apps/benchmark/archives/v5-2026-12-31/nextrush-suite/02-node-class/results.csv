@@ -1,0 +1,65 @@
+run_id,profile,tool,framework_id,framework,scenario_id,scenario,identical_work,connections,rps_mean,rps_stddev,cv_pct,latency_p50,latency_p99,non_2xx,valid_runs,perf_ipc,perf_cycles_per_req,rank,tied_with_next,ratio_to_baseline,ratio_lo,ratio_hi
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,hello-world,Hello World,true,64,126198.92,3126.78,2.48,0.42ms,0.98ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,hello-world,Hello World,true,256,117987.41,2049.27,1.74,2.05ms,4.16ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,json-serialize,JSON Serialization,true,64,123561.05,2124.2,1.72,0.43ms,0.95ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,json-serialize,JSON Serialization,true,256,117191.42,1507.64,1.29,2.08ms,4.21ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,route-params,Route Parameters,true,64,116963.09,2220.62,1.9,0.46ms,1.00ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,route-params,Route Parameters,true,256,110972.59,973.81,0.88,2.20ms,4.44ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,query-string,Query Strings,true,64,85753.99,1093.54,1.28,0.64ms,1.42ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,query-string,Query Strings,true,256,82883.18,1014.29,1.22,2.97ms,5.98ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,post-json,POST JSON,true,64,83010.51,1091.7,1.32,0.66ms,1.44ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,post-json,POST JSON,true,256,80948.07,918.6,1.13,3.03ms,6.09ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,realistic-api,Realistic API,true,64,90859.95,1514.69,1.67,0.60ms,1.37ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,realistic-api,Realistic API,true,256,88681.27,1083.43,1.22,2.75ms,5.56ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,middleware-stack,Middleware Stack,false,64,105116.3,939.55,0.89,0.51ms,1.13ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,middleware-stack,Middleware Stack,false,256,100835,1208.93,1.2,2.42ms,4.89ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,high-params,High Params (8),true,64,119626.9,1367,1.14,0.45ms,0.99ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,raw-node,Raw Node.js,high-params,High Params (8),true,256,112641,1069.19,0.95,2.16ms,4.37ms,0,8,,,1,false,1,1,1
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),hello-world,Hello World,true,64,117041.3,1560.48,1.33,0.46ms,1.06ms,0,8,,,2,false,0.9274,0.9121,0.9458
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),hello-world,Hello World,true,256,110855.57,862.41,0.78,2.19ms,4.44ms,0,8,,,2,false,0.9396,0.9292,0.9527
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),json-serialize,JSON Serialization,true,64,113960.71,1581.69,1.39,0.47ms,1.05ms,0,8,,,2,true,0.9223,0.9094,0.9363
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),json-serialize,JSON Serialization,true,256,109213.92,1433.96,1.31,2.24ms,4.52ms,0,8,,,2,true,0.9319,0.9214,0.9436
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),route-params,Route Parameters,true,64,105557.03,1216.27,1.15,0.51ms,1.13ms,0,8,,,2,true,0.9025,0.891,0.9169
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),route-params,Route Parameters,true,256,101007.62,832.17,0.82,2.42ms,4.89ms,0,8,,,2,true,0.9102,0.9033,0.9173
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),query-string,Query Strings,true,64,79860.27,816,1.02,0.70ms,1.51ms,0,8,,,2,false,0.9313,0.9218,0.9409
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),query-string,Query Strings,true,256,78070.36,992.04,1.27,3.14ms,6.32ms,0,8,,,2,true,0.9419,0.9304,0.9521
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),post-json,POST JSON,true,64,72191.08,697.7,0.97,0.77ms,1.66ms,0,8,,,2,false,0.8697,0.8604,0.8787
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),post-json,POST JSON,true,256,70505.3,519.38,0.74,3.49ms,7.00ms,0,8,,,2,false,0.871,0.8631,0.8781
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),realistic-api,Realistic API,true,64,86186.47,1172.23,1.36,0.64ms,1.40ms,0,8,,,2,false,0.9486,0.937,0.9633
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),realistic-api,Realistic API,true,256,83637.55,648.47,0.78,2.93ms,5.92ms,0,8,,,2,false,0.9431,0.9352,0.9524
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),middleware-stack,Middleware Stack,false,64,100590.37,1211.94,1.2,0.54ms,1.18ms,0,8,,,2,false,0.9569,0.9479,0.9666
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),middleware-stack,Middleware Stack,false,256,96845.87,893.82,0.92,2.52ms,5.10ms,0,8,,,2,false,0.9604,0.9511,0.9702
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),high-params,High Params (8),true,64,107036.81,910.81,0.85,0.51ms,1.12ms,0,8,,,2,false,0.8948,0.8868,0.9037
+2026-12-31T08-02-45,release,oha,nextrush-node,NextRush (Node),high-params,High Params (8),true,256,102113.16,790.92,0.77,2.38ms,4.82ms,0,8,,,2,false,0.9065,0.8996,0.9138
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),hello-world,Hello World,true,64,117198.7,578.72,0.49,0.46ms,1.04ms,0,8,,,2,true,0.9287,0.9157,0.9449
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),hello-world,Hello World,true,256,110915.51,1258,1.13,2.20ms,4.46ms,0,8,,,2,true,0.9401,0.928,0.9532
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),json-serialize,JSON Serialization,true,64,113484.4,1704.32,1.5,0.48ms,1.05ms,0,8,,,2,false,0.9184,0.9058,0.9318
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),json-serialize,JSON Serialization,true,256,108151.2,1015,0.94,2.26ms,4.57ms,0,8,,,2,false,0.9229,0.9137,0.9324
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),route-params,Route Parameters,true,64,104943.74,978.97,0.93,0.52ms,1.13ms,0,8,,,2,false,0.8972,0.8858,0.9104
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),route-params,Route Parameters,true,256,100587.29,1092.57,1.09,2.42ms,4.89ms,0,8,,,2,false,0.9064,0.8979,0.9146
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),query-string,Query Strings,true,64,79034.22,926.47,1.17,0.70ms,1.52ms,0,8,,,3,false,0.9216,0.9112,0.9313
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),query-string,Query Strings,true,256,77559.72,633.65,0.82,3.18ms,6.40ms,0,8,,,2,false,0.9358,0.926,0.9439
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),post-json,POST JSON,true,64,71363.74,779.36,1.09,0.78ms,1.68ms,0,8,,,3,false,0.8597,0.8506,0.8694
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),post-json,POST JSON,true,256,69574.43,510.5,0.73,3.54ms,7.09ms,0,8,,,3,false,0.8595,0.8513,0.8665
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),realistic-api,Realistic API,true,64,79576.75,1296.09,1.63,0.69ms,1.52ms,0,8,,,3,false,0.8758,0.863,0.8904
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),realistic-api,Realistic API,true,256,77641.8,577.71,0.74,3.16ms,6.37ms,0,8,,,3,false,0.8755,0.8681,0.8842
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),middleware-stack,Middleware Stack,false,64,91195.99,826.95,0.91,0.60ms,1.32ms,0,8,,,3,false,0.8676,0.8606,0.8747
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),middleware-stack,Middleware Stack,false,256,88581.38,838.97,0.95,2.75ms,5.55ms,0,8,,,3,false,0.8785,0.8704,0.8871
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),high-params,High Params (8),true,64,105725.12,1435.32,1.36,0.51ms,1.12ms,0,8,,,3,false,0.8838,0.8735,0.8945
+2026-12-31T08-02-45,release,oha,nextrush-node-class,NextRush (Node class),high-params,High Params (8),true,256,100841.37,1089.97,1.08,2.42ms,4.90ms,0,8,,,3,false,0.8952,0.8875,0.9046
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),hello-world,Hello World,true,64,86605.44,1078.15,1.24,0.59ms,2.65ms,0,8,,,4,false,0.6863,0.6752,0.6999
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),hello-world,Hello World,true,256,82367.23,988.65,1.2,2.79ms,5.82ms,0,8,,,4,false,0.6981,0.6887,0.7083
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),json-serialize,JSON Serialization,true,64,84491.2,781.18,0.92,0.60ms,2.72ms,0,8,,,4,false,0.6838,0.676,0.6931
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),json-serialize,JSON Serialization,true,256,81102.97,384.35,0.47,2.84ms,5.96ms,0,8,,,4,false,0.6921,0.6863,0.6985
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),route-params,Route Parameters,true,64,80213.99,883.99,1.1,0.64ms,2.66ms,0,8,,,4,false,0.6858,0.6772,0.6966
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),route-params,Route Parameters,true,256,76569.18,1127.04,1.47,3.00ms,6.29ms,0,8,,,4,false,0.69,0.6819,0.697
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),query-string,Query Strings,true,64,62634.68,1254.76,2,0.85ms,2.84ms,0,8,,,4,false,0.7304,0.7185,0.7404
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),query-string,Query Strings,true,256,60213.62,1055.66,1.75,3.89ms,12.45ms,0,8,,,4,false,0.7265,0.7161,0.7357
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),post-json,POST JSON,true,64,56219.53,788.92,1.4,0.95ms,3.46ms,0,8,,,4,false,0.6773,0.6688,0.6853
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),post-json,POST JSON,true,256,55150.07,781.16,1.42,4.23ms,8.84ms,0,8,,,4,false,0.6813,0.673,0.6889
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),realistic-api,Realistic API,true,64,57137.07,470.07,0.82,0.93ms,2.85ms,0,8,,,4,false,0.6288,0.6218,0.6372
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),realistic-api,Realistic API,true,256,56004.99,357.77,0.64,4.13ms,13.47ms,0,8,,,4,false,0.6315,0.6267,0.6376
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),middleware-stack,Middleware Stack,false,64,59206.6,472.96,0.8,0.89ms,2.79ms,0,8,,,4,false,0.5632,0.5592,0.5677
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),middleware-stack,Middleware Stack,false,256,58740.55,579.43,0.99,3.92ms,13.12ms,0,8,,,4,false,0.5825,0.5771,0.5888
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),high-params,High Params (8),true,64,77492.96,793.42,1.02,0.67ms,2.72ms,0,8,,,4,false,0.6478,0.6416,0.6543
+2026-12-31T08-02-45,release,oha,nestjs-node,NestJS 12 (Node),high-params,High Params (8),true,256,74445.63,544.62,0.73,3.09ms,6.48ms,0,8,,,4,false,0.6609,0.6561,0.6662

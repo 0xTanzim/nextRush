@@ -1,164 +1,37 @@
 ---
-title: Benchmarks
-description: NextRush v4 performance dashboard comparing head-to-head HTTP throughput against Fastify, Hono, Koa, Express, and a raw Node.js baseline with reproducible methodology.
-keywords: [benchmarking, nextrush, performance, rps, throughput, fastify, express, koa, hono, charts, dashboard]
+title: Benchmarks (Moved)
+description: NextRush v5 benchmarks now live under the dedicated Benchmarks hub covering Bun, Node.js, Stress (64c to 1024c), and independent community suites.
+keywords: [benchmarks, performance, nextrush]
 ---
 
-<DocHero eyebrow="Getting started · Performance">
+<DocHero eyebrow="Moved · Performance">
 
-NextRush aims for high HTTP throughput without removing safety checks. This dashboard reports the latest parity-validated suite run from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate locally.
-
-Use relative rankings on identical hardware rather than comparing raw loopback numbers across machines.
+NextRush v5 benchmarks have moved to the dedicated Benchmarks section with separate pages for the two-machine NextRush suite, `fastify/benchmarks`, `SaltyAom`, and methodology.
 
 <div className="not-prose mt-4 flex flex-wrap gap-2">
-  <DocHeroPill>Parity-gated suite</DocHeroPill>
-  <DocHeroPill>Process-isolated wrk</DocHeroPill>
-  <DocHeroPill>CPU-pinned runs</DocHeroPill>
-  <DocHeroPill>Reproducible locally</DocHeroPill>
+  <DocHeroPill>NextRush Suite</DocHeroPill>
+  <DocHeroPill>Fastify Suite</DocHeroPill>
+  <DocHeroPill>SaltyAom Suite</DocHeroPill>
+  <DocHeroPill>Methodology &amp; Raw Data</DocHeroPill>
 </div>
 
 </DocHero>
 
-{/* SYNC:BENCHMARK:START */}
-<CheckListCard tone="info" pill="Latest Benchmark Run (2026-12-08T01-16-22 · Same host)">
-  <CheckItem tone="info">Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6), closed-loop (coordinated omission not corrected) · GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. 17 socket timeout(s) recorded across cells, a saturated run is not a fair comparison</CheckItem>
-</CheckListCard>
+<BenchmarkSuiteNav active="nextrush" />
 
-<BenchmarkDashboard />
-
-## How to read the scoreboard
-
-The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, 512 connections:
-
-| Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI | Role |
-| ---- | --------- | ------- | ------------------- | ------ | ---- |
-| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000-1.000 | baseline |
-| 🥈 | **Fastify** | `5.11.2` | **0.921** | 0.917-0.926 | comparison |
-| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890-0.897 | target |
-| 4 | **Hono** | `4.13.0` | **0.837** | 0.833-0.840 | comparison |
-| 5 | **Koa** | `3.2.1` | **0.666** | 0.663-0.669 | comparison |
-| 6 | **Express** | `5.2.1` | **0.584** | 0.582-0.586 | comparison |
-
-## Summary table @ 512 connections
-
-Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†` = idiomatic (not in headline score).
-
-| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
-| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
-| Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 81,934 | 70,802 |
-| JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 79,938 | 69,343 |
-| Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 75,653 | 64,718 |
-| Query Strings | **83,260** | 76,586 | **80,527** | 76,187 | 62,277 | 55,040 |
-| POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 52,587 | 48,617 |
-| Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 71,511 | 62,660 |
-| High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 72,505 | 65,220 |
-
-## p99 Latency @ 512 connections (ms)
-
-Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
-
-| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
-| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
-| Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 254.89ms | 390.05ms |
-| JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 222.42ms | 348.13ms |
-| Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 300.56ms | 459.06ms |
-| Query Strings | **224.11ms** | **268.15ms** | 271.10ms | 307.11ms | 471.67ms | 631.27ms |
-| POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 665.43ms | 741.79ms |
-| Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 370.30ms | 474.76ms |
-| High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 373.52ms | 465.45ms |
-
-## Measurement environment
-
-| Property | Value |
-| -------- | ----- |
-| Run ID | `2026-12-08T01-16-22` |
-| CPU | Intel(R) Xeon(R) 6975P-C (16 logical cores) |
-| Runtime | Node.js v26.12.1 |
-| Load tool | wrk 4.2.0 (process-isolated) |
-| Profile | `full` · 15s per cell |
-| Connections | 1 · 64 · 256 · 512 |
-| Runs / config | 6 (mean ± sample stddev + CV%) |
-| Warm-up | 5s framework + 2s per-scenario |
-| Isolation | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
-| Order | rotated |
-| Timed cells | 1008 × 15s |
-
-### Framework versions (recorded at run time)
-
-| Server | Version | Role |
-| ------ | ------- | ---- |
-| Raw Node.js | Node v26.12.1 | baseline |
-| Fastify | 5.11.2 | comparison |
-| NextRush v4 | 4.2.0 (workspace) | target |
-| Hono | 4.13.0 | comparison |
-| Koa | 3.2.1 | comparison |
-| Express | 5.2.1 | comparison |
-{/* SYNC:BENCHMARK:END */}
-
-## Benchmark methodology
-
-<StepFlow cols={5} label="Benchmark methodology">
-  <StepFlowItem step="01" title="Parity gate first" tone="ok">
-    `pnpm bench:validate` boots every server and asserts byte-identical bodies, statuses, and headers. A mismatch aborts before timing.
-  </StepFlowItem>
-  <StepFlowItem step="02" title="Process isolation" tone="info">
-    `wrk` runs as a separate C process, so it does not share the server's Node event loop.
-  </StepFlowItem>
-  <StepFlowItem step="03" title="Warmup and cooldown" tone="bun">
-    Framework and per-scenario warmups heat JIT paths, with cooldown pauses between frameworks and cells.
-  </StepFlowItem>
-  <StepFlowItem step="04" title="Noise control" tone="fn">
-    CPU pinning, rotated order, no pipelining, and multi-run stats. Gaps smaller than combined stddev count as ties.
-  </StepFlowItem>
-  <StepFlowItem step="05" title="Disclosed deviations" tone="warn">
-    Stock defaults that break parity (such as Express etag hashing) are adjusted and listed in the report.
-  </StepFlowItem>
-</StepFlow>
-
-<CheckListCard tone="warn" pill="Read absolute RPS carefully">
-  <CheckItem tone="warn" icon="alert">Load runs over loopback, so client and server share one machine. Absolute RPS reflects the whole host. Use relative rankings on identical hardware, because body and query parsers also do unequal safety work.</CheckItem>
-</CheckListCard>
-
-Known work asymmetries called out in the report:
-
-- **query-string**: NextRush decodes pairs and enforces limits plus prototype-key rejection; raw Node uses bare `URLSearchParams`.
-- **post-json**: Fastify uses `secure-json-parse` by default; NextRush adds nesting-depth checks; raw Node uses bare `JSON.parse`.
-- **static-file**: raw Node matches one literal path with no traversal-safe resolver (mechanism comparison).
-
-## Run it yourself
-
-```bash
-cd apps/benchmark
-pnpm install
-
-# 1. Confirm fairness: identical bodies/headers or the run aborts
-pnpm bench:validate
-
-# 2. Publishable multi-framework compare (CPU-pinned)
-node scripts/run.js --compare --profile standard --runs 6 --pin 2-7 --client-pin 0-1
-
-# 3. Generate report + tables from results.json
-pnpm report
-```
-
-| Profile | Duration | Connections | Runs | Publishable? |
-| ------- | -------- | ----------- | ---- | ------------ |
-| `quick` | 10s | 64, 128 | 1 | No |
-| `standard` | 30s | 1, 64, 256 | 3+ | Yes (when clean + multi-run) |
-| `full` | 60s | 1, 64, 256, 512 | 5 | Yes |
-
-Full methodology, fairness guarantees, and wall-clock estimates live in [`apps/benchmark/README.md`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark). The latest machine report is saved at `apps/benchmark/results/latest/REPORT.md`.
-
-## Related pages
+## Open the v5 benchmark pages
 
 <Cards>
-  <Card title="Performance tuning" href="/docs/production/performance-tuning">
-    Middleware order, hot-path hygiene, and runtime flags.
+  <Card title="NextRush v5 Suite (Bun & Node)" href="/docs/benchmarks">
+    Interactive Release (64c, 256c) and Stress (256c, 512c, 1024c) workbench with Ranked Bars, p50/p99 Dumbbell Latency, and Scaling Curves.
   </Card>
-  <Card title="Framework comparison" href="/docs/architecture/benchmarks">
-    Code patterns and architecture trade-offs rather than RPS.
+  <Card title="Fastify Benchmark Suite (Node)" href="/docs/benchmarks/fastify-suite">
+    25 GET and 10 POST Node.js targets under autocannon (-c 100 -p 10 -d 40).
   </Card>
-  <Card title="Scaling" href="/docs/production/scaling">
-    Horizontal scaling and deployment topology.
+  <Card title="SaltyAom Suite (Bun, Node, Deno)" href="/docs/benchmarks/saltyaom-suite">
+    32 targets across throughput, after-load RSS memory, startup time, and bundle size.
+  </Card>
+  <Card title="Methodology and Raw Archives" href="/docs/benchmarks/methodology">
+    Topology separation, parity gates, SHA-256 checksums, and local reproduction.
   </Card>
 </Cards>

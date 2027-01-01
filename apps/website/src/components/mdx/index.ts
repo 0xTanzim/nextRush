@@ -29,7 +29,6 @@ export type {
     StageStep,
     ActNavItem
 } from './doc-page';
-export { BenchmarkDashboard } from './benchmark-dashboard';
 export { FileTree } from './file-tree';
 export { Mermaid } from './mermaid';
 export { PackagesAZTable } from './packages-az-table';
@@ -102,5 +101,9 @@ export {
   TrackPanel,
   TradeoffCard,
   TradeoffGrid,
+  BenchmarkSuiteNav,
+  FastifySuiteExplorer,
+  NextRushSuiteExplorer,
+  SaltyAomSuiteExplorer,
   ValidationGateVisualizer,
 } from '../visuals';

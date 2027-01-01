@@ -1,0 +1,198 @@
+---
+title: Benchmark Methodology and Raw Archives
+description: Hardware specification, two-machine vs single-machine isolation rules, parity gates, disclosed deviations, SHA-256 verification, and local reproduction commands.
+keywords: [benchmarks, methodology, fairness, oha, autocannon, bombardier, sha256, archive, reproduce]
+---
+
+<DocHero eyebrow="Verification · Reproducibility">
+
+Performance numbers only earn trust when every assumption, deviation, and raw output file is open to inspection. This page documents the hardware, topology isolation, fairness rules, and SHA-256 verified archive behind every chart.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>AWS c8i.2xlarge</DocHeroPill>
+  <DocHeroPill>Parity-Gated Runs</DocHeroPill>
+  <DocHeroPill>Disclosed Deviations</DocHeroPill>
+  <DocHeroPill>SHA-256 Verified Archive</DocHeroPill>
+</div>
+
+</DocHero>
+
+<BenchmarkSuiteNav active="methodology" />
+
+## Topology isolation
+
+Network topology and load-generator semantics change raw RPS ceilings dramatically. Two-machine `oha` figures and single-machine loopback figures therefore never share a chart.
+
+<div className="not-prose my-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-fn)' }}>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ds-fn-text)]">Two-Machine Isolation</span>
+      <span className="rounded bg-[var(--ds-fn-wash)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--ds-fn-text)]">NextRush Suite</span>
+    </div>
+    <h3 className="mt-2 text-sm font-bold text-[var(--ds-fg)]">Dedicated Client Host → Private VPC → Server Host</h3>
+    <p className="mt-1.5 text-xs leading-relaxed text-[var(--ds-fg-muted)]">Load generator (<code className="font-mono">oha 1.17.0</code>, pipelining <code className="font-mono">1</code>) and target server run on two separate 8-vCPU <code className="font-mono">c8i.2xlarge</code> instances so load generation never competes for server CPU or kernel queues.</p>
+    <div className="mt-3 flex flex-wrap gap-1.5 font-mono text-[11px] text-[var(--ds-fg-secondary)]">
+      <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-elevated)] px-2 py-0.5">Release: 64c, 256c (8×30s)</span>
+      <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-elevated)] px-2 py-0.5">Stress: 256c to 1024c (3×20s)</span>
+    </div>
+  </div>
+
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-bun)' }}>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ds-bun-text)]">Single-Machine Loopback</span>
+      <span className="rounded bg-[var(--ds-bun-wash)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--ds-bun-text)]">Community Suites</span>
+    </div>
+    <h3 className="mt-2 text-sm font-bold text-[var(--ds-fg)]">Upstream Harnesses Run Verbatim on c8i.2xlarge</h3>
+    <p className="mt-1.5 text-xs leading-relaxed text-[var(--ds-fg-muted)]">Third-party community suites run unchanged on one <code className="font-mono">c8i.2xlarge</code> instance over loopback so results match upstream community conventions without altering their scoring harnesses.</p>
+    <div className="mt-3 flex flex-wrap gap-1.5 font-mono text-[11px] text-[var(--ds-fg-secondary)]">
+      <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-elevated)] px-2 py-0.5">Fastify: autocannon -c 100 -p 10</span>
+      <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-elevated)] px-2 py-0.5">SaltyAom: bombardier Mode 1</span>
+    </div>
+  </div>
+</div>
+
+## Execution parameters by suite
+
+<ApiTable
+  title="Measured suite parameters"
+  rows={[
+    {
+      name: 'NextRush Release',
+      type: 'Two-machine · oha 1.17.0',
+      defaultValue: '64c, 256c',
+      behavior: '8×30s per cell, rotated order, p=1, 15s+2s warmup, 8 scenarios (7 like-for-like).',
+    },
+    {
+      name: 'NextRush Stress',
+      type: 'Two-machine · oha 1.17.0',
+      defaultValue: '256c, 512c, 1024c',
+      behavior: '3×20s per cell, p=1, 5s+2s warmup, 13 scenarios (10 like-for-like + 3 idiomatic).',
+    },
+    {
+      name: 'fastify/benchmarks',
+      type: 'Single-machine · autocannon',
+      defaultValue: '-c 100 -p 10 -d 40',
+      behavior: '40s per target, 25 GET targets and 10 POST JSON echo targets, 0 socket/HTTP errors.',
+    },
+    {
+      name: 'SaltyAom Mode 1 Full',
+      type: 'Single-machine · bombardier',
+      defaultValue: '3 trials / endpoint',
+      behavior: '32/32 verified targets across Bun, Node, and Deno measuring RPS, RSS, startup, and bundle.',
+    },
+  ]}
+/>
+
+## Fairness pipeline and disclosures
+
+<StepFlow cols={4} label="NextRush benchmark fairness pipeline">
+  <StepFlowItem step="01" title="Parity gate first" tone="ok">
+    `pnpm bench:validate` boots every server and asserts identical status codes, body bytes, and headers before timing starts.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Dedicated load host" tone="info">
+    Two-machine runs place `oha` on a separate 8-vCPU `c8i.2xlarge` instance so the load generator never steals server CPU.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Rotated order and CI" tone="bun">
+    Release runs rotate framework order across 8 repeats and compute 95% bootstrap confidence intervals plus tie flags.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Disclosed deviations" tone="warn">
+    Every difference from stock defaults is declared in `catalog/deviations.js` and enforced by automated disclosure tests.
+  </StepFlowItem>
+</StepFlow>
+
+<DisclosureList label="Known work asymmetries and measurement disclosures">
+  <DisclosureItem title="Query string and POST JSON safety work" tone="info" defaultOpen>
+    In `query-string`, NextRush decodes pairs and enforces parameter-count/length caps plus `__proto__`/`constructor`/`prototype` key rejection, while bare `raw-node` uses `URLSearchParams` with no caps. In `post-json`, Fastify runs `secure-json-parse` and NextRush runs a nesting-depth check plus 1 MB body limit, while bare `raw-node` runs unprotected `JSON.parse`.
+  </DisclosureItem>
+  <DisclosureItem title="Fastify optional response schemas (standard JSON.stringify parity)" tone="info">
+    In NextRush Suite, Fastify runs with its default `JSON.stringify` serializer (no per-route `fast-json-stringify` response schemas attached) so every framework performs identical JSON serialization work. Because production Fastify apps can opt into compiled response schemas for extra serialization speed, this choice is disclosed transparently in every `REPORT.md`. On Fastify's own upstream `fastify/benchmarks` suite (run verbatim on the Fastify Suite page), `nextrush-class` and `nextrush` still lead `fastify`.
+  </DisclosureItem>
+  <DisclosureItem title="Node Stress large-json timeouts at 1024 connections" tone="warn">
+    At `1024c` on `large-json` in Node Stress (`05-node-stress`), `raw-node` had `[0,0,0]` timeouts while frameworks recorded ~0.002% to 0.004% timeouts across ~960k requests per run: `fastify [12,16,19]`, `nextrush-node [21,32,26]`, `nextrush-node-class [35,30,30]`, `hono [52,39,35]`.
+  </DisclosureItem>
+  <DisclosureItem title="Intentional non-2xx counts in error-handling" tone="info">
+    Stress `nonOk` counters include intentional HTTP `500` responses from the `error-handling` idiomatic scenario across all frameworks.
+  </DisclosureItem>
+</DisclosureList>
+
+## Tested software and exact versions
+
+<ApiTable
+  title="Exact versions recorded in the v5 archive"
+  rows={[
+    {
+      name: 'NextRush',
+      type: 'Functional & Class/DI',
+      defaultValue: '5.0.0-beta.3',
+      behavior: 'Measured across Bun, Node.js, Fastify Suite, and SaltyAom Mode 1 Full.',
+    },
+    {
+      name: 'Fastify',
+      type: 'Node.js',
+      defaultValue: '5.12.10',
+      behavior: 'Measured in Node Release (64c/256c), Node Stress (256c to 1024c), Fastify Suite, and SaltyAom.',
+    },
+    {
+      name: 'Hono',
+      type: 'Bun & Node.js',
+      defaultValue: '5.0.3',
+      behavior: 'Paired with @hono/node-server 2.1.13 on Node.js; native Bun.serve() on Bun.',
+    },
+    {
+      name: 'Elysia',
+      type: 'Bun',
+      defaultValue: '2.0.0-rc.10',
+      behavior: 'Measured in Bun Release (64c/256c), Bun Stress (256c to 1024c), and SaltyAom.',
+    },
+    {
+      name: 'NestJS',
+      type: 'Node.js Class/DI',
+      defaultValue: '12.7.3',
+      behavior: '@nestjs/core 12.7.3 + @nestjs/platform-node 12.7.3 in Node Class Release (64c/256c) and SaltyAom.',
+    },
+    {
+      name: 'Runtime & Load Tools',
+      type: 'AWS c8i.2xlarge',
+      defaultValue: 'Node v26.15.1 · oha 1.17.0',
+      behavior: 'Intel Xeon 6975P-C (8 vCPU); community suites use autocannon and bombardier v1.2.6.',
+    },
+  ]}
+/>
+
+## Raw archive and local reproduction
+
+<div className="not-prose my-4 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4 shadow-[var(--ds-shadow-l2)]">
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div>
+      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--ds-fg-subtle)]">Committed Archive</div>
+      <div className="mt-1 font-mono text-xs font-semibold text-[var(--ds-fg)]">apps/benchmark/archives/v5-2026-12-31/</div>
+    </div>
+    <div>
+      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--ds-fg-subtle)]">Full Raw Bundle</div>
+      <div className="mt-1 font-mono text-xs font-semibold text-[var(--ds-fg)]">nextrush-v5-all-benchmarks-2026-12-31.tar.gz (30.23 MB)</div>
+    </div>
+    <div>
+      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--ds-fg-subtle)]">SHA-256 Digest</div>
+      <div className="mt-1 truncate font-mono text-[11px] font-semibold text-[var(--ds-ok-text)]" title="2e6082e5c8f62fb0bcbd25f9610def24de6cb03ad63ddfc10b2045fa9a21b0d9">2e6082e5c8f62fb0...fa9a21b0d9</div>
+    </div>
+  </div>
+</div>
+
+<TerminalRun
+  command="cd apps/benchmark && pnpm install && pnpm bench:validate && node scripts/run.js --compare --profile release --tool oha"
+  note="Validates byte-identical parity first, then executes the multi-framework suite locally."
+  outputs={[
+    {
+      label: 'Verify archive checksums',
+      status: 'SHA-256 OK',
+      statusTone: 'ok',
+      log: 'sha256sum -c apps/benchmark/archives/v5-2026-12-31/SHA256SUMS.txt',
+    },
+    {
+      label: 'Regenerate website JSON from committed archive',
+      status: 'Deterministic',
+      statusTone: 'info',
+      log: 'bun scripts/generate-benchmark-v5-data.ts --check',
+    },
+  ]}
+/>

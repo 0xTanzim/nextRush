@@ -1,0 +1,3314 @@
+{
+  "runId": "2026-12-12T02-01-08",
+  "timestamp": "2026-12-12T02:59:05.374Z",
+  "profile": "modern",
+  "publishable": false,
+  "tool": "wrk",
+  "primaryConnection": 256,
+  "connections": [
+    64,
+    256
+  ],
+  "frameworks": [
+    {
+      "id": "raw-bun",
+      "name": "Raw Bun"
+    },
+    {
+      "id": "nextrush-bun",
+      "name": "NextRush (Bun)"
+    },
+    {
+      "id": "nextrush-bun-class",
+      "name": "NextRush (Bun class)"
+    },
+    {
+      "id": "hono-bun",
+      "name": "Hono (Bun)"
+    },
+    {
+      "id": "elysia-bun",
+      "name": "Elysia (Bun)"
+    }
+  ],
+  "likeForLikeScenarioIds": [
+    "hello-world",
+    "json-serialize",
+    "route-params",
+    "query-string",
+    "post-json",
+    "realistic-api",
+    "high-params"
+  ],
+  "overall": {
+    "likeForLike": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.041703142398858,
+          "lo": 1.0394557846377992,
+          "hi": 1.0440984042949752,
+          "resolved": true,
+          "cells": 14,
+          "wins": 8,
+          "sharedLeads": 4,
+          "avgRank": 1.1,
+          "measurements": 14,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 14,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 3.1,
+          "measurements": 14,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9938343777283767,
+          "lo": 0.9921257036073062,
+          "hi": 0.9955328662035065,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 4,
+          "avgRank": 2.2,
+          "measurements": 14,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "ratio": 0.9805540942824059,
+          "lo": 0.9786014071229555,
+          "hi": 0.9824942042227992,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 14,
+          "rank": 4
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8946963324565396,
+          "lo": 0.8931923683146985,
+          "hi": 0.8963540387536683,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.7,
+          "measurements": 14,
+          "rank": 5
+        }
+      ],
+      "cellCount": 14,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "equalWork": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0436802201922226,
+          "lo": 1.0407100564627487,
+          "hi": 1.046653720989929,
+          "resolved": true,
+          "cells": 10,
+          "wins": 6,
+          "sharedLeads": 4,
+          "avgRank": 1,
+          "measurements": 10,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 1.0173038547754718,
+          "lo": 1.015049449069826,
+          "hi": 1.019521673272165,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 4,
+          "avgRank": 1.8,
+          "measurements": 10,
+          "rank": 2
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.4,
+          "measurements": 10,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "ratio": 0.9977220073930472,
+          "lo": 0.9953236540839884,
+          "hi": 1.0002036534821848,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 10,
+          "rank": 3
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8843074242902659,
+          "lo": 0.8823461234379495,
+          "hi": 0.886442233121449,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5,
+          "measurements": 10,
+          "rank": 5
+        }
+      ],
+      "cellCount": 10,
+      "baselineMissing": false,
+      "scenarioCount": 5,
+      "declaredScenarioCount": 5,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "all": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0389909465094795,
+          "lo": 1.0369672581358742,
+          "hi": 1.0411101100854487,
+          "resolved": true,
+          "cells": 16,
+          "wins": 10,
+          "sharedLeads": 4,
+          "avgRank": 1.1,
+          "measurements": 16,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 16,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 16,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9896436737835578,
+          "lo": 0.9879914791588011,
+          "hi": 0.9912982769705108,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 4,
+          "avgRank": 2.3,
+          "measurements": 16,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "ratio": 0.9595808372594703,
+          "lo": 0.9579035812117105,
+          "hi": 0.9612338213176024,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.1,
+          "measurements": 16,
+          "rank": 4
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8743148563090469,
+          "lo": 0.872960840896946,
+          "hi": 0.8757750075572827,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.8,
+          "measurements": 16,
+          "rank": 5
+        }
+      ],
+      "cellCount": 16,
+      "baselineMissing": false,
+      "scenarioCount": 8,
+      "declaredScenarioCount": 8,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    }
+  },
+  "scoring": {
+    "metric": "geometric mean of per-cell mean-throughput ratio to the runtime baseline",
+    "interval": "95% percentile bootstrap over per-run throughput",
+    "resamples": 2000,
+    "tie": "intervals overlap, or fewer than two runs per cell"
+  },
+  "ratios": {
+    "hello-world": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0542958434267697,
+          "lo": 1.0460864641356877,
+          "hi": 1.064939564392956,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0420616329791552,
+          "lo": 1.0334896472508281,
+          "hi": 1.0525618305433053,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9558339763226139,
+          "lo": 0.9480009804133962,
+          "hi": 0.9661402649997147,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0640738262775407,
+          "lo": 1.0504408193740873,
+          "hi": 1.0778746888362638,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0456455400598001,
+          "lo": 1.0421675494082348,
+          "hi": 1.0487047008560384,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0411824080671042,
+          "lo": 1.03599275721199,
+          "hi": 1.0463420491842728,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9460873664810053,
+          "lo": 0.941151103574738,
+          "hi": 0.9511949274598621,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0664233005009194,
+          "lo": 1.0625631371053785,
+          "hi": 1.068833994173613,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "json-serialize": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.044271182800529,
+          "lo": 1.0369162654675526,
+          "hi": 1.0516873980508574,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0241146928525509,
+          "lo": 1.0186171020471682,
+          "hi": 1.0307046033232028,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9211350565838571,
+          "lo": 0.9154056440807516,
+          "hi": 0.927430283493207,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0442538293416284,
+          "lo": 1.0321362823173386,
+          "hi": 1.0564723673577106,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0366214559753073,
+          "lo": 1.0289519719500309,
+          "hi": 1.0443451436837903,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0274229283905574,
+          "lo": 1.0215115115020696,
+          "hi": 1.032304920086918,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9080305206386541,
+          "lo": 0.9022666632488084,
+          "hi": 0.9138351137936405,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0520189007504668,
+          "lo": 1.0418803115131652,
+          "hi": 1.06183461089288,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "route-params": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0196803772285756,
+          "lo": 1.0089958832153787,
+          "hi": 1.0279618058865672,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0167499673594984,
+          "lo": 1.009604623829419,
+          "hi": 1.0237865315629304,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9010592865308114,
+          "lo": 0.8962950869548683,
+          "hi": 0.9061109286060187,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0426931396919297,
+          "lo": 1.0370653207360603,
+          "hi": 1.0485388288876738,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0255986479380366,
+          "lo": 1.0184833460942828,
+          "hi": 1.0322977024699347,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0163394300121935,
+          "lo": 1.0083565551376432,
+          "hi": 1.0243819400453285,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8933670797711966,
+          "lo": 0.88542407661928,
+          "hi": 0.9017825426376495,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0448299658080797,
+          "lo": 1.038067107453033,
+          "hi": 1.0497332933452364,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "query-string": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0623793782076842,
+          "lo": 1.0569880452617972,
+          "hi": 1.0665000578830248,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.063474962376034,
+          "lo": 1.0584050653044352,
+          "hi": 1.067456825694918,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9632192737609816,
+          "lo": 0.9580295062386108,
+          "hi": 0.9675142490048865,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.1188995793833527,
+          "lo": 1.110510086641787,
+          "hi": 1.129336964615205,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0704499789500364,
+          "lo": 1.0680918140408844,
+          "hi": 1.0728128694805927,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 1.0675732560345075,
+          "lo": 1.0636841683531797,
+          "hi": 1.071967224491712,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9764178992906062,
+          "lo": 0.9720015373290203,
+          "hi": 0.9802766112899324,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.1248573078166797,
+          "lo": 1.116087100133003,
+          "hi": 1.1353467404463655,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "post-json": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.8260742846912755,
+          "lo": 0.8231501468903473,
+          "hi": 0.8290817383572129,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.8303196092044602,
+          "lo": 0.8269485168709082,
+          "hi": 0.8337046218351267,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.879150359110887,
+          "lo": 0.8730880033252181,
+          "hi": 0.8851022645689788,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9580371528939421,
+          "lo": 0.9539879200480561,
+          "hi": 0.9621031062917214,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.8222884698320905,
+          "lo": 0.8200747339086413,
+          "hi": 0.8245091224403299,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.8243963030545196,
+          "lo": 0.817949761120739,
+          "hi": 0.8339080363565264,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8709684696419122,
+          "lo": 0.8687626626652983,
+          "hi": 0.8731811685297989,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9582309969874583,
+          "lo": 0.9509085664782779,
+          "hi": 0.963325318902911,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "realistic-api": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9567746749549888,
+          "lo": 0.9523003821998127,
+          "hi": 0.9616516783354295,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.9132817538712232,
+          "lo": 0.9070169607122819,
+          "hi": 0.9181713290202906,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8385939811446768,
+          "lo": 0.8352115963491997,
+          "hi": 0.8421686070411987,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0463639444769535,
+          "lo": 1.0425287561380772,
+          "hi": 1.0501753219846526,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9546065167482838,
+          "lo": 0.9515005715992516,
+          "hi": 0.9580019512324582,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.9107061942440756,
+          "lo": 0.9078658949876396,
+          "hi": 0.9134261419786334,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8330116192422972,
+          "lo": 0.8306222901261523,
+          "hi": 0.8357731274143521,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0387929112158731,
+          "lo": 1.028209679037784,
+          "hi": 1.0478116695493902,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "middleware-stack": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9677237588450843,
+          "lo": 0.9583758854294044,
+          "hi": 0.9779545426565567,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.8304572048115276,
+          "lo": 0.8257184756773182,
+          "hi": 0.8359873667985267,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.7498036698526184,
+          "lo": 0.7446889541028018,
+          "hi": 0.7549606847345609,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.026336433020245,
+          "lo": 1.0184117795483283,
+          "hi": 1.0343266240470639,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9539245513304232,
+          "lo": 0.9460982389003819,
+          "hi": 0.9617862982037555,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.8191925686934622,
+          "lo": 0.8131649294198209,
+          "hi": 0.8240328682217933,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.7383783707211833,
+          "lo": 0.7342239886555458,
+          "hi": 0.742551562183587,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0141047725050878,
+          "lo": 1.0106388620690818,
+          "hi": 1.0183218507881395,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "high-params": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.020393983953023,
+          "lo": 1.0126870782688597,
+          "hi": 1.027372841049571,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.997945909662714,
+          "lo": 0.9899404316214684,
+          "hi": 1.0060293450018245,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.832053718499417,
+          "lo": 0.8258356906166189,
+          "hi": 0.8373772867627374,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0195293498390716,
+          "lo": 1.0081081728951815,
+          "hi": 1.0319988989735827,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0206644144813823,
+          "lo": 1.0118944617782961,
+          "hi": 1.0299541230486988,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun-class": {
+          "ratio": 0.9982387494348887,
+          "lo": 0.9852807451976973,
+          "hi": 1.011350446739624,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.826338085510965,
+          "lo": 0.8186893792391052,
+          "hi": 0.8338835762436825,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.018896125309199,
+          "lo": 1.0105724016162767,
+          "hi": 1.02710691650908,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    }
+  },
+  "ratioPerConnection": {
+    "64": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0410120561763212,
+          "lo": 1.0374609978940241,
+          "hi": 1.0445592793335539,
+          "resolved": true,
+          "cells": 7,
+          "wins": 3,
+          "sharedLeads": 3,
+          "avgRank": 1.1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 1,
+          "sharedLeads": 0,
+          "avgRank": 3.1,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9944616063930843,
+          "lo": 0.9919191015870874,
+          "hi": 0.9970656585333096,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 3,
+          "avgRank": 2.1,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "ratio": 0.9808249449806307,
+          "lo": 0.978337279126042,
+          "hi": 0.9833579592843523,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 7,
+          "rank": 4
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8974142030677297,
+          "lo": 0.8951879632792461,
+          "hi": 0.8997460170669856,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.7,
+          "measurements": 7,
+          "rank": 5
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    },
+    "256": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0423946874058674,
+          "lo": 1.0393550004830299,
+          "hi": 1.0455264084874576,
+          "resolved": true,
+          "cells": 7,
+          "wins": 5,
+          "sharedLeads": 1,
+          "avgRank": 1.1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 1,
+          "sharedLeads": 0,
+          "avgRank": 3.1,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9932075446704932,
+          "lo": 0.991114028778654,
+          "hi": 0.9953125926265753,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 1,
+          "avgRank": 2.3,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "ratio": 0.9802833183784665,
+          "lo": 0.9774694393842305,
+          "hi": 0.9832325162981946,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 7,
+          "rank": 4
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8919866930730634,
+          "lo": 0.8897735173921547,
+          "hi": 0.8942995136121896,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.7,
+          "measurements": 7,
+          "rank": 5
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    }
+  },
+  "positions": {
+    "rows": [
+      {
+        "fwId": "raw-bun",
+        "positions": [
+          0,
+          4,
+          3
+        ],
+        "meanPosition": 2.3
+      },
+      {
+        "fwId": "nextrush-bun",
+        "positions": [
+          1,
+          0,
+          4
+        ],
+        "meanPosition": 1.7
+      },
+      {
+        "fwId": "nextrush-bun-class",
+        "positions": [
+          2,
+          1,
+          0
+        ],
+        "meanPosition": 1
+      },
+      {
+        "fwId": "hono-bun",
+        "positions": [
+          3,
+          2,
+          1
+        ],
+        "meanPosition": 2
+      },
+      {
+        "fwId": "elysia-bun",
+        "positions": [
+          4,
+          3,
+          2
+        ],
+        "meanPosition": 3
+      }
+    ],
+    "spread": 2,
+    "balanced": false,
+    "frameworkCount": 5
+  },
+  "resolution": {
+    "count": 11,
+    "pairs": [
+      {
+        "scenarioId": "hello-world",
+        "connection": 64,
+        "a": "elysia-bun",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "hello-world",
+        "connection": 256,
+        "a": "nextrush-bun",
+        "b": "nextrush-bun-class"
+      },
+      {
+        "scenarioId": "json-serialize",
+        "connection": 64,
+        "a": "nextrush-bun",
+        "b": "elysia-bun"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 64,
+        "a": "nextrush-bun",
+        "b": "nextrush-bun-class"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 64,
+        "a": "nextrush-bun-class",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 256,
+        "a": "nextrush-bun",
+        "b": "nextrush-bun-class"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 256,
+        "a": "nextrush-bun-class",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 64,
+        "a": "nextrush-bun",
+        "b": "elysia-bun"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 64,
+        "a": "raw-bun",
+        "b": "nextrush-bun-class"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 256,
+        "a": "nextrush-bun",
+        "b": "elysia-bun"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 256,
+        "a": "raw-bun",
+        "b": "nextrush-bun-class"
+      }
+    ],
+    "tiedFrameworkPairs": [
+      {
+        "key": "nextrush-bun ~ nextrush-bun-class",
+        "cells": 5
+      },
+      {
+        "key": "elysia-bun ~ nextrush-bun",
+        "cells": 4
+      },
+      {
+        "key": "nextrush-bun-class ~ raw-bun",
+        "cells": 2
+      }
+    ]
+  },
+  "winners": {
+    "hello-world": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 208208.83,
+      "connection": 256
+    },
+    "json-serialize": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 199572.86,
+      "connection": 256
+    },
+    "route-params": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 189585.7,
+      "connection": 256
+    },
+    "query-string": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 142250.61,
+      "connection": 256
+    },
+    "post-json": {
+      "fwId": "raw-bun",
+      "name": "Raw Bun",
+      "rps": 134610.59,
+      "connection": 256
+    },
+    "realistic-api": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 129428.15,
+      "connection": 256
+    },
+    "middleware-stack": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 156062.25,
+      "connection": 256
+    },
+    "high-params": {
+      "fwId": "nextrush-bun",
+      "name": "NextRush (Bun)",
+      "rps": 174494.68,
+      "connection": 256
+    }
+  },
+  "rankings": {
+    "hello-world": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 207550.26,
+          "values": [
+            209508.76,
+            208076.77,
+            205065.25
+          ],
+          "stddev": 2268.06,
+          "cv": 1.09,
+          "p50": "0.28ms",
+          "p75": "338.00us",
+          "p90": "399.00us",
+          "p95": "N/A",
+          "p99": "0.60ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 205643.04,
+          "values": [
+            206209.04,
+            204930.31,
+            205789.77
+          ],
+          "stddev": 651.87,
+          "cv": 0.32,
+          "p50": "0.30ms",
+          "p75": "350.00us",
+          "p90": "410.00us",
+          "p95": "N/A",
+          "p99": "0.56ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 203256.73,
+          "values": [
+            202603.61,
+            203029.6,
+            204136.97
+          ],
+          "stddev": 791.51,
+          "cv": 0.39,
+          "p50": "0.30ms",
+          "p75": "371.00us",
+          "p90": "421.00us",
+          "p95": "N/A",
+          "p99": "0.60ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 195052.5,
+          "values": [
+            195844.19,
+            196341.53,
+            192971.78
+          ],
+          "stddev": 1819.03,
+          "cv": 0.93,
+          "p50": "0.31ms",
+          "p75": "394.00us",
+          "p90": "449.00us",
+          "p95": "N/A",
+          "p99": "0.58ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 186437.81,
+          "values": [
+            185634.74,
+            187023.75,
+            186654.93
+          ],
+          "stddev": 719.51,
+          "cv": 0.39,
+          "p50": "0.32ms",
+          "p75": "416.00us",
+          "p90": "483.00us",
+          "p95": "N/A",
+          "p99": "0.63ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 208208.83,
+          "values": [
+            208273.27,
+            208211.39,
+            208141.83
+          ],
+          "stddev": 65.76,
+          "cv": 0.03,
+          "p50": "1.11ms",
+          "p75": "1.17ms",
+          "p90": "1.32ms",
+          "p95": "N/A",
+          "p99": "2.33ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 204152.17,
+          "values": [
+            204233.16,
+            204474.3,
+            203749.06
+          ],
+          "stddev": 369.34,
+          "cv": 0.18,
+          "p50": "1.15ms",
+          "p75": "1.19ms",
+          "p90": "1.32ms",
+          "p95": "N/A",
+          "p99": "2.37ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 203280.79,
+          "values": [
+            202459.6,
+            203094.61,
+            204288.16
+          ],
+          "stddev": 928.39,
+          "cv": 0.46,
+          "p50": "1.16ms",
+          "p75": "1.20ms",
+          "p90": "1.34ms",
+          "p95": "N/A",
+          "p99": "2.38ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 195240.32,
+          "values": [
+            195969.02,
+            194799.97,
+            194951.98
+          ],
+          "stddev": 635.63,
+          "cv": 0.33,
+          "p50": "1.22ms",
+          "p75": "1.25ms",
+          "p90": "1.36ms",
+          "p95": "N/A",
+          "p99": "2.49ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 184714.4,
+          "values": [
+            185889.75,
+            184154.73,
+            184098.73
+          ],
+          "stddev": 1018.27,
+          "cv": 0.55,
+          "p50": "1.29ms",
+          "p75": "1.32ms",
+          "p90": "1.44ms",
+          "p95": "N/A",
+          "p99": "2.66ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "json-serialize": {
+      "64": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 198382.01,
+          "values": [
+            198000.15,
+            199442.59,
+            197703.28
+          ],
+          "stddev": 930.41,
+          "cv": 0.47,
+          "p50": "0.31ms",
+          "p75": "388.00us",
+          "p90": "434.00us",
+          "p95": "N/A",
+          "p99": "0.57ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 198378.71,
+          "values": [
+            195931.44,
+            198808.34,
+            200396.35
+          ],
+          "stddev": 2263.25,
+          "cv": 1.14,
+          "p50": "0.30ms",
+          "p75": "387.00us",
+          "p90": "451.00us",
+          "p95": "N/A",
+          "p99": "0.60ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 194552.84,
+          "values": [
+            194147.32,
+            194639.82,
+            194871.39
+          ],
+          "stddev": 369.79,
+          "cv": 0.19,
+          "p50": "0.31ms",
+          "p75": "393.00us",
+          "p90": "459.00us",
+          "p95": "N/A",
+          "p99": "0.61ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 189971.73,
+          "values": [
+            190185.66,
+            191047.3,
+            188682.24
+          ],
+          "stddev": 1196.95,
+          "cv": 0.63,
+          "p50": "0.32ms",
+          "p75": "404.00us",
+          "p90": "468.00us",
+          "p95": "N/A",
+          "p99": "0.61ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 174989.62,
+          "values": [
+            174548.63,
+            175648.92,
+            174771.32
+          ],
+          "stddev": 581.72,
+          "cv": 0.33,
+          "p50": "0.32ms",
+          "p75": "463.00us",
+          "p90": "531.00us",
+          "p95": "N/A",
+          "p99": "0.68ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 199572.86,
+          "values": [
+            197665.93,
+            199928.4,
+            201124.26
+          ],
+          "stddev": 1756.36,
+          "cv": 0.88,
+          "p50": "1.17ms",
+          "p75": "1.24ms",
+          "p90": "1.38ms",
+          "p95": "N/A",
+          "p99": "2.44ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 196651.9,
+          "values": [
+            195261.05,
+            197563.83,
+            197130.81
+          ],
+          "stddev": 1223.81,
+          "cv": 0.62,
+          "p50": "1.19ms",
+          "p75": "1.25ms",
+          "p90": "1.36ms",
+          "p95": "N/A",
+          "p99": "2.46ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 194906.89,
+          "values": [
+            195355.1,
+            194645.44,
+            194720.14
+          ],
+          "stddev": 389.95,
+          "cv": 0.2,
+          "p50": "1.21ms",
+          "p75": "1.25ms",
+          "p90": "1.38ms",
+          "p95": "N/A",
+          "p99": "2.50ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 189704.64,
+          "values": [
+            189464.28,
+            190826.82,
+            188822.81
+          ],
+          "stddev": 1023.4,
+          "cv": 0.54,
+          "p50": "1.24ms",
+          "p75": "1.30ms",
+          "p90": "1.42ms",
+          "p95": "N/A",
+          "p99": "2.57ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 172257.6,
+          "values": [
+            172674.04,
+            172785.45,
+            171313.31
+          ],
+          "stddev": 819.67,
+          "cv": 0.48,
+          "p50": "1.38ms",
+          "p75": "1.44ms",
+          "p90": "1.55ms",
+          "p95": "N/A",
+          "p99": "2.84ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "route-params": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 191189.42,
+          "values": [
+            190883.28,
+            191343.74,
+            191341.23
+          ],
+          "stddev": 265.13,
+          "cv": 0.14,
+          "p50": "0.32ms",
+          "p75": "405.00us",
+          "p90": "470.00us",
+          "p95": "N/A",
+          "p99": "0.63ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 186969.77,
+          "values": [
+            185298.55,
+            187914.98,
+            187695.78
+          ],
+          "stddev": 1451.46,
+          "cv": 0.78,
+          "p50": "0.32ms",
+          "p75": "415.00us",
+          "p90": "483.00us",
+          "p95": "N/A",
+          "p99": "0.62ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 186432.45,
+          "values": [
+            186548.73,
+            185468.89,
+            187279.72
+          ],
+          "stddev": 911,
+          "cv": 0.49,
+          "p50": "0.32ms",
+          "p75": "413.00us",
+          "p90": "480.00us",
+          "p95": "N/A",
+          "p99": "0.63ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 183361.15,
+          "values": [
+            182338.9,
+            184438.44,
+            183306.12
+          ],
+          "stddev": 1050.85,
+          "cv": 0.57,
+          "p50": "0.32ms",
+          "p75": "429.00us",
+          "p90": "494.00us",
+          "p95": "N/A",
+          "p99": "0.62ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 165219.27,
+          "values": [
+            164972.97,
+            165635.57,
+            165049.27
+          ],
+          "stddev": 362.54,
+          "cv": 0.22,
+          "p50": "0.33ms",
+          "p75": "494.00us",
+          "p90": "558.00us",
+          "p95": "N/A",
+          "p99": "0.72ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 189585.7,
+          "values": [
+            189855.38,
+            189589.05,
+            189312.68
+          ],
+          "stddev": 271.37,
+          "cv": 0.14,
+          "p50": "1.24ms",
+          "p75": "1.29ms",
+          "p90": "1.44ms",
+          "p95": "N/A",
+          "p99": "2.57ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 186096.16,
+          "values": [
+            185160.83,
+            186716.36,
+            186411.28
+          ],
+          "stddev": 824.25,
+          "cv": 0.44,
+          "p50": "1.27ms",
+          "p75": "1.33ms",
+          "p90": "1.45ms",
+          "p95": "N/A",
+          "p99": "2.63ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 184416.06,
+          "values": [
+            184877.48,
+            183033.91,
+            185336.79
+          ],
+          "stddev": 1218.81,
+          "cv": 0.66,
+          "p50": "1.29ms",
+          "p75": "1.33ms",
+          "p90": "1.46ms",
+          "p95": "N/A",
+          "p99": "2.64ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 181451.25,
+          "values": [
+            182718.9,
+            180693.2,
+            180941.65
+          ],
+          "stddev": 1104.82,
+          "cv": 0.61,
+          "p50": "1.32ms",
+          "p75": "1.36ms",
+          "p90": "1.45ms",
+          "p95": "N/A",
+          "p99": "2.71ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 162102.57,
+          "values": [
+            161482.98,
+            163677.47,
+            161147.27
+          ],
+          "stddev": 1374.19,
+          "cv": 0.85,
+          "p50": "1.49ms",
+          "p75": "1.54ms",
+          "p90": "1.66ms",
+          "p95": "N/A",
+          "p99": "3.05ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "query-string": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 144977.68,
+          "values": [
+            143880.7,
+            146453.05,
+            144599.3
+          ],
+          "stddev": 1327.26,
+          "cv": 0.92,
+          "p50": "0.35ms",
+          "p75": "595.00us",
+          "p90": "678.00us",
+          "p95": "N/A",
+          "p99": "0.85ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 137796.22,
+          "values": [
+            138312.16,
+            137127.62,
+            137948.89
+          ],
+          "stddev": 606.85,
+          "cv": 0.44,
+          "p50": "0.37ms",
+          "p75": "613.00us",
+          "p90": "694.00us",
+          "p95": "N/A",
+          "p99": "0.90ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 137654.27,
+          "values": [
+            137830.58,
+            136944.03,
+            138188.19
+          ],
+          "stddev": 640.55,
+          "cv": 0.47,
+          "p50": "0.38ms",
+          "p75": "614.00us",
+          "p90": "701.00us",
+          "p95": "N/A",
+          "p99": "0.88ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 129571.67,
+          "values": [
+            129778.41,
+            129484.86,
+            129451.73
+          ],
+          "stddev": 179.81,
+          "cv": 0.14,
+          "p50": "0.41ms",
+          "p75": "657.00us",
+          "p90": "757.00us",
+          "p95": "N/A",
+          "p99": "0.92ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 124805.93,
+          "values": [
+            124122.9,
+            124850.58,
+            125444.3
+          ],
+          "stddev": 661.83,
+          "cv": 0.53,
+          "p50": "0.42ms",
+          "p75": "668.00us",
+          "p90": "810.00us",
+          "p95": "N/A",
+          "p99": "0.98ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 142250.61,
+          "values": [
+            141082.42,
+            143660.71,
+            142008.7
+          ],
+          "stddev": 1306.06,
+          "cv": 0.92,
+          "p50": "1.70ms",
+          "p75": "1.78ms",
+          "p90": "1.90ms",
+          "p95": "N/A",
+          "p99": "3.48ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 135370.2,
+          "values": [
+            135469.69,
+            135564.98,
+            135075.94
+          ],
+          "stddev": 259.26,
+          "cv": 0.19,
+          "p50": "1.79ms",
+          "p75": "1.86ms",
+          "p90": "1.96ms",
+          "p95": "N/A",
+          "p99": "3.65ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 135006.41,
+          "values": [
+            134547.32,
+            135618.84,
+            134853.07
+          ],
+          "stddev": 551.97,
+          "cv": 0.41,
+          "p50": "1.80ms",
+          "p75": "1.87ms",
+          "p90": "2.00ms",
+          "p95": "N/A",
+          "p99": "3.68ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 126461.03,
+          "values": [
+            126440.35,
+            126281.49,
+            126661.24
+          ],
+          "stddev": 190.72,
+          "cv": 0.15,
+          "p50": "1.94ms",
+          "p75": "2.00ms",
+          "p90": "2.10ms",
+          "p95": "N/A",
+          "p99": "3.91ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 123478.81,
+          "values": [
+            122914.02,
+            123516.72,
+            124005.69
+          ],
+          "stddev": 546.82,
+          "cv": 0.44,
+          "p50": "1.97ms",
+          "p75": "2.06ms",
+          "p90": "2.17ms",
+          "p95": "N/A",
+          "p99": "4.01ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "post-json": {
+      "64": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 135882.82,
+          "values": [
+            135980.46,
+            135414.04,
+            136253.96
+          ],
+          "stddev": 428.39,
+          "cv": 0.32,
+          "p50": "0.39ms",
+          "p75": "619.00us",
+          "p90": "726.00us",
+          "p95": "N/A",
+          "p99": "0.86ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 130180.79,
+          "values": [
+            130560.11,
+            129710.72,
+            130271.54
+          ],
+          "stddev": 431.91,
+          "cv": 0.33,
+          "p50": "0.40ms",
+          "p75": "663.00us",
+          "p90": "755.00us",
+          "p95": "N/A",
+          "p99": "1.01ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 119461.43,
+          "values": [
+            120320.53,
+            119426.1,
+            118637.66
+          ],
+          "stddev": 841.99,
+          "cv": 0.7,
+          "p50": "0.43ms",
+          "p75": "675.00us",
+          "p90": "830.00us",
+          "p95": "N/A",
+          "p99": "1.01ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 112826.17,
+          "values": [
+            113195.72,
+            112516.07,
+            112766.72
+          ],
+          "stddev": 343.7,
+          "cv": 0.3,
+          "p50": "0.47ms",
+          "p75": "733.00us",
+          "p90": "0.89ms",
+          "p95": "N/A",
+          "p99": "1.33ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 112249.3,
+          "values": [
+            112582.38,
+            112083.79,
+            112081.74
+          ],
+          "stddev": 288.45,
+          "cv": 0.26,
+          "p50": "0.47ms",
+          "p75": "731.00us",
+          "p90": "0.89ms",
+          "p95": "N/A",
+          "p99": "1.27ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 134610.59,
+          "values": [
+            134310.78,
+            134580.31,
+            134940.67
+          ],
+          "stddev": 316.03,
+          "cv": 0.23,
+          "p50": "1.81ms",
+          "p75": "1.87ms",
+          "p90": "1.98ms",
+          "p95": "N/A",
+          "p99": "3.67ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 128988.04,
+          "values": [
+            128002.36,
+            129508.93,
+            129452.82
+          ],
+          "stddev": 854.08,
+          "cv": 0.66,
+          "p50": "1.87ms",
+          "p75": "1.95ms",
+          "p90": "2.13ms",
+          "p95": "N/A",
+          "p99": "3.82ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 117241.58,
+          "values": [
+            117435.49,
+            117091.94,
+            117197.3
+          ],
+          "stddev": 176,
+          "cv": 0.15,
+          "p50": "2.09ms",
+          "p75": "2.15ms",
+          "p90": "2.27ms",
+          "p95": "N/A",
+          "p99": "4.22ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 110972.47,
+          "values": [
+            112252.85,
+            110164.75,
+            110499.81
+          ],
+          "stddev": 1121.43,
+          "cv": 1.01,
+          "p50": "2.18ms",
+          "p75": "2.23ms",
+          "p90": "2.57ms",
+          "p95": "N/A",
+          "p99": "4.42ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 110688.73,
+          "values": [
+            110694.8,
+            110496.99,
+            110874.41
+          ],
+          "stddev": 188.78,
+          "cv": 0.17,
+          "p50": "2.19ms",
+          "p75": "2.26ms",
+          "p90": "2.58ms",
+          "p95": "N/A",
+          "p99": "4.43ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "realistic-api": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 130315.17,
+          "values": [
+            130028.36,
+            130290.2,
+            130626.94
+          ],
+          "stddev": 300.07,
+          "cv": 0.23,
+          "p50": "0.40ms",
+          "p75": "659.00us",
+          "p90": "757.00us",
+          "p95": "N/A",
+          "p99": "0.96ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 124540.96,
+          "values": [
+            124410.65,
+            124213.11,
+            124999.11
+          ],
+          "stddev": 408.88,
+          "cv": 0.33,
+          "p50": "0.42ms",
+          "p75": "673.00us",
+          "p90": "805.00us",
+          "p95": "N/A",
+          "p99": "0.95ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 119157.63,
+          "values": [
+            118841.83,
+            119765.02,
+            118866.05
+          ],
+          "stddev": 526.15,
+          "cv": 0.44,
+          "p50": "0.44ms",
+          "p75": "685.00us",
+          "p90": "835.00us",
+          "p95": "N/A",
+          "p99": "1.05ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 113740.98,
+          "values": [
+            114014.88,
+            112960.76,
+            114247.31
+          ],
+          "stddev": 685.61,
+          "cv": 0.6,
+          "p50": "0.47ms",
+          "p75": "677.00us",
+          "p90": "0.89ms",
+          "p95": "N/A",
+          "p99": "1.11ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 104439.3,
+          "values": [
+            104221.77,
+            104829.03,
+            104267.09
+          ],
+          "stddev": 338.28,
+          "cv": 0.32,
+          "p50": "0.51ms",
+          "p75": "663.00us",
+          "p90": "0.97ms",
+          "p95": "N/A",
+          "p99": "1.19ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 129428.15,
+          "values": [
+            129679.38,
+            128053.23,
+            130551.84
+          ],
+          "stddev": 1268.11,
+          "cv": 0.98,
+          "p50": "1.87ms",
+          "p75": "1.93ms",
+          "p90": "2.07ms",
+          "p95": "N/A",
+          "p99": "3.80ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 124594.76,
+          "values": [
+            124657.38,
+            124821.66,
+            124305.23
+          ],
+          "stddev": 263.85,
+          "cv": 0.21,
+          "p50": "1.96ms",
+          "p75": "2.02ms",
+          "p90": "2.13ms",
+          "p95": "N/A",
+          "p99": "3.96ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 118938.97,
+          "values": [
+            118692.45,
+            119362.02,
+            118762.43
+          ],
+          "stddev": 368.04,
+          "cv": 0.31,
+          "p50": "2.06ms",
+          "p75": "2.11ms",
+          "p90": "2.25ms",
+          "p95": "N/A",
+          "p99": "4.16ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 113469.22,
+          "values": [
+            113148.44,
+            113517.96,
+            113741.25
+          ],
+          "stddev": 299.4,
+          "cv": 0.26,
+          "p50": "2.15ms",
+          "p75": "2.22ms",
+          "p90": "2.37ms",
+          "p95": "N/A",
+          "p99": "4.36ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 103788.88,
+          "values": [
+            104097,
+            103773.23,
+            103496.41
+          ],
+          "stddev": 300.6,
+          "cv": 0.29,
+          "p50": "2.36ms",
+          "p75": "2.43ms",
+          "p90": "2.54ms",
+          "p95": "N/A",
+          "p99": "4.79ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "middleware-stack": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 158052.28,
+          "values": [
+            158675.57,
+            158529.29,
+            156951.97
+          ],
+          "stddev": 955.7,
+          "cv": 0.6,
+          "p50": "0.34ms",
+          "p75": "529.00us",
+          "p90": "599.00us",
+          "p95": "N/A",
+          "p99": "0.76ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 153996.56,
+          "values": [
+            154131.49,
+            154880.33,
+            152977.85
+          ],
+          "stddev": 958.39,
+          "cv": 0.62,
+          "p50": "0.34ms",
+          "p75": "538.00us",
+          "p90": "613.00us",
+          "p95": "N/A",
+          "p99": "0.76ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 149026.13,
+          "values": [
+            148699.39,
+            150437.16,
+            147941.83
+          ],
+          "stddev": 1279.35,
+          "cv": 0.86,
+          "p50": "0.35ms",
+          "p75": "562.00us",
+          "p90": "640.00us",
+          "p95": "N/A",
+          "p99": "0.81ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 127887.55,
+          "values": [
+            127897.64,
+            127837.05,
+            127927.96
+          ],
+          "stddev": 46.29,
+          "cv": 0.04,
+          "p50": "0.41ms",
+          "p75": "674.00us",
+          "p90": "766.00us",
+          "p95": "N/A",
+          "p99": "1.00ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 115467.18,
+          "values": [
+            115971.1,
+            115405.54,
+            115024.91
+          ],
+          "stddev": 476.1,
+          "cv": 0.41,
+          "p50": "0.46ms",
+          "p75": "705.00us",
+          "p90": "0.86ms",
+          "p95": "N/A",
+          "p99": "1.08ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 156062.25,
+          "values": [
+            155788.2,
+            156334.45,
+            156064.11
+          ],
+          "stddev": 273.13,
+          "cv": 0.18,
+          "p50": "1.53ms",
+          "p75": "1.59ms",
+          "p90": "1.71ms",
+          "p95": "N/A",
+          "p99": "3.15ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 153891.65,
+          "values": [
+            153254.35,
+            154297.13,
+            154123.46
+          ],
+          "stddev": 558.7,
+          "cv": 0.36,
+          "p50": "1.57ms",
+          "p75": "1.64ms",
+          "p90": "1.73ms",
+          "p95": "N/A",
+          "p99": "3.18ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 146801.02,
+          "values": [
+            145360.12,
+            147986.76,
+            147056.18
+          ],
+          "stddev": 1331.78,
+          "cv": 0.91,
+          "p50": "1.64ms",
+          "p75": "1.72ms",
+          "p90": "1.83ms",
+          "p95": "N/A",
+          "p99": "3.35ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 126066.89,
+          "values": [
+            125139.29,
+            126514.65,
+            126546.74
+          ],
+          "stddev": 803.49,
+          "cv": 0.64,
+          "p50": "1.92ms",
+          "p75": "2.00ms",
+          "p90": "2.15ms",
+          "p95": "N/A",
+          "p99": "3.91ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 113630.26,
+          "values": [
+            113719.17,
+            114161.98,
+            113009.64
+          ],
+          "stddev": 581.29,
+          "cv": 0.51,
+          "p50": "2.15ms",
+          "p75": "2.23ms",
+          "p90": "2.34ms",
+          "p95": "N/A",
+          "p99": "4.38ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "high-params": {
+      "64": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 176085.56,
+          "values": [
+            176408.63,
+            175510.14,
+            176337.92
+          ],
+          "stddev": 499.58,
+          "cv": 0.28,
+          "p50": "0.32ms",
+          "p75": "459.00us",
+          "p90": "523.00us",
+          "p95": "N/A",
+          "p99": "0.69ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 175936.36,
+          "values": [
+            174704.25,
+            175016.64,
+            178088.18
+          ],
+          "stddev": 1870.07,
+          "cv": 1.06,
+          "p50": "0.32ms",
+          "p75": "464.00us",
+          "p90": "533.00us",
+          "p95": "N/A",
+          "p99": "0.73ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 172566.25,
+          "values": [
+            172448.13,
+            171371.08,
+            173879.54
+          ],
+          "stddev": 1258.39,
+          "cv": 0.73,
+          "p50": "0.32ms",
+          "p75": "469.00us",
+          "p90": "540.00us",
+          "p95": "N/A",
+          "p99": "0.68ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 172211.78,
+          "values": [
+            172393.49,
+            172951.53,
+            171290.33
+          ],
+          "stddev": 845.38,
+          "cv": 0.49,
+          "p50": "0.32ms",
+          "p75": "470.00us",
+          "p90": "539.00us",
+          "p95": "N/A",
+          "p99": "0.74ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 143584.39,
+          "values": [
+            143479.17,
+            143760.21,
+            143513.79
+          ],
+          "stddev": 153.25,
+          "cv": 0.11,
+          "p50": "0.35ms",
+          "p75": "593.00us",
+          "p90": "681.00us",
+          "p95": "N/A",
+          "p99": "0.86ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 174494.68,
+          "values": [
+            175370.99,
+            173731.97,
+            174381.09
+          ],
+          "stddev": 825.39,
+          "cv": 0.47,
+          "p50": "1.37ms",
+          "p75": "1.40ms",
+          "p90": "1.53ms",
+          "p95": "N/A",
+          "p99": "2.81ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 174192.37,
+          "values": [
+            173787.89,
+            174328.08,
+            174461.15
+          ],
+          "stddev": 356.56,
+          "cv": 0.2,
+          "p50": "1.37ms",
+          "p75": "1.42ms",
+          "p90": "1.57ms",
+          "p95": "N/A",
+          "p99": "2.82ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 170961.86,
+          "values": [
+            172443.56,
+            169419.86,
+            171022.15
+          ],
+          "stddev": 1512.75,
+          "cv": 0.88,
+          "p50": "1.39ms",
+          "p75": "1.44ms",
+          "p90": "1.55ms",
+          "p95": "N/A",
+          "p99": "2.88ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun-class",
+          "name": "NextRush (Bun class)",
+          "rps": 170660.75,
+          "values": [
+            169178.9,
+            169957.67,
+            172845.68
+          ],
+          "stddev": 1931.85,
+          "cv": 1.13,
+          "p50": "1.40ms",
+          "p75": "1.46ms",
+          "p90": "1.59ms",
+          "p95": "N/A",
+          "p99": "2.90ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 141272.29,
+          "values": [
+            142116.91,
+            141030.5,
+            140669.47
+          ],
+          "stddev": 753.4,
+          "cv": 0.53,
+          "p50": "1.72ms",
+          "p75": "1.77ms",
+          "p90": "1.89ms",
+          "p95": "N/A",
+          "p99": "3.51ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        }
+      ]
+    }
+  },
+  "system": {
+    "platform": "linux",
+    "arch": "x64",
+    "nodeVersion": "v26.12.1",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "cpuCores": 4,
+    "totalMemory": "7.59 GB",
+    "freeMemory": "6.92 GB",
+    "kernelVersion": "7.0.0-1021-aws",
+    "uptime": "0h",
+    "timestamp": "2026-12-12T02:01:10.481Z",
+    "toolVersion": "wrk 4.2.0",
+    "cpuPinning": "cores 1,3"
+  }
+}

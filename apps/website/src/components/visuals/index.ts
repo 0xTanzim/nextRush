@@ -40,6 +40,13 @@ export { TerminalRun } from './terminal-run';
 export type { TerminalRunProps, TerminalSampleOutput } from './terminal-run';
 export { TrackCodeTabs, TrackPanel } from './track-tabs';
 export type { DocsTrack, TrackCodeTabsProps, TrackPanelProps } from './track-tabs';
+export {
+  BenchmarkSuiteNav,
+  FastifySuiteExplorer,
+  NextRushSuiteExplorer,
+  SaltyAomSuiteExplorer,
+} from './benchmarks';
+export type { BenchmarkSectionId } from './benchmarks';
 export { ValidationGateVisualizer } from './validation-gate-visualizer';
 export { VisualStage } from './visual-stage';
 export type { StageCodeLine, StageTone, TraceTelemetryField } from './visual-stage';

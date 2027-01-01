@@ -28,7 +28,6 @@ const LITERAL_HEX_ALLOWLIST: Record<string, Set<string>> = {
   'src/components/icons/package-manager-icons.tsx': new Set(['#f9ad00', '#fbf0df', '#febbd0', '#fff', '#c00', '#2c8ebb']),
 
   'src/components/mdx/doc-page.tsx': new Set(['#e69f00', '#56b4e9', '#009e73', '#d55e00', '#cc79a7', '#0072b2']),
-  'src/components/mdx/benchmark-dashboard.tsx': new Set(['#e69f00', '#56b4e9', '#009e73', '#d55e00', '#cc79a7', '#0072b2']),
 
   'src/components/packages/badges.tsx': new Set(['#057088', '#166534']),
 
