@@ -30,6 +30,8 @@ if [[ "$TIER" == "affected" ]]; then
     echo "== pre-push gate (affected): no ${BASE_REF} ref — falling back to turbo verify =="
     pnpm exec turbo run verify --filter="!website" --filter="!nextjs-app-16"
   fi
+  echo "== pre-push gate (affected): coverage threshold gate (enforced packages) =="
+  bun scripts/check-coverage.ts
   echo "== pre-push gate (affected): parallel root validators =="
   bun scripts/run-validators.ts
   echo "PRE-PUSH GATE (affected) PASSED — full cross-runtime & request-cost suites run in PR CI (or NEXTRUSH_GATE_TIER=full)."
