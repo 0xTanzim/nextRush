@@ -1,5 +1,11 @@
 # @nextrush/logger
 
+## 3.0.1
+
+### Patch Changes
+
+- [#190](https://github.com/0xTanzim/nextRush/pull/190) [`738fa3e`](https://github.com/0xTanzim/nextRush/commit/738fa3e305bd5280ca5c4cbd3cf6b191d2866d31) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Republish `@nextrush/logger` as `3.0.1` after npm rejected `3.0.0` with `Cannot publish over previously published version "3.0.0"`.
+
 ## 3.0.0
 
 ### Major Changes

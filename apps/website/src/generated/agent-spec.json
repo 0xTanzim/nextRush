@@ -337,7 +337,7 @@
     },
     {
       "name": "@nextrush/logger",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "responsibility": "Request logging middleware for NextRush - wraps @nextrush/log",
       "entrypoints": [
         "."
