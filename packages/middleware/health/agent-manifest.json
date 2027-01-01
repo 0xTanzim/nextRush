@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/health",
-  "version": "1.0.3-beta.3",
+  "version": "1.0.3",
   "description": "Liveness and readiness health check endpoints for NextRush, built for orchestrator probes (Kubernetes, PM2, systemd)",
   "source": "packages/middleware/health",
   "entrypoints": [

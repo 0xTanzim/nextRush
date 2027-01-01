@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/schedule",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0",
   "description": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
   "type": "module",
   "main": "./dist/index.js",

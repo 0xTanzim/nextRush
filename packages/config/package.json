@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/config",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0",
   "description": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
   "type": "module",
   "main": "./dist/index.js",

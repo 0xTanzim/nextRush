@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/adapter-node",
-  "version": "5.0.0-beta.4",
+  "version": "5.0.0",
   "description": "Node.js HTTP adapter for NextRush",
   "source": "packages/adapters/node",
   "entrypoints": [
