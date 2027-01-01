@@ -1,5 +1,4 @@
 ---
-"@nextrush/schedule": minor
 "@nextrush/types": minor
 "@nextrush/core": minor
 "@nextrush/ax": minor

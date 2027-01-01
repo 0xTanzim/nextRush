@@ -1,5 +1,4 @@
 ---
-"@nextrush/config": minor
 "@nextrush/di": minor
 "@nextrush/stage-meta": minor
 "@nextrush/testing": minor

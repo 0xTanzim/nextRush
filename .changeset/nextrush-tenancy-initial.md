@@ -1,5 +1,4 @@
 ---
-"@nextrush/tenancy": minor
 "@nextrush/types": minor
 "@nextrush/stage-meta": minor
 "@nextrush/auth": minor
