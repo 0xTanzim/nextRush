@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChevronDown, Copy, Terminal } from 'lucide-react';
+import { Check, ChevronDown, Copy } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 export interface TerminalSampleOutput {
@@ -226,22 +226,29 @@ export function TerminalRun({
   const hasOutputs = outputs.length > 0;
 
   return (
-    <div className="not-prose ds-term-shell my-5 overflow-hidden">
+    <div
+      className="not-prose my-5 overflow-hidden rounded-xl border"
+      style={{
+        backgroundColor: 'var(--ds-term-bg)',
+        borderColor: 'var(--ds-term-line)',
+        boxShadow: 'var(--ds-shadow-l2)',
+      }}
+    >
       <div
-        className="flex flex-wrap items-center justify-between gap-2.5 border-b px-3.5 py-2"
+        className="flex items-center justify-between gap-2.5 border-b px-3.5 py-2"
         style={{
           backgroundColor: 'var(--ds-term-bar)',
           borderColor: 'var(--ds-term-line)',
         }}
       >
         <div className="flex min-w-0 items-center gap-2 font-mono text-[11px]">
-          <Terminal className="size-3.5 shrink-0" style={{ color: 'var(--ds-term-prompt)' }} aria-hidden="true" />
-          <span className="font-semibold" style={{ color: 'var(--ds-term-fg)' }}>
-            terminal
+          <span className="flex items-center gap-1.5" aria-hidden="true">
+            <span className="size-2.5 rounded-full bg-white/15" />
+            <span className="size-2.5 rounded-full bg-white/15" />
+            <span className="size-2.5 rounded-full bg-white/15" />
           </span>
-          <span style={{ color: 'var(--ds-term-muted)' }}>·</span>
-          <span className="truncate" style={{ color: 'var(--ds-term-muted)' }}>
-            bun
+          <span className="ml-1 truncate font-medium" style={{ color: 'var(--ds-term-muted)' }}>
+            bun · localhost:3000
           </span>
         </div>
 
@@ -251,7 +258,7 @@ export function TerminalRun({
           aria-label={`Copy command ${command}`}
           className="ds-focus inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-medium transition-colors"
           style={{
-            backgroundColor: 'var(--ds-term-bg)',
+            backgroundColor: 'transparent',
             borderColor: 'var(--ds-term-line)',
             color: copied ? 'var(--ds-term-ok)' : 'var(--ds-term-muted)',
           }}
@@ -267,7 +274,7 @@ export function TerminalRun({
 
       <div className="ds-thin-scroll overflow-x-auto px-4 py-3 font-mono text-[12.5px] leading-6">
         <span className="mr-2 select-none font-bold" style={{ color: 'var(--ds-term-prompt)' }}>
-          ❯
+          $
         </span>
         {renderShellCommand(command)}
       </div>
@@ -275,47 +282,35 @@ export function TerminalRun({
       {hasOutputs ? (
         <details open={defaultOpen || undefined} className="group/term border-t" style={{ borderColor: 'var(--ds-term-line)' }}>
           <summary
-            className="ds-focus flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 text-xs font-medium transition-colors [&::-webkit-details-marker]:hidden"
+            className="ds-focus flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-1.5 font-mono text-[11px] transition-colors [&::-webkit-details-marker]:hidden"
             style={{
-              backgroundColor: 'var(--ds-term-bar)',
+              backgroundColor: 'color-mix(in srgb, var(--ds-term-bar) 70%, var(--ds-term-bg))',
               color: 'var(--ds-term-muted)',
             }}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span
-                className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--ds-term-prompt) 16%, transparent)',
-                  color: 'var(--ds-term-prompt)',
-                }}
-              >
-                Output
+              <span className="uppercase tracking-wider text-[10px]">
+                {note ? note : 'Output'}
               </span>
-              {note ? (
-                <span className="truncate text-[12px]" style={{ color: 'var(--ds-term-fg)' }}>
-                  {note}
-                </span>
-              ) : null}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px]" style={{ color: 'var(--ds-term-muted)' }}>
-              <span className="group-open/term:hidden">Show JSON</span>
-              <span className="hidden group-open/term:inline">Hide</span>
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <span className="group-open/term:hidden">Expand</span>
+              <span className="hidden group-open/term:inline">Collapse</span>
               <ChevronDown
-                className="size-3.5 transition-transform duration-150 group-open/term:rotate-180"
+                className="size-3 transition-transform duration-150 group-open/term:rotate-180"
                 aria-hidden="true"
               />
             </span>
           </summary>
 
-          <div
-            className="ds-mistake-body space-y-3 border-t px-4 py-3.5"
-            style={{
-              backgroundColor: 'var(--ds-term-well)',
-              borderColor: 'var(--ds-term-line)',
-            }}
-          >
+          <div style={{ backgroundColor: 'var(--ds-term-bg)' }}>
             {outputs.length > 1 ? (
-              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Sample terminal outputs">
+              <div
+                className="flex flex-wrap border-b px-4"
+                style={{ borderColor: 'var(--ds-term-line)' }}
+                role="tablist"
+                aria-label="Sample terminal requests"
+              >
                 {outputs.map((item, idx) => {
                   const selected = idx === activeIdx;
                   const colors = statusColors(item.statusTone);
@@ -326,17 +321,27 @@ export function TerminalRun({
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setActiveIdx(idx)}
-                      className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 font-mono text-[11px] font-medium transition-colors"
+                      className="ds-focus relative inline-flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-[11px] font-medium transition-colors"
                       style={{
-                        borderColor: selected ? colors.bd : 'var(--ds-term-line)',
-                        backgroundColor: selected ? colors.bg : 'var(--ds-term-bg)',
-                        color: selected ? colors.fg : 'var(--ds-term-muted)',
+                        color: selected ? 'var(--ds-term-fg)' : 'var(--ds-term-muted)',
                       }}
                     >
                       {item.status ? (
-                        <span className="font-bold tabular-nums">{item.status}</span>
+                        <span
+                          className="font-semibold tabular-nums"
+                          style={{ color: selected ? colors.fg : 'var(--ds-term-muted)' }}
+                        >
+                          {item.status.split(' ')[0]}
+                        </span>
                       ) : null}
                       <span>{item.label}</span>
+                      {selected ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-x-2 bottom-0 h-[2px] rounded-full"
+                          style={{ backgroundColor: colors.fg }}
+                        />
+                      ) : null}
                     </button>
                   );
                 })}
@@ -344,27 +349,19 @@ export function TerminalRun({
             ) : null}
 
             {active ? (
-              <div className="space-y-2.5 font-mono text-[12px] leading-6">
-                {active.request || active.status ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {active.request ? (
-                      <div className="ds-thin-scroll overflow-x-auto whitespace-pre">
-                        <span className="mr-2 select-none font-bold" style={{ color: 'var(--ds-term-prompt)' }}>
-                          ❯
-                        </span>
-                        {renderShellCommand(active.request)}
-                      </div>
-                    ) : (
-                      <span />
-                    )}
+              <div className="space-y-2 px-4 py-3 font-mono text-[12px] leading-6">
+                {active.request ? (
+                  <div className="ds-thin-scroll flex items-center justify-between gap-2 overflow-x-auto whitespace-pre">
+                    <span>
+                      <span className="mr-2 select-none font-bold" style={{ color: 'var(--ds-term-prompt)' }}>
+                        $
+                      </span>
+                      {renderShellCommand(active.request)}
+                    </span>
                     {active.status ? (
                       <span
-                        className="rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums"
-                        style={{
-                          backgroundColor: statusColors(active.statusTone).bg,
-                          borderColor: statusColors(active.statusTone).bd,
-                          color: statusColors(active.statusTone).fg,
-                        }}
+                        className="shrink-0 font-mono text-[10.5px] font-semibold tabular-nums"
+                        style={{ color: statusColors(active.statusTone).fg }}
                       >
                         {active.status}
                       </span>
@@ -373,25 +370,13 @@ export function TerminalRun({
                 ) : null}
 
                 {active.log ? (
-                  <div
-                    className="ds-thin-scroll overflow-x-auto rounded-lg border px-3 py-2 text-[11.5px]"
-                    style={{
-                      backgroundColor: 'var(--ds-term-bg)',
-                      borderColor: 'var(--ds-term-line)',
-                    }}
-                  >
+                  <div className="ds-thin-scroll overflow-x-auto text-[11.5px] opacity-90">
                     {renderLogLine(active.log)}
                   </div>
                 ) : null}
 
                 {active.json ? (
-                  <pre
-                    className="ds-thin-scroll m-0 overflow-x-auto rounded-lg border px-3.5 py-2.5 text-[12px] leading-6"
-                    style={{
-                      backgroundColor: 'var(--ds-term-bg)',
-                      borderColor: 'var(--ds-term-line)',
-                    }}
-                  >
+                  <pre className="ds-thin-scroll m-0 overflow-x-auto border-l-2 pl-3 text-[12px] leading-6" style={{ borderColor: 'var(--ds-term-line)' }}>
                     <code>
                       {active.json
                         .trim()
@@ -406,17 +391,6 @@ export function TerminalRun({
             ) : null}
           </div>
         </details>
-      ) : note ? (
-        <div
-          className="border-t px-4 py-2 text-[12px]"
-          style={{
-            backgroundColor: 'var(--ds-term-bar)',
-            borderColor: 'var(--ds-term-line)',
-            color: 'var(--ds-term-muted)',
-          }}
-        >
-          {note}
-        </div>
       ) : null}
     </div>
   );

@@ -96,6 +96,7 @@ import { BenchmarkStrip } from '@/components/home/benchmark-strip';
 import {
   AuthBoundaryVisualizer,
   AuthPipelineVisualizer,
+  AxSystemVisualizer,
   ClsIsolationVisualizer,
   IrCompilerVisualizer,
   YouTubeEmbed,
@@ -214,6 +215,7 @@ const customComponents = {
   TradeoffGrid,
   ValidationGateVisualizer,
   YouTubeEmbed,
+  AxSystemVisualizer,
 };
 
 export function getMDXComponents(components?: MDXComponents): MDXComponents {

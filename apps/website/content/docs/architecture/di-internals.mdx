@@ -106,9 +106,16 @@ Each compiled route picks the lowest-cost execution strategy at boot:
 
 All resolution and compilation failures throw typed subclasses of `DIError`: `CircularDependencyError`, `DependencyResolutionError`, `InvalidProviderError`, `MissingDependencyMetadataError`, `ModuleVisibilityError`, and `TeardownTimeoutError`.
 
+## How DI lowers into `CompiledAppIR`
+
+When `@Module` and `@Controller` classes register onto an `Application`, `@nextrush/class` lowers their route decorators (`@Get`, `@Post`), guards (`@UseGuard`), validators (`@Validate`), interceptors (`@UseInterceptor`), and filters (`@UseFilter`) into the exact same `CompiledRouteIR` stage list as Functional routes. Because both tracks share one IR and DI compiles slot thunks plus Plan A through D allocation strategies at boot, Class/DI overhead stays at **1.7% to 1.9%** in Release and Node Stress benchmarks. See [IR Compiler and Invariants](/docs/architecture/ir-compiler).
+
 ## Next steps
 
 <Cards>
+  <Card title="IR Compiler and Invariants" href="/docs/architecture/ir-compiler">
+    How Functional routes and @Module controllers lower into one CompiledAppIR verified across IR-INV-01..12.
+  </Card>
   <Card title="Dependency Injection Concepts" href="/docs/concepts/dependency-injection">
     Scopes, `@Service`, `@Repository`, and constructor injection from a usage perspective.
   </Card>

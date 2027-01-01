@@ -1,0 +1,239 @@
+---
+title: Why NextRush v5 compiles your backend into an IR before serving traffic
+description: >
+  From first principles to source-level internals: what CompiledAppIR is, how NextRush v5 lowers
+  routes, middleware, and @Module controllers into execution tiers, every single rule in
+  IR-INV-01 through IR-INV-12, and what happens when a request hits the socket.
+author: NextRush Team
+date: '2027-01-01'
+tags:
+  - architecture
+  - compiler
+  - performance
+  - security
+---
+
+<DocStatStrip>
+  <DocStat value="12" label="Boot invariants (IR-INV-01..12)" />
+  <DocStat value="99.4%" label="Of raw Bun throughput" />
+  <DocStat value="1.7–1.9%" label="Class/DI overhead vs Functional" />
+</DocStatStrip>
+
+> It is a TypeScript HTTP framework, not LLVM. Why on earth does it need an Intermediate Representation?
+
+That is the sharpest question any systems engineer can ask about NextRush v5. Most backend frameworks work fine by storing routes and middleware in mutable JavaScript arrays. So why did we spend months building a compiler pipeline (`compileApp()`), a typed stage bitmask system (`StageEffects`), and a 12-invariant boot verifier (`verifyCompiledAppFast()`) inside an HTTP server?
+
+This deep dive explains the entire architecture from the ground up: first in plain mental-model terms if you have never touched a compiler, and then down to the exact data structures, bitmasks, execution tiers, and dispatch tables in `packages/core/src/compiler/` if you want to audit every line.
+
+## First principles: what is an IR, and why does a backend need one?
+
+If you have never built a compiler before, strip away the jargon. An **Intermediate Representation (IR)** is simply a **normalized, immutable blueprint** that sits between *how developers write code* and *how the runtime executes requests*.
+
+You already rely on this pattern every day:
+
+- **Databases (PostgreSQL, SQLite):** You write declarative SQL, and the database compiles it into a physical query plan once instead of re-parsing SQL strings for every row.
+- **JavaScript engines (V8, JavaScriptCore):** Your source code is lowered into bytecode/IR, verified, and specialized into fast machine paths.
+
+Classic Node.js and TypeScript HTTP frameworks skip that step. When you write `app.use(...)` and `app.get(...)`, the framework keeps raw arrays of functions in memory. Every time an HTTP request arrives, the runtime walks those arrays dynamically, builds nested `next()` closures, checks mount prefixes on the fly, and hopes every middleware was registered in a safe order.
+
+At toy scale, that dynamic loop is invisible. In real production backends with authentication, RBAC, body parsers, sub-routers, dependency injection, OpenAPI, and AI coding agents inspecting your codebase, skipping compilation creates **four structural failure modes**:
+
+1. **Silent security misordering:** In a dynamic middleware array, placing `json()` before `auth.protect()` or placing authorization (`requireRole`) before authentication (`authenticate`) starts cleanly with exit code `0`. Unauthenticated callers can trigger JSON body parsing before hitting a `401`, or a plugin can accidentally drop a guard on a sub-router. Nothing catches it at startup.
+2. **Per-request planning tax:** Even a trivial `GET /health` endpoint pays for onion-chain closures, `async`/`await` Promise wrappers, and `if (req.method === 'GET') return next()` checks inside body parsers on every single request because nothing proved at boot that those stages are dead code for `GET`.
+3. **Engine fragmentation:** If you support both Functional routes and `@Module` Class/DI controllers, plus OpenAPI generation and telemetry, each subsystem ends up reading different internal tables. Subtle bugs appear where a decorator guard behaves differently from a functional middleware.
+4. **Opaque runtime for humans and AI agents:** Static AST scraping breaks as soon as routes are mounted dynamically or wrapped in helper functions. Without a frozen compiled graph, neither your CI pipeline nor an AI coding agent can deterministically prove which routes enforce auth.
+
+**NextRush v5 solves all four with one architectural rule:** do all planning, ordering checks, security verification, dead-stage pruning, and dispatch specialization **once at boot** inside `compileApp(app)`. At request time, never plan again.
+
+```ts title="silent-bug-vs-ir-gate.ts"
+// Classic dynamic stack: compiles and boots with zero warnings.
+// Every unauthenticated POST parses untrusted JSON before auth rejects it.
+app.use(json());
+app.use(auth.protect());
+
+// Even worse: authorization checked before authentication.
+app.post('/v1/orders', auth.requireRole('admin'), auth.authenticate(), createOrder);
+```
+
+In NextRush v5, `compileApp()` lowers those registrations into a `CompiledAppIR` and runs `verifyCompiledAppFast()` before opening a socket. Misordered security stages immediately abort startup with `NR_IR_INVARIANT_VIOLATION` (`IR-INV-08`).
+
+## Inside CompiledAppIR: the actual data model
+
+Instead of treating middleware as opaque `(ctx, next) => Promise<void>` black boxes, NextRush v5 tags every stage with machine-readable metadata in `@nextrush/stage-meta` (`packages/stage-meta/src/constants.ts`).
+
+Every compiled application (`CompiledAppIR`, schema version `2`) contains:
+
+- `irSchemaVersion`: locked to `CURRENT_IR_SCHEMA_VERSION` (`2`).
+- `routes`: a frozen array of `CompiledRouteIR` entries, each holding a dense integer `id` (`>= 2`), `method`, normalized `pattern`, `staticSegments`, typed `params`, `mountPrefix`, `caps` (`RouteCaps`), `executionTier`, `metadata`, and its merged `stages: readonly StageIR[]`.
+- `fallbackStages`: frozen global fallback pipeline for unmatched requests.
+- `hasTelemetry`, `isProduction`, `strict`, `caseSensitive`: immutable app-level routing and runtime flags.
+
+### 1. Monotonic stage ordering (StageKind)
+
+Every `StageIR` carries a numeric `StageKind` (`0` through `7`):
+
+| Value | `StageKind` | Role in the route pipeline |
+| --- | --- | --- |
+| `0` | `ONION` | Classic `async (ctx, next)` wrapper that runs logic both before and after downstream stages |
+| `1` | `BEFORE` | Pre-processing stage (request ID, CORS headers, logging start) |
+| `2` | `GUARD` | Security & access-control gate (authentication, RBAC, rate limit, webhook HMAC) |
+| `3` | `BODY` | Request body reader and parser (`json()`, `urlencoded()`, multipart) |
+| `4` | `VALIDATE` | Standard Schema input validation (`body`, `query`, `params`, `headers`) |
+| `5` | `HANDLER` | The terminal route handler (exactly one per route) |
+| `6` | `AFTER` | Post-handler hook (response shaping, audit completion) |
+| `7` | `FILTER` | Error filter catching throws from upstream stages (must come after `HANDLER`) |
+
+Non-`ONION` and non-`AFTER` stages must follow **monotonic order** (`1 -> 2 -> 3 -> 4 -> 5 -> 7`). That single rule makes entire classes of miswiring structurally impossible: you can never accidentally run an error `FILTER` before a `HANDLER`, or register a `BODY` parser after the route handler.
+
+### 2. Zero-allocation security bitmasks (StageEffects)
+
+Why does NextRush use a 7-bit integer bitmask (`StageEffects`, `0x00..0x7f`) instead of string tags? Because verifying security ordering across hundreds of routes at boot takes single-cycle bitwise ops with zero heap allocations, and `checkStageInvariant()` cross-checks the claimed mask against the actual function symbol (`classifyStageEffects(fn)`), so a buggy or hostile pass cannot spoof or strip effects.
+
+| Bit | Mask | `StageEffects` flag | Meaning |
+| --- | --- | --- | --- |
+| `1 << 0` | `0x01` | `PARSES_IDENTITY` | Extracts caller identity without rejecting anonymous requests |
+| `1 << 1` | `0x02` | `ENFORCES_AUTHN` | Rejects unauthenticated callers (`401`) |
+| `1 << 2` | `0x04` | `ENFORCES_AUTHZ` | Enforces permissions, roles, or tenant scopes (`403`) |
+| `1 << 3` | `0x08` | `VALIDATES_INPUT` | Validates request payload against a runtime schema |
+| `1 << 4` | `0x10` | `RATE_LIMITS` | Throttles abuse before expensive downstream work |
+| `1 << 5` | `0x20` | `HARDENS_HTTP` | Sets security headers, CORS, or CSRF protection |
+| `1 << 6` | `0x40` | `READS_BODY` | Consumes the request stream into memory |
+
+Alongside `StageEffects`, stages declare canonical `SecurityCapability` tags (`cors`, `csrf`, `authn`, `authz`, `webhook-hmac`, `rate-limit`, `body-limit`) and routes declare a `RouteAuthPolicy` (`public`, `authenticated`, `authorized`, `webhook-hmac`).
+
+## End-to-end A-to-Z flow: Boot Time vs Request Time
+
+To understand both the performance and the safety guarantees of NextRush v5, trace the exact boundary between **Phase 1 (Boot Time, runs once)** and **Phase 2 (Request Time, runs on every HTTP request)**:
+
+<DiagramFrame
+  title="Complete NextRush v5 Compiler & Hot-Path Execution Architecture"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    subgraph Boot ["Phase 1: Boot Time (runs once in compileApp)"]
+      A["Application<br/>Functional + @Module DI"]:::input --> B["Segment Stack Model<br/>Merge pre-stages & mounts"]:::input
+      B --> C{"verifyCompiledAppFast()<br/>IR-INV-01..12"}:::gate
+      C -->|fail| E["Abort Boot<br/>NR_IR_INVARIANT_VIOLATION"]:::err
+      C -->|pass| D["Specialize & Seal<br/>Prune skipOnBodyless + Object.freeze"]:::ok
+    end
+    subgraph Hot ["Phase 2: Request Time (every HTTP request)"]
+      D --> F["Adapter Ingress<br/>Bun / Node / Deno / Edge"]:::input
+      F --> G{"Static O(1) Map<br/>or Segment-Trie?"}:::gate
+      G -->|directStaticGet/Post| H["route-first-lean<br/>Direct handler, 0 closures"]:::ok
+      G -->|slotsById match| I["tier1-direct / tier1-onion<br/>Pre-compiled stage executor"]:::ok
+      H --> J["Response / nextrush.error.v1"]:::ok
+      I --> J
+    end`}
+  axFallback="Phase 1 runs once at boot in compileApp(): Application lowers Functional and @Module routes into a segment stack model, verifies IR-INV-01..12 in verifyCompiledAppFast() (aborting boot with NR_IR_INVARIANT_VIOLATION on failure), prunes bodyless stages, specializes routes into execution tiers, and deep-freezes the IR. Phase 2 runs on every HTTP request: runtime adapter normalizes the request, checks O(1) directStaticGet/directStaticPost maps or the Segment-Trie into slotsById, and executes the pre-compiled route-first-lean, tier1-direct, or tier1-onion pipeline."
+/>
+
+### Phase 1: What happens once at boot (compileApp)
+
+When you call `app.compile()` (or start the server via `listen()` / `toFetchHandler()`), `packages/core/src/compiler/compile-app.ts` executes six deterministic steps:
+
+1. **Resolve router and mounted segments (`resolveEffectiveRouterAndSegments`):** Normalizes root routers and sub-routers mounted via `app.route('/v1', subRouter)` and asserts that every router implements `compileRoutes()` and `compileMatcher()`.
+2. **Lower into per-route stage lists (`buildSegmentStackModel` & `resolveRoutePreStages`):** Every route receives its exact ordered list of global pre-stages, mount-scoped guards, and route-local stages. Class/DI `@Module` controllers lower their decorators (`@UseGuard`, `@Validate`, `@UseInterceptor`, `@UseFilter`) into the **exact same `StageIR` array** as Functional routes.
+3. **Classify `RouteCaps` and choose one of three execution tiers:**
+   - **`route-first-lean`**: No `StageKind.ONION` wrappers, no pre-stages, and no telemetry. Executes as a flat unrolled call with zero `next()` closures.
+   - **`tier1-direct`**: Has pre-stages or telemetry, but zero onion wrappers. Compiles into an unrolled sequential executor (`compileStageExecutor` in `@nextrush/stage/exec`) without onion wrapper frames.
+   - **`tier1-onion`**: At least one `StageKind.ONION` middleware exists on this route. Only routes that actually use onion wrappers pay the onion cost.
+4. **Verify all 12 invariants (`verifyCompiledAppFast()` / `PlanBuilder`):**
+   - On the fast zero-observer path, `verifyCompiledAppFast()` validates every route and fallback stage in a single pass and deep-freezes every `StageIR`, `params` array, `staticSegments` array, and cloned `metadata` object (even replacing `Map.set`, `Set.add`, and `Date.setTime` with throwing mutator guards so sealed metadata is genuinely immutable!).
+   - When telemetry or `PlanObserver`s are attached, NextRush runs them through a **capability-confined `PlanBuilder`** (`plan-builder.ts`). Notice the security design here: an observer can call `observeStage()`, `addDiagnostic()`, or `strengthenAuthPolicy()`, but the `PlanBuilder` interface **physically does not expose** any method to delete a security stage or weaken an auth policy. Then `seal()` re-verifies all 12 invariants before returning `SealedPlan`.
+5. **Prune dead stages for bodyless methods (`skipOnBodyless`):** For `GET`, `HEAD`, and `OPTIONS` routes (`isBodylessMethod()`), `compileApp()` strips global body-parsing stages tagged `skipOnBodyless: true` *at compile time*. `IR-INV-08` guarantees that `GUARD`, `HANDLER`, and auth/rate-limit stages can never set `skipOnBodyless: true`.
+6. **Emit dense dispatch tables (`buildCompiledDispatchPlan`):**
+   - **`directStaticGet` / `directStaticPost`**: Length-masked O(1) `Map<string, RouteHandler>` tables for static routes with `directHandlerOnly: true`, skipping even trie traversal.
+   - **`slotsById[route.id]`**: Dense array indexed by integer route ID (`0 = UNMATCHED`, `1 = DYNAMIC_OVERFLOW`, `2..N = routes`), giving O(1) jump from a Segment-Trie match straight to the pre-compiled `CompiledSlot`.
+   - **`LoweringFlags` & `syncDispatchSafe`**: Computes `SAFE_ROUTE_FIRST`, `INLINE_JSON_BODY`, and `syncDispatchSafe` so synchronous handlers return `RESOLVED_PROMISE` without allocating an async state machine.
+
+### Phase 2: What happens when a real HTTP request arrives
+
+Compare two real requests hitting the exact same compiled NextRush v5 app:
+
+**Case A: `GET /health` (lean static fastpath)**
+1. Runtime adapter (Bun, Node 24+, Deno, Cloudflare Workers, Lambda, or Next.js) creates the lightweight request context.
+2. Dispatcher checks `directStaticGet` bitmask (`directGetLenMask`) and grabs `healthHandler` in O(1) map lookup.
+3. `json()` was already pruned at boot (`skipOnBodyless: true`), so zero body-parser code runs.
+4. `healthHandler(ctx)` writes JSON synchronously, returns `RESOLVED_PROMISE`, and exits. **Zero `next()` closures, zero route-table scanning, zero Promise allocation.**
+
+**Case B: `POST /v1/orders/550e8400-e29b-41d4-a716-446655440000` (protected dynamic route)**
+1. Runtime adapter normalizes the request.
+2. Segment-Trie matches `POST /v1/orders/:id<uuid>` in `O(depth)` time, validating the `<uuid>` constraint during traversal and extracting `ctx.params.id`.
+3. Dispatcher reads `slotsById[routeId]` and invokes its pre-compiled `tier1-direct` slot executor.
+4. Pre-bound stages run in verified order: `authenticate()` (`ENFORCES_AUTHN`) -> `requireRole()` (`ENFORCES_AUTHZ`) -> `json()` (`READS_BODY`) -> `validate()` (`VALIDATES_INPUT`) -> `createOrderHandler` (`HANDLER`).
+5. If any stage throws, `attachError()` invokes `handleApplicationError()`, restores mount path state, finalizes telemetry if enabled, and serializes a canonical `nextrush.error.v1` envelope.
+
+## Interactive IR Compiler Studio
+
+Use the studio below to step through real boot compilation scenarios (lean fastpath, protected `POST`, and live invariant failures) or inspect all 12 invariants individually:
+
+<IrCompilerVisualizer />
+
+## All 12 boot invariants (IR-INV-01 through IR-INV-12), explained
+
+Every time `compileApp(app)` runs, `packages/core/src/compiler/ir-verify-fast.ts`, `plan-builder.ts`, and `ir-schema.ts` enforce twelve hard invariants. If any invariant fails, NextRush throws a `NextRushError` with status `500`, machine-readable `code`, `details.invariant`, and an actionable `fix`.
+
+| ID | Category | What the compiler verifies at boot | Real production bug it prevents |
+| --- | --- | --- | --- |
+| `IR-INV-01` | Structure | Valid `StageKind` (`0..7`), function handlers, no duplicate `StageIR` references, monotonic kind order, `FILTER` only after `HANDLER`, exactly 1 `HANDLER` per route, unique `route.id` and unique normalized `method + pattern` keys. | Silent route shadowing, missing handlers, duplicate stage execution, and error filters placed too early to catch handler errors. |
+| `IR-INV-02` | Structure | Every route parameter `segmentIndex` is within `staticSegments.length` and aligns with a dynamic placeholder slot. | Out-of-bounds param extraction or corrupted `ctx.params` when combining custom constraints (`:id<int>`, `:id<uuid>`) with sub-routers. |
+| `IR-INV-03` | Structure | Valid `RouteCaps` bitmask (`0x00..0x07`) and `executionTier`; `HAS_ONION_WRAPPER` requires `tier1-onion`; `route-first-lean` forbids onion stages. | Running an `await next()` onion middleware inside a lean executor that would silently drop its post-handler cleanup code. |
+| `IR-INV-04` | Structure | Every `isAnyMethod: true` route carries a non-empty `allowHeader`. | Spec-violating `405 Method Not Allowed` or `OPTIONS` responses with empty `Allow` headers. |
+| `IR-INV-05` | Dispatch | Forbids `syncDispatchSafe: true` whenever telemetry or global fallback stages are active. | Synchronous fastpath returning early and dropping telemetry span finalization or global 404 fallback hooks. |
+| `IR-INV-06` | Sealing | `CompiledAppIR.irSchemaVersion` strictly equals `CURRENT_IR_SCHEMA_VERSION` (`2`), throwing `NR_IR_SCHEMA_MISMATCH` on drift. | Outdated compiler plugins returning partial IR objects with stale fields from an older schema version. |
+| `IR-INV-07` | Dispatch | When multiple mounted guard segments exist, `resolveRouteOwner()` must resolve a single unambiguous owner (never `-2`). | Overlapping sub-router prefix mounts silently skipping or double-running auth and rate-limit guards. |
+| `IR-INV-08` | Security | Blocks `ENFORCES_AUTHZ` before `ENFORCES_AUTHN`, blocks security effects after `HANDLER`, checks `StageEffects` parity against `classifyStageEffects(fn)`, forbids `skipOnBodyless` on `GUARD`/`HANDLER`/auth stages, rejects getter/setter traps on `metadata` and `authPolicy`, and blocks passes from dropping security stages or swapping `route.handler`. | Auth bypasses, unauthenticated body-parsing DoS, getter TOCTOU traps in `authPolicy`, and plugins silently stripping security middleware. |
+| `IR-INV-09` | Dispatch | Every route with a non-root `mountPrefix` must stay strictly inside that prefix (`pat === prefix` or `pat.startsWith(prefix + '/')`). | Path escape bugs where a route registered inside an `/admin` router escapes its `/admin` guard boundary. |
+| `IR-INV-10` | Sealing | Rejects any route with `metadata.trace === false` that still carries `RouteCaps.HAS_TELEMETRY`. | Sensitive or high-volume endpoints leaking spans after explicitly opting out of tracing. |
+| `IR-INV-11` | Sealing | Walks all route and stage metadata (`Object`, `Array`, `Map`, `Set`) with `createMetaCycleChecker()` and rejects circular references. | Infinite recursion crashes during deep freeze sealing, OpenAPI generation, or `@nextrush/ax` JSON emission. |
+| `IR-INV-12` | Dispatch | Enforces parity between `hasGlobalFallback` and `fallbackStages`, and verifies compiled route pre-stages match the sealed `GlobalStackModel`. | Runtime mismatch between global middleware declared on `Application` and the stages actually bound into compiled route slots. |
+
+Alongside `NR_IR_INVARIANT_VIOLATION` and `NR_IR_SCHEMA_MISMATCH`, a third compiler error code (`NR_IR_PASS_FAILED`) wraps any unexpected exception or duplicate pass name thrown by a custom observer during compilation so boot never fails with an ambiguous stack trace.
+
+## What one IR unlocked in practice
+
+Standardizing on `CompiledAppIR` delivered four measurable outcomes across the entire framework:
+
+- **Competitive speed without sacrificing safety:** Two-machine `oha` benchmarks measure NextRush v5 at **99.4% of raw Bun** in Release, **#1 framework (8 wins, 93.8%)** in Bun Stress (`1024` connections), **1.33× faster than NestJS 12** in Node Class Release, and **127.1 MB** lowest after-load Node RSS across all 15 targets in SaltyAom Mode 1.
+- **Near-zero Class/DI overhead:** Because `@Module`, `@Controller`, and `@Service` lower into the exact same `CompiledRouteIR` and pre-compile dependency plans in `@nextrush/di`, Class/DI overhead stays at **1.7%–1.9%** in Release and Node Stress instead of paying a runtime reflection tax.
+- **Deterministic AX and zero-port introspection:** `@nextrush/ax` boots your app into `CompiledAppIR` in memory with **zero open sockets**, computes **4 SHA-256 IR digests** (`irHash`, `routesHash`, `securityHash`, `schemasHash`), and emits `nextrush.matrix.v1` and `nextrush.doctor.v1` for CI gates and AI coding agents.
+- **Deleted internal complexity:** Moving to one authoritative IR let us delete legacy boot-time mount-guard splicing, a 405-line fallback structural matcher, and duplicate trace pipelines. Less code to maintain, fewer places for bugs to hide.
+
+## Honest engineering trade-offs
+
+A compiled IR is a real engineering bet with real boundaries. You should know what you are trading before adopting it:
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero per-request planning overhead, boot-enforced security ordering (`IR-INV-08`), dead-stage
+    pruning (`skipOnBodyless`), identical runtime semantics across Functional and Class/DI, and one
+    frozen source of truth for OpenAPI, telemetry, and `@nextrush/ax`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    **Immutable after boot:** routes and global middleware cannot be monkey-patched while serving
+    requests. **Strict plain-data contracts:** `authPolicy` cannot use getter traps, metadata must
+    be acyclic (`IR-INV-11`), and custom routers must implement `compileRoutes()`. **One-time boot
+    pass:** adds a sub-millisecond compilation step at startup.
+  </TradeoffCard>
+</TradeoffGrid>
+
+**When you should NOT want a compiled IR:** If you are building a hot-plugin CMS where untrusted third-party plugins dynamically register and unregister HTTP routes on the fly while handling traffic, a mutable dynamic stack is a better fit.
+
+**When a compiled IR wins decisively:** For production REST APIs, multi-tenant SaaS backends, serverless functions, and edge workers where routes are known at boot, trading a fraction of a millisecond at startup for faster hot-path dispatch, fail-fast security verification, and deterministic agent/CI tooling is a clear win.
+
+## Explore further
+
+<Cards>
+  <Card title="IR Compiler & Invariants Reference" href="/docs/architecture/ir-compiler">
+    Compact reference manual for compileApp(), IR-INV-01..12, and NR_IR_* error codes.
+  </Card>
+  <Card title="CLI & Agent Tooling (AX)" href="/docs/getting-started/cli">
+    Interactive AX explorer: zero-port IR capture, Security Matrix, Doctor profiles, and 19 JSON schemas.
+  </Card>
+  <Card title="Interactive v5 Benchmarks" href="/docs/benchmarks">
+    Two-machine oha release & stress suites plus Fastify and SaltyAom community benchmarks.
+  </Card>
+  <Card title="NextRush v5 Release Post" href="/blog/nextrush-5-0-release">
+    Full v5 overview, 60-second launch film, and quick start across all 6 native runtimes.
+  </Card>
+</Cards>

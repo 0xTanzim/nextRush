@@ -1,91 +1,144 @@
 ---
 title: CLI & Agent Tooling
-description: Use the NextRush CLI (@nextrush/dev) in JSON mode for CI and AI agents or --plain mode for humans, with verified commands and envelopes.
-keywords: [cli, dev, tooling, ax, json, plain, routes, nextrush.cli.v1, nextrush.error.v1]
+description: "Explore the NextRush AX engine (@nextrush/ax + @nextrush/dev): zero-port entry inspection, CompiledAppIR hashes, security matrix, doctor profiles, 21 CLI commands, and 19 versioned JSON schemas."
+keywords: [cli, dev, tooling, ax, json, plain, routes, doctor, matrix, nextrush.cli.v1, nextrush.error.v1, nextrush.receipt.v1]
 ---
 
 <DocHero eyebrow="Getting started · CLI & AX">
 
-The `@nextrush/dev` CLI speaks **two clean output modes from every command**: versioned JSON (`nextrush.cli.v1`) by default for CI scripts and coding agents, and aligned human-readable tables when you pass `--plain`.
+NextRush's **Agent Experience (AX)** layer lets both humans and coding agents inspect a **live compiled application** without binding a port, guessing routes from source text, or scraping fragile terminal tables.
 
-Inspect routes, run in-memory requests, diff contracts against git, and gate merges with one consistent JSON schema.
+Every `@nextrush/dev` command speaks **`nextrush.cli.v1` JSON** by default (across **19 versioned schemas**) and aligned human tables when you pass `--plain`.
 
 <div className="not-prose mt-4 flex flex-wrap gap-2">
-  <DocHeroPill>nextrush.cli.v1 JSON</DocHeroPill>
+  <DocHeroPill>Zero-port capture</DocHeroPill>
+  <DocHeroPill>21 CLI commands</DocHeroPill>
+  <DocHeroPill>19 JSON schemas</DocHeroPill>
+  <DocHeroPill>4 SHA-256 IR hashes</DocHeroPill>
   <DocHeroPill>--plain tables</DocHeroPill>
-  <DocHeroPill>In-memory probes</DocHeroPill>
-  <DocHeroPill>nextrush.error.v1</DocHeroPill>
 </div>
 
 </DocHero>
 
-## What you will learn
+<YouTubeEmbed
+  id="d-wqEz6lDhs"
+  title="NextRush AX: How Coding Agents Inspect Your Live Backend (60s)"
+  duration="1:00"
+  caption="60-second walkthrough: play inline or open on YouTube."
+/>
 
-<CheckListCard tone="ok">
-  <CheckItem tone="ok"><strong>How</strong> to toggle between JSON agent output and `--plain` terminal tables</CheckItem>
-  <CheckItem tone="ok"><strong>Which</strong> `@nextrush/dev` commands exist and what each one inspects</CheckItem>
-  <CheckItem tone="ok"><strong>Exact</strong> field contracts for `nextrush.cli.v1` and `nextrush.error.v1`</CheckItem>
-  <CheckItem tone="ok"><strong>How</strong> to run pre-merge route, snapshot, and contract checks</CheckItem>
-</CheckListCard>
+## Inside NextRush AX (interactive explorer)
+
+Walk through the four-stage AX pipeline, filter a live `nextrush.matrix.v1` security matrix, compare all three `doctor` profiles, and browse every emitted JSON schema:
+
+<AxSystemVisualizer />
+
+## How zero-port entry capture works
+
+When you run any AX command (`tree`, `routes`, `doctor`, `inspect`, `request`, `batch`, `diff`, `check`), `@nextrush/dev` imports your entry file (`src/app.ts`, falling back to `src/index.ts`) with **port capture enabled**:
+
+<ConceptCards cols={3}>
+  <ConceptCard title="No port binding" tone="ok" badge="Port capture">
+    Calls to `listen()` or `serve()` are intercepted during import so nothing binds a TCP socket, making parallel CI jobs and concurrent coding agents safe.
+  </ConceptCard>
+  <ConceptCard title="Live CompiledAppIR" tone="info" badge="4 SHA-256 digests">
+    Builds a canonical `ApplicationModel` with `modelHash`, `planHash` (pinned to `IR_COMPILER_VERSION`), `semanticHash`, and `routeSemanticHash`.
+  </ConceptCard>
+  <ConceptCard title="In-memory execution" tone="fn" badge="toFetchHandler">
+    `request --trace`, `batch`, and `snapshot --probe-get` dispatch real requests through `toFetchHandler(app)` with `CookieJar` and `withOverrides()`.
+  </ConceptCard>
+</ConceptCards>
 
 ## Preview human and agent modes side by side
 
-Switch between **Human**, **Agent**, and **Split** views below, select a command, and press **Replay** to inspect output formatting:
+Switch between **Human**, **Agent**, and **Split** views below, pick a command, and press **Replay** to compare `--plain` output against `nextrush.cli.v1` JSON:
 
 <TerminalPreview />
 
 ## Core workflow steps
 
-<StepFlow cols={4} label="CLI verification loop">
-  <StepFlowItem step="01" title="Develop" tone="bun">
-    Run `nextrush dev` for auto-restarting local development on Bun or Node.
+<StepFlow cols={5} label="CLI & AX verification loop">
+  <StepFlowItem step="01" title="Discover" tone="info">
+    Fetch `/ax.json` and lock one track (`/llms-functional.txt` or `/llms-class.txt`).
   </StepFlowItem>
-  <StepFlowItem step="02" title="Inspect" tone="info">
-    Print routes, middleware chains, and trees with `routes`, `middleware`, and `tree`.
+  <StepFlowItem step="02" title="Inspect" tone="bun">
+    Read live routes, mounts, DI graph, and IR tiers with `tree`, `routes`, and `inspect --ir`.
   </StepFlowItem>
-  <StepFlowItem step="03" title="Probe" tone="fn">
-    Run in-memory requests with `request`, `batch`, and `snapshot --probe-get`.
+  <StepFlowItem step="03" title="Diagnose" tone="warn">
+    Run `doctor --profile strict-api` (or `--env` for workspace checks) and inspect `matrix()`.
   </StepFlowItem>
-  <StepFlowItem step="04" title="Gate" tone="ok">
-    Verify live working-tree diffs and receipts with `diff`, `benchmark`, and `check`.
+  <StepFlowItem step="04" title="Probe" tone="fn">
+    Execute `request /path --trace` and declarative `batch steps.json` against real middleware.
+  </StepFlowItem>
+  <StepFlowItem step="05" title="Gate" tone="ok">
+    Run `diff --base HEAD` and `check --base HEAD --strict` to emit `nextrush.receipt.v1`.
   </StepFlowItem>
 </StepFlow>
 
-## Verified command surface
+## Static discovery endpoints (for agents & editors)
 
-Every command below is registered in `packages/dev/src/cli.ts` (`nextrush <command> [options]`):
+Before invoking the CLI, coding agents and IDE integrations can read static machine-readable contracts straight from `nextrush.dev`:
+
+| Endpoint | Purpose |
+| --- | --- |
+| [`/ax.json`](/ax.json) | Complete AX manifest: runtime priority, tracks, adapters, CLI commands, schemas, and negative constraints |
+| [`/llms-functional.txt`](/llms-functional.txt) | Pure Functional track bundle (`nextrush`, zero decorators or DI) |
+| [`/llms-class.txt`](/llms-class.txt) | Pure Class/DI track bundle (`nextrush/class`, `static readonly inject`) |
+| [`/errors.json`](/errors.json) | All 41 stable `nextrush.error.v1` error codes with remediation strings |
+| [`/skills.json`](/skills.json) | Agent Skills catalog (`nextrush`, `nextrush-functional`, `nextrush-class`, `nextrush-auth`) |
+| [`/mcp.json`](/mcp.json) | MCP discovery metadata and available tools |
+
+## Doctor profiles, ratchet & git-worktree diff
+
+Three capabilities in `@nextrush/ax` and `@nextrush/dev` are built specifically for production CI gates:
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Doctor profiles" tone="warn" badge="nextrush.doctor.v2">
+    Pass `--profile strict-api`, `public-webhook`, or `internal-service` to tune auth, rate-limit, and HMAC checks. Add `--env` to audit the local workspace toolchain.
+  </ConceptCard>
+  <ConceptCard title="Warning ratchet" tone="info" badge="failOn">
+    `doctor()` tracks deterministic `doctorFingerprint(check)` IDs so teams can gate on `error`, `new-warning` (ratchet), or `warning` without breaking legacy routes overnight.
+  </ConceptCard>
+  <ConceptCard title="Git-worktree diff" tone="ok" badge="nextrush.diff.v1">
+    `nextrush diff --base HEAD` checks out `--base` in a clean temporary worktree, compiles both models, and reports added/removed/modified routes and security posture shifts.
+  </ConceptCard>
+</ConceptCards>
+
+## Verified command surface (all 21 commands)
+
+Every command below is registered in `packages/dev/src/cli.ts` (`nextrush <command> [options]`, plus `bench` as an alias for `benchmark`):
 
 <ApiTable
-  title="All @nextrush/dev commands"
+  title="All @nextrush/dev commands (4 dev/build + 17 AX commands)"
   caption="Global flags supported across commands: --help (-h), --version (-V), and --plain."
   rows={[
     { name: 'dev', type: 'server', behavior: 'Starts the development server with auto-restart on file change.' },
     { name: 'build', type: 'build', behavior: 'Builds for production with decorator metadata support.' },
     { name: 'generate, g', type: 'scaffold', behavior: 'Generates controller, service, middleware, guard, or route files.' },
     { name: 'codemod', type: 'refactor', behavior: 'Runs automated code transformations across source files.' },
-    { name: 'inspect', type: 'diagnostics', behavior: 'Inspects the DI graph, route allocation plans, and boot checks.' },
-    { name: 'doctor', type: 'diagnostics', behavior: 'Diagnoses the app entry, or the local workspace with --env.' },
-    { name: 'tree', type: 'introspection', behavior: 'Prints the app route and mount tree.' },
-    { name: 'routes', type: 'introspection', behavior: 'Prints the normalized app route list.' },
-    { name: 'middleware', type: 'introspection', behavior: 'Prints the registered middleware chain.' },
-    { name: 'explain', type: 'introspection', behavior: 'Explains how a specific METHOD and PATH resolve through the router.' },
-    { name: 'context', type: 'ax', behavior: 'Prints the agent context report for the current app.' },
-    { name: 'request', type: 'testing', behavior: 'Runs an in-memory request through the app with optional tracing.' },
-    { name: 'batch', type: 'testing', behavior: 'Runs a steps file of HTTP expectations against the app.' },
-    { name: 'snapshot', type: 'contract', behavior: 'Prints model/doctor snapshots or safe GET --jsonl probes.' },
-    { name: 'diff', type: 'contract', behavior: 'Compares the live working tree against a git --base ref or two snapshots.' },
-    { name: 'check', type: 'gate', behavior: 'Unified doctor, lockfile, --batch, and --bench receipt gate.' },
-    { name: 'benchmark', type: 'perf', behavior: 'Runs statistical route benchmarks (--wire, --runs, --base, --baseline, --runtime).' },
-    { name: 'docs', type: 'ax', behavior: 'Prints capability contracts in machine-readable form.' },
-    { name: 'search', type: 'ax', behavior: 'Searches registered capabilities and routes.' },
-    { name: 'schema', type: 'ax', behavior: 'Lists all emitted JSON schema identifiers.' },
-    { name: 'agent-init', type: 'ax', behavior: 'Prints the agent workflow manifest.' },
+    { name: 'inspect', type: 'ax · structure', behavior: 'Inspects ApplicationModel, DI graph, and CompiledAppIR (--ir, --mermaid, --strict, --check).' },
+    { name: 'doctor', type: 'ax · diagnostics', behavior: 'Diagnoses app security/lifecycle posture (--profile, --strict) or workspace toolchain (--env).' },
+    { name: 'tree', type: 'ax · structure', behavior: 'Prints the compiled app route and mount prefix tree.' },
+    { name: 'routes', type: 'ax · structure', behavior: 'Prints the normalized route list with methods, paths, and constraints.' },
+    { name: 'middleware', type: 'ax · structure', behavior: 'Prints the registered middleware chain and stage metadata tags.' },
+    { name: 'explain', type: 'ax · diagnostics', behavior: 'Explains how a specific --method and --path resolve through the router and stages.' },
+    { name: 'context', type: 'ax · diagnostics', behavior: 'Emits a compact agent context report for the current app or route slice.' },
+    { name: 'request', type: 'ax · probe', behavior: 'Runs an in-memory request through toFetchHandler(app) with hop-by-hop --trace timing.' },
+    { name: 'batch', type: 'ax · probe', behavior: 'Runs a declarative steps.json suite of HTTP assertions with a shared CookieJar.' },
+    { name: 'snapshot', type: 'ax · contract', behavior: 'Emits deterministic model/doctor snapshots or safe GET --probe-get --jsonl streams.' },
+    { name: 'diff', type: 'ax · gate', behavior: 'Compares the live working tree against a git --base ref (via worktree) or two snapshots.' },
+    { name: 'check', type: 'ax · gate', behavior: 'Unified doctor, diff, --batch, and --bench gate emitting nextrush.receipt.v1.' },
+    { name: 'benchmark, bench', type: 'ax · perf', behavior: 'Runs statistical route benchmarks (--wire, --runs, --base, --baseline, --runtime node|bun|deno|all).' },
+    { name: 'docs', type: 'ax · static', behavior: 'Prints machine-readable capability contracts offline.' },
+    { name: 'search', type: 'ax · static', behavior: 'Searches registered capabilities and routes by keyword.' },
+    { name: 'schema', type: 'ax · static', behavior: 'Lists all 19 emitted JSON schema identifiers.' },
+    { name: 'agent-init', type: 'ax · static', behavior: 'Prints the workspace entry, command catalog, workflow, and CLI conventions.' },
   ]}
 />
 
 ## Output envelope contracts
 
-All CLI output is built by `packages/dev/src/output/cli-output.ts`. Two schemas cover every command result and error:
+All CLI output is built by `packages/dev/src/output/cli-output.ts`. Two schemas wrap every command result and error:
 
 <ConceptCards cols={2}>
   <ConceptCard title="Success envelope" tone="ok" badge="nextrush.cli.v1">
@@ -145,6 +198,13 @@ On failure, `ok` becomes `false` and `error` holds a `nextrush.error.v1` record:
       log: 'GET  /api/health\nGET  /api/users/:id<int>',
     },
     {
+      label: 'Inspect CompiledAppIR',
+      status: 'exit 0',
+      statusTone: 'ok',
+      request: 'bunx nextrush inspect --ir',
+      json: '{\n  "schema": "nextrush.cli.v1",\n  "ok": true,\n  "command": "inspect",\n  "data": { "schema": "nextrush.compiler-report.v1", "compilerVersion": 2 }\n}',
+    },
+    {
       label: 'Trace request in-memory',
       status: 'exit 0',
       statusTone: 'ok',
@@ -161,9 +221,10 @@ On failure, `ok` becomes `false` and `error` holds a `nextrush.error.v1` record:
   ]}
 />
 
-Common pre-merge sequences:
+Common pre-merge CI sequences:
 
 ```bash
+bunx nextrush doctor --profile strict-api --strict
 bunx nextrush snapshot --probe-get --jsonl | bunx nextrush batch -
 bunx nextrush benchmark --runs 3 --save base.json --plain
 bunx nextrush check --base HEAD --bench --strict
@@ -191,32 +252,23 @@ bunx nextrush check --base HEAD --bench --strict
     title="Confusing create-nextrush with nextrush CLI"
     symptom="Passing --style or --middleware flags to nextrush instead of create-nextrush."
     cause="Scaffolding lives in create-nextrush; app inspection and dev live in @nextrush/dev (nextrush)."
-    fix="Use create-nextrush for new projects and nextrush for dev, build, routes, request, diff, and check."
+    fix="Use create-nextrush for new projects and nextrush for dev, build, routes, inspect, doctor, request, diff, and check."
   />
 </MistakeList>
-
-## Key takeaways
-
-<CheckListCard tone="ok" cols={2} pill="Summary">
-  <CheckItem tone="ok">Default output is clean `nextrush.cli.v1` JSON with zero ANSI codes.</CheckItem>
-  <CheckItem tone="ok">Pass `--plain` on any command for aligned human-readable output.</CheckItem>
-  <CheckItem tone="ok">Errors use `nextrush.error.v1` with `code`, `message`, `status`, and optional `fix`.</CheckItem>
-  <CheckItem tone="ok">Use `nextrush check --base HEAD --bench --strict` as a single pre-merge verification gate.</CheckItem>
-</CheckListCard>
 
 ## Next steps
 
 <Cards>
+  <Card title="AX Agent Workflow" href="/docs/guides/ax-agent-workflow">
+    End-to-end guide for coding agents: discovery endpoints, five-step loop, and negative constraints.
+  </Card>
+  <Card title="@nextrush/ax Reference" href="/docs/reference/ax">
+    Programmatic APIs for buildApplicationModel, matrix(), doctor(), trace(), and createReceipt().
+  </Card>
+  <Card title="IR Compiler & Invariants" href="/docs/architecture/ir-compiler">
+    How CompiledAppIR and IR-INV-01..12 power deterministic introspection.
+  </Card>
   <Card title="Error Envelope Contract" href="/docs/concepts/errors">
-    Interactive redaction shield for `nextrush.error.v1`.
-  </Card>
-  <Card title="Quick Start" href="/docs/getting-started/quick-start">
-    Scaffold and run your first Bun-first API.
-  </Card>
-  <Card title="Installation" href="/docs/getting-started/installation">
-    Review all `create-nextrush` scaffolding flags and prerequisites.
-  </Card>
-  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
-    Compare Bun, Node >= 24, Edge, Lambda, and Deno entrypoints.
+    Interactive redaction shield for nextrush.error.v1.
   </Card>
 </Cards>

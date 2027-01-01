@@ -139,33 +139,33 @@ export function ApiTable({
           <colgroup>
             {hasAnyDefault ? (
               <>
-                <col className="w-[30%]" />
-                <col className="w-[23%]" />
+                <col className="w-[24%]" />
+                <col className="w-[29%]" />
                 <col className="w-[13%]" />
                 <col className="w-[34%]" />
               </>
             ) : (
               <>
-                <col className="w-[34%]" />
-                <col className="w-[26%]" />
+                <col className="w-[28%]" />
+                <col className="w-[32%]" />
                 <col className="w-[40%]" />
               </>
             )}
           </colgroup>
           <thead>
-            <tr className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              <th scope="col" className="px-4 py-2.5 font-semibold">
+            <tr className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              <th scope="col" className="px-4 py-2 font-semibold">
                 Member
               </th>
-              <th scope="col" className="px-4 py-2.5 font-semibold">
+              <th scope="col" className="px-4 py-2 font-semibold">
                 Type
               </th>
               {hasAnyDefault ? (
-                <th scope="col" className="px-4 py-2.5 font-semibold">
+                <th scope="col" className="px-4 py-2 font-semibold">
                   Default
                 </th>
               ) : null}
-              <th scope="col" className="px-4 py-2.5 font-semibold">
+              <th scope="col" className="px-4 py-2 font-semibold">
                 Behavior
               </th>
             </tr>
@@ -175,19 +175,22 @@ export function ApiTable({
               <tr
                 key={row.name}
                 id={row.anchor}
-                className="align-top transition-colors hover:bg-[var(--ds-elevated)]"
+                className="group align-top transition-colors hover:bg-[var(--ds-page)]"
               >
-                <td className="min-w-0 overflow-hidden px-4 py-3.5 font-mono text-[12.5px] font-semibold [overflow-wrap:break-word]">
+                <td className="min-w-0 overflow-hidden px-4 py-2.5 font-mono text-[12.5px] font-semibold [overflow-wrap:break-word]">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {row.anchor ? (
                       <a
                         href={`#${row.anchor}`}
-                        className="ds-focus inline-flex min-w-0 items-center gap-1 rounded hover:opacity-80"
+                        className="ds-focus inline-flex min-w-0 items-center gap-1 rounded hover:text-[var(--ds-link)]"
                       >
-                        <Hash className="size-3 shrink-0 text-[var(--ds-fg-subtle)]" aria-hidden="true" />
                         <span className="break-words [overflow-wrap:anywhere]">
                           {renderMemberName(row.name)}
                         </span>
+                        <Hash
+                          className="size-3 shrink-0 text-[var(--ds-fg-subtle)] opacity-0 transition-opacity group-hover:opacity-100"
+                          aria-hidden="true"
+                        />
                       </a>
                     ) : (
                       <span className="break-words [overflow-wrap:anywhere]">
@@ -218,25 +221,25 @@ export function ApiTable({
                     ) : null}
                   </div>
                 </td>
-                <td className="min-w-0 overflow-hidden break-words px-4 py-3.5 font-mono text-[11.5px] leading-relaxed [overflow-wrap:anywhere]">
-                  <code className="inline-block max-w-full whitespace-normal break-words rounded-md border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-2 py-0.5 text-[var(--ds-syn-type)] [overflow-wrap:anywhere]">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-2.5 font-mono text-[11.5px] leading-relaxed [overflow-wrap:anywhere]">
+                  <code className="inline-block max-w-full whitespace-normal break-words text-[var(--ds-syn-type)] [overflow-wrap:anywhere]">
                     {row.type}
                   </code>
                 </td>
                 {hasAnyDefault ? (
-                  <td className="min-w-0 overflow-hidden break-words px-4 py-3.5 font-mono text-[11.5px] text-[var(--ds-fg-muted)] [overflow-wrap:anywhere]">
+                  <td className="min-w-0 overflow-hidden break-words px-4 py-2.5 font-mono text-[11.5px] text-[var(--ds-fg-muted)] [overflow-wrap:anywhere]">
                     {row.defaultValue ? (
                       <code
-                        className={`inline-block w-fit max-w-full whitespace-normal break-words rounded-md border border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-2 py-0.5 font-medium [overflow-wrap:anywhere] ${getDefaultToneClass(row.defaultValue)}`}
+                        className={`inline-block w-fit max-w-full whitespace-normal break-words rounded border border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-1.5 py-0.5 font-medium [overflow-wrap:anywhere] ${getDefaultToneClass(row.defaultValue)}`}
                       >
                         {row.defaultValue}
                       </code>
                     ) : (
-                      <span className="text-[var(--ds-fg-subtle)]">—</span>
+                      <span className="text-[var(--ds-fg-subtle)]">·</span>
                     )}
                   </td>
                 ) : null}
-                <td className="min-w-0 overflow-hidden break-words px-4 py-3.5 text-[13px] leading-relaxed text-[var(--ds-fg-secondary)]">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--ds-fg-secondary)]">
                   {row.behavior}
                 </td>
               </tr>

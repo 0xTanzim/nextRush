@@ -4,6 +4,7 @@ export { ApiTable } from './api-table';
 export type { ApiMemberRow } from './api-table';
 export { AuthBoundaryVisualizer } from './auth-boundary-visualizer';
 export { AuthPipelineVisualizer } from './auth-pipeline-visualizer';
+export { AxSystemVisualizer } from './ax-system-visualizer';
 export { ClassPipelineVisualizer } from './class-pipeline-visualizer';
 export { ClsIsolationVisualizer } from './cls-isolation-visualizer';
 export { CodeWorkbench } from './code-workbench';
@@ -48,6 +49,20 @@ export {
   SaltyAomSuiteExplorer,
 } from './benchmarks';
 export type { BenchmarkSectionId } from './benchmarks';
+export {
+  CopyCheckButton,
+  Grid12,
+  ScrollReveal,
+  SegmentedTabs,
+  StepTraceLab,
+} from './studio-primitives';
+export type {
+  CopyCheckButtonProps,
+  Grid12Props,
+  ScrollRevealProps,
+  SegmentedTabItem,
+  SegmentedTabsProps,
+} from './studio-primitives';
 export { ValidationGateVisualizer } from './validation-gate-visualizer';
 export { YouTubeEmbed } from './youtube-embed';
 export type { YouTubeEmbedProps } from './youtube-embed';

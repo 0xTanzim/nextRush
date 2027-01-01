@@ -313,8 +313,24 @@ export function CodeWorkbench() {
   const handleRun = () => {
     setRunCount((c) => c + 1);
     setOutputTab('response');
-    setRunNotice(`Simulated 200 OK for ${track.label} GET /api/users/42.`);
+    setRunNotice(`Simulated ${file.label.includes('error') ? '400 Bad Request' : '200 OK'} for ${track.label} GET /api/users/42.`);
   };
+
+  const isErrorFile = file.label.includes('error');
+  const displayStatus = isErrorFile ? '400 Bad Request' : '200 OK';
+  const displayJson = isErrorFile
+    ? JSON.stringify(
+        {
+          version: 'nextrush.error.v1',
+          status: 400,
+          code: 'INVALID_USER_ID',
+          message: 'Route parameter :id<int> must be a positive integer.',
+          fix: 'Pass a numeric ID like GET /api/users/42.',
+        },
+        null,
+        2,
+      )
+    : track.responseJson;
 
   return (
     <div ref={rootRef} className="ds-bezel not-prose my-6 min-w-0">
@@ -648,8 +664,14 @@ export function CodeWorkbench() {
                   })}
                 </div>
                 <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                  <span className="rounded bg-[var(--ds-ok-wash)] px-1.5 py-0.5 font-semibold text-[var(--ds-ok-text)]">
-                    200 OK
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-semibold ${
+                      isErrorFile
+                        ? 'bg-[var(--ds-err-wash)] text-[var(--ds-err-text)]'
+                        : 'bg-[var(--ds-ok-wash)] text-[var(--ds-ok-text)]'
+                    }`}
+                  >
+                    {displayStatus}
                   </span>
                   <span className="tabular-nums text-[var(--ds-fg-muted)]">
                     {track.id === 'functional' ? '0.4ms' : '0.5ms'}
@@ -661,7 +683,7 @@ export function CodeWorkbench() {
               </div>
 
               <div
-                key={`${track.id}-${outputTab}-${runCount}`}
+                key={`${track.id}-${outputTab}-${runCount}-${isErrorFile ? 'err' : 'ok'}`}
                 id={`wb-out-panel-${outputTab}`}
                 role="tabpanel"
                 aria-labelledby={`wb-out-tab-${outputTab}`}
@@ -670,7 +692,7 @@ export function CodeWorkbench() {
                 {outputTab === 'response' ? (
                   <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] p-3.5 font-mono text-xs leading-relaxed">
                     <code>
-                      <HighlightedBlock code={track.responseJson} mode="json" />
+                      <HighlightedBlock code={displayJson} mode="json" />
                     </code>
                   </pre>
                 ) : outputTab === 'headers' ? (

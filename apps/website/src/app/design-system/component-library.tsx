@@ -625,7 +625,7 @@ export function ComponentLibrary() {
           { label: 'Bun Primary', tone: 'ok' },
           { label: 'Web Standards Boundary', tone: 'muted' },
         ]}
-        caption="Mermaid renders with strict securityLevel and live OKLCH-to-hex token bridging."
+        caption="Click Expand to drag, pan, and zoom large diagrams."
       />
 
       <ApiTable

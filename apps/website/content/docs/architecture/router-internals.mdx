@@ -150,13 +150,20 @@ Introspection reads from a separate `routeDefinitions: RouteDefinition[]` array 
 - Brace (`{id}`) and optional-segment (`:id?`) syntax parse literally instead of throwing at registration. (Arbitrary regex `:id(\d+)` already throws `NR_RTR_INVALID_CONSTRAINT`.)
 - `strict: true` does not yet fully separate `/path` from `/path/` (locked by the test `"should respect trailing slash when strict"`).
 
+## How the router feeds `compileApp()` (IR lowering)
+
+When mounted on an `Application`, `@nextrush/router` does not run standalone dynamic matching. Instead, `compileApp()` calls `router.compileRoutes()` to extract every route's normalized `CompiledRouteIR` (including `routeId`, `staticSegments`, typed parameter constraints, and `mountPrefix`) and `router.compileMatcher(ir.routes)` to build the frozen matcher. `dispatch-plan.ts` then hoists static `directHandlerOnly` routes into length-masked O(1) `directStaticGet` / `directStaticPost` maps and indexes every compiled route into `slotsById[route.id]`. See [IR Compiler and Invariants](/docs/architecture/ir-compiler) for the full boot-to-request flow.
+
 ## Next steps
 
 <Cards>
+  <Card title="IR Compiler and Invariants" href="/docs/architecture/ir-compiler">
+    How compileRoutes() and compileMatcher() lower into CompiledAppIR, slotsById, and IR-INV-01..12.
+  </Card>
   <Card title="Routing Concepts" href="/docs/concepts/routing">
     Mental model and usage patterns for `createRouter()`.
   </Card>
-  <Card title="Middleware Flow" href="/docs/architecture/middleware-internals">
-    The shared `compose()` and stage-executor mechanics used by standalone router dispatch.
+  <Card title="Middleware & Stage Flow" href="/docs/architecture/middleware-internals">
+    The shared `compose()` and stage-executor mechanics used by compiled and standalone router dispatch.
   </Card>
 </Cards>
