@@ -49,6 +49,8 @@ export {
 } from './benchmarks';
 export type { BenchmarkSectionId } from './benchmarks';
 export { ValidationGateVisualizer } from './validation-gate-visualizer';
+export { YouTubeEmbed } from './youtube-embed';
+export type { YouTubeEmbedProps } from './youtube-embed';
 export { VisualStage } from './visual-stage';
 export type { StageCodeLine, StageTone, TraceTelemetryField } from './visual-stage';
 export {
