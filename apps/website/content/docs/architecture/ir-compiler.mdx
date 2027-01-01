@@ -30,6 +30,10 @@ Every compilation pass runs `verifyCompiledAppFast()` across twelve invariants (
 
 `compileApp(app)` separates route planning from runtime request handling. Transforms inspect or annotate the IR before dispatch, and `verifyCompiledAppFast()` runs at three boundaries: `pre-pass`, `post-transform`, and `final`.
 
+Toggle a fault scenario or inspect any invariant group below to watch where boot stops:
+
+<IrCompilerVisualizer />
+
 <StepFlow cols={4} label="IR compilation stages">
   <StepFlowItem step="01" title="Build IR" tone="info">
     `plan-builder.ts` collects routes, global stack stages, fallback stages, and metadata into `CompiledAppIR`.

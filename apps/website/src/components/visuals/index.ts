@@ -16,6 +16,7 @@ export type { DiagramLegendItem, DiagramZoom } from './diagram-frame';
 export { ErrorExplorer } from './error-explorer';
 export { ErrorShieldVisualizer } from './error-shield-visualizer';
 export { InstallPill } from './install-pill';
+export { IrCompilerVisualizer } from './ir-compiler-visualizer';
 export { LookupTraceCompare } from './lookup-trace-compare';
 export type { RouteScanRow, RouteScanStatus } from './lookup-trace-compare';
 export { MiddlewareOnionVisualizer } from './middleware-onion-visualizer';

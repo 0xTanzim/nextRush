@@ -93,7 +93,7 @@ import {
     ValidationGateVisualizer,
 } from '@/components/mdx';
 import { BenchmarkStrip } from '@/components/home/benchmark-strip';
-import { AuthBoundaryVisualizer, AuthPipelineVisualizer, ClsIsolationVisualizer } from '@/components/visuals';
+import { AuthBoundaryVisualizer, AuthPipelineVisualizer, ClsIsolationVisualizer, IrCompilerVisualizer } from '@/components/visuals';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -165,6 +165,7 @@ const customComponents = {
   AuthPipelineVisualizer,
   ClassPipelineVisualizer,
   ClsIsolationVisualizer,
+  IrCompilerVisualizer,
   CodeWorkbench,
   ConceptCard,
   ConceptCards,
