@@ -27,12 +27,21 @@ Write functional routes or zero-`reflect-metadata` Class/DI controllers on one p
 
 ## Why NextRush v5?
 
-- **Compiled-IR boot checks** — `compileApp()` lowers routes, middleware, and guards into an immutable `CompiledAppIR`; `verifyCompiledAppFast()` enforces 12 invariants (`IR-INV-01..12`) at boot with `NR_IR_*` errors.
-- **Two tracks, one core** — Use functional routes (`nextrush`) or `@Module` / `@Controller` / `@Service` with `static readonly inject` (`nextrush/class`, zero `reflect-metadata`, boot-enforced `DI_MODULE_VISIBILITY`). Class/DI overhead is **1.7%–1.9%** in Release & Node Stress (`8.4%` in Bun Stress).
-- **Competitive speed, lowest Node RSS** — Two-machine `oha` runs: **99.4%** of Raw Bun in Release (behind Elysia `100.6%`), **#1 framework (8 wins, `93.8%`)** in Bun Stress, **91.8%** of Raw Node in Release (behind Fastify `95.5%`), and **1.33×** faster than NestJS 12 in Node Class Release. On SaltyAom, `nextrush` posts the **lowest after-load RSS of all 15 Node targets (`127.1 MB`)**.
-- **6 native runtimes** — Core, router, middleware, auth, tenancy, config, and telemetry use Web-standard APIs with zero `node:*` imports.
-- **Built-in SaaS primitives** — Pre-auth tenancy (`@nextrush/tenancy`), decoupled L1 auth/RBAC (`@nextrush/auth`), secret-safe config (`@nextrush/config`), Standard Schema + OpenAPI 3.1/3.2, streaming (`SSE`/`NDJSON`), cron (`@nextrush/schedule`), and observability (`@nextrush/observe`).
-- **Zero-dep cores & AX-first** — Both functional and Class/DI cores have **0 third-party runtime deps**, ship native **ESM-only**, and bundle `agent-manifest.json`, `errors.json`, `llms.txt`, and `AGENTS.md`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme-highlights-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme-highlights-light.svg" />
+  <img alt="NextRush v5 highlights: 99.4% raw Bun, #1 framework in Bun Stress, 1.33x faster than NestJS 12, and 127.1 MB lowest Node RSS" src="./docs/assets/readme-highlights-light.svg" width="100%" />
+</picture>
+
+<br />
+
+| Pillar | What you get | Details |
+| --- | --- | --- |
+| **Compiled-IR** | 12 boot-time invariants catch bad wiring before traffic | [Architecture](#compiled-ir-architecture) |
+| **Two pure tracks** | Functional (`nextrush`) or zero-`reflect-metadata` Class/DI (`nextrush/class`) | [Quick Start](#quick-start) |
+| **6 native targets** | Bun, Node 24+, Deno, Edge, Lambda, and Next.js App Router | [Platforms](https://nextrush.dev/docs/reference/platforms) |
+| **Built-in SaaS** | Tenancy, L1 auth/RBAC, typed config, OpenAPI 3.1/3.2, SSE, and cron | [Packages (51)](https://nextrush.dev/packages) |
+| **Zero-dep & AX-first** | 0 third-party runtime deps, ESM-only, bundled `llms.txt` and `errors.json` | [Benchmarks](#benchmarks) |
 
 ### At a glance
 

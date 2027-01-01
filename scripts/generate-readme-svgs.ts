@@ -349,9 +349,87 @@ export function buildCommunitySvg(data: V5Dataset, t: Theme): string {
   ].join('');
 }
 
+function buildHighlightsSvg(data: V5Dataset, t: Theme): string {
+  const bunFn = data.nextrushSuites['bun-fn'].overall.find((r) => r.id === 'nextrush-bun');
+  const bunStressFn = data.nextrushSuites['bun-stress'].overall.find((r) => r.id === 'nextrush-bun');
+  const nodeClsNr = data.nextrushSuites['node-class'].overall.find((r) => r.id === 'nextrush-node-class');
+  const nodeClsNest = data.nextrushSuites['node-class'].overall.find((r) => r.id === 'nestjs-node');
+  const nodeSalty = data.saltyaomSuite.rows.filter((r) => r.runtime === 'node');
+  const nodeLowest = nodeSalty.reduce((best, cur) => (cur.memAfterMb < best.memAfterMb ? cur : best));
+
+  if (!bunFn || !bunStressFn || !nodeClsNr || !nodeClsNest) {
+    throw new Error('Missing required rows for README highlights SVG.');
+  }
+
+  const bunStressRank =
+    data.nextrushSuites['bun-stress'].overall.filter((r) => r.id !== 'raw-bun').indexOf(bunStressFn) + 1;
+  const nestSpeedup = nodeClsNr.ratio / nodeClsNest.ratio;
+
+  const cards = [
+    {
+      label: 'BUN RELEASE · 256c',
+      value: `${(bunFn.ratio * 100).toFixed(1)}%`,
+      sub: `${bunFn.ratio.toFixed(3)}× of raw Bun`,
+      accent: t.fn,
+      text: t.fnText,
+    },
+    {
+      label: 'BUN STRESS · 1024c',
+      value: `#${bunStressRank} fw`,
+      sub: `${bunStressFn.ratio.toFixed(3)}× · ${bunStressFn.wins} wins`,
+      accent: t.ok,
+      text: t.okText,
+    },
+    {
+      label: 'VS NESTJS 12 · NODE',
+      value: `${nestSpeedup.toFixed(2)}×`,
+      sub: 'zero reflect-metadata',
+      accent: t.cls,
+      text: t.clsText,
+    },
+    {
+      label: 'LOWEST NODE RSS',
+      value: `${nodeLowest.memAfterMb.toFixed(1)} MB`,
+      sub: `of ${nodeSalty.length} SaltyAom targets`,
+      accent: t.info,
+      text: t.info,
+    },
+  ];
+
+  const W = 980;
+  const H = 132;
+  const pad = 16;
+  const gap = 14;
+  const cw = (W - pad * 2 - gap * 3) / 4;
+  const ch = H - pad * 2;
+
+  const cardMarkup = cards
+    .map((c, idx) => {
+      const x = pad + idx * (cw + gap);
+      const y = pad;
+      return [
+        `<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="12" fill="${t.panel}" stroke="${t.border}"/>`,
+        `<rect x="${x + 10}" y="${y}" width="${cw - 20}" height="3" rx="1.5" fill="${c.accent}"/>`,
+        `<text x="${x + 16}" y="${y + 26}" font-family="${MONO}" font-size="10.5" font-weight="700" letter-spacing="0.8" fill="${c.text}">${esc(c.label)}</text>`,
+        `<text x="${x + 16}" y="${y + 62}" font-family="${SANS}" font-size="30" font-weight="800" letter-spacing="-0.8" fill="${t.fg}">${esc(c.value)}</text>`,
+        `<text x="${x + 16}" y="${y + 84}" font-family="${SANS}" font-size="12" fill="${t.fgMuted}">${esc(c.sub)}</text>`,
+      ].join('');
+    })
+    .join('');
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="NextRush v5 headline metrics: 99.4% raw Bun, #1 framework in Bun Stress, 1.33x faster than NestJS 12, and 127.1 MB lowest Node RSS">`,
+    `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="16" fill="${t.bg}" stroke="${t.border}"/>`,
+    cardMarkup,
+    `</svg>`,
+  ].join('');
+}
+
 export function generateAllReadmeSvgs(dataPath = DATA_PATH): { path: string; content: string }[] {
   const data = JSON.parse(readFileSync(dataPath, 'utf8')) as V5Dataset;
   return [
+    { path: join(OUT_DIR, 'readme-highlights-dark.svg'), content: buildHighlightsSvg(data, DARK) },
+    { path: join(OUT_DIR, 'readme-highlights-light.svg'), content: buildHighlightsSvg(data, LIGHT) },
     { path: join(OUT_DIR, 'readme-benchmarks-dark.svg'), content: buildMainSvg(data, DARK) },
     { path: join(OUT_DIR, 'readme-benchmarks-light.svg'), content: buildMainSvg(data, LIGHT) },
     { path: join(OUT_DIR, 'readme-community-dark.svg'), content: buildCommunitySvg(data, DARK) },
@@ -378,12 +456,12 @@ if (import.meta.main) {
       console.error(`README SVGs out of sync (${stale.length}):\n${stale.join('\n')}\nRun: bun scripts/generate-readme-svgs.ts`);
       process.exit(1);
     }
-    console.log('README SVGs up to date (4 files).');
+    console.log(`README SVGs up to date (${outputs.length} files).`);
   } else {
     mkdirSync(OUT_DIR, { recursive: true });
     for (const out of outputs) {
       writeFileSync(out.path, out.content, 'utf8');
     }
-    console.log('Generated 4 README benchmark SVGs in docs/assets/.');
+    console.log(`Generated ${outputs.length} README benchmark SVGs in docs/assets/.`);
   }
 }
