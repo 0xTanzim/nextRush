@@ -615,15 +615,42 @@ importers:
         specifier: catalog:tooling
         version: 4.6.7
     devDependencies:
+      '@nextrush/ax':
+        specifier: workspace:*
+        version: link:../../packages/ax
+      '@nextrush/class':
+        specifier: workspace:*
+        version: link:../../packages/class
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@nextrush/cors':
+        specifier: workspace:*
+        version: link:../../packages/middleware/cors
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../packages/errors
+      '@nextrush/health':
+        specifier: workspace:*
+        version: link:../../packages/middleware/health
+      '@nextrush/helmet':
+        specifier: workspace:*
+        version: link:../../packages/middleware/helmet
       '@nextrush/openapi':
         specifier: workspace:*
         version: link:../../packages/middleware/openapi
+      '@nextrush/rate-limit':
+        specifier: workspace:*
+        version: link:../../packages/middleware/rate-limit
+      '@nextrush/request-id':
+        specifier: workspace:*
+        version: link:../../packages/middleware/request-id
       '@nextrush/types':
         specifier: workspace:*
         version: link:../../packages/types
+      '@nextrush/validation':
+        specifier: workspace:*
+        version: link:../../packages/middleware/validation
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.66.1
@@ -642,6 +669,9 @@ importers:
       '@types/react-dom':
         specifier: catalog:web
         version: 19.3.0(@types/react@19.3.4)
+      nextrush:
+        specifier: workspace:*
+        version: link:../../packages/nextrush
       postcss:
         specifier: 'catalog:'
         version: 8.5.35
