@@ -1,20 +1,20 @@
 ---
 title: Application
-description: How createApp() owns middleware, routers, extensions, error handling, and the portable toFetchHandler(app) entrypoint across five runtimes.
-keywords: [application, createApp, ready, APP_FROZEN, maxBodySize, serve, toFetchHandler, nextrush/fetch, nextrush]
+description: How createApp() owns middleware, routers, extensions, CompiledAppIR boot verification, and portable dispatch across six targets.
+keywords: [application, createApp, ready, APP_FROZEN, compiled-ir, maxBodySize, serve, toFetchHandler, nextrush/fetch, nextrush]
 ---
 
 <DocHero eyebrow="One portable core">
 
 Mixing HTTP server setup with route registration traps your app inside one host API like `Bun.serve` or Node `http.createServer`.
 
-`createApp()` keeps routes, middleware, extensions, and error handling inside one Web-standard object. It seals configuration on `app.ready()` and binds to Web runtimes via `toFetchHandler(app)` from `nextrush/fetch` across Bun, Node >= 24, Edge, Lambda, and Deno.
+`createApp()` keeps routes, middleware, extensions, and error handling inside one Web-standard object. It seals configuration on `app.ready()`, verifies `CompiledAppIR` (`IR-INV-01..12`), and binds to Web runtimes via `toFetchHandler(app)` from `nextrush/fetch` across Bun, Node >= 24, Deno, Edge, Lambda, and Next.js App Router.
 
 <div className="mt-3.5 flex flex-wrap gap-2">
   <DocHeroPill>createApp()</DocHeroPill>
-  <DocHeroPill>Frozen on ready()</DocHeroPill>
+  <DocHeroPill>12 IR invariants</DocHeroPill>
   <DocHeroPill>toFetchHandler(app)</DocHeroPill>
-  <DocHeroPill>5 runtimes</DocHeroPill>
+  <DocHeroPill>6 targets</DocHeroPill>
 </div>
 
 </DocHero>
@@ -101,7 +101,8 @@ app.route('/health', health);
   <TrackPanel track="cls">
 
 ```ts title="src/app.ts"
-import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { Controller, Get, registerControllers } from 'nextrush/class';
 
 @Controller('/health')
 class HealthController {
@@ -146,9 +147,9 @@ registerControllers(app, [HealthController]);
   ]}
 />
 
-## One core across five runtimes
+## One core across six targets
 
-Compare how `toFetchHandler(app)` connects to Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno without changing `src/app.ts`:
+Compare how `toFetchHandler(app)` connects to Bun, Node >= 24, Deno, Edge Workers, AWS Lambda, and Next.js App Router without changing `src/app.ts`:
 
 <RuntimeDiffStrip />
 
@@ -181,13 +182,13 @@ Source: `packages/core/src/application.ts`.
   rows={[
     { name: 'extend(extension)', type: 'Extension<T> => this & T', behavior: 'Queues an extension synchronously. Runs setup() in order at ready(). Duplicate names throw EXTENSION_ALREADY_REGISTERED.' },
     { name: 'ready()', type: '() => Promise<this>', behavior: 'Idempotent boot. Awaits any pending close(), runs extension setup() once, and freezes configuration flags.' },
-    { name: 'fetch(request, env?, ctx?)', type: 'UniversalFetchHandler', behavior: 'Web-standard entrypoint returning Response or Promise<Response>. Used directly on Bun, Edge Workers, and Deno.' },
-    { name: 'request(input, init?)', type: '(string | URL | Request, RequestInit?) => Promise<Response>', behavior: 'Test helper resolving relative paths against http://localhost and forwarding through the fetch dispatch contract.' },
     { name: 'setErrorHandler(handler)', type: '(ErrorHandler) => this', behavior: 'Replaces the app error handler and records an error marker in the dispatch ledger.' },
-    { name: 'compile()', type: '() => CompiledApp', behavior: 'Returns the cached compiled snapshot. Throws APP_NOT_READY if called before ready() with an attached router.' },
+    { name: 'compile()', type: '() => CompiledApp', behavior: 'Returns the cached compiled snapshot verified by verifyCompiledAppFast() (IR-INV-01..12). Throws APP_NOT_READY if called before ready() with an attached router.' },
     { name: 'introspect()', type: '() => AppIntrospection', behavior: 'Returns read-only readiness, error handler, telemetry, router, container, and extension metadata.' },
   ]}
 />
+
+For Web-Standard `Request -> Response` dispatch (including tests, Workers, Deno, Bun, and Next.js), wrap the app with `toFetchHandler(app)` from `nextrush/fetch`. See [Compiled-IR Compiler](/docs/architecture/ir-compiler) for the full boot verification pipeline.
 
 ## Keep startup out of `src/app.ts`
 
@@ -217,7 +218,7 @@ export const app = createApp();
 app.get('/health', (ctx) => {
   ctx.json({ ok: true });
 });`,
-    consequence: 'Tests call app.request("/health") in memory. Entrypoints pass app to serve() or export toFetchHandler(app) from nextrush/fetch.',
+    consequence: 'Tests call toFetchHandler(app)(new Request(...)) in memory. Entrypoints pass app to serve() or export toFetchHandler(app) from nextrush/fetch.',
   }}
 />
 
@@ -225,9 +226,9 @@ app.get('/health', (ctx) => {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <CheckItem tone="ok">One `toFetchHandler(app)` contract runs unchanged across Bun, Node >= 24, Edge, Lambda, and Deno.</CheckItem>
+    <CheckItem tone="ok">One `toFetchHandler(app)` contract runs unchanged across Bun, Node >= 24, Deno, Edge, Lambda, and Next.js.</CheckItem>
     <CheckItem tone="ok">Freezing on `ready()` prevents mid-traffic route and middleware races.</CheckItem>
-    <CheckItem tone="ok">In-memory `app.request()` removes socket overhead from tests.</CheckItem>
+    <CheckItem tone="ok">In-memory `toFetchHandler(app)` removes socket overhead from tests.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="costs">
     Callers cannot register routes or telemetry after `ready()` without building a new app instance.
@@ -237,7 +238,7 @@ app.get('/health', (ctx) => {
     <CheckItem tone="info">Express-style mutable apps allow late `app.use()` calls at the cost of hidden ordering bugs under load.</CheckItem>
   </TradeoffCard>
   <TradeoffCard kind="chosen">
-    Explicit `createApp()` -> register -> `ready()` -> freeze gives predictable startup and portable dispatch across all five runtimes.
+    Explicit `createApp()` -> register -> `ready()` -> freeze gives predictable startup and portable dispatch across all six targets.
   </TradeoffCard>
 </TradeoffGrid>
 

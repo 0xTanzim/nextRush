@@ -90,7 +90,7 @@ Modular controllers with `static readonly inject` (no `reflect-metadata`), acces
 
 ## Streaming, runtimes, and extensions
 
-See how one `toFetchHandler(app)` core runs across Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+See how one `toFetchHandler(app)` core runs across Bun, Node >= 24, Deno, Edge Workers, AWS Lambda, and Next.js App Router.
 
 <ConceptCards cols={2}>
   <ConceptCard title="Request lifecycle" tone="bun" badge="5 stages">
@@ -137,7 +137,8 @@ export default {
   <TrackPanel track="cls">
 
 ```ts title="src/app.ts"
-import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { Controller, Get, registerControllers } from 'nextrush/class';
 import { toFetchHandler } from 'nextrush/fetch';
 
 @Controller('/health')
@@ -186,7 +187,16 @@ export default {
   <Card title="Runtime compatibility" href="/docs/concepts/runtime-compatibility">
     Check capability boundaries across Bun, Node >= 24, Edge, Lambda, and Deno.
   </Card>
+  <Card title="Compiled-IR Compiler" href="/docs/architecture/ir-compiler">
+    How `plan-builder.ts` and `verifyCompiledAppFast()` enforce `IR-INV-01..12` at boot.
+  </Card>
+  <Card title="Multi-Tenancy & Auth" href="/docs/tenancy">
+    Explore `@nextrush/tenancy` isolation and `@nextrush/auth` policy guards.
+  </Card>
+  <Card title="v5 Benchmarks" href="/docs/benchmarks">
+    Two-machine Release &amp; Stress data plus Fastify and SaltyAom community suites.
+  </Card>
   <Card title="Runtime decision guide" href="/docs/getting-started/runtime/decision-guide">
-    Compare deployment targets and startup entrypoints.
+    Compare deployment targets and startup entrypoints across all 6 targets.
   </Card>
 </Cards>

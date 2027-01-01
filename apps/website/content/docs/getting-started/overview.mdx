@@ -8,13 +8,13 @@ keywords: [overview, architecture, mental model, nextrush, bun, web standards, f
 
 Express leaves body parsing, types, and error shapes to you on every project. Fastify solves throughput but binds your app to Node.js. NestJS adds structure, yet requires decorators and modules before your first route responds.
 
-NextRush keeps one small Web-Standard core across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom to see every layer a request touches.
+NextRush keeps one small Web-Standard core across six targets. Nothing runs unless you mount it. Read `app.ts` top to bottom to see every layer a request touches.
 
 <div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Compiled-IR (12 invariants)</DocHeroPill>
   <DocHeroPill>L2 adapters to L1 core</DocHeroPill>
   <DocHeroPill>Segment Trie router</DocHeroPill>
-  <DocHeroPill>Explicit middleware</DocHeroPill>
-  <DocHeroPill>5 runtimes</DocHeroPill>
+  <DocHeroPill>6 targets</DocHeroPill>
 </div>
 
 </DocHero>
@@ -64,50 +64,54 @@ Three APIs attach behavior to `createApp()`. Each runs on a different schedule, 
 L1 portable core packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) never import `node:*`, `process`, `Buffer`, `Deno`, or `Bun`. Only L2 adapters talk to platform APIs.
 
 <DiagramFrame
-  title="L2 runtime adapters feeding the L1 portable core"
+  title="L2 runtime adapters feeding the L1 Compiled-IR core"
   mode="mermaid"
   track="shared"
   chart={`flowchart LR
-  subgraph L2[L2 Runtime Adapters]
-    BUN[Bun.serve primary]
-    NODE[Node 24+ adapter-node]
-    EDGE[Edge adapter-edge]
-    LAMBDA[Lambda adapter-serverless]
-    DENO[Deno.serve last]
+  subgraph L2["L2 Runtime Adapters (6 targets)"]
+    BUN["Bun.serve primary"]
+    NODE["Node 24+ adapter-node"]
+    EDGE["Edge adapter-edge"]
+    LAMBDA["Lambda adapter-serverless"]
+    NEXT["Next.js App Router"]
+    DENO["Deno.serve"]
   end
-  subgraph L1[L1 Portable Core]
-    APP[createApp]
-    MW[Middleware onion]
-    TRIE[Segment Trie router]
-    HANDLER[Route handler]
-    ERR[errorHandler]
+  subgraph L1["L1 Portable Core (zero node:*)"]
+    APP["createApp()"]
+    IR["CompiledAppIR (IR-INV-01..12)"]
+    MW["Middleware onion"]
+    TRIE["Segment Trie router"]
+    HANDLER["Route handler"]
+    ERR["errorHandler()"]
   end
   BUN --> APP
   NODE --> APP
   EDGE --> APP
   LAMBDA --> APP
+  NEXT --> APP
   DENO --> APP
-  APP --> MW --> TRIE --> HANDLER --> ERR`}
-  axFallback={`NextRush architecture: L2 runtime adapters to L1 portable core.
+  APP --> IR --> MW --> TRIE --> HANDLER --> ERR`}
+  axFallback={`NextRush architecture: L2 runtime adapters to L1 Compiled-IR portable core.
 
-L2 Runtime Adapters (strict priority order):
+L2 Runtime Adapters (6 targets):
 1. Bun: Bun.serve via toFetchHandler(app) or @nextrush/adapter-bun
-2. Node >= 24: @nextrush/adapter-node (bundled by nextrush for serve and listen)
+2. Node >= 24: @nextrush/adapter-node (re-exported on nextrush/serve and nextrush/node)
 3. Edge: @nextrush/adapter-edge (Cloudflare Workers, Vercel Edge, Netlify Edge)
 4. Lambda / Serverless: @nextrush/adapter-serverless (AWS Lambda, GCF, Azure Functions)
-5. Deno: Deno.serve via toFetchHandler(app) or @nextrush/adapter-deno
+5. Next.js App Router: nextrush/nextjs
+6. Deno: Deno.serve via toFetchHandler(app) or @nextrush/adapter-deno
 
 L1 Portable Core (zero node:*, process, Buffer, Deno, or Bun imports):
-createApp() -> Middleware onion -> Segment Trie router -> Route handler -> errorHandler() (nextrush.error.v1)`}
+createApp() -> CompiledAppIR (verifyCompiledAppFast(), IR-INV-01..12) -> Middleware onion -> Segment Trie router -> Route handler -> errorHandler() (nextrush.error.v1)`}
   legend={[
     { label: 'L2 runtime adapters', tone: 'muted' },
     { label: 'L1 portable core', tone: 'brand' },
     { label: 'Shared boundary', tone: 'ok' },
   ]}
-  caption="Swap the L2 entrypoint to move runtimes; L1 handlers and middleware stay unchanged."
+  caption="Routes, middleware, and guards compile once into an immutable IR verified at boot before any request runs."
 />
 
-Edge bundles never pull in Node filesystem code. Unit tests call `app.request()` (or `toFetchHandler(app)(new Request(...))` from `nextrush/fetch`) directly without opening a port.
+Edge bundles never pull in Node filesystem code. Unit tests call `toFetchHandler(app)(new Request(...))` from `nextrush/fetch` directly without opening a port.
 
 ## What `ctx` gives every handler
 
@@ -131,9 +135,9 @@ Every route handler and middleware receives a `Context` object. It wraps reading
   </ConceptCard>
 </ConceptCards>
 
-## Run one core across five runtimes
+## Run one core across six targets
 
-Runtime priority in these docs follows one fixed order: **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**. Click each target to inspect its 3-line entrypoint and capabilities.
+Runtime priority in these docs covers **Bun -> Node >= 24 -> Edge -> Lambda -> Next.js -> Deno**. Click each target to inspect its 3-line entrypoint and capabilities.
 
 <RuntimeDiffStrip />
 
@@ -161,6 +165,15 @@ Install each capability only when your app needs it. Base `nextrush` stays small
   </ConceptCard>
   <ConceptCard title="Zero-dep DI" tone="cls" badge="Internal only" code="@nextrush/di">
     Uses zero external deps (no `tsyringe`, no `reflect-metadata`). Metadata lives in `WeakMap` stores and `static readonly inject`.
+  </ConceptCard>
+  <ConceptCard title="L1 Auth & Guards" tone="ok" badge="Identity" code="@nextrush/auth">
+    Decoupled authority resolution, policy guards, JWKS/OIDC, webhook HMAC, and class guard parity.
+  </ConceptCard>
+  <ConceptCard title="Multi-Tenancy" tone="info" badge="SaaS" code="@nextrush/tenancy">
+    Tenant, org, and branch scoping with fail-closed isolation and CLS propagation.
+  </ConceptCard>
+  <ConceptCard title="Typed Config" tone="warn" badge="Runtime" code="@nextrush/config">
+    Schema-validated environment and runtime configuration with explicit startup errors.
   </ConceptCard>
 </ConceptCards>
 
@@ -196,7 +209,8 @@ app.use(errorHandler());
 app.use(async (ctx, next) => {
   const start = performance.now();
   await next();
-  ctx.set('x-response-time', `${(performance.now() - start).toFixed(2)}ms`);
+  const ms = (performance.now() - start).toFixed(2);
+  console.log(`${ctx.method} ${ctx.path} ${ctx.status} (${ms}ms)`);
 });
 app.route('/api/users', users);
 
@@ -288,6 +302,15 @@ Match the tool to your constraints before adopting any framework.
   </Card>
   <Card title="Errors" href="/docs/concepts/errors">
     Inspect the nextrush.error.v1 envelope, NextRushError, and automatic production redaction.
+  </Card>
+  <Card title="Compiled-IR Compiler" href="/docs/architecture/ir-compiler">
+    How `plan-builder.ts` and `verifyCompiledAppFast()` enforce `IR-INV-01..12` at boot.
+  </Card>
+  <Card title="v5 Benchmarks & Methodology" href="/docs/benchmarks">
+    Two-machine Release &amp; Stress suites (64c to 1024c), Fastify Suite, and SaltyAom Suite.
+  </Card>
+  <Card title="Multi-Tenancy & Auth" href="/docs/tenancy">
+    Add tenant isolation (`@nextrush/tenancy`) and L1 auth guards (`@nextrush/auth`) for SaaS APIs.
   </Card>
   <Card title="Modules and DI" href="/docs/concepts/modules">
     Organize class-based apps with @Module boundaries, provider scopes, and lifecycle hooks.

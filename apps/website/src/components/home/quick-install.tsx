@@ -6,11 +6,12 @@ import { type ComponentType, type SVGProps, useEffect, useRef, useState } from '
 import { BunIcon, NpmIcon, PnpmIcon, YarnIcon } from '@/components/icons/package-manager-icons';
 
 type PackageManagerId = 'bun' | 'pnpm' | 'npm' | 'yarn';
+type StyleId = 'functional' | 'class-based' | 'full';
 
 interface PackageManagerConfig {
   readonly name: PackageManagerId;
   readonly Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  readonly create: string;
+  readonly createBase: string;
   readonly createSub: string;
   readonly createTarget: string;
   readonly dev: string;
@@ -22,7 +23,7 @@ const packageManagers: readonly PackageManagerConfig[] = [
   {
     name: 'bun',
     Icon: BunIcon,
-    create: 'bun create nextrush my-api',
+    createBase: 'bun create nextrush my-api',
     createSub: 'create',
     createTarget: 'nextrush my-api',
     dev: 'cd my-api && bun run dev',
@@ -32,7 +33,7 @@ const packageManagers: readonly PackageManagerConfig[] = [
   {
     name: 'pnpm',
     Icon: PnpmIcon,
-    create: 'pnpm create nextrush@latest my-api',
+    createBase: 'pnpm create nextrush@latest my-api',
     createSub: 'create',
     createTarget: 'nextrush@latest my-api',
     dev: 'cd my-api && pnpm dev',
@@ -41,7 +42,7 @@ const packageManagers: readonly PackageManagerConfig[] = [
   {
     name: 'npm',
     Icon: NpmIcon,
-    create: 'npm create nextrush my-api',
+    createBase: 'npm create nextrush my-api',
     createSub: 'create',
     createTarget: 'nextrush my-api',
     dev: 'cd my-api && npm run dev',
@@ -51,7 +52,7 @@ const packageManagers: readonly PackageManagerConfig[] = [
   {
     name: 'yarn',
     Icon: YarnIcon,
-    create: 'yarn create nextrush my-api',
+    createBase: 'yarn create nextrush my-api',
     createSub: 'create',
     createTarget: 'nextrush my-api',
     dev: 'cd my-api && yarn dev',
@@ -59,23 +60,85 @@ const packageManagers: readonly PackageManagerConfig[] = [
   },
 ] as const;
 
-const scaffoldOutput = [
-  { path: 'src/app.ts', kind: 'file', description: 'Middleware order and routers wired explicitly' },
-  { path: 'src/routes/', kind: 'folder', description: '/health and /todos example endpoints' },
-  { path: 'src/services/', kind: 'folder', description: 'Layered example with unit tests' },
-  { path: 'src/config/index.ts', kind: 'file', description: 'Typed env config, port 8080 by default' },
-] as const;
+interface ScaffoldFile {
+  readonly path: string;
+  readonly kind: 'file' | 'folder';
+  readonly description: string;
+}
+
+const STYLE_CONFIG: Record<
+  StyleId,
+  {
+    readonly label: string;
+    readonly eyebrow: string;
+    readonly flag: string;
+    readonly files: readonly ScaffoldFile[];
+    readonly note: string;
+  }
+> = {
+  functional: {
+    label: 'Functional',
+    eyebrow: 'Functional starter',
+    flag: '',
+    files: [
+      { path: 'src/app.ts', kind: 'file', description: 'App graph, middleware order, and routers' },
+      { path: 'src/index.ts', kind: 'file', description: 'Server boot entrypoint (kept test-safe)' },
+      { path: 'src/routes/', kind: 'folder', description: '/health and /todos route modules' },
+      { path: 'src/services/', kind: 'folder', description: 'Business logic with unit tests' },
+      { path: 'src/config/index.ts', kind: 'file', description: 'Typed env config, port 8080 default' },
+    ],
+    note: 'Zero decorators and zero DI container. Ideal for minimal APIs and edge workers.',
+  },
+  'class-based': {
+    label: 'Class/DI',
+    eyebrow: 'Class-based starter',
+    flag: '--style class-based',
+    files: [
+      { path: 'src/app.ts', kind: 'file', description: 'Registers AppModule onto createApp()' },
+      { path: 'src/app.module.ts', kind: 'file', description: 'Root @Module with explicit imports' },
+      { path: 'src/modules/health/', kind: 'folder', description: 'Health module, controller, and service' },
+      { path: 'src/modules/todos/', kind: 'folder', description: 'CRUD module with controller & service tests' },
+      { path: 'src/config/index.ts', kind: 'file', description: 'Typed env config, port 8080 default' },
+    ],
+    note: 'Uses static readonly inject tokens with zero reflect-metadata required.',
+  },
+  full: {
+    label: 'Full',
+    eyebrow: 'Full starter (both tracks)',
+    flag: '--style full',
+    files: [
+      { path: 'src/app.ts', kind: 'file', description: 'Mounts functional /health and AppModule' },
+      { path: 'src/app.module.ts', kind: 'file', description: 'Root @Module importing feature modules' },
+      { path: 'src/modules/hello/', kind: 'folder', description: 'Sample class module with unit test' },
+      { path: 'src/routes/health.ts', kind: 'file', description: 'Functional /health router' },
+      { path: 'src/config/index.ts', kind: 'file', description: 'Typed env config, port 8080 default' },
+    ],
+    note: 'Combines modular @Module features with a lightweight functional /health router.',
+  },
+};
 
 const verifyCommand = 'curl http://localhost:8080/health';
 
 export function QuickInstall() {
   const [activeTab, setActiveTab] = useState<PackageManagerId>('bun');
+  const [style, setStyle] = useState<StyleId>('functional');
+  const [productionPreset, setProductionPreset] = useState(false);
   const [copiedStep, setCopiedStep] = useState<number | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const active = packageManagers.find((pm) => pm.name === activeTab) ?? packageManagers[0];
+  const styleInfo = STYLE_CONFIG[style];
   const isBun = active.name === 'bun';
   const binaryColor = isBun ? 'var(--ds-bun-text)' : 'var(--ds-syn-fn)';
+
+  const flags = [
+    styleInfo.flag,
+    productionPreset ? '--preset production' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const createCommand = flags ? `${active.createBase} -- ${flags}` : active.createBase;
 
   useEffect(() => {
     return () => {
@@ -83,8 +146,7 @@ export function QuickInstall() {
     };
   }, []);
 
-  const selectTab = (name: PackageManagerId) => {
-    setActiveTab(name);
+  const resetCopyFeedback = () => {
     if (resetTimer.current !== null) clearTimeout(resetTimer.current);
     setCopiedStep(null);
     setCopyStatus('');
@@ -111,7 +173,7 @@ export function QuickInstall() {
     {
       number: 1,
       label: 'Create',
-      command: active.create,
+      command: createCommand,
       verify: false,
       node: (
         <>
@@ -121,6 +183,13 @@ export function QuickInstall() {
           </span>{' '}
           <span className="font-medium text-[var(--ds-syn-kw)]">{active.createSub}</span>{' '}
           <span className="text-[var(--ds-syn-str)]">{active.createTarget}</span>
+          {flags ? (
+            <>
+              {' '}
+              <span className="text-[var(--ds-syn-op)]">--</span>{' '}
+              <span className="text-[var(--ds-syn-prop)]">{flags}</span>
+            </>
+          ) : null}
         </>
       ),
     },
@@ -167,11 +236,14 @@ export function QuickInstall() {
     <section aria-labelledby="install-first-app" className="relative bg-transparent py-14 md:py-16">
       <div className="container mx-auto px-4">
         <div className="mb-8 text-center">
-          <h2 id="install-first-app" className="section-accent mb-3 text-3xl font-bold tracking-tight text-[var(--ds-fg)] md:text-4xl">
+          <h2
+            id="install-first-app"
+            className="section-accent mb-3 text-3xl font-bold tracking-tight text-[var(--ds-fg)] md:text-4xl"
+          >
             Install your first app
           </h2>
           <p className="text-base font-medium text-[var(--ds-fg-muted)] md:text-lg">
-            Create a project, start the dev server, and check /health.
+            Pick your package manager and project style, boot the dev server, and check /health.
           </p>
         </div>
 
@@ -188,8 +260,11 @@ export function QuickInstall() {
                       key={name}
                       type="button"
                       aria-pressed={isActive}
-                      onClick={() => selectTab(name)}
-                      className="ds-focus inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-sm font-semibold transition-colors"
+                      onClick={() => {
+                        setActiveTab(name);
+                        resetCopyFeedback();
+                      }}
+                      className="ds-focus inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-sm font-semibold transition-colors"
                       style={{
                         backgroundColor: isActive
                           ? bunTab
@@ -218,6 +293,52 @@ export function QuickInstall() {
                 })}
               </div>
             </fieldset>
+
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-fg-muted)]">
+                Style
+              </span>
+              <div className="inline-flex flex-wrap gap-1" role="group" aria-label="Project style">
+                {(['functional', 'class-based', 'full'] as const).map((id) => {
+                  const activeStyle = style === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={activeStyle}
+                      onClick={() => {
+                        setStyle(id);
+                        resetCopyFeedback();
+                      }}
+                      className="ds-focus cursor-pointer rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors"
+                      style={{
+                        backgroundColor: activeStyle ? 'var(--ds-card)' : 'transparent',
+                        borderColor: activeStyle ? 'var(--ds-line-strong)' : 'var(--ds-line-subtle)',
+                        color: activeStyle ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
+                      }}
+                    >
+                      {STYLE_CONFIG[id].label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                aria-pressed={productionPreset}
+                onClick={() => {
+                  setProductionPreset((prev) => !prev);
+                  resetCopyFeedback();
+                }}
+                className="ds-focus ml-auto cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors"
+                style={{
+                  backgroundColor: productionPreset ? 'var(--ds-ok-wash)' : 'transparent',
+                  borderColor: productionPreset ? 'var(--ds-ok-border)' : 'var(--ds-line-subtle)',
+                  color: productionPreset ? 'var(--ds-ok-text)' : 'var(--ds-fg-muted)',
+                }}
+              >
+                + production preset
+              </button>
+            </div>
 
             <div className="flex-1 divide-y divide-[var(--ds-line-subtle)]" aria-live="polite">
               {steps.map((step) => {
@@ -280,7 +401,7 @@ export function QuickInstall() {
                             {'\n  '}
                             <span className="text-[var(--ds-syn-prop)]">&quot;timestamp&quot;</span>
                             <span className="text-[var(--ds-fg-muted)]">: </span>
-                            <span className="text-[var(--ds-syn-str)]">&quot;2026-12-28T00:00:00.000Z&quot;</span>
+                            <span className="text-[var(--ds-syn-str)]">&quot;2027-01-01T00:00:00.000Z&quot;</span>
                             <span className="text-[var(--ds-fg-muted)]">,</span>
                             {'\n  '}
                             <span className="text-[var(--ds-syn-prop)]">&quot;uptime&quot;</span>
@@ -296,12 +417,15 @@ export function QuickInstall() {
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 border-t border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2.5 text-xs text-[var(--ds-fg-muted)]">
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--ds-ok)]" />
-              <span>
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2.5 text-xs text-[var(--ds-fg-muted)]">
+              <span className="flex items-center gap-2">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--ds-ok)]" />
                 Listening on{' '}
                 <span className="font-mono font-medium text-[var(--ds-syn-str)]">http://localhost:8080</span>
               </span>
+              {productionPreset ? (
+                <span className="font-mono text-[11px] text-[var(--ds-ok-text)]">production preset</span>
+              ) : null}
             </div>
             <output aria-live="polite" className="sr-only">
               {copyStatus}
@@ -310,16 +434,16 @@ export function QuickInstall() {
 
           <aside className="flex h-full flex-col rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-6 shadow-home">
             <p className="mb-1 text-xs font-semibold uppercase tracking-[0.1em] text-[var(--ds-fg-muted)]">
-              Functional starter
+              {styleInfo.eyebrow}
             </p>
             <h3 className="mb-4 text-lg font-semibold tracking-tight text-[var(--ds-fg)]">
               Generated project files
             </h3>
             <ul className="divide-y divide-[var(--ds-line-subtle)]">
-              {scaffoldOutput.map((item) => {
+              {styleInfo.files.map((item) => {
                 const isFolder = item.kind === 'folder';
                 return (
-                  <li key={item.path} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                  <li key={item.path} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
                     {isFolder ? (
                       <Folder
                         className="mt-0.5 size-4 shrink-0 text-[var(--ds-bun-text)]"
@@ -335,7 +459,7 @@ export function QuickInstall() {
                       <code className="block font-mono text-sm font-semibold text-[var(--ds-fg)]">
                         {item.path}
                       </code>
-                      <span className="mt-0.5 block text-sm leading-snug text-[var(--ds-fg-muted)]">
+                      <span className="mt-0.5 block text-xs leading-snug text-[var(--ds-fg-muted)]">
                         {item.description}
                       </span>
                     </div>
@@ -344,16 +468,15 @@ export function QuickInstall() {
               })}
             </ul>
             <div className="mt-auto pt-5">
-              <p className="border-t border-[var(--ds-line-subtle)] pt-4 text-sm leading-relaxed text-[var(--ds-fg-muted)]">
-                The CLI installs dependencies automatically, and the{' '}
-                <code className="rounded border border-[var(--ds-line)] bg-[var(--ds-code)] px-1.5 py-0.5 font-mono text-xs text-[var(--ds-syn-kw)]">
-                  dev
-                </code>{' '}
-                script reloads on save.
+              <p className="border-t border-[var(--ds-line-subtle)] pt-4 text-xs leading-relaxed text-[var(--ds-fg-muted)]">
+                {styleInfo.note}{' '}
+                {productionPreset
+                  ? 'Production preset adds hardened defaults for deployment.'
+                  : 'The CLI installs dependencies and configures hot reload.'}
               </p>
               <Link
                 href="/docs/getting-started/create-nextrush"
-                className="ds-focus mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--ds-link)] underline-offset-4 hover:text-[var(--ds-link-hover)] hover:underline"
+                className="ds-focus mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--ds-link)] underline-offset-4 hover:text-[var(--ds-link-hover)] hover:underline"
               >
                 CLI reference
                 <span aria-hidden="true">&rarr;</span>

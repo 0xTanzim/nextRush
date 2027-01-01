@@ -36,6 +36,7 @@ const NAV_LINKS = [
   { text: 'Documentation', href: '/docs' },
   { text: 'Tenant', href: '/docs/tenancy' },
   { text: 'Auth', href: '/docs/auth' },
+  { text: 'Benchmarks', href: '/docs/benchmarks' },
   { text: 'Packages', href: '/packages' },
   { text: 'Reference', href: '/docs/reference' },
   { text: 'Blog', href: '/blog' },
@@ -49,7 +50,8 @@ function isActive(pathname: string, href: string): boolean {
       (pathname.startsWith('/docs/') &&
         !pathname.startsWith('/docs/reference') &&
         !pathname.startsWith('/docs/tenancy') &&
-        !pathname.startsWith('/docs/auth'))
+        !pathname.startsWith('/docs/auth') &&
+        !pathname.startsWith('/docs/benchmarks'))
     );
   }
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -249,12 +251,7 @@ export function SiteHeader({
 
       <nav
         aria-label="Site navigation"
-        className={cn(
-          'hidden h-full items-stretch gap-0.5 lg:flex',
-          isDocsRoute
-            ? 'min-w-0 flex-1 justify-center'
-            : 'absolute left-1/2 top-0 -translate-x-1/2'
-        )}
+        className="hidden h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 lg:flex"
       >
         {NAV_LINKS.map((link) => {
           const active = isActive(pathname, link.href);
@@ -264,7 +261,7 @@ export function SiteHeader({
               href={link.href}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative inline-flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-medium transition-colors xl:px-3',
+                'relative inline-flex shrink-0 items-center whitespace-nowrap px-1.5 text-sm font-medium transition-colors xl:px-2.5',
                 active
                   ? 'text-fd-primary'
                   : 'text-fd-muted-foreground hover:text-fd-foreground',
@@ -275,7 +272,7 @@ export function SiteHeader({
               {active ? (
                 <span
                   aria-hidden
-                  className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-fd-primary xl:inset-x-3"
+                  className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-fd-primary xl:inset-x-2.5"
                 />
               ) : null}
             </Link>
@@ -283,11 +280,7 @@ export function SiteHeader({
         })}
       </nav>
 
-      {isDocsRoute ? (
-        <div className="min-w-0 flex-1 lg:hidden" aria-hidden />
-      ) : (
-        <div className="min-w-0 flex-1" aria-hidden />
-      )}
+      <div className="min-w-0 flex-1 lg:hidden" aria-hidden />
 
       <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-1.5">
         <button

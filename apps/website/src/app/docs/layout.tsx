@@ -94,7 +94,7 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
     },
     {
       title: 'Reference',
-      description: 'Complete API reference for all 49 packages and Error Explorer.',
+      description: 'Complete API reference for all 51 packages and Error Explorer.',
       url: '/docs/reference',
       urls: buildTabUrls(['/docs/reference', '/docs/errors']),
     },

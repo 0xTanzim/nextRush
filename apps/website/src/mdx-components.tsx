@@ -5,7 +5,6 @@ import {
     ArchitectQuestion,
     BenchmarkBars,
     BenchmarkCardGrid,
-    BenchmarkDashboard,
     BenchmarkLegend,
     Challenge,
     ChallengeList,
@@ -85,10 +84,15 @@ import {
     TerminalRun,
     TrackCodeTabs,
     TrackPanel,
+    BenchmarkSuiteNav,
+    FastifySuiteExplorer,
+    NextRushSuiteExplorer,
+    SaltyAomSuiteExplorer,
     TradeoffCard,
     TradeoffGrid,
     ValidationGateVisualizer,
 } from '@/components/mdx';
+import { BenchmarkStrip } from '@/components/home/benchmark-strip';
 import { AuthBoundaryVisualizer, AuthPipelineVisualizer, ClsIsolationVisualizer } from '@/components/visuals';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab } from 'fumadocs-ui/components/tabs';
@@ -115,7 +119,6 @@ const customComponents = {
 
   BenchmarkBars,
   BenchmarkCardGrid,
-  BenchmarkDashboard,
   BenchmarkLegend,
   DocHero,
   DocHeroPill,
@@ -195,6 +198,11 @@ const customComponents = {
   TerminalRun,
   TrackCodeTabs,
   TrackPanel,
+  BenchmarkStrip,
+  BenchmarkSuiteNav,
+  FastifySuiteExplorer,
+  NextRushSuiteExplorer,
+  SaltyAomSuiteExplorer,
   TradeoffCard,
   TradeoffGrid,
   ValidationGateVisualizer,

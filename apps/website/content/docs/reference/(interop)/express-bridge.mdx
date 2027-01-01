@@ -216,7 +216,7 @@ All bridge errors extend `NextRushError` with HTTP status `500` and `expose: fal
     Locks that route path to Node.js `>= 24` and adds a proxy layer around `req` and `res`.
   </TradeoffCard>
   <TradeoffCard kind="alternatives">
-    Native packages such as `@nextrush/cors`, `@nextrush/helmet`, and `@nextrush/rate-limit` run across all five runtimes with lower overhead.
+    Native packages such as `@nextrush/cors`, `@nextrush/helmet`, and `@nextrush/rate-limit` run across all six targets with lower overhead.
   </TradeoffCard>
   <TradeoffCard kind="chosen">
     Keep `compat()` opt-in and fail-closed on unsupported runtimes or Express prototype APIs.

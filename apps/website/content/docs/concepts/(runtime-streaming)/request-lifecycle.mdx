@@ -130,7 +130,8 @@ app.get('/ping', (ctx) => {
   </TrackPanel>
   <TrackPanel track="cls">
 ```ts
-import { Controller, Get, UseInterceptor, createApp, registerControllers } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { Controller, Get, UseInterceptor, registerControllers } from 'nextrush/class';
 import type { Interceptor, RouteContext } from 'nextrush/class';
 
 const timingInterceptor: Interceptor = {

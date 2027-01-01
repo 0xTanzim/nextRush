@@ -88,7 +88,7 @@ export class UserController {
 }
 
 const app = createApp();
-await registerControllers(app, { root: './src', prefix: '/api' });
+registerControllers(app, [UserController], { prefix: '/api' });
 await listen(app, 8080);
 ```
 
@@ -163,7 +163,7 @@ class ReportModule {}
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
+registerModule(app, AppModule, { prefix: '/api' });
 await listen(app, 8080);
 ```
 
@@ -173,7 +173,7 @@ await listen(app, 8080);
     { name: 'imports', type: 'ModuleClass[]', behavior: 'Other @Module classes composed by this module. Walked safely for diamonds and cycles.' },
     { name: 'controllers', type: 'ControllerClass[]', behavior: '@Controller classes registered through the same pipeline as registerControllers().' },
     { name: 'providers', type: 'Provider[]', behavior: 'Bare classes, useValue, useClass, or useFactory bindings registered with DI.' },
-    { name: 'exports', type: 'Token[]', behavior: 'Recorded in metadata for future encapsulation. Today every provider shares one DI container.' },
+    { name: 'exports', type: 'Token[]', behavior: 'Enforced at boot by the DI graph analyzer. Missing exports throw ModuleVisibilityError (DI_MODULE_VISIBILITY).' },
   ]}
 />
 

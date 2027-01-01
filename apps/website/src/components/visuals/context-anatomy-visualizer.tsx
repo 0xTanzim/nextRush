@@ -100,7 +100,7 @@ const CONTEXT_PARTS: readonly ContextPart[] = [
       { label: 'Helper', value: 'ctx.json(data, 201)', tone: 'ok' },
       { label: 'Status', value: '201 Created', tone: 'ok' },
       { label: 'Type', value: 'Web Response' },
-      { label: 'Portable', value: 'all 5 runtimes', tone: 'bun' },
+      { label: 'Portable', value: 'all 6 targets', tone: 'bun' },
     ],
     codeLines: [6, 7, 8],
   },

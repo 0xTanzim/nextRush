@@ -88,7 +88,8 @@ export default {
   </TrackPanel>
   <TrackPanel track="cls">
 ```ts
-import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { Controller, Get, registerControllers } from 'nextrush/class';
 import { toFetchHandler } from 'nextrush/fetch';
 
 @Controller('/health')
@@ -195,7 +196,7 @@ app.get('/whoami', (ctx) => {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <p><strong>One contract everywhere:</strong> Route tests call `app.request()` and behave identically to Edge, Lambda, Bun, or Node.</p>
+    <p><strong>One contract everywhere:</strong> Route tests call `toFetchHandler(app)(new Request(...))` and behave identically to Edge, Lambda, Bun, Node, Deno, or Next.js.</p>
     <p><strong>Timeout safety:</strong> `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) catches stuck requests with a clean `504` before isolate kills.</p>
   </TradeoffCard>
   <TradeoffCard kind="costs">

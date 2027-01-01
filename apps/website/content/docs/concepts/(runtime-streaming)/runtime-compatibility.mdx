@@ -14,7 +14,7 @@ When a framework hides a single `node:fs` or `Buffer` import inside its core, yo
   <DocHeroPill>Zero node:* in L1</DocHeroPill>
   <DocHeroPill>Bun-first order</DocHeroPill>
   <DocHeroPill>capabilitiesFor()</DocHeroPill>
-  <DocHeroPill>5 runtimes</DocHeroPill>
+  <DocHeroPill>6 targets</DocHeroPill>
 </div>
 
 </DocHero>
@@ -28,7 +28,7 @@ When a framework hides a single `node:fs` or `Buffer` import inside its core, yo
   <CheckItem tone="ok"><strong>When</strong> to import dedicated subpaths like `@nextrush/cls/edge` or `@nextrush/form-data/disk`</CheckItem>
 </CheckListCard>
 
-## Plug one `toFetchHandler(app)` core into five runtimes
+## Plug one `toFetchHandler(app)` core into six targets
 
 Click each runtime socket in priority order (Bun, Node &gt;= 24, Edge Workers, AWS Lambda, Deno) to inspect its entrypoint and platform caveats:
 
@@ -74,7 +74,7 @@ Click each runtime socket in priority order (Bun, Node &gt;= 24, Edge Workers, A
 
 ## Verified capability matrix (`capabilitiesFor`)
 
-Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All five runtimes report `webStreams: true`, `webSocket: true`, `fetch: true`, and `cryptoSubtle: true`.
+Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All six targets report `webStreams: true`, `webSocket: true`, `fetch: true`, and `cryptoSubtle: true`.
 
 <ApiTable
   title="Runtime capability flags"
@@ -186,7 +186,7 @@ if (!caps.fileSystem) {
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    <p><strong>Move once, deploy anywhere:</strong> Routes, middleware, validation, errors, and SSE streams run unchanged across five runtimes.</p>
+    <p><strong>Move once, deploy anywhere:</strong> Routes, middleware, validation, errors, and SSE streams run unchanged across six targets.</p>
     <p><strong>CI-enforced hygiene:</strong> `validate:v5-invariants` blocks accidental `node:*` imports in L1 source and built `dist/` files.</p>
   </TradeoffCard>
   <TradeoffCard kind="costs">

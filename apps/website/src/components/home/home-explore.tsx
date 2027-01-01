@@ -50,19 +50,21 @@ const packageGroups = [
     ],
   },
   {
-    title: 'Capabilities',
-    note: 'Add only when the application needs them.',
+    title: 'Identity & Config',
+    note: 'Multi-tenant SaaS, auth, and typed configuration.',
     packages: [
-      ['@nextrush/events', 'Typed application events'],
-      ['@nextrush/stream', 'SSE and NDJSON responses'],
+      ['@nextrush/auth', 'L1 auth, guards, and policies'],
+      ['@nextrush/tenancy', 'Tenant, org, and branch isolation'],
+      ['@nextrush/config', 'Typed env and runtime config'],
     ],
   },
   {
-    title: 'Tooling',
-    note: 'Used at scaffold, development, and build time.',
+    title: 'Tooling & AX',
+    note: 'Scaffolding, dev server, OpenAPI, and agent specs.',
     packages: [
-      ['create-nextrush', 'Project scaffolding'],
-      ['@nextrush/dev', 'Development server and builds'],
+      ['create-nextrush', 'Project scaffolding CLI'],
+      ['@nextrush/dev', 'Dev server, builds, and generators'],
+      ['@nextrush/ax', 'Agent manifests and diagnostics'],
     ],
   },
 ] as const;
@@ -183,7 +185,7 @@ export function HomeExplore() {
                 >
                   <h3 className="mb-1 text-base font-semibold tracking-tight">{group.title}</h3>
                   <p className="mb-4 text-[11px] font-medium uppercase tracking-wider text-fd-muted-foreground/60">
-                    {index === 0 ? 'Start here' : index === 3 ? 'Dev tooling' : 'Optional'}
+                    {index === 0 ? 'Start here' : index === 3 ? 'Tooling & AX' : 'Optional'}
                   </p>
                   <ul className="space-y-4">
                     {group.packages.map(([name, description]) => (
@@ -211,7 +213,10 @@ export function HomeExplore() {
                           <span className="text-fd-muted-foreground">$ </span>pnpm add nextrush
                         </code>
                         <p className="mt-1.5 text-xs leading-relaxed text-fd-muted-foreground">
-                          Re-exports core, router, errors, types, and the Node adapter.
+                          Re-exports core, router, errors, and types. Server helpers live on{' '}
+                          <code className="font-mono text-[var(--code-property)]">nextrush/node</code>,{' '}
+                          <code className="font-mono text-[var(--code-property)]">nextrush/serve</code>, and{' '}
+                          <code className="font-mono text-[var(--code-property)]">nextrush/fetch</code>.
                         </p>
                       </>
                     ) : (
@@ -226,7 +231,7 @@ export function HomeExplore() {
                 href="/packages"
                 className="inline-flex items-center gap-1.5 font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
               >
-                Browse all packages
+                Browse all 51 packages
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <Link

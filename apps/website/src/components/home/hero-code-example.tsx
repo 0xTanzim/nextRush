@@ -102,23 +102,24 @@ await listen(app, 8080);`,
   {
     id: 'request-lifecycle',
     title: 'Request Lifecycle',
-    description: 'Explore the request processing flow.',
+    description: 'Explore per-request middleware flow.',
     filename: 'main.ts',
     source: `import { createApp } from "nextrush";
 import { listen } from "nextrush/serve";
 
 const app = createApp();
-const trace: string[] = [];
 
 app.use(async (ctx, next) => {
-  trace.push("before: logger");
+  const start = performance.now();
+  ctx.state.trace = ["before: logger"];
   await next();
-  trace.push("after: logger");
+  const ms = (performance.now() - start).toFixed(2);
+  console.log(\`\${ctx.method} \${ctx.path} \${ctx.status} (\${ms}ms)\`);
 });
 
 app.get("/trace", (ctx) => {
-  trace.push("handler");
-  ctx.json({ trace: [...trace] });
+  const trace = [...(ctx.state.trace as string[]), "handler"];
+  ctx.json({ trace });
 });
 
 await listen(app, 8080);`,
@@ -131,11 +132,80 @@ await listen(app, 8080);`,
         '{',
         '  "trace": [',
         '    "before: logger",',
-        '    "handler",',
-        '    "after: logger"',
+        '    "handler"',
         '  ]',
         '}',
       ],
+    },
+  },
+  {
+    id: 'class-di',
+    title: 'Class & DI',
+    description: 'Zero-reflect-metadata modules and controllers.',
+    filename: 'app.ts',
+    source: `import { createApp } from "nextrush";
+import {
+  Controller, Get, Module,
+  Param, Service, registerModule,
+} from "nextrush/class";
+import { listen } from "nextrush/serve";
+
+@Service()
+class UserService {
+  findById(id: string) {
+    return { id, name: "Alice" };
+  }
+}
+
+@Controller("/users")
+class UserController {
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
+
+  @Get("/:id")
+  findOne(@Param("id") id: string) {
+    return this.users.findById(id);
+  }
+}
+
+@Module({
+  controllers: [UserController],
+  providers: [UserService],
+})
+class AppModule {}
+
+const app = createApp();
+registerModule(app, AppModule, { prefix: "/api" });
+await listen(app, 8080);`,
+    request: { method: 'GET', path: '/api/users/42' },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      tone: 'success',
+      body: ['{', '  "id": "42",', '  "name": "Alice"', '}'],
+    },
+  },
+  {
+    id: 'portable-fetch',
+    title: 'Portable Fetch',
+    description: 'Run on Workers, Deno, Edge, or Next.js.',
+    filename: 'worker.ts',
+    source: `import { createApp } from "nextrush";
+import { toFetchHandler } from "nextrush/fetch";
+
+const app = createApp();
+
+app.get("/health", (ctx) => ctx.json({ ok: true }));
+
+export default {
+  fetch: toFetchHandler(app),
+};`,
+    request: { method: 'GET', path: '/health' },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      tone: 'success',
+      body: ['{', '  "ok": true', '}'],
     },
   },
   {
@@ -670,7 +740,7 @@ export function HeroCodeExample() {
                     }`}
                   >
                     {example.response.body.map((line, i) => (
-                      <span key={i} className="block break-words">
+                      <span key={i} className="block whitespace-pre-wrap break-words">
                         {tokenize(line).map((tok, j) => (
                           <span key={j} className={TOKEN_CLASS[tok.kind] ?? ''}>
                             {tok.text}

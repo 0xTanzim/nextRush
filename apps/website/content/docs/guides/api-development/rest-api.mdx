@@ -246,7 +246,7 @@ import { json } from '@nextrush/body-parser';
 const app = createApp();
 app.use(errorHandler());
 app.use(json());
-await registerControllers(app, { root: './src', prefix: '/api' });
+registerControllers(app, [UserController], { prefix: '/api' });
 app.use(notFoundHandler());
 
 await listen(app, 8080);

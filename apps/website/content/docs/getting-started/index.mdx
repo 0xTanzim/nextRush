@@ -1,20 +1,20 @@
 ---
 title: Introduction
-description: Learn NextRush visually with Bun-first setup, two pure programming tracks, and one explicit request pipeline across five runtimes.
-keywords: [getting started, introduction, nextrush, bun, node, typescript]
+description: Learn NextRush visually with Bun-first setup, Compiled-IR verification, two pure programming tracks, and one explicit request pipeline across six targets.
+keywords: [getting started, introduction, nextrush, bun, node, typescript, compiled-ir]
 ---
 
 <DocHero eyebrow="Getting started · Introduction">
 
-NextRush runs **one explicit request pipeline across five JavaScript runtimes**: Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno. Every step from incoming `Request` to outgoing `Response` stays visible, typed, and free of hidden globals.
+NextRush runs **one explicit, compiled-IR request pipeline across six targets**: Bun, Node >= 24, Deno, Edge Workers, AWS Lambda, and Next.js App Router. Every step from incoming `Request` to outgoing `Response` stays visible, typed, and verified by 12 boot-time IR invariants (`IR-INV-01..12`).
 
-Start with Bun first via `@nextrush/adapter-bun`, or run on Node >= 24 using the `serve()` export bundled in `nextrush`.
+Start with Bun via `@nextrush/adapter-bun`, or run on Node >= 24 using `serve()` from `nextrush/serve` (or `nextrush/node`).
 
 <div className="not-prose mt-4 flex flex-wrap gap-2">
-  <DocHeroPill>Bun-first runtime</DocHeroPill>
+  <DocHeroPill>Compiled-IR (12 invariants)</DocHeroPill>
   <DocHeroPill>2 pure tracks</DocHeroPill>
   <DocHeroPill>0 node:* in core</DocHeroPill>
-  <DocHeroPill>nextrush.error.v1</DocHeroPill>
+  <DocHeroPill>6 deployment targets</DocHeroPill>
 </div>
 
 </DocHero>
@@ -114,7 +114,7 @@ registerControllers(app, [HealthController]);
 await serve(app, { port: 3000 });
 ```
 
-On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+On Node >= 24, import `serve` from `'nextrush/serve'` instead of `'@nextrush/adapter-bun'`.
 
 </TrackPanel>
 </TrackCodeTabs>
@@ -136,7 +136,7 @@ On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-b
 ## Key takeaways
 
 <CheckListCard tone="ok" cols={2} pill="Summary">
-  <CheckItem tone="ok">NextRush defaults to Bun (`@nextrush/adapter-bun`) and supports Node >= 24 out of the box via `nextrush`.</CheckItem>
+  <CheckItem tone="ok">NextRush defaults to Bun (`@nextrush/adapter-bun`) and supports Node >= 24 via `nextrush/serve` or `nextrush/node`.</CheckItem>
   <CheckItem tone="ok">Pick one pure track per project: `ƒ Functional` (`nextrush`) or `@ Class-Based` (`nextrush/class`).</CheckItem>
   <CheckItem tone="ok">Every runtime feeds standard Web `Request` objects into `toFetchHandler(app)`.</CheckItem>
   <CheckItem tone="ok">Core packages contain zero `node:*` imports, keeping portability verified across runtimes.</CheckItem>
@@ -145,7 +145,7 @@ On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-b
 ## For AI Agents
 
 <CheckListCard tone="info" pill="AX-first discovery">
-  <CheckItem tone="info">Read [`/ax.json`](/ax.json) for runtime priority, adapter mappings, 17 CLI commands, and negative constraints.</CheckItem>
+  <CheckItem tone="info">Read [`/ax.json`](/ax.json) for runtime priority, adapter mappings, `@nextrush/dev` commands (`dev`, `build`, `generate`, `codemod`, `inspect`, `doctor`, `bench`), and negative constraints.</CheckItem>
   <CheckItem tone="info">Load one pure track bundle: [`/llms-functional.txt`](/llms-functional.txt) or [`/llms-class.txt`](/llms-class.txt).</CheckItem>
   <CheckItem tone="info">Follow the [AX Agent Workflow](/docs/guides/ax-agent-workflow) verification loop (`tree` → `doctor` → `request --trace` → `batch` → `check`).</CheckItem>
 </CheckListCard>
@@ -162,7 +162,13 @@ On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-b
   <Card title="3. Framework in One Visual Page" href="/docs/getting-started/overview">
     Interactive request flight, routing tree, and runtime adapter sockets.
   </Card>
-  <Card title="4. Framework Comparison" href="/docs/getting-started/comparison">
-    How NextRush compares to Hono, Fastify, Express, and NestJS.
+  <Card title="4. Framework Comparison & v5 Benchmarks" href="/docs/getting-started/comparison">
+    Updated capability matrix and measured v5 benchmark results against Elysia, Hono, Fastify, Express, and NestJS.
+  </Card>
+  <Card title="5. Multi-Tenancy & Auth" href="/docs/tenancy">
+    Add tenant isolation (`@nextrush/tenancy`) and L1 auth guards (`@nextrush/auth`) when building SaaS APIs.
+  </Card>
+  <Card title="6. Compiled-IR Architecture" href="/docs/architecture/ir-compiler">
+    How `plan-builder.ts` and `verifyCompiledAppFast()` enforce `IR-INV-01..12` at boot.
   </Card>
 </Cards>
