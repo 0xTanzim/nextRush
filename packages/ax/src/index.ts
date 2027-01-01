@@ -95,7 +95,7 @@ export {
   type SemanticRouteProjection,
   type SemanticStageProjection,
 } from './semantic-projection';
-export { matchExplainPattern } from './explain-pattern';
+export { matchExplainPattern, matchesPathPrefix } from './explain-pattern';
 export { sha256Bytes, sha256Hex } from './sha256';
 export type {
   AXProvider,

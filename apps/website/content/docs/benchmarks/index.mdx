@@ -1,0 +1,81 @@
+---
+title: NextRush v5 Benchmark Suite
+description: Interactive two-machine HTTP throughput, tail latency (p50/p99), and 64c to 1024c stress scaling results across Bun and Node.js for Functional and Class/DI tracks.
+keywords: [benchmarks, nextrush, performance, bun, node, rps, p99, latency, stress, fastify, hono, elysia, nestjs]
+---
+
+<DocHero eyebrow="Performance · Two-Machine Suite">
+
+NextRush v5 delivers near-raw HTTP throughput on both Bun and Node.js while keeping safety checks active by default. Every number below comes from dedicated two-machine AWS EC2 `c8i.2xlarge` runs using `oha 1.17.0` with byte-identical parity checks before timing.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Bun &amp; Node v26</DocHeroPill>
+  <DocHeroPill>Functional &amp; Class/DI</DocHeroPill>
+  <DocHeroPill>64c to 1024c Stress</DocHeroPill>
+  <DocHeroPill>Two-Machine oha</DocHeroPill>
+</div>
+
+</DocHero>
+
+<BenchmarkSuiteNav active="nextrush" />
+
+{/* SYNC:BENCHMARK:START */}
+<NextRushSuiteExplorer />
+{/* SYNC:BENCHMARK:END */}
+
+## Key takeaways at a glance
+
+Headline scores are geometric mean throughput ratios against the bare runtime baseline (`1.000` for `raw-bun` or `raw-node`) across all like-for-like workloads. Idiomatic scenarios (`middleware-stack`, `error-handling`, `static-file`) remain inspectable above and stay excluded from the headline average.
+
+<div className="not-prose my-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-bun)' }}>
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ds-bun-text)]">Bun Release · 64c / 256c</span>
+      <span className="font-mono text-lg font-bold text-[var(--ds-fg)]">0.994× raw</span>
+    </div>
+    <p className="mt-2 text-xs leading-relaxed text-[var(--ds-fg-muted)]">Functional matches bare <code className="font-mono text-[var(--ds-fg-secondary)]">Bun.serve()</code> within 0.6%, while Class/DI hits <strong className="text-[var(--ds-fg)]">0.975×</strong> (under 2% decorator and DI cost).</p>
+  </div>
+
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-ok)' }}>
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ds-ok-text)]">Bun Stress · 256c to 1024c</span>
+      <span className="font-mono text-lg font-bold text-[var(--ds-fg)]">#1 · 0.938×</span>
+    </div>
+    <p className="mt-2 text-xs leading-relaxed text-[var(--ds-fg-muted)]">NextRush Functional leads all tested frameworks with 8 outright scenario wins, while Class/DI (<strong className="text-[var(--ds-fg)]">0.860×</strong>) stays ahead of Elysia (<strong className="text-[var(--ds-fg)]">0.819×</strong>) and Hono (<strong className="text-[var(--ds-fg)]">0.728×</strong>).</p>
+  </div>
+
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-cls)' }}>
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ds-cls-text)]">Node.js Release · Class/DI</span>
+      <span className="font-mono text-lg font-bold text-[var(--ds-fg)]">1.33× NestJS</span>
+    </div>
+    <p className="mt-2 text-xs leading-relaxed text-[var(--ds-fg-muted)]">NextRush Functional reaches <strong className="text-[var(--ds-fg)]">0.918×</strong> of bare <code className="font-mono text-[var(--ds-fg-secondary)]">node:http</code> and Class/DI reaches <strong className="text-[var(--ds-fg)]">0.901×</strong> versus NestJS 12 (<strong className="text-[var(--ds-fg)]">0.679×</strong>).</p>
+  </div>
+
+  <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4 shadow-[var(--ds-shadow-l2)]" style={{ borderTopWidth: '3px', borderTopColor: 'var(--ds-fn)' }}>
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-xs font-bold uppercase tracking-wider text-[var(--ds-fn-text)]">Safety Active by Default</span>
+      <span className="font-mono text-lg font-bold text-[var(--ds-fg)]">0 shortcuts</span>
+    </div>
+    <p className="mt-2 text-xs leading-relaxed text-[var(--ds-fg-muted)]">Query parameter caps, prototype-key rejection, JSON nesting-depth checks, and bounded 1 MB body limits remain enabled throughout every timed run.</p>
+  </div>
+</div>
+
+## Independent community suites and raw archives
+
+Third-party single-machine suites run under separate topologies (`autocannon` and `bombardier`), so their numbers live on dedicated pages rather than mixing with two-machine `oha` throughput.
+
+<Cards>
+  <Card title="Fastify Benchmark Suite (Node)" href="/docs/benchmarks/fastify-suite">
+    25 GET targets and 10 POST targets under autocannon (-c 100 -p 10 -d 40). NextRush Class and Functional lead full frameworks.
+  </Card>
+  <Card title="SaltyAom Suite (Bun, Node, Deno)" href="/docs/benchmarks/saltyaom-suite">
+    32 targets across Ping, Query, Body, Video, after-load RSS memory, startup time, and bundle size.
+  </Card>
+  <Card title="Methodology and Raw Archives" href="/docs/benchmarks/methodology">
+    Two-machine topology, parity verification, disclosed deviations, SHA-256 checksums, and local reproduction commands.
+  </Card>
+  <Card title="Performance Tuning" href="/docs/production/performance-tuning">
+    Middleware ordering, allocation hygiene, and production runtime configuration.
+  </Card>
+</Cards>

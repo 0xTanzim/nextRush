@@ -78,7 +78,7 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 
-  'nextrush-v4': Object.freeze([
+  'nextrush-node': Object.freeze([
     Object.freeze({
       setting: 'JSON `Content-Type` value',
       from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
@@ -103,7 +103,7 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 
-  'nextrush-v4-class': Object.freeze([
+  'nextrush-node-class': Object.freeze([
     Object.freeze({
       setting: 'JSON `Content-Type` value',
       from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
@@ -117,7 +117,7 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`app.use()` middleware is the general form',
       to: 'registered as a router route on `/static/*`',
       direction: 'favours',
-      why: 'keeps the application middleware stack at one entry matching `nextrush-v4.js`, fastify, hono, and koa',
+      why: 'keeps the application middleware stack at one entry matching `nextrush-node.js`, fastify, hono, and koa',
     }),
     Object.freeze({
       setting: 'Per-request deadline and socket timeouts',

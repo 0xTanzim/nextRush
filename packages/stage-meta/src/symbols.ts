@@ -1,8 +1,12 @@
 import type {
+  DI_TOKEN as DI_TOKEN_KEY,
   DISPATCH_SETTLED_SYNC as DISPATCH_SETTLED_SYNC_KEY,
   ROUTE_METADATA as ROUTE_METADATA_KEY,
   SECURITY_AUDIT as SECURITY_AUDIT_KEY,
 } from '@nextrush/types';
+
+export const DI_TOKEN: typeof DI_TOKEN_KEY =
+  /* @__PURE__ */ Symbol.for('nextrush.di.token') as typeof DI_TOKEN_KEY;
 
 export const DISPATCH_SETTLED_SYNC: typeof DISPATCH_SETTLED_SYNC_KEY =
   /* @__PURE__ */ Symbol.for('nextrush.dispatch.settledSync') as typeof DISPATCH_SETTLED_SYNC_KEY;
@@ -61,6 +65,18 @@ export const STAGE_DESCRIPTOR_VERSION_KEY: unique symbol = /* @__PURE__ */ Symbo
 );
 export const JSON_FAST_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nr.jsonFast');
 export const AUTH_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for('nextrush.auth.context');
+export const AUTH_REBIND_HOOK_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.rebindHook'
+);
+export const ALLOW_CROSS_TENANT_AMBIENT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.allowCrossTenantAmbient'
+);
+export const TENANT_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.tenant.context'
+);
+export const TENANCY_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.tenancy.stage'
+);
 export const GUARD_DENY_STATUS_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.guard.denyStatus'
 );

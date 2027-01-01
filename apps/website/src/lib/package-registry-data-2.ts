@@ -105,6 +105,14 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
   {
+    name: '@nextrush/schedule',
+    category: 'Real-time & Events',
+    type: 'Extension',
+    status: 'New',
+    summary: 'Portable cron and occurrence engine with DST-aware IANA time zones, broker handoff, and onServe() activation.',
+    sinceVersion: '1.0.0',
+  },
+  {
     name: '@nextrush/websocket',
     category: 'Real-time & Events',
     type: 'Extension',

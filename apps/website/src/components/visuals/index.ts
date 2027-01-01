@@ -4,6 +4,7 @@ export { ApiTable } from './api-table';
 export type { ApiMemberRow } from './api-table';
 export { AuthBoundaryVisualizer } from './auth-boundary-visualizer';
 export { AuthPipelineVisualizer } from './auth-pipeline-visualizer';
+export { AxSystemVisualizer } from './ax-system-visualizer';
 export { ClassPipelineVisualizer } from './class-pipeline-visualizer';
 export { ClsIsolationVisualizer } from './cls-isolation-visualizer';
 export { CodeWorkbench } from './code-workbench';
@@ -16,6 +17,7 @@ export type { DiagramLegendItem, DiagramZoom } from './diagram-frame';
 export { ErrorExplorer } from './error-explorer';
 export { ErrorShieldVisualizer } from './error-shield-visualizer';
 export { InstallPill } from './install-pill';
+export { IrCompilerVisualizer } from './ir-compiler-visualizer';
 export { LookupTraceCompare } from './lookup-trace-compare';
 export type { RouteScanRow, RouteScanStatus } from './lookup-trace-compare';
 export { MiddlewareOnionVisualizer } from './middleware-onion-visualizer';
@@ -40,7 +42,30 @@ export { TerminalRun } from './terminal-run';
 export type { TerminalRunProps, TerminalSampleOutput } from './terminal-run';
 export { TrackCodeTabs, TrackPanel } from './track-tabs';
 export type { DocsTrack, TrackCodeTabsProps, TrackPanelProps } from './track-tabs';
+export {
+  BenchmarkSuiteNav,
+  FastifySuiteExplorer,
+  NextRushSuiteExplorer,
+  SaltyAomSuiteExplorer,
+} from './benchmarks';
+export type { BenchmarkSectionId } from './benchmarks';
+export {
+  CopyCheckButton,
+  Grid12,
+  ScrollReveal,
+  SegmentedTabs,
+  StepTraceLab,
+} from './studio-primitives';
+export type {
+  CopyCheckButtonProps,
+  Grid12Props,
+  ScrollRevealProps,
+  SegmentedTabItem,
+  SegmentedTabsProps,
+} from './studio-primitives';
 export { ValidationGateVisualizer } from './validation-gate-visualizer';
+export { YouTubeEmbed } from './youtube-embed';
+export type { YouTubeEmbedProps } from './youtube-embed';
 export { VisualStage } from './visual-stage';
 export type { StageCodeLine, StageTone, TraceTelemetryField } from './visual-stage';
 export {

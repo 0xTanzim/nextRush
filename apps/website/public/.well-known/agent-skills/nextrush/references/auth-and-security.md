@@ -1,11 +1,11 @@
 # Auth and Security Recipes
 
-For **application authentication, multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC verification, and HMAC webhooks**, use **`@nextrush/auth`** and load the dedicated [nextrush-auth](../../nextrush-auth/SKILL.md) skill (`https://nextrush.dev/docs/auth`). `@nextrush/auth` does not replace your identity provider (Better Auth, Auth0, Clerk, Keycloak); it enforces verification, live tenant membership replacement, policies, timeouts, and auditing at your NextRush API boundary.
+For **application authentication, multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC verification, and HMAC webhooks**, use **`@nextrush/auth`** and load the dedicated [nextrush-auth](../../nextrush-auth/SKILL.md) skill (`https://nextrush.dev/docs/auth`). For **pre-auth multi-tenant resolution** (subdomains, custom domains, headers, path params, hierarchical `narrow()`, fenced L1/L2 caching, signed propagation, resource pools, and `tenantKey()`), use **`@nextrush/tenancy`** (or `nextrush/tenancy`) and load the dedicated [nextrush-tenancy](../../nextrush-tenancy/SKILL.md) skill (`https://nextrush.dev/docs/tenancy`). `@nextrush/auth` does not replace your identity provider (Better Auth, Auth0, Clerk, Keycloak); it enforces verification, live tenant membership replacement, policies, timeouts, and auditing at your NextRush API boundary.
 
 Install only the security packages your app needs:
 
 ```bash
-bun add @nextrush/auth
+bun add @nextrush/auth @nextrush/tenancy
 bun add @nextrush/helmet @nextrush/cors @nextrush/rate-limit
 # Add these when your app uses cookie-based sessions:
 bun add @nextrush/cookies @nextrush/csrf
@@ -170,6 +170,10 @@ export class ProjectsController {
   }
 }
 ```
+
+## Pre-auth multi-tenancy (`@nextrush/tenancy`)
+
+Use the dedicated [nextrush-tenancy](../../nextrush-tenancy/SKILL.md) skill (`https://nextrush.dev/docs/tenancy`) for the current `defineTenancy()`, `narrow()`, fenced L1/L2 cache invalidation, `defineClassTenancy()`, `@nextrush/tenancy/propagation`, and `createTenantResourcePool()` recipes. This file no longer duplicates the tenancy recipe to prevent stale drift.
 
 ## Cookie-session apps (`@nextrush/security`)
 

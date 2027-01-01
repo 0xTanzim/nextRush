@@ -1,0 +1,190 @@
+run_id,profile,tool,framework_id,framework,scenario_id,scenario,identical_work,connections,rps_mean,rps_stddev,cv_pct,latency_p50,latency_p99,non_2xx,valid_runs,perf_ipc,perf_cycles_per_req,rank,tied_with_next,ratio_to_baseline,ratio_lo,ratio_hi
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,hello-world,Hello World,true,256,119535.32,966.61,0.81,2.03ms,4.10ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,hello-world,Hello World,true,512,120334.26,694.62,0.58,4.16ms,8.22ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,hello-world,Hello World,true,1024,119036.9,790.36,0.66,8.51ms,9.12ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,json-serialize,JSON Serialization,true,256,119901.09,972.21,0.81,2.02ms,4.10ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,json-serialize,JSON Serialization,true,512,117029.68,840.72,0.72,4.28ms,8.45ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,json-serialize,JSON Serialization,true,1024,116928.08,360.22,0.31,8.66ms,9.28ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,route-params,Route Parameters,true,256,112792.63,994.21,0.88,2.16ms,4.37ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,route-params,Route Parameters,true,512,110743.45,525.98,0.47,4.53ms,8.95ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,route-params,Route Parameters,true,1024,110483.33,234.46,0.21,9.16ms,9.81ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,query-string,Query Strings,true,256,83241.03,560.66,0.67,2.95ms,5.95ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,query-string,Query Strings,true,512,81998.04,291.83,0.36,6.10ms,12.07ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,query-string,Query Strings,true,1024,80052.11,141.26,0.18,12.65ms,13.48ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,post-json,POST JSON,true,256,80300.34,757.38,0.94,3.04ms,6.12ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,post-json,POST JSON,true,512,80249.32,877.19,1.09,6.18ms,8.31ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,post-json,POST JSON,true,1024,78011.9,478.56,0.61,12.82ms,14.59ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,realistic-api,Realistic API,true,256,87724.52,239.86,0.27,2.78ms,5.61ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,realistic-api,Realistic API,true,512,88214.81,831.75,0.94,5.69ms,11.26ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,realistic-api,Realistic API,true,1024,86614.39,380.21,0.44,11.70ms,12.47ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,header-heavy,Header Heavy,true,256,98218.64,1089,1.11,2.48ms,5.00ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,header-heavy,Header Heavy,true,512,97661.64,445.62,0.46,5.12ms,10.14ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,header-heavy,Header Heavy,true,1024,94771.82,1409.22,1.49,10.68ms,11.81ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,middleware-stack,Middleware Stack,false,256,99734.66,342.38,0.34,2.45ms,4.94ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,middleware-stack,Middleware Stack,false,512,98381.47,837.05,0.85,5.09ms,10.01ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,middleware-stack,Middleware Stack,false,1024,94570.42,458.05,0.48,10.74ms,11.58ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,error-handling,Error Handling,false,256,86127.69,421.57,0.49,2.83ms,5.72ms,5169285,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,error-handling,Error Handling,false,512,85583.64,379.89,0.44,5.85ms,11.56ms,5137531,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,error-handling,Error Handling,false,1024,81149.76,1224.42,1.51,12.60ms,13.55ms,4873057,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,large-json,Large JSON,true,256,53741,632.22,1.18,4.63ms,9.24ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,large-json,Large JSON,true,512,52707.95,146.71,0.28,9.63ms,10.28ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,large-json,Large JSON,true,1024,50394.88,348.16,0.69,20.03ms,21.66ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,static-file,Static File,false,256,59376.87,323.8,0.55,4.31ms,4.90ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,static-file,Static File,false,512,57652.5,283.39,0.49,8.85ms,9.61ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,static-file,Static File,false,1024,53872.77,162.72,0.3,18.99ms,20.57ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,high-params,High Params (8),true,256,111326.12,388.5,0.35,2.18ms,4.42ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,high-params,High Params (8),true,512,109267.93,621.39,0.57,4.56ms,9.03ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,high-params,High Params (8),true,1024,106596.29,374.55,0.35,9.49ms,10.30ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,unicode-emoji,Unicode & Emoji Route,true,256,98940.15,576.74,0.58,2.46ms,4.98ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,unicode-emoji,Unicode & Emoji Route,true,512,97567.89,951.96,0.98,5.15ms,10.11ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,raw-node,Raw Node.js,unicode-emoji,Unicode & Emoji Route,true,1024,94723.77,425.1,0.45,10.69ms,11.63ms,0,3,,,1,false,1,1,1
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),hello-world,Hello World,true,256,110910.87,960.99,0.87,2.19ms,4.44ms,0,3,,,4,false,0.9279,0.9179,0.9379
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),hello-world,Hello World,true,512,110530.75,1225.53,1.11,4.52ms,8.94ms,0,3,,,3,false,0.9185,0.9083,0.9288
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),hello-world,Hello World,true,1024,105760.63,706.09,0.67,9.52ms,10.52ms,0,3,,,3,false,0.8885,0.8808,0.8962
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),json-serialize,JSON Serialization,true,256,107568.97,492.27,0.46,2.26ms,4.58ms,0,3,,,4,false,0.8971,0.8896,0.9049
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),json-serialize,JSON Serialization,true,512,107164.43,87.2,0.08,4.66ms,9.21ms,0,3,,,3,false,0.9157,0.9088,0.9214
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),json-serialize,JSON Serialization,true,1024,102807.04,318.64,0.31,9.79ms,10.86ms,0,3,,,4,false,0.8792,0.8757,0.8824
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),route-params,Route Parameters,true,256,100640.8,506.07,0.5,2.42ms,4.90ms,0,3,,,3,true,0.8923,0.8841,0.9008
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),route-params,Route Parameters,true,512,99444.72,613.31,0.62,5.03ms,9.94ms,0,3,,,3,false,0.898,0.8915,0.9045
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),route-params,Route Parameters,true,1024,95395.58,266.19,0.28,10.62ms,11.59ms,0,3,,,3,false,0.8634,0.8607,0.8661
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),query-string,Query Strings,true,256,75588.38,733.23,0.97,3.26ms,6.57ms,0,3,,,3,false,0.9081,0.899,0.9175
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),query-string,Query Strings,true,512,75134.22,261.14,0.35,6.67ms,10.51ms,0,3,,,4,false,0.9163,0.9123,0.9203
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),query-string,Query Strings,true,1024,70278.47,242.09,0.34,14.44ms,15.74ms,0,3,,,3,true,0.8779,0.8747,0.8808
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),post-json,POST JSON,true,256,69459.9,783.98,1.13,3.52ms,7.07ms,0,3,,,3,false,0.865,0.8533,0.8768
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),post-json,POST JSON,true,512,68863.72,501.57,0.73,7.26ms,9.33ms,0,3,,,2,false,0.8581,0.8479,0.8685
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),post-json,POST JSON,true,1024,63441.99,384.3,0.61,15.89ms,18.08ms,0,3,,,3,false,0.8132,0.8074,0.8195
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),realistic-api,Realistic API,true,256,81598.52,1257.52,1.54,3.01ms,6.08ms,0,3,,,3,false,0.9302,0.9187,0.9456
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),realistic-api,Realistic API,true,512,80889.89,795.88,0.98,6.16ms,12.20ms,0,3,,,3,false,0.917,0.9055,0.9267
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),realistic-api,Realistic API,true,1024,75481.9,586.19,0.78,13.38ms,14.78ms,0,3,,,3,false,0.8715,0.8644,0.8786
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),header-heavy,Header Heavy,true,256,91818.36,329.66,0.36,2.65ms,5.36ms,0,3,,,2,true,0.9348,0.9253,0.9448
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),header-heavy,Header Heavy,true,512,90878.24,601.76,0.66,5.48ms,10.87ms,0,3,,,2,false,0.9305,0.9235,0.9372
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),header-heavy,Header Heavy,true,1024,84972.63,561.84,0.66,11.94ms,13.08ms,0,3,,,3,false,0.8966,0.8836,0.9099
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),middleware-stack,Middleware Stack,false,256,95677.88,255.32,0.27,2.54ms,5.14ms,0,3,,,2,false,0.9593,0.9555,0.9631
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),middleware-stack,Middleware Stack,false,512,94579.14,1093.39,1.16,5.31ms,10.49ms,0,3,,,2,true,0.9614,0.9493,0.9742
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),middleware-stack,Middleware Stack,false,1024,89412.89,267.75,0.3,11.33ms,12.43ms,0,3,,,2,false,0.9455,0.9407,0.9503
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),error-handling,Error Handling,false,256,69610.08,199.22,0.29,3.55ms,7.12ms,4178227,3,,,4,false,0.8082,0.8045,0.8128
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),error-handling,Error Handling,false,512,69364.59,771.72,1.11,7.22ms,9.67ms,4164234,3,,,3,false,0.8105,0.8024,0.8188
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),error-handling,Error Handling,false,1024,63810.73,868.89,1.36,16.10ms,17.50ms,3832575,3,,,4,false,0.7863,0.7722,0.8007
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),large-json,Large JSON,true,256,52095.61,333.77,0.64,4.77ms,9.50ms,0,3,,,2,false,0.9694,0.9583,0.9808
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),large-json,Large JSON,true,512,51199.27,366.04,0.71,9.86ms,10.91ms,0,3,,,2,true,0.9714,0.9657,0.9794
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),static-file,Static File,false,256,13322.44,122.15,0.92,19.05ms,23.21ms,0,3,,,4,true,0.2244,0.2225,0.2267
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),static-file,Static File,false,512,12781.71,255.94,2,39.53ms,45.30ms,0,3,,,4,false,0.2217,0.2166,0.2251
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),static-file,Static File,false,1024,11983.59,62.35,0.52,84.38ms,93.57ms,0,3,,,3,true,0.2224,0.2211,0.2236
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),high-params,High Params (8),true,256,99069.46,816.09,0.82,2.46ms,4.99ms,0,3,,,3,false,0.8899,0.8831,0.8978
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),high-params,High Params (8),true,512,99069.08,426.88,0.43,5.04ms,9.93ms,0,3,,,3,false,0.9067,0.901,0.9129
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),high-params,High Params (8),true,1024,93825.79,875.66,0.93,10.75ms,11.78ms,0,3,,,3,false,0.8802,0.8725,0.8871
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),unicode-emoji,Unicode & Emoji Route,true,256,85520.55,380.35,0.44,2.86ms,5.79ms,0,3,,,3,false,0.8644,0.8586,0.8702
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),unicode-emoji,Unicode & Emoji Route,true,512,85340.47,210.59,0.25,5.86ms,11.55ms,0,3,,,3,false,0.8747,0.8663,0.8819
+2026-12-31T07-53-44,stress,oha,nextrush-node,NextRush (Node),unicode-emoji,Unicode & Emoji Route,true,1024,80469.98,544.7,0.68,12.55ms,13.84ms,0,3,,,3,false,0.8495,0.843,0.8555
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),hello-world,Hello World,true,256,112044.18,312.5,0.28,2.17ms,4.40ms,0,3,,,3,false,0.9373,0.9309,0.9452
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),hello-world,Hello World,true,512,110604.9,719.76,0.65,4.53ms,8.90ms,0,3,,,3,true,0.9191,0.9117,0.9266
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),hello-world,Hello World,true,1024,105854.54,1171.98,1.11,9.60ms,10.56ms,0,3,,,3,true,0.8893,0.8796,0.9005
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),json-serialize,JSON Serialization,true,256,108862.1,658.09,0.6,2.23ms,4.51ms,0,3,,,3,false,0.9079,0.8996,0.9164
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),json-serialize,JSON Serialization,true,512,107233.05,375.08,0.35,4.66ms,9.16ms,0,3,,,3,true,0.9163,0.9099,0.9228
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),json-serialize,JSON Serialization,true,1024,104072.49,489.66,0.47,9.69ms,10.68ms,0,3,,,3,false,0.8901,0.8852,0.8944
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),route-params,Route Parameters,true,256,100571.59,406.81,0.4,2.42ms,4.91ms,0,3,,,3,false,0.8917,0.8842,0.9002
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),route-params,Route Parameters,true,512,98268.69,586.86,0.6,5.09ms,10.03ms,0,3,,,4,false,0.8874,0.8808,0.8937
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),route-params,Route Parameters,true,1024,93864.29,200.91,0.21,10.78ms,11.90ms,0,3,,,4,false,0.8496,0.8474,0.8518
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),query-string,Query Strings,true,256,75880.52,404.85,0.53,3.24ms,6.52ms,0,3,,,3,true,0.9116,0.9046,0.9181
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),query-string,Query Strings,true,512,75712.47,564.59,0.75,6.63ms,12.84ms,0,3,,,3,false,0.9233,0.9173,0.9314
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),query-string,Query Strings,true,1024,70150.95,400.67,0.57,14.47ms,15.85ms,0,3,,,3,false,0.8763,0.8718,0.8814
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),post-json,POST JSON,true,256,67824.8,765.78,1.13,3.63ms,7.29ms,0,3,,,4,false,0.8446,0.8333,0.8569
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),post-json,POST JSON,true,512,66939.9,1008.27,1.51,7.42ms,9.03ms,0,3,,,4,false,0.8341,0.8184,0.848
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),post-json,POST JSON,true,1024,62172.54,190.86,0.31,16.24ms,18.42ms,0,3,,,4,false,0.797,0.7924,0.8015
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),realistic-api,Realistic API,true,256,75597.05,566.59,0.75,3.24ms,6.54ms,0,3,,,4,false,0.8618,0.8557,0.8686
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),realistic-api,Realistic API,true,512,74934.17,915.5,1.22,6.66ms,13.13ms,0,3,,,4,false,0.8495,0.8368,0.8609
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),realistic-api,Realistic API,true,1024,68553.39,486.62,0.71,14.89ms,16.30ms,0,3,,,4,false,0.7915,0.7855,0.7976
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),header-heavy,Header Heavy,true,256,89777.68,408.3,0.45,2.71ms,5.49ms,0,3,,,4,false,0.9141,0.9047,0.9242
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),header-heavy,Header Heavy,true,512,88993.54,423.08,0.48,5.61ms,11.07ms,0,3,,,4,false,0.9112,0.9056,0.9165
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),header-heavy,Header Heavy,true,1024,83412.47,969.59,1.16,12.20ms,13.55ms,0,3,,,4,false,0.8801,0.8649,0.8957
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),middleware-stack,Middleware Stack,false,256,85429.91,290.63,0.34,2.85ms,5.78ms,0,3,,,4,false,0.8566,0.8528,0.8604
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),middleware-stack,Middleware Stack,false,512,84945.05,466.96,0.55,5.86ms,11.45ms,0,3,,,4,false,0.8634,0.8554,0.8715
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),middleware-stack,Middleware Stack,false,1024,80034.28,81.19,0.1,12.65ms,13.98ms,0,3,,,4,false,0.8463,0.8432,0.8504
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),error-handling,Error Handling,false,256,67007.72,432.22,0.65,3.69ms,7.43ms,4022078,3,,,5,false,0.778,0.7725,0.7835
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),error-handling,Error Handling,false,512,66860.26,483.6,0.72,7.50ms,10.06ms,4013941,3,,,5,false,0.7812,0.775,0.7869
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),error-handling,Error Handling,false,1024,62440.82,395.56,0.63,16.28ms,17.87ms,3750307,3,,,5,false,0.7695,0.7586,0.7801
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),large-json,Large JSON,true,256,51278.16,324.76,0.63,4.83ms,9.66ms,0,3,,,3,true,0.9542,0.943,0.9655
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),large-json,Large JSON,true,512,50722.02,510.63,1.01,9.95ms,10.94ms,0,3,,,2,true,0.9623,0.9532,0.9715
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),static-file,Static File,false,256,13190.15,207.51,1.57,19.32ms,23.44ms,0,3,,,4,false,0.2221,0.2191,0.2258
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),static-file,Static File,false,512,12785.65,239.75,1.88,39.42ms,44.98ms,0,3,,,4,true,0.2218,0.2176,0.2249
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),static-file,Static File,false,1024,11889.24,154.37,1.3,85.56ms,93.91ms,0,3,,,3,false,0.2207,0.218,0.2236
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),high-params,High Params (8),true,256,97077.9,556.82,0.57,2.51ms,5.08ms,0,3,,,4,false,0.872,0.8669,0.8778
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),high-params,High Params (8),true,512,95963.72,424.63,0.44,5.21ms,10.30ms,0,3,,,4,false,0.8782,0.8727,0.884
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),high-params,High Params (8),true,1024,92209.16,1044.59,1.13,10.92ms,12.06ms,0,3,,,4,false,0.865,0.854,0.873
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),unicode-emoji,Unicode & Emoji Route,true,256,84551.28,737.87,0.87,2.89ms,5.84ms,0,3,,,4,false,0.8546,0.8464,0.8625
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),unicode-emoji,Unicode & Emoji Route,true,512,83292.35,326,0.39,6.01ms,11.83ms,0,3,,,4,false,0.8537,0.845,0.8614
+2026-12-31T07-53-44,stress,oha,nextrush-node-class,NextRush (Node class),unicode-emoji,Unicode & Emoji Route,true,1024,77325.36,840.93,1.09,13.06ms,14.39ms,0,3,,,4,false,0.8163,0.8061,0.824
+2026-12-31T07-53-44,stress,oha,hono,Hono,hello-world,Hello World,true,256,102692.67,1493.76,1.45,2.35ms,4.76ms,0,3,,,5,false,0.8591,0.8448,0.8704
+2026-12-31T07-53-44,stress,oha,hono,Hono,hello-world,Hello World,true,512,102521.68,582.19,0.57,4.87ms,9.61ms,0,3,,,5,false,0.852,0.8459,0.8581
+2026-12-31T07-53-44,stress,oha,hono,Hono,hello-world,Hello World,true,1024,95281.98,640.21,0.67,10.63ms,11.73ms,0,3,,,5,false,0.8004,0.7934,0.8076
+2026-12-31T07-53-44,stress,oha,hono,Hono,json-serialize,JSON Serialization,true,256,99138.91,1090.37,1.1,2.44ms,4.93ms,0,3,,,5,false,0.8268,0.8164,0.8362
+2026-12-31T07-53-44,stress,oha,hono,Hono,json-serialize,JSON Serialization,true,512,99173.81,512.23,0.52,5.04ms,9.95ms,0,3,,,5,false,0.8474,0.8405,0.8544
+2026-12-31T07-53-44,stress,oha,hono,Hono,json-serialize,JSON Serialization,true,1024,94930.69,1151.18,1.21,10.60ms,11.48ms,0,3,,,5,false,0.8119,0.8014,0.8197
+2026-12-31T07-53-44,stress,oha,hono,Hono,route-params,Route Parameters,true,256,93163.51,146.44,0.16,2.62ms,5.29ms,0,3,,,5,false,0.826,0.8199,0.8335
+2026-12-31T07-53-44,stress,oha,hono,Hono,route-params,Route Parameters,true,512,91825.6,2676.24,2.91,5.39ms,10.64ms,0,3,,,5,false,0.8292,0.8035,0.8488
+2026-12-31T07-53-44,stress,oha,hono,Hono,route-params,Route Parameters,true,1024,87721.71,1704.98,1.94,11.59ms,12.58ms,0,3,,,5,false,0.794,0.7791,0.8098
+2026-12-31T07-53-44,stress,oha,hono,Hono,query-string,Query Strings,true,256,72149.58,729.35,1.01,3.39ms,6.81ms,0,3,,,5,false,0.8668,0.8567,0.8754
+2026-12-31T07-53-44,stress,oha,hono,Hono,query-string,Query Strings,true,512,71272.56,709.49,1,7.07ms,8.97ms,0,3,,,5,false,0.8692,0.8612,0.8784
+2026-12-31T07-53-44,stress,oha,hono,Hono,query-string,Query Strings,true,1024,68169.12,781.68,1.15,14.86ms,16.22ms,0,3,,,5,false,0.8516,0.8424,0.8616
+2026-12-31T07-53-44,stress,oha,hono,Hono,post-json,POST JSON,true,256,24799.08,69.7,0.28,8.84ms,25.21ms,0,3,,,5,false,0.3088,0.3058,0.3116
+2026-12-31T07-53-44,stress,oha,hono,Hono,post-json,POST JSON,true,512,23225.07,121.96,0.53,21.12ms,46.87ms,0,3,,,5,false,0.2894,0.2863,0.2926
+2026-12-31T07-53-44,stress,oha,hono,Hono,realistic-api,Realistic API,true,256,57718.7,676.22,1.17,4.30ms,8.54ms,0,3,,,5,false,0.658,0.6504,0.6654
+2026-12-31T07-53-44,stress,oha,hono,Hono,realistic-api,Realistic API,true,512,57132.5,1377.32,2.41,8.90ms,9.81ms,0,3,,,5,false,0.6477,0.6346,0.6643
+2026-12-31T07-53-44,stress,oha,hono,Hono,realistic-api,Realistic API,true,1024,55130.82,373.39,0.68,18.31ms,19.80ms,0,3,,,5,false,0.6365,0.6316,0.6411
+2026-12-31T07-53-44,stress,oha,hono,Hono,header-heavy,Header Heavy,true,256,83456.61,882.5,1.06,2.91ms,5.89ms,0,3,,,5,false,0.8497,0.8377,0.8618
+2026-12-31T07-53-44,stress,oha,hono,Hono,header-heavy,Header Heavy,true,512,81816.8,853.32,1.04,6.14ms,12.10ms,0,3,,,5,false,0.8378,0.83,0.8477
+2026-12-31T07-53-44,stress,oha,hono,Hono,header-heavy,Header Heavy,true,1024,78416.39,1069.92,1.36,12.87ms,13.91ms,0,3,,,5,false,0.8274,0.8128,0.8424
+2026-12-31T07-53-44,stress,oha,hono,Hono,middleware-stack,Middleware Stack,false,256,60261.27,146.9,0.24,4.11ms,8.20ms,0,3,,,5,false,0.6042,0.6019,0.6066
+2026-12-31T07-53-44,stress,oha,hono,Hono,middleware-stack,Middleware Stack,false,512,58785.41,1030.05,1.75,8.68ms,9.36ms,0,3,,,5,false,0.5975,0.5877,0.6079
+2026-12-31T07-53-44,stress,oha,hono,Hono,middleware-stack,Middleware Stack,false,1024,56441.27,339.55,0.6,17.95ms,19.23ms,0,3,,,5,false,0.5968,0.5929,0.601
+2026-12-31T07-53-44,stress,oha,hono,Hono,error-handling,Error Handling,false,256,70795.88,326.94,0.46,3.47ms,6.98ms,4249343,3,,,3,false,0.822,0.8174,0.8267
+2026-12-31T07-53-44,stress,oha,hono,Hono,error-handling,Error Handling,false,512,69847.66,110.56,0.16,7.20ms,8.02ms,4193245,3,,,3,true,0.8161,0.8132,0.8198
+2026-12-31T07-53-44,stress,oha,hono,Hono,error-handling,Error Handling,false,1024,66751.6,1227.58,1.84,15.10ms,16.14ms,4008979,3,,,2,false,0.8226,0.8052,0.8403
+2026-12-31T07-53-44,stress,oha,hono,Hono,large-json,Large JSON,true,256,49191.02,439.22,0.89,5.07ms,10.12ms,0,3,,,5,false,0.9153,0.903,0.9279
+2026-12-31T07-53-44,stress,oha,hono,Hono,large-json,Large JSON,true,512,48977.63,302.52,0.62,10.34ms,11.02ms,0,3,,,5,false,0.9292,0.9239,0.9348
+2026-12-31T07-53-44,stress,oha,hono,Hono,static-file,Static File,false,256,18405.96,64.71,0.35,13.20ms,20.57ms,0,3,,,2,false,0.31,0.3082,0.3118
+2026-12-31T07-53-44,stress,oha,hono,Hono,static-file,Static File,false,512,17183.91,58.44,0.34,29.13ms,38.53ms,0,3,,,2,false,0.2981,0.2964,0.2995
+2026-12-31T07-53-44,stress,oha,hono,Hono,high-params,High Params (8),true,256,76972.04,23.66,0.03,3.17ms,6.38ms,0,3,,,5,false,0.6914,0.6898,0.6942
+2026-12-31T07-53-44,stress,oha,hono,Hono,high-params,High Params (8),true,512,77495.71,681.29,0.88,6.45ms,12.64ms,0,3,,,5,false,0.7092,0.7026,0.7158
+2026-12-31T07-53-44,stress,oha,hono,Hono,high-params,High Params (8),true,1024,74745.29,2224.82,2.98,13.35ms,14.57ms,0,3,,,5,false,0.7012,0.6772,0.7154
+2026-12-31T07-53-44,stress,oha,hono,Hono,unicode-emoji,Unicode & Emoji Route,true,256,71565.54,277.48,0.39,3.44ms,6.90ms,0,3,,,5,false,0.7233,0.7187,0.7277
+2026-12-31T07-53-44,stress,oha,hono,Hono,unicode-emoji,Unicode & Emoji Route,true,512,70764.26,531.08,0.75,7.09ms,7.94ms,0,3,,,5,false,0.7253,0.7171,0.7334
+2026-12-31T07-53-44,stress,oha,hono,Hono,unicode-emoji,Unicode & Emoji Route,true,1024,67092.68,838.44,1.25,15.08ms,16.19ms,0,3,,,5,false,0.7083,0.6988,0.716
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,hello-world,Hello World,true,256,116451.62,1047.45,0.9,2.09ms,4.24ms,0,3,,,2,false,0.9742,0.9643,0.9843
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,hello-world,Hello World,true,512,113926.21,696.45,0.61,4.39ms,8.61ms,0,3,,,2,false,0.9467,0.9395,0.9545
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,hello-world,Hello World,true,1024,111707.21,1490.71,1.33,8.99ms,9.78ms,0,3,,,2,false,0.9384,0.9246,0.9499
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,json-serialize,JSON Serialization,true,256,113832.49,1539.25,1.35,2.14ms,4.35ms,0,3,,,2,false,0.9494,0.9375,0.9631
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,json-serialize,JSON Serialization,true,512,110516.78,655.57,0.59,4.52ms,8.92ms,0,3,,,2,false,0.9443,0.9362,0.9526
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,json-serialize,JSON Serialization,true,1024,109485.19,880.75,0.8,9.26ms,10.07ms,0,3,,,2,false,0.9363,0.93,0.9441
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,route-params,Route Parameters,true,256,106777.05,130.23,0.12,2.28ms,4.61ms,0,3,,,2,false,0.9467,0.9398,0.9556
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,route-params,Route Parameters,true,512,104534.98,429.79,0.41,4.78ms,9.45ms,0,3,,,2,false,0.9439,0.9384,0.9495
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,route-params,Route Parameters,true,1024,101797.82,1324.66,1.3,9.99ms,10.87ms,0,3,,,2,false,0.9214,0.9124,0.9346
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,query-string,Query Strings,true,256,78916.63,744.52,0.94,3.12ms,6.30ms,0,3,,,2,false,0.948,0.9388,0.958
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,query-string,Query Strings,true,512,78829.55,1070.88,1.36,6.38ms,12.30ms,0,3,,,2,false,0.9614,0.9496,0.9754
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,query-string,Query Strings,true,1024,74274.92,976.19,1.31,13.72ms,14.80ms,0,3,,,2,false,0.9278,0.9162,0.9403
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,post-json,POST JSON,true,256,70964.54,368.68,0.52,3.44ms,6.90ms,0,3,,,2,false,0.8837,0.8751,0.8923
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,post-json,POST JSON,true,512,69519.5,858.18,1.23,7.16ms,8.66ms,0,3,,,2,true,0.8663,0.8533,0.8779
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,post-json,POST JSON,true,1024,65642.22,1344.83,2.05,15.53ms,17.59ms,0,3,,,2,false,0.8414,0.8281,0.8613
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,realistic-api,Realistic API,true,256,86921.94,354.93,0.41,2.80ms,5.66ms,0,3,,,2,false,0.9909,0.9862,0.995
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,realistic-api,Realistic API,true,512,86363.15,710.42,0.82,5.79ms,11.46ms,0,3,,,2,false,0.979,0.9687,0.99
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,realistic-api,Realistic API,true,1024,82615.26,885.72,1.07,12.32ms,13.29ms,0,3,,,2,false,0.9538,0.9435,0.964
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,header-heavy,Header Heavy,true,256,91765.48,648.26,0.71,2.65ms,5.36ms,0,3,,,2,false,0.9343,0.9232,0.9456
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,header-heavy,Header Heavy,true,512,91141.76,646.09,0.71,5.50ms,10.91ms,0,3,,,2,true,0.9332,0.9269,0.941
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,header-heavy,Header Heavy,true,1024,86192.22,783.87,0.91,11.86ms,12.87ms,0,3,,,2,false,0.9095,0.8956,0.9236
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,middleware-stack,Middleware Stack,false,256,94745.38,552.72,0.58,2.57ms,5.19ms,0,3,,,3,false,0.95,0.9441,0.9558
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,middleware-stack,Middleware Stack,false,512,93970.83,1132.29,1.2,5.31ms,10.49ms,0,3,,,2,false,0.9552,0.9423,0.9682
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,middleware-stack,Middleware Stack,false,1024,90331.23,1569.61,1.74,11.22ms,12.25ms,0,3,,,2,true,0.9552,0.9383,0.9709
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,error-handling,Error Handling,false,256,72652.17,389.11,0.54,3.38ms,6.82ms,4360753,3,,,2,false,0.8435,0.8383,0.849
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,error-handling,Error Handling,false,512,71891.62,257.44,0.36,7.00ms,7.89ms,4315834,3,,,2,false,0.84,0.8359,0.8443
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,error-handling,Error Handling,false,1024,67929.58,705.09,1.04,15.02ms,16.35ms,4079916,3,,,2,true,0.8371,0.8233,0.85
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,large-json,Large JSON,true,256,51094.54,381.85,0.75,4.85ms,9.68ms,0,3,,,3,false,0.9508,0.9391,0.9626
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,large-json,Large JSON,true,512,50688.66,469.92,0.93,10.02ms,10.72ms,0,3,,,2,false,0.9617,0.9543,0.9709
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,static-file,Static File,false,256,16265.2,172.31,1.06,15.55ms,17.81ms,0,3,,,3,false,0.2739,0.2706,0.2767
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,static-file,Static File,false,512,15199.11,66.45,0.44,33.65ms,37.49ms,0,3,,,3,false,0.2636,0.262,0.2652
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,static-file,Static File,false,1024,13512.27,66.92,0.5,75.56ms,83.04ms,0,3,,,2,false,0.2508,0.2494,0.2521
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,high-params,High Params (8),true,256,103961.29,512.79,0.49,2.34ms,4.75ms,0,3,,,2,false,0.9338,0.9292,0.9389
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,high-params,High Params (8),true,512,101565.09,1407.88,1.39,4.87ms,9.61ms,0,3,,,2,false,0.9295,0.9154,0.941
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,high-params,High Params (8),true,1024,99547.1,1840.06,1.85,10.06ms,10.92ms,0,3,,,2,false,0.9339,0.9158,0.9462
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,unicode-emoji,Unicode & Emoji Route,true,256,91617.52,706.27,0.77,2.67ms,5.40ms,0,3,,,2,false,0.926,0.9184,0.9349
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,unicode-emoji,Unicode & Emoji Route,true,512,88992.8,335.38,0.38,5.61ms,11.05ms,0,3,,,2,false,0.9121,0.9027,0.9201
+2026-12-31T07-53-44,stress,oha,fastify,Fastify,unicode-emoji,Unicode & Emoji Route,true,1024,85409.64,859.19,1.01,11.94ms,12.95ms,0,3,,,2,false,0.9017,0.8938,0.9116

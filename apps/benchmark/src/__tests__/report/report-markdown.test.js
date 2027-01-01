@@ -68,5 +68,5 @@ test('generateArtifacts emits the report, README tables, CSV and scoreboard', ()
   const json = JSON.parse(artifacts['scoreboard.json']);
   assert.equal(typeof json.overall.likeForLike.cellCount, 'number');
   assert.equal(json.scoring.resamples, 2000);
-  assert.equal(json.ratios['hello-world'][64]['nextrush-v4'].baselineId, 'raw-node');
+  assert.equal(json.ratios['hello-world'][64]['nextrush-node'].baselineId, 'raw-node');
 });

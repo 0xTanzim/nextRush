@@ -1,52 +1,69 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+#!/usr/bin/env bun
+/// <reference types="node" />
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const REPO_ROOT = resolve(import.meta.dir, '..');
-const DEFAULT_CLOUD_DIR = join(REPO_ROOT, 'apps/benchmark/results/cloud-nb-202612080111/results/latest');
-const FALLBACK_DIR = join(REPO_ROOT, 'apps/benchmark/results/latest');
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA_PATH = join(REPO_ROOT, 'apps/website/src/data/benchmark-v5.generated.json');
+const README_PATH = join(REPO_ROOT, 'README.md');
+const BENCH_INDEX_MDX = join(REPO_ROOT, 'apps/website/content/docs/benchmarks/index.mdx');
 
-const META_BY_FW: Record<string, { short: string; role: 'baseline' | 'target' | 'comparison'; color: string }> = {
-  'raw-node': { short: 'Raw Node', role: 'baseline', color: '#E69F00' },
-  'nextrush-v4': { short: 'NextRush', role: 'target', color: '#56B4E9' },
-  'nextrush-v4-class': { short: 'NextRush Class', role: 'target', color: '#2B8CBE' },
-  'nestjs-node': { short: 'NestJS 12', role: 'comparison', color: '#E0234E' },
-  fastify: { short: 'Fastify', role: 'comparison', color: '#009E73' },
-  hono: { short: 'Hono', role: 'comparison', color: '#D55E00' },
-  'elysia-node': { short: 'Elysia (Node)', role: 'comparison', color: '#A855F7' },
-  koa: { short: 'Koa', role: 'comparison', color: '#CC79A7' },
-  express: { short: 'Express', role: 'comparison', color: '#0072B2' },
-  'raw-bun': { short: 'Raw Bun', role: 'baseline', color: '#E69F00' },
-  'nextrush-bun': { short: 'NextRush (Bun)', role: 'target', color: '#56B4E9' },
-  'nextrush-bun-class': { short: 'NextRush Class (Bun)', role: 'target', color: '#2B8CBE' },
-  'elysia-bun': { short: 'Elysia (Bun)', role: 'comparison', color: '#A855F7' },
-  'hono-bun': { short: 'Hono (Bun)', role: 'comparison', color: '#D55E00' },
-};
-
-function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Record<string, any> } | null {
-  const flagIdx = argv.indexOf('--bench-dir');
-  if (flagIdx !== -1 && argv[flagIdx + 1]) {
-    const benchDir = resolve(REPO_ROOT, argv[flagIdx + 1]);
-    return { benchDir, scoreboard: JSON.parse(readFileSync(join(benchDir, 'scoreboard.json'), 'utf8')) };
-  }
-  try {
-    const raw = readFileSync(join(DEFAULT_CLOUD_DIR, 'scoreboard.json'), 'utf8');
-    return { benchDir: DEFAULT_CLOUD_DIR, scoreboard: JSON.parse(raw) };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  try {
-    const raw = readFileSync(join(FALLBACK_DIR, 'scoreboard.json'), 'utf8');
-    return { benchDir: FALLBACK_DIR, scoreboard: JSON.parse(raw) };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    if (argv.includes('--check')) return null;
-    throw new Error(
-      `No benchmark scoreboard found at ${DEFAULT_CLOUD_DIR} or ${FALLBACK_DIR}. Run a benchmark or pass --bench-dir <path>.`,
-    );
-  }
+interface OverallRow {
+  id: string;
+  name: string;
+  short: string;
+  ratio: number;
+  lo: number;
+  hi: number;
+  wins: number;
+  rank: number;
 }
 
-function extractMarkedBlock(content: string, startMarker: string, endMarker: string, filePath: string): string {
+interface SuiteData {
+  id: string;
+  label: string;
+  runId: string;
+  durationSec: number;
+  runsPerCell: number;
+  connections: number[];
+  overall: OverallRow[];
+}
+
+interface V5Dataset {
+  schemaVersion: number;
+  archiveDir: string;
+  rawBundle: { filename: string; sizeMb: number; sha256: string };
+  nextrushSuites: Record<string, SuiteData>;
+  fastifySuite: {
+    meta: { tool: string };
+    get: { rank: number; id: string; rps: number; p99Ms: number; errs: number }[];
+    post: { rank: number; id: string; rps: number; p99Ms: number; errs: number }[];
+  };
+  saltyaomSuite: {
+    meta: { totalTargets: number };
+    rows: {
+      id: string;
+      runtime: string;
+      geomean: number;
+      ping: number;
+      memAfterMb: number;
+      startupMs: number;
+      bundleKb: number | null;
+    }[];
+  };
+}
+
+function fmtRps(n: number): string {
+  return Math.round(n).toLocaleString('en-US');
+}
+
+function extractMarkedBlock(
+  content: string,
+  startMarker: string,
+  endMarker: string,
+  filePath: string,
+): string {
   const start = content.indexOf(startMarker);
   const end = content.indexOf(endMarker);
   if (start === -1 || end === -1 || end < start) {
@@ -59,55 +76,13 @@ function extractMarkedBlock(content: string, startMarker: string, endMarker: str
   return inner;
 }
 
-function assertBlockMatchesGeneratedData(
-  block: string,
+function replaceMarkedBlock(
+  content: string,
+  startMarker: string,
+  endMarker: string,
+  replacement: string,
   filePath: string,
-  runId: string,
-  overallScore: Array<{ name: string; ratio: number; lo: number; hi: number }>,
-): void {
-  if (runId && !block.includes(runId)) {
-    throw new Error(`Stale sync block in ${filePath}: missing runId "${runId}" from benchmark-data.generated.json`);
-  }
-  for (const row of overallScore) {
-    const ratioText = row.ratio.toFixed(3);
-    const ciText = `${row.lo.toFixed(3)}-${row.hi.toFixed(3)}`;
-    if (!block.includes(row.name) || !block.includes(ratioText) || !block.includes(ciText)) {
-      throw new Error(
-        `Stale sync block in ${filePath}: mismatch for "${row.name}" (${ratioText}, ${ciText}) vs benchmark-data.generated.json`,
-      );
-    }
-  }
-}
-
-function verifyCommittedTargetsCleanCheckout(): void {
-  const dataPath = join(REPO_ROOT, 'apps/website/src/data/benchmark-data.generated.json');
-  const parsed = JSON.parse(readFileSync(dataPath, 'utf8')) as {
-    runMeta?: { runId?: string };
-    overallScore?: Array<{ name: string; ratio: number; lo: number; hi: number }>;
-  };
-  if (!Array.isArray(parsed.overallScore) || parsed.overallScore.length === 0) {
-    throw new Error(`Invalid or empty overallScore in ${dataPath}`);
-  }
-  const runId = parsed.runMeta?.runId ?? '';
-  const readmeBlock = extractMarkedBlock(
-    readFileSync(join(REPO_ROOT, 'README.md'), 'utf8'),
-    '<!-- SYNC:BENCHMARK:START -->',
-    '<!-- SYNC:BENCHMARK:END -->',
-    'README.md',
-  );
-  assertBlockMatchesGeneratedData(readmeBlock, 'README.md', runId, parsed.overallScore);
-
-  const mdxPath = 'apps/website/content/docs/getting-started/benchmarking.mdx';
-  const mdxBlock = extractMarkedBlock(
-    readFileSync(join(REPO_ROOT, mdxPath), 'utf8'),
-    '{/* SYNC:BENCHMARK:START */}',
-    '{/* SYNC:BENCHMARK:END */}',
-    mdxPath,
-  );
-  assertBlockMatchesGeneratedData(mdxBlock, mdxPath, runId, parsed.overallScore);
-}
-
-function replaceMarkedBlock(content: string, startMarker: string, endMarker: string, replacement: string, filePath: string): string {
+): string {
   const start = content.indexOf(startMarker);
   const end = content.indexOf(endMarker);
   if (start === -1 || end === -1 || end < start) {
@@ -116,373 +91,180 @@ function replaceMarkedBlock(content: string, startMarker: string, endMarker: str
   return `${content.slice(0, start + startMarker.length)}\n${replacement.trimEnd()}\n${content.slice(end)}`;
 }
 
-function fmtInt(n: number): string {
-  return Math.round(n).toLocaleString('en-US');
+function renderReadmeBlock(data: V5Dataset): string {
+  const bunFn = data.nextrushSuites['bun-fn'];
+  const bunCls = data.nextrushSuites['bun-class'];
+  const nodeFn = data.nextrushSuites['node-fn'];
+  const nodeCls = data.nextrushSuites['node-class'];
+  const bunStress = data.nextrushSuites['bun-stress'];
+  const nodeStress = data.nextrushSuites['node-stress'];
+
+  const ratioOf = (suite: SuiteData, id: string) =>
+    suite.overall.find((r) => r.id === id)?.ratio.toFixed(3) ?? 'n/a';
+  const ciOf = (suite: SuiteData, id: string) => {
+    const row = suite.overall.find((r) => r.id === id);
+    return row ? `${row.lo.toFixed(3)}-${row.hi.toFixed(3)}` : 'n/a';
+  };
+
+  const fGetCls = data.fastifySuite.get.find((r) => r.id === 'nextrush-class');
+  const fGetFn = data.fastifySuite.get.find((r) => r.id === 'nextrush');
+  const fGetFastify = data.fastifySuite.get.find((r) => r.id === 'fastify');
+  const fPostCls = data.fastifySuite.post.find((r) => r.id === 'nextrush-class');
+  const fPostFastify = data.fastifySuite.post.find((r) => r.id === 'fastify');
+
+  const sNodeFn = data.saltyaomSuite.rows.find((r) => r.runtime === 'node' && r.id === 'nextrush');
+  const sNodeCls = data.saltyaomSuite.rows.find(
+    (r) => r.runtime === 'node' && r.id === 'nextrush-class',
+  );
+  const sNodeNest = data.saltyaomSuite.rows.find((r) => r.runtime === 'node' && r.id === 'nest');
+  const sBunFn = data.saltyaomSuite.rows.find((r) => r.runtime === 'bun' && r.id === 'nextrush');
+  const sBunHono = data.saltyaomSuite.rows.find((r) => r.runtime === 'bun' && r.id === 'hono');
+
+  const nodeClsNr = nodeCls.overall.find((r) => r.id === 'nextrush-node-class');
+  const nodeClsNest = nodeCls.overall.find((r) => r.id === 'nestjs-node');
+  if (!nodeClsNr || !nodeClsNest) {
+    throw new Error('Missing node-class rows required for NestJS speedup calculation.');
+  }
+  const nestSpeedupNode = nodeClsNr.ratio / nodeClsNest.ratio;
+  if (!sNodeCls || !sNodeNest) {
+    throw new Error('Missing SaltyAom node rows required for NestJS speedup calculation.');
+  }
+  const nestSpeedupSalty = (sNodeCls.geomean / sNodeNest.geomean).toFixed(2);
+  const bunStressFn = bunStress.overall.find((r) => r.id === 'nextrush-bun');
+  if (!bunStressFn) {
+    throw new Error('Missing nextrush-bun row in bun-stress suite.');
+  }
+  const bunStressFwRank = bunStress.overall.filter((r) => r.id !== 'raw-bun').indexOf(bunStressFn) + 1;
+  const bunStressBadge = `(#${String(bunStressFwRank)} fw, ${String(bunStressFn.wins)} wins)`;
+  const formatProfile = (s: SuiteData) => `\`${String(s.runsPerCell)}×${String(s.durationSec)}s\` · \`${s.connections.join('c, ')}c\``;
+
+  return `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme-benchmarks-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme-benchmarks-light.svg" />
+  <img alt="NextRush v5 two-machine benchmark summary across Bun and Node.js Release and Stress suites" src="./docs/assets/readme-benchmarks-light.svg" width="100%" />
+</picture>
+
+<br />
+
+### NextRush v5 Two-Machine Suite (\`oha 1.17.0\` · AWS \`c8i.2xlarge\`)
+
+Client and server run on separate 8-vCPU instances (pipelining \`1\`, parity-validated before timing). Scores are geometric mean throughput ratios vs the bare runtime baseline (\`1.000\`).
+
+| Suite | Profile & Connections | Run Scope | NextRush & Competitors (Geomean Ratio) |
+| --- | --- | --- | --- |
+| **Bun Functional** | \`release\` ${formatProfile(bunFn)} | Functional vs Elysia/Hono | Elysia \`${ratioOf(bunFn, 'elysia-bun')}\` · Raw \`1.000\` · **NextRush Fn \`${ratioOf(bunFn, 'nextrush-bun')}\`** _(${ciOf(bunFn, 'nextrush-bun')})_ · Hono \`${ratioOf(bunFn, 'hono-bun')}\` |
+| **Bun Class / DI** | \`release\` ${formatProfile(bunCls)} | Fn + Class/DI vs Hono | Raw \`1.000\` · **NextRush Fn \`${ratioOf(bunCls, 'nextrush-bun')}\`** · **Class/DI \`${ratioOf(bunCls, 'nextrush-bun-class')}\`** _(${ciOf(bunCls, 'nextrush-bun-class')})_ · Hono \`${ratioOf(bunCls, 'hono-bun')}\` |
+| **Bun Stress** | \`stress\` ${formatProfile(bunStress)} | All 5 targets | Raw \`1.000\` · **NextRush Fn \`${ratioOf(bunStress, 'nextrush-bun')}\`** _${bunStressBadge}_ · **Class/DI \`${ratioOf(bunStress, 'nextrush-bun-class')}\`** · Elysia \`${ratioOf(bunStress, 'elysia-bun')}\` · Hono \`${ratioOf(bunStress, 'hono-bun')}\` |
+| **Node Functional** | \`release\` ${formatProfile(nodeFn)} | Functional vs Fastify/Hono | Raw \`1.000\` · Fastify \`${ratioOf(nodeFn, 'fastify')}\` · **NextRush Fn \`${ratioOf(nodeFn, 'nextrush-node')}\`** _(${ciOf(nodeFn, 'nextrush-node')})_ · Hono \`${ratioOf(nodeFn, 'hono')}\` |
+| **Node Class / DI** | \`release\` ${formatProfile(nodeCls)} | Fn + Class/DI vs NestJS 12 | Raw \`1.000\` · **NextRush Fn \`${ratioOf(nodeCls, 'nextrush-node')}\`** · **Class/DI \`${ratioOf(nodeCls, 'nextrush-node-class')}\`** _(${ciOf(nodeCls, 'nextrush-node-class')})_ · NestJS 12 \`${ratioOf(nodeCls, 'nestjs-node')}\` (**${nestSpeedupNode.toFixed(2)}×** faster) |
+| **Node Stress** | \`stress\` ${formatProfile(nodeStress)} | All 5 targets | Raw \`1.000\` · Fastify \`${ratioOf(nodeStress, 'fastify')}\` · **NextRush Fn \`${ratioOf(nodeStress, 'nextrush-node')}\`** · **Class/DI \`${ratioOf(nodeStress, 'nextrush-node-class')}\`** · Hono \`${ratioOf(nodeStress, 'hono')}\` |
+
+### Independent Community Suites (Single-Machine \`c8i.2xlarge\`)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme-community-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/readme-community-light.svg" />
+  <img alt="Independent community benchmark highlights for fastify/benchmarks and SaltyAom suites" src="./docs/assets/readme-community-light.svg" width="100%" />
+</picture>
+
+<br />
+
+| Upstream Suite | Tool & Topology | Workload | Result |
+| --- | --- | --- | --- |
+| **\`fastify/benchmarks\`** ([repo](https://github.com/fastify/benchmarks) · [results](https://nextrush.dev/docs/benchmarks/fastify-suite)) | \`autocannon -c 100 -p 10 -d 40\` · Node | \`GET /\` (25 targets) | **#1 full \`nextrush-class\` (${fGetCls ? fmtRps(fGetCls.rps) : ''} req/s, p99 ${String(fGetCls?.p99Ms ?? '')}ms)** · **#2 full \`nextrush\` (${fGetFn ? fmtRps(fGetFn.rps) : ''} req/s)** · \`fastify\` (${fGetFastify ? fmtRps(fGetFastify.rps) : ''} req/s) |
+| **\`fastify/benchmarks\`** ([repo](https://github.com/fastify/benchmarks) · [results](https://nextrush.dev/docs/benchmarks/fastify-suite)) | \`autocannon -c 100 -p 10 -d 40\` · Node | \`POST /\` Echo (10 targets) | **#2 overall \`nextrush-class\` (${fPostCls ? fmtRps(fPostCls.rps) : ''} req/s, p99 ${String(fPostCls?.p99Ms ?? '')}ms)** · \`fastify\` (${fPostFastify ? fmtRps(fPostFastify.rps) : ''} req/s) |
+| **\`SaltyAom Mode 1\`** ([repo](https://github.com/SaltyAom/bun-http-framework-benchmark) · [results](https://nextrush.dev/docs/benchmarks/saltyaom-suite)) | \`bombardier v1.2.6\` · 32/32 verified | Node (15 targets) | **\`nextrush\` ${sNodeFn ? fmtRps(sNodeFn.geomean) : ''}** geomean (**lowest RSS of 15 Node: ${String(sNodeFn?.memAfterMb ?? '')} MB**) · **\`nextrush-class\` ${fmtRps(sNodeCls.geomean)}** (**${nestSpeedupSalty}×** vs \`nest\` ${fmtRps(sNodeNest.geomean)}) |
+| **\`SaltyAom Mode 1\`** ([repo](https://github.com/SaltyAom/bun-http-framework-benchmark) · [results](https://nextrush.dev/docs/benchmarks/saltyaom-suite)) | \`bombardier v1.2.6\` · 32/32 verified | Bun (11 targets) | **\`nextrush\` ${sBunFn ? fmtRps(sBunFn.geomean) : ''}** geomean (Ping ${sBunFn ? fmtRps(sBunFn.ping) : ''}), ahead of \`hono\` (${sBunHono ? fmtRps(sBunHono.geomean) : ''}) |
+
+> Single-machine loopback RPS is never mixed with two-machine \`oha\` ratios above.
+> Explore every workload interactively at **[nextrush.dev/docs/benchmarks](https://nextrush.dev/docs/benchmarks)** · [archive manifest](./${data.archiveDir}/MANIFEST.md) · [harness source](./apps/benchmark).`;
 }
 
-function main() {
+function validateData(data: V5Dataset): void {
+  const requiredSuites = ['bun-fn', 'bun-class', 'node-fn', 'node-class', 'bun-stress', 'node-stress'];
+  for (const key of requiredSuites) {
+    const suite = data.nextrushSuites[key] as SuiteData | undefined;
+    if (!suite || !Array.isArray(suite.overall) || suite.overall.length === 0) {
+      throw new Error(`Invalid or missing suite "${key}" in ${DATA_PATH}`);
+    }
+  }
+  if (!Array.isArray(data.fastifySuite.get) || data.fastifySuite.get.length === 0) {
+    throw new Error(`Invalid or empty fastifySuite in ${DATA_PATH}`);
+  }
+  if (!Array.isArray(data.saltyaomSuite.rows) || data.saltyaomSuite.rows.length === 0) {
+    throw new Error(`Invalid or empty saltyaomSuite in ${DATA_PATH}`);
+  }
+}
+
+function main(): void {
   const argv = process.argv.slice(2);
   const checkOnly = argv.includes('--check');
-  const loaded = loadBenchScoreboard(argv);
-  if (!loaded) {
+
+  const benchFlagIdx = argv.indexOf('--bench-dir');
+  if (benchFlagIdx !== -1 && argv[benchFlagIdx + 1]) {
+    const explicitPath = resolve(REPO_ROOT, argv[benchFlagIdx + 1], 'scoreboard.json');
     try {
-      verifyCommittedTargetsCleanCheckout();
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : String(err));
+      readFileSync(explicitPath, 'utf8');
+    } catch {
+      console.error(`Explicit --bench-dir missing scoreboard.json: ${explicitPath}`);
       process.exit(1);
     }
-    console.log('Docs sync check passed (clean checkout: no local benchmark results; committed targets & markers verified).');
-    return;
-  }
-  const { benchDir, scoreboard } = loaded;
-  const results = JSON.parse(readFileSync(join(benchDir, 'results.json'), 'utf8'));
-  const versions: Record<string, string> = results.configuration?.frameworkVersions ?? {};
-  const sys = scoreboard.system ?? {};
-  const overallRows = scoreboard.overall?.likeForLike?.rows ?? [];
-  const conns: number[] = scoreboard.connections ?? [1, 64, 256, 512];
-  const primaryConn = conns.includes(512) ? 512 : conns[conns.length - 1];
-
-  const rpsByConn = (conn: number) => {
-    const out: Record<string, Array<{ id: string; rps: number; cv: number; p50: string; p99: string; rank: number }>> = {};
-    for (const [scId, byC] of Object.entries(scoreboard.rankings ?? {}) as Array<[string, Record<string, any[]>]>) {
-      const rows = byC[String(conn)] ?? [];
-      if (rows.length > 0) {
-        out[scId] = rows.map((row) => ({
-          id: row.fwId,
-          rps: Math.round(row.rps),
-          cv: Number(row.cv ?? 0),
-          p50: String(row.p50 ?? '—'),
-          p99: String(row.p99 ?? '—'),
-          rank: Number(row.rank ?? 0),
-        }));
-      }
-    }
-    return out;
-  };
-
-  const scalingHello: Record<string, number[]> = {};
-  const helloRankings = scoreboard.rankings?.['hello-world'] ?? {};
-  for (const fw of scoreboard.frameworks ?? []) {
-    scalingHello[fw.id] = conns.map((c) => {
-      const row = (helloRankings[String(c)] ?? []).find((r: any) => r.fwId === fw.id);
-      return row ? Math.round(row.rps) : 0;
-    });
   }
 
-  const cfg = results.configuration ?? {};
-  const likeForLikeMeta = scoreboard.overall?.likeForLike ?? {};
-  const likeScenarioCount = likeForLikeMeta.scenarioCount ?? Object.keys(scoreboard.rankings ?? {}).length;
-  const headlineConns = conns.filter((c) => c > 1);
-  const likeConnCount = likeForLikeMeta.connectionCount ?? (headlineConns.length || conns.length);
-  const fwCount = scoreboard.frameworks?.length ?? 0;
-
-  const deriveRunNote = () => {
-    const ct = results.competitorTimeouts ?? scoreboard.competitorTimeouts;
-    if (ct?.total > 0) {
-      const list = (ct.frameworks ?? []).join(', ');
-      return `Target and baseline servers recorded 0 socket timeouts; non-target comparison server(s) recorded ${ct.total} socket timeout(s) (${list}).`;
-    }
-    if (results.publishableReason) return String(results.publishableReason);
-    return 'All measured frameworks recorded 0 socket timeouts.';
-  };
-
-  const generatedData = {
-    runMeta: {
-      runId: scoreboard.runId,
-      timestamp: scoreboard.timestamp,
-      tool: sys.toolVersion ?? scoreboard.tool ?? 'wrk 4.2.0',
-      node: sys.nodeVersion ?? 'v26.15.1',
-      bun: sys.bunVersion ?? 'v1.5.0',
-      cpu: `${sys.cpuModel ?? 'Intel Xeon'} · ${sys.cpuCores ?? 16} logical cores`,
-      profile: `${scoreboard.profile} · ${cfg.runs ?? 5} runs · ${cfg.duration ?? '15s'} · ${sys.cpuPinning ?? 'pinned'}`,
-      timedCells: `${fwCount * Object.keys(scoreboard.rankings ?? {}).length * conns.length * (cfg.runs ?? 5)} × ${cfg.duration ?? '15s'}`,
-      connections: conns.join(' · '),
-      frameworksCount: String(fwCount),
-      scenariosCount: String(Object.keys(scoreboard.rankings ?? {}).length),
-      publishable: Boolean(scoreboard.publishable),
-      note: deriveRunNote(),
-      frameworkVersions: versions,
-    },
-    frameworks: (scoreboard.frameworks ?? []).map((fw: any) => ({
-      id: fw.id,
-      name: fw.name,
-      short: META_BY_FW[fw.id]?.short ?? fw.name,
-      role: META_BY_FW[fw.id]?.role ?? 'comparison',
-      color: META_BY_FW[fw.id]?.color ?? '#8884d8',
-      version: versions[fw.id] ?? '',
-    })),
-    overallScore: overallRows.map((row: any) => ({
-      id: row.fwId,
-      name: row.name,
-      ratio: Number(row.ratio.toFixed(3)),
-      lo: Number(row.lo.toFixed(3)),
-      hi: Number(row.hi.toFixed(3)),
-      points: Number((row.ratio * 100).toFixed(1)),
-      max: 100,
-      wins: Number(row.wins ?? 0),
-      avgRank: Number(row.avgRank ?? row.rank),
-      rank: Number(row.rank),
-    })),
-    conns,
-    rps256: rpsByConn(256),
-    rps512: rpsByConn(primaryConn),
-    scalingHello,
-  };
-
-  const scenarioLabels: Record<string, string> = {
-    'hello-world': 'Hello World',
-    'json-serialize': 'JSON Serialization',
-    'route-params': 'Route Parameters',
-    'query-string': 'Query Strings',
-    'post-json': 'POST JSON',
-    'realistic-api': 'Realistic API',
-    'header-heavy': 'Header Heavy',
-    'middleware-stack': 'Middleware Stack †',
-    'error-handling': 'Error Handling †',
-    'large-json': 'Large JSON',
-    'static-file': 'Static File †',
-    'high-params': 'High Params (8)',
-    'unicode-emoji': 'Unicode & Emoji Route',
-  };
-
-  const activeFwIds = (scoreboard.frameworks ?? []).map((f: any) => f.id);
-  const fwCols = activeFwIds.length > 0 ? activeFwIds : ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'express'];
-  const fwLabel = (id: string) => META_BY_FW[id]?.short ?? id;
-  const rpsPrimary = generatedData.rps512;
-
-  const isBunOnly = activeFwIds.length > 0 && activeFwIds.every((id: string) => id.endsWith('-bun') || id.includes('-bun-'));
-  const baselineLabel = isBunOnly ? 'Raw Bun' : 'Raw Node.js';
-  const warmupSummary = `${cfg.warmupDuration ?? '5s'} framework + ${cfg.scenarioWarmupDuration ?? '2s'} per-scenario`;
-  const topologyLabel = cfg.topology === 'two-machine' ? 'Separate load-generator VM (VPC two-machine)' : 'Same host';
-  const isolationSummary = `${topologyLabel} · taskset pinned (server ${cfg.pinCores ?? sys.cpuPinning ?? 'pinned'}, ${cfg.threads ?? 6} ${scoreboard.tool ?? 'wrk'} threads on ${cfg.clientPinCores ?? 'disjoint cores'})`;
-  const loadModelSummary = `${cfg.loadModel?.kind ?? 'closed-loop'} (coordinated omission ${cfg.loadModel?.coordinatedOmissionCorrected ? 'corrected' : 'not corrected'}) · GC tracing ${cfg.traceGc ? 'on' : 'off'}`;
-  const frameworksSummary = (scoreboard.frameworks ?? [])
-    .map((fw: any) => (versions[fw.id] ? `${fw.name} (\`${versions[fw.id]}\`)` : fw.name))
-    .join(' · ');
-
-  const parseMs = (s: string) => {
-    const n = Number.parseFloat(s);
-    return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
-  };
-
-  const readmeBlock = `### Headline scoreboard
-
-${likeScenarioCount} like-for-like scenarios × ${likeConnCount} concurrency levels × ${fwCount} frameworks. Geometric mean throughput ratio vs ${baselineLabel} baseline (1.000) with 95% bootstrap CI.
-
-| Rank | Framework | Version | Ratio (vs ${isBunOnly ? 'Raw Bun' : 'Raw Node'}) | 95% CI |
-| ---- | --------- | ------- | ------------------- | ------ |
-${generatedData.overallScore
-  .map((row: any) => {
-    const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : String(row.rank);
-    const isHighlight = row.id === 'nextrush-v4' || row.id === 'nextrush-bun' || row.id === 'raw-node' || row.id === 'raw-bun';
-    const name = isHighlight ? `**${row.name}**` : row.name;
-    return `| ${medal} | ${name} | \`${versions[row.id] ?? 'n/a'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}-${row.hi.toFixed(3)} |`;
-  })
-  .join('\n')}
-
-### Throughput @ ${primaryConn} connections (req/s)
-
-Mean of ${cfg.runs ?? 5} runs · **${scoreboard.tool ?? 'wrk'}** · ${cfg.warmupDuration ?? '5s'}+${cfg.scenarioWarmupDuration ?? '2s'} warm-up · CPU-pinned (server \`${cfg.pinCores ?? sys.cpuPinning ?? 'pinned'}\`, client \`${cfg.clientPinCores ?? 'disjoint'}\`). **Bold** = fastest framework in row.
-
-| Scenario | ${fwCols.map(fwLabel).join(' | ')} |
-| -------- | ${fwCols.map(() => '--------').join(' | ')} |
-${Object.entries(scenarioLabels)
-  .filter(([id]) => rpsPrimary[id])
-  .map(([id, label]) => {
-    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.rps]));
-    const bestFw = Math.max(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => map[c] ?? 0));
-    const cell = (c: string) => {
-      const val = fmtInt(map[c] ?? 0);
-      return c !== 'raw-node' && c !== 'raw-bun' && (map[c] ?? 0) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
-    };
-    return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
-  })
-  .join('\n')}
-
-### p99 Latency @ ${primaryConn} connections (ms)
-
-Median of ${cfg.runs ?? 5} runs' p99 (closed-loop \`${scoreboard.tool ?? 'wrk'}\`; lower is better). **Bold** = lowest framework p99 in row.
-
-| Scenario | ${fwCols.map(fwLabel).join(' | ')} |
-| -------- | ${fwCols.map(() => '--------').join(' | ')} |
-${Object.entries(scenarioLabels)
-  .filter(([id]) => rpsPrimary[id])
-  .map(([id, label]) => {
-    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
-    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? 'n/a')));
-    const cell = (c: string) => {
-      const val = map[c] ?? 'n/a';
-      return c !== 'raw-node' && c !== 'raw-bun' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
-    };
-    return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
-  })
-  .join('\n')}
-
-> **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
-> **[Benchmarks on the docs site](https://nextrush.dev/docs/getting-started/benchmarking)** ·
-> [suite source](./apps/benchmark) · [suite README](./apps/benchmark/README.md)
-
-<details>
-<summary><strong>Measurement environment (${scoreboard.runId})</strong></summary>
-
-<br>
-
-| | |
-| --- | --- |
-| **Run ID** | \`${scoreboard.runId}\` |
-| **Tool** | ${generatedData.runMeta.tool} (process-isolated load generator) |
-| **Profile** | \`${scoreboard.profile}\` · ${cfg.duration ?? '15s'} · ${cfg.runs ?? 5} runs · connections ${conns.join(' · ')} · order ${cfg.positionControl ?? 'rotated'} |
-| **Warm-up** | ${warmupSummary} |
-| **Load & CPU Isolation** | ${isolationSummary} |
-| **Load Model & GC** | ${loadModelSummary} |
-| **Runtime** | ${isBunOnly ? `Bun ${generatedData.runMeta.bun}` : `Node ${generatedData.runMeta.node}`} |
-| **CPU** | ${sys.cpuModel ?? 'Intel Xeon'} · ${sys.cpuCores ?? 16} logical cores |
-| **Timed cells** | ${generatedData.runMeta.timedCells} |
-| **Frameworks** | ${frameworksSummary} |
-| **Note** | ${generatedData.runMeta.note} |
-
-Absolute RPS is machine-specific. Use **relative rankings on identical hardware** — re-run the suite on your box before capacity planning.
-
-</details>`;
-
-  const mdxNote = String(generatedData.runMeta.note ?? '')
-    .replaceAll(' — ', ', ')
-    .replaceAll('—', ', ')
-    .replaceAll('–', '-');
-  const mdxCalloutAndTable = `<CheckListCard tone="info" pill="Latest Benchmark Run (${scoreboard.runId} · ${topologyLabel})">
-  <CheckItem tone="info">Measured on \`${sys.cpuModel ?? 'Intel Xeon'}\` (${sys.cpuCores ?? 16} logical cores, ${isBunOnly ? `Bun ${generatedData.runMeta.bun}` : `Node ${generatedData.runMeta.node}`}, \`${generatedData.runMeta.tool}\`, ${warmupSummary}, ${isolationSummary}, ${loadModelSummary}). Scoring reports geometric-mean throughput ratio vs ${baselineLabel} baseline (\`1.000\`) with 95% bootstrap confidence intervals. ${mdxNote}</CheckItem>
-</CheckListCard>
-
-<BenchmarkDashboard />
-
-## How to read the scoreboard
-
-The headline number is the **geometric mean throughput ratio** relative to the ${baselineLabel} baseline (\`1.000\`) over ${likeScenarioCount} like-for-like scenarios across ${(headlineConns.length ? headlineConns : conns).join(', ')} connections:
-
-| Rank | Framework | Version | Ratio (vs ${isBunOnly ? 'Raw Bun' : 'Raw Node'}) | 95% CI | Role |
-| ---- | --------- | ------- | ------------------- | ------ | ---- |
-${generatedData.overallScore
-  .map((row: any) => {
-    const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : String(row.rank);
-    const role = META_BY_FW[row.id]?.role ?? 'comparison';
-    return `| ${medal} | **${row.name}** | \`${versions[row.id] ?? 'n/a'}\` | **${row.ratio.toFixed(3)}** | ${row.lo.toFixed(3)}-${row.hi.toFixed(3)} | ${role} |`;
-  })
-  .join('\n')}
-
-## Summary table @ ${primaryConn} connections
-
-Requests per second (mean of ${cfg.runs ?? 5} runs). **Bold** = fastest framework in row. \`†\` = idiomatic (not in headline score).
-
-| Scenario | ${fwCols.map(fwLabel).join(' | ')} |
-| -------- | ${fwCols.map(() => '--------').join(' | ')} |
-${Object.entries(scenarioLabels)
-  .filter(([id]) => rpsPrimary[id])
-  .map(([id, label]) => {
-    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.rps]));
-    const bestFw = Math.max(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => map[c] ?? 0));
-    const cell = (c: string) => {
-      const val = fmtInt(map[c] ?? 0);
-      return c !== 'raw-node' && c !== 'raw-bun' && (map[c] ?? 0) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
-    };
-    return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
-  })
-  .join('\n')}
-
-## p99 Latency @ ${primaryConn} connections (ms)
-
-Median of ${cfg.runs ?? 5} runs' p99 (closed-loop \`${scoreboard.tool ?? 'wrk'}\`; lower is better). **Bold** = lowest framework p99 in row.
-
-| Scenario | ${fwCols.map(fwLabel).join(' | ')} |
-| -------- | ${fwCols.map(() => '--------').join(' | ')} |
-${Object.entries(scenarioLabels)
-  .filter(([id]) => rpsPrimary[id])
-  .map(([id, label]) => {
-    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
-    const bestFw = Math.min(...fwCols.filter((c: string) => c !== 'raw-node' && c !== 'raw-bun').map((c: string) => parseMs(map[c] ?? 'n/a')));
-    const cell = (c: string) => {
-      const val = map[c] ?? 'n/a';
-      return c !== 'raw-node' && c !== 'raw-bun' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' || c === 'raw-bun' ? `**${val}**` : val;
-    };
-    return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
-  })
-  .join('\n')}
-
-## Measurement environment
-
-| Property | Value |
-| -------- | ----- |
-| Run ID | \`${scoreboard.runId}\` |
-| CPU | ${sys.cpuModel ?? 'Intel Xeon'} (${sys.cpuCores ?? 16} logical cores) |
-| Runtime | ${isBunOnly ? `Bun ${generatedData.runMeta.bun}` : `Node.js ${generatedData.runMeta.node}`} |
-| Load tool | ${generatedData.runMeta.tool} (process-isolated) |
-| Profile | \`${scoreboard.profile}\` · ${cfg.duration ?? '15s'} per cell |
-| Connections | ${conns.join(' · ')} |
-| Runs / config | ${cfg.runs ?? 5} (mean ± sample stddev + CV%) |
-| Warm-up | ${warmupSummary} |
-| Isolation | ${isolationSummary} |
-| Order | ${cfg.positionControl ?? 'rotated'} |
-| Timed cells | ${generatedData.runMeta.timedCells} |
-
-### Framework versions (recorded at run time)
-
-| Server | Version | Role |
-| ------ | ------- | ---- |
-${generatedData.overallScore
-  .map((row: any) => {
-    const role = META_BY_FW[row.id]?.role ?? 'comparison';
-    return `| ${row.name} | ${versions[row.id] ?? 'n/a'} | ${role} |`;
-  })
-  .join('\n')}`;
-
-  const targets: Array<{ path: string; next: string }> = [
-    {
-      path: join(REPO_ROOT, 'apps/website/src/data/benchmark-data.generated.json'),
-      next: `${JSON.stringify(generatedData, null, 2)}\n`,
-    },
-    {
-      path: join(REPO_ROOT, 'README.md'),
-      next: replaceMarkedBlock(
-        readFileSync(join(REPO_ROOT, 'README.md'), 'utf8'),
-        '<!-- SYNC:BENCHMARK:START -->',
-        '<!-- SYNC:BENCHMARK:END -->',
-        readmeBlock,
-        'README.md'
-      ),
-    },
-    {
-      path: join(REPO_ROOT, 'apps/website/content/docs/getting-started/benchmarking.mdx'),
-      next: replaceMarkedBlock(
-        readFileSync(join(REPO_ROOT, 'apps/website/content/docs/getting-started/benchmarking.mdx'), 'utf8'),
-        '{/* SYNC:BENCHMARK:START */}',
-        '{/* SYNC:BENCHMARK:END */}',
-        mdxCalloutAndTable,
-        'apps/website/content/docs/getting-started/benchmarking.mdx'
-      ),
-    },
-  ];
-
-  const stale: string[] = [];
-  for (const t of targets) {
-    let prev = '';
-    try {
-      prev = readFileSync(t.path, 'utf8');
-    } catch {
-      prev = '';
-    }
-    if (prev !== t.next) {
-      stale.push(t.path);
-      if (!checkOnly) {
-        mkdirSync(dirname(t.path), { recursive: true });
-        writeFileSync(t.path, t.next, 'utf8');
-      }
-    }
-  }
-
-  if (checkOnly && stale.length > 0) {
-    console.error(`Docs are out of sync (${stale.length} file(s)): ${stale.join(', ')}. Run: pnpm docs:sync`);
+  let data: V5Dataset;
+  try {
+    data = JSON.parse(readFileSync(DATA_PATH, 'utf8')) as V5Dataset;
+    validateData(data);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
-  console.log(checkOnly ? 'Docs sync check passed (all targets up to date).' : `Synced ${targets.length} target(s) (${stale.length} updated).`);
+
+  const nextReadmeBlock = renderReadmeBlock(data);
+  const currentReadme = readFileSync(README_PATH, 'utf8');
+  const nextReadme = replaceMarkedBlock(
+    currentReadme,
+    '<!-- SYNC:BENCHMARK:START -->',
+    '<!-- SYNC:BENCHMARK:END -->',
+    nextReadmeBlock,
+    'README.md',
+  );
+
+  const mdxContent = readFileSync(BENCH_INDEX_MDX, 'utf8');
+  const mdxBlock = extractMarkedBlock(
+    mdxContent,
+    '{/* SYNC:BENCHMARK:START */}',
+    '{/* SYNC:BENCHMARK:END */}',
+    'apps/website/content/docs/benchmarks/index.mdx',
+  );
+  if (!mdxBlock.includes('<NextRushSuiteExplorer')) {
+    console.error(
+      'Missing <NextRushSuiteExplorer /> inside SYNC:BENCHMARK markers in apps/website/content/docs/benchmarks/index.mdx',
+    );
+    process.exit(1);
+  }
+
+  if (checkOnly) {
+    const currentReadmeBlock = extractMarkedBlock(
+      currentReadme,
+      '<!-- SYNC:BENCHMARK:START -->',
+      '<!-- SYNC:BENCHMARK:END -->',
+      'README.md',
+    );
+    if (currentReadmeBlock !== nextReadmeBlock.trim()) {
+      console.error('README.md benchmark block is out of sync with benchmark-v5.generated.json. Run: bun scripts/sync-docs.ts');
+      process.exit(1);
+    }
+    console.log('Docs sync check passed (v5 benchmark dataset, README.md, and docs markers verified).');
+    return;
+  }
+
+  if (currentReadme !== nextReadme) {
+    writeFileSync(README_PATH, nextReadme, 'utf8');
+    console.log('Synced README.md benchmark block from benchmark-v5.generated.json.');
+  } else {
+    console.log('README.md benchmark block already up to date.');
+  }
 }
 
 main();

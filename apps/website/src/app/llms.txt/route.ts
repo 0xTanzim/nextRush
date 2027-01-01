@@ -88,7 +88,7 @@ export async function GET() {
     `- [Functional Track Only](${appEndpoints.llmsFunctionalTxt}): Pure Functional routes, middleware, streaming, and error contracts (zero @Controller/@Injectable noise)`,
     `- [Class-Based Track Only](${appEndpoints.llmsClassTxt}): Pure nextrush/class controllers, modules, static readonly inject DI, guards, interceptors, and filters`,
     `- [AX Manifest (JSON)](${appEndpoints.axJson}): Machine-readable runtime priority, tracks, adapters, 17 CLI commands, 15 schemas, and negative constraints`,
-    `- [Skills Index (JSON)](${appEndpoints.skillsJson}): NextRush application-developer skills catalog (nextrush, nextrush-functional, nextrush-class, nextrush-auth) for Claude, ChatGPT, Cursor, Copilot, Codex, and Gemini CLI`,
+    `- [Skills Index (JSON)](${appEndpoints.skillsJson}): NextRush application-developer skills catalog (nextrush, nextrush-functional, nextrush-class, nextrush-auth, nextrush-tenancy) for Claude, ChatGPT, Cursor, Copilot, Codex, and Gemini CLI`,
     `- [Errors Catalog (JSON)](${appEndpoints.errorsJson}): All 41 stable nextrush.error.v1 error codes`,
     `- [MCP Discovery (JSON)](${appEndpoints.mcpJson}): MCP-style discovery endpoints and tools`,
     `- [Agent Spec (JSON)](${appEndpoints.agentSpecJson}): Generated agent specification`,

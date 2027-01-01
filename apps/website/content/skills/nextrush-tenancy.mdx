@@ -1,0 +1,86 @@
+---
+title: NextRush Tenancy Skill
+description: >
+  Pre-auth multi-tenancy skill for @nextrush/tenancy (and nextrush/tenancy)
+  across Bun, Node >= 24, and Deno, covering defineTenancy(), selectors,
+  fenced L1/L2 caching, two-stage narrow(), Class DI, signed propagation, and
+  lease-safe resource pools.
+skillName: nextrush-tenancy
+package: "@nextrush/tenancy"
+difficulty: intermediate
+tags:
+  - tenancy
+  - multi-tenant
+  - security
+  - caching
+  - propagation
+  - resource-pool
+---
+
+## What Is This?
+
+The **nextrush-tenancy** skill covers pre-auth multi-tenant resolution using
+`@nextrush/tenancy` (and optional `nextrush/tenancy` re-export). Core,
+`./class`, `./propagation`, and `./testing` carry zero `node:*`, `process`,
+`Buffer`, `Deno`, or `Bun` imports.
+
+## Capabilities Included
+
+- **Hardened Selectors:** `subdomain()`, `customDomain()`, `header()`, `pathParam()`, `pathSegment()`, and `customSource()` with strict ASCII/host validation and traversal rejection.
+- **Strict JSON Freeze:** deeply frozen `Tenant<TData, K>` records rejecting non-JSON values (`Date`, `Map`, `Set`, `BigInt`, getters, sparse arrays, extra array/symbol keys, cycles) with `500 TENANT_INVALID_RECORD`.
+- **Sync L1 & Fenced L2 Cache:** synchronous `undefined` return on L1 hit with sync `admit()`, raw pre-schema L2 envelopes, O(1) `byTenantId` invalidation preserving negative LRU entries, and pre-invalidation L2 write fencing (`drainWrites()`).
+- **Hierarchical Narrowing & Class DI:** two-stage `narrow()` / `@erp.Narrow()`, `defineClassTenancy()` with zero-ALS `ROUTE_CONTEXT`, compile-time guard ordering with `@nextrush/auth`, and optional `@nextrush/tenancy/cls`.
+- **Signed Propagation & Resource Pools:** Web Crypto HMAC-SHA256 (`@nextrush/tenancy/propagation`) with zero fallback, default UUID `jti` + `replayStore`, `421` region/cell checks, and active-lease-protected `createTenantResourcePool()`.
+
+## Install or Download
+
+```bash
+npx skills add 0xTanzim/nextrush --skill nextrush-tenancy
+```
+
+Download the raw skill mirror at
+[`/.well-known/agent-skills/nextrush-tenancy/SKILL.md`](/.well-known/agent-skills/nextrush-tenancy/SKILL.md)
+or browse [`/skills.json`](/skills.json) for **Claude**, **ChatGPT**,
+**Cursor**, **GitHub Copilot**, **Codex**, and **Gemini CLI**.
+
+## Key Rules
+
+- Store only pure JSON in `Tenant.data`. Put live DB/SDK clients inside `createTenantResourcePool()`.
+- Bind `@nextrush/auth` strictly one-way (`bindingCoversPath()`). Unscoped principals and empty `grants: []` fail closed with `403` when an ambient tenant exists unless `allowCrossTenantAmbient: true`.
+- Never copy client headers or params into SQL. Use `tenant.tenantId`, `tenant.path`, and `tenantKey(tenant, namespace, key)`.
+- Signed tokens never fall back to subsequent selectors on `401 TENANT_TOKEN_INVALID`.
+- Verified on Bun `1.5.0`, Node `>= 24` (`v26.15.1`), and Deno `2.9.9`. Cloudflare Workers (`workerd`), Edge, Lambda, and real multi-process Redis are `UNMEASURED`.
+
+## Quick Start
+
+```typescript
+import { createApp, errorHandler } from 'nextrush';
+import { defineTenancy, okTenant, subdomain, tenantNotFound } from '@nextrush/tenancy';
+
+export const tenancy = defineTenancy('app')
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .cache({ ttlMs: 30_000, negativeTtlMs: 5_000 })
+  .resolve(async ({ value, signal }) => {
+    const row = await db.findTenant(value, { signal });
+    return row ? okTenant(row.id, { plan: row.plan }, { version: row.version }) : tenantNotFound();
+  })
+  .build();
+
+const app = createApp();
+app.use(errorHandler());
+app.use(tenancy.middleware());
+
+app.get('/whoami', (ctx) => {
+  const tenant = tenancy.require(ctx);
+  ctx.json({ tenantId: tenant.tenantId, plan: tenant.data.plan });
+});
+```
+
+## Related Resources
+
+- Tenant docs: [`/docs/tenancy`](/docs/tenancy)
+- Multi-tenant auth: [`/docs/auth/multi-tenant-authorization`](/docs/auth/multi-tenant-authorization)
+- Raw skill mirror: [`/.well-known/agent-skills/nextrush-tenancy/SKILL.md`](/.well-known/agent-skills/nextrush-tenancy/SKILL.md)
+- Skills catalog: [`/skills.json`](/skills.json)
+- Skill hub: [`nextrush`](/skills/nextrush)
+- Source: [`skills/nextrush-tenancy/`](https://github.com/0xTanzim/nextRush/tree/main/skills/nextrush-tenancy)

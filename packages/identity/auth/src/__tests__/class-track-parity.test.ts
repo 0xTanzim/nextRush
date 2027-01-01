@@ -183,7 +183,7 @@ function createScenarioDeps(auditBucket: AuthAuditEvent[], now = 1_700_000_000_0
       const tenantId = requested?.tenantId ?? 'tenant-a';
       return {
         status: 'active',
-        scope: { tenantId, branchId: 'branch-1' },
+        scope: { tenantId, path: [{ kind: 'branch', id: 'branch-1' }] },
         roles: ['editor'],
         permissions: ['students:write'],
         authorityVersion: 7,
@@ -612,7 +612,7 @@ describe('@nextrush/auth/class differential parity with functional track', () =>
     expect(configRes.status).toBe(200);
     expect(await configRes.json()).toEqual({
       actorId: 'u-1',
-      scope: { tenantId: 'tenant-a', branchId: 'branch-1' },
+      scope: { tenantId: 'tenant-a', path: [{ kind: 'branch', id: 'branch-1' }] },
     });
 
     const funcCrossTenantAudit = funcAudit.find(

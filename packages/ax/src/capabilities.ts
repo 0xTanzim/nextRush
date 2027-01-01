@@ -14,7 +14,7 @@ function cap(
   return Object.freeze({
     schema: 'nextrush.capability.v1',
     id,
-    pkg: '@nextrush/core',
+    pkg: '@nextrush/ax',
     surface: 'dev',
     access,
     description,
@@ -42,5 +42,8 @@ export const CAPABILITIES: readonly CapabilityContract[] = Object.freeze([
   cap('snapshot', 'read-only', 'Capture model + doctor plus optional GET probes only when probeGet: true is explicitly opted in.', true),
   cap('createReceipt', 'read-only', 'Create a verifiable nextrush.receipt.v1 summarizing PASS | FAIL | NOT_RUN | SKIPPED checks and model hashes.', true),
   cap('benchmark', 'in-memory-exec', 'Measure route throughput, R-7 latency percentiles with reliability quality, and bounded safety limits (nextrush.benchmark.v1).', false, ['in-process-request']),
+  cap('inspectCompiledIR', 'read-only', 'Inspect compiled IR tiers, deopt reasons, and skipped optimizations (nextrush.compiler-report.v1).', true),
+  cap('diffModels', 'read-only', 'Compare two ApplicationModel snapshots and report changed hashes and route diffs (nextrush.model-diff.v1).', true),
+  cap('matrix', 'read-only', 'Build a compact JSON or markdown security posture matrix across routes (nextrush.matrix.v1).', true),
   cap('compareBenchmarks', 'read-only', 'Compare two nextrush.benchmark.v1 reports with Welch t-test and strict 5-state verdict precedence (nextrush.benchmark-diff.v1).', true),
 ]);

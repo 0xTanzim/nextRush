@@ -4,17 +4,17 @@
 |---|---|
 | **RFC ID** | `RFC-063` |
 | **Template version** | `vNext` |
-| **Document version** | `v2.1` |
+| **Document version** | `v2.2` |
 | **Status** | `Approved` |
 | **Profile** | `High-impact` |
 | **Created** | `2026-12-29` |
-| **Last updated** | `2026-12-29` |
+| **Last updated** | `2026-12-31` |
 | **Author(s)** | `Framework engineering` |
 | **Proposal owner** | `Project maintainer` |
 | **Decision owner** | `Project maintainer` |
 | **Reviewers** | `Core, Class Runtime, Security, AX, and SaaS architecture reviewers` |
 | **Group** | `framework-composition` |
-| **Affected packages** | `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/class`, `@nextrush/auth` (new), `nextrush` (optional `./auth` peer subpath), `@nextrush/ax` (verification) |
+| **Affected packages** | `@nextrush/types`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/class`, `@nextrush/auth`, `@nextrush/tenancy` (added in v2.2), `nextrush` (optional `./auth` and `./tenancy` peer subpaths), `@nextrush/ax` (verification) |
 | **Change type** | `Architecture`, `Public API`, `Security` |
 | **Compatibility impact** | `Non-breaking` (additive package, additive decorators, opt-in `logMinStatus`, backwards-compatible `401` only for `ENFORCES_AUTHN`-only guards) |
 | **Implementation status** | `Complete` (`M-00`–`M-05` implemented and verified on branch) |
@@ -31,6 +31,7 @@
 **Work progress:** `[████████████████████]` **100%** — **6 / 6** applicable milestones complete  
 **RFC status:** `Approved` · **Implementation:** `Complete` · **Updated:** `2026-12-30`  
 **Current focus:** `Complete` — all milestones (`M-00`–`M-05`) landed  
+**v2.2 tenancy extension (`2026-12-31`):** Shape C contract locked in §17. Implementation of the L1 binding, `@nextrush/auth` enforcement, `@nextrush/class` guard forwarding, `@nextrush/tenancy`, `nextrush/tenancy`, docs, and skills is in progress; integration verification is pending.  
 **Blockers:** `None`
 
 ---
@@ -41,6 +42,8 @@
   **Why:** Re-centered `@nextrush/auth` as a **thin, high-integrity framework integration and enforcement layer** (zero IAM/IdP duplication of Better Auth, Keycloak, or Permit.io/OPA) while locking four strict contracts (`AuthProvider`, `AuthorityResolver`, authorization evaluation, framework enforcement), production-grade JWKS and webhook security invariants, explicit tenant-isolation ownership, honest AX security boundaries, and unambiguous `@Public()` / `@AuthPolicy()` inheritance and conflict semantics.
 - **v2.1 — `2026-12-29`**: Closed all remaining P0/P1/P2 security contract gaps before `M-01`/`M-02`: added storage-neutral `ReplayStore` atomic claim port for `./webhook`, `AbortSignal` + `timeoutMs` (`503` timeout vs `500` eval error vs `403`/`404` denial, no default retries) on `AuthorizationEvaluator`, strict `ScopeConstraint` enforcement boundary (application-allowlisted fields only), discriminated-union `AuthContext`, canonical `AuthorityResolver` replacement rule (never silently merging stale token permissions), `authenticate(..., { mode: 'required' | 'optional' })` (rejecting invalid credentials even in optional mode), full JWKS/OIDC token profile (ID-token confusion rejection, `iat`/`maxTokenAgeMs`, `clockSkewSeconds`, `aud` array, JWK `use`/`key_ops`/`alg`, unsupported `crit` JOSE header rejection), construction-time throw for `mandatoryAudit: true` without `onDecision`, and the 5-case `@Public`/`@AuthPolicy` inheritance test matrix for `M-01`.  
   **Why:** Close every remaining security ambiguity surfaced in the v2.0 principal review before starting implementation.
+- **v2.2 — `2026-12-31`**: Extended the multi-tenant architecture in place with the **Pre-Auth Tenancy Layer** (`@nextrush/tenancy`, optional `nextrush/tenancy` subpath, L1 `ScopeNode` / `Tenant<TData>` types in `@nextrush/types`, canonical `TENANT_CONTEXT_KEY` and a shared tenant/auth binding invariant in `@nextrush/stage-meta`, enforced by both `@nextrush/tenancy` and `@nextrush/auth`). The contract follows the minimal Shape C design: required `resolve`, Standard Schema `schema`, per-request `admit`, `denyMode`, and read-through CLS.  
+  **Why:** Real multi-tenant SaaS apps (public booking storefronts, white-label portals, custom domains, webhooks, tenant-scoped caching/rate-limiting, Postgres RLS) need tenant resolution **before** authentication runs, while keeping `@nextrush/auth` decoupled from URL/host routing and preserving zero-glue handoff between Stage 1 (pre-auth tenancy) and Stage 2 (post-auth membership verification).
 
 ---
 
@@ -883,7 +886,83 @@ Each milestone lands as an atomic commit. Reverting any milestone cleanly restor
 
 ---
 
-## 17. Future Work
+## 17. Pre-Auth Multi-Tenancy Layer (`@nextrush/tenancy`, v2.2) & Future Work
+
+> [!NOTE]
+> **Superseded by [`RFC-064`](064-multi-tenant-architecture.md):** The pre-release `@nextrush/tenancy` specification and nested scoped-role binding contract originally drafted in this section have graduated into dedicated **RFC-064** (Architecture Freeze v1.0). Section 17 is preserved below as historical context.
+
+### 17.1 Two-Stage Multi-Tenant Boundary
+
+Multi-tenant SaaS applications separate two orthogonal concerns that must stay loosely coupled:
+
+1. **Stage 1 — Pre-Auth Tenant Resolution (`@nextrush/tenancy`, L3):** Answers *"which tenant owns this incoming HTTP request?"* before authentication runs (public white-label storefronts, tenant-branded login pages, custom domains, per-tenant rate limiting, cache key namespacing). Stores a deeply frozen `Tenant<TData>` at `ctx.state[TENANT_CONTEXT_KEY]`.
+2. **Stage 2 — Post-Auth Membership Verification (`@nextrush/auth`, L3):** Answers *"is this authenticated principal an active member of the requested tenant?"*. `resolveAuthority()` uses the ambient tenant as the untrusted `requested` hint.
+
+The two packages share only L1 contracts and do not depend on each other at runtime.
+
+### 17.2 L1 Tenant Model and Binding Invariant
+
+`@nextrush/types` owns the pure types. `TData` has no `Record<string, unknown>` constraint, so interface types are accepted.
+
+```ts
+interface ScopeNode<K extends string = string> { readonly kind: K; readonly id: string }
+interface TenantScopePath<K extends string = string> { readonly tenantId: string; readonly path: readonly ScopeNode<K>[] }
+interface Tenant<TData = Record<string, unknown>, K extends string = string> {
+  readonly tenantId: string;
+  readonly path: readonly ScopeNode<K>[];
+  readonly data: Readonly<TData>;
+  readonly source: string;
+}
+type TenantContext<TData = Record<string, unknown>, K extends string = string> = Tenant<TData, K>;
+```
+
+`path` is an ordered list of application-named `ScopeNode`s (for example `[{ kind: 'org', id: 'o1' }, { kind: 'branch', id: 'b7' }]`). The tenant model has no fixed `orgId`/`branchId`/`workspaceId` fields and no built-in lifecycle status.
+
+`@nextrush/stage-meta` owns `TENANT_CONTEXT_KEY` and the single binding implementation:
+
+- `readAmbientTenantBinding(state)` reads only an own `TENANT_CONTEXT_KEY` property with validated own fields (`tenantId` + bounded `path` nodes) and returns `{ tenantId, path }`. A present but unreadable slot fails closed.
+- `checkTenantAuthScopeBinding(ambient, authScope)` reports `tenant_mismatch` when the tenant IDs differ, `path_mismatch` when both paths are non-empty and neither is a prefix of the other (or when legacy `orgId`/`branchId`/`workspaceId` restrictions conflict with `ambient.path`), and `invalid_scope` when `authScope` has a non-string `tenantId` or invalid `path`.
+
+**Invariant:** an ambient tenant and an authenticated scope on the same request must agree, whichever is established first.
+
+| Setup | Enforcing side |
+|---|---|
+| `auth.protect()` / `auth.optional()` with `authority` | `@nextrush/auth` checks the canonical scope returned by the resolver |
+| `auth.protect()` / `auth.optional()` without `authority` | `@nextrush/auth` checks the provider-supplied `auth.scope` |
+| Standalone `authenticate()`, `authorize()`, or `setAuth()` | `@nextrush/auth` checks `auth.scope` against the ambient tenant |
+| Partial `extractRequestedScope` (returns `undefined` or omits `tenantId`) | `@nextrush/auth` still enforces the ambient `tenantId` |
+| Authority reused from an earlier `auth.optional()` or router guard | `@nextrush/auth` rechecks the reused scope |
+| Auth mounted before tenancy | `@nextrush/tenancy` checks the existing `AUTH_CONTEXT_KEY` scope (including legacy fields) before storing the tenant |
+
+`@nextrush/auth` fails with `403 AUTHZ_SCOPE_DENIED`, or `404 NOT_FOUND` under `crossTenantDenialMode: '404'`. `@nextrush/tenancy` fails with `403 TENANT_AUTH_MISMATCH`, or `404 NOT_FOUND` under `denyMode: '404'`. The only opt-out is `allowCrossTenantAmbient: true` on `ResolveAuthorityOptions`, `AuthProtectOptions`, `AuthOptionalOptions`, `AuthenticateOptions`, `AuthorizeOptions`, and `SetAuthOptions`, for explicit cross-tenant admin routes. It disables only the `@nextrush/auth` check, so tenancy must run once, before auth, on those routes.
+
+`TenantScope` in `@nextrush/auth` gains an additive `path?: readonly ScopeNode[]` and keeps its existing fields. `normalizeScope()` rejects unknown and inherited scope keys; `requireScope()` enforces one-way ancestor containment (`grant` equal to or ancestor of `target`) and requires `tenantId` alongside `path`; `buildScopedFilter()` accepts `pathFieldMap` to anchor `path` nodes into query filters.
+
+### 17.3 `@nextrush/tenancy` Package Contract (Shape C)
+
+- **Portability and boundary:** Zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun` imports (enforced by `PORTABLE_DIRS` in `validate:v5-invariants`). No database or ORM helpers; RLS, ORM transactions, and per-tenant pools stay in application code. The optional `nextrush/tenancy` peer subpath re-exports the root API and stays out of the `nextrush` root bundle.
+- **Root exports:** `TENANT_CONTEXT_KEY`, `TenantError`, `isTenantError`, `createTenancy`, `fromSubdomain`, `fromCustomDomain`, `fromPath`, `fromHeader`, `firstOf`, `composite`, `tenantKey`, `getTenant`, `requireTenant`.
+- **Factory:** `createTenancy<TData>({ select, resolve, schema?, admit?, cache?, coalesce?, timeoutMs?, denyMode?, skip?, onEvent? })`.
+- **Selectors:** A `TenantSelector` maps a `TenantRequest` to `TenantRef { source, value, sub? }` or `undefined`. `firstOf()` returns the first match and requires unique selector names. `composite(primary, children)` attaches child `ScopeNode` hints as `ref.sub`. Host parsing checks ASCII before lowercasing, ignores canonical IPv4/bracketed-IPv6 literals (returning `undefined` so IP health checks do not 400), rejects non-canonical IP encodings and invalid DNS labels, and fails closed with `400 TENANT_INVALID_IDENTIFIER` on malformed hosts. Invalid selector configuration throws `TENANT_CONFIG_INVALID` at construction.
+- **Resolution:** `resolve(ref, signal)` is required and returns `{ status: 'ok', tenantId, path?, data }`, `{ status: 'not_found' }`, or `{ status: 'denied', code, httpStatus?, message? }`.
+- **`schema`:** Any Standard Schema v1 validator, run through `@nextrush/schema` once per cache miss inside the timeout budget (and re-validated when restoring entries from an external custom `TenantCacheStore`). Invalid `data`, `tenantId`, or `path` produces an unexposed `500 TENANT_INVALID_RECORD`.
+- **`admit(tenant, req)`:** Runs on every request, including cache hits, and returns `true` or `{ allow: false, code, httpStatus?, message? }` (trials, maintenance `503`, IP allowlists, region checks).
+- **`denyMode`:** `'403'` (default) maps `not_found` to `404 TENANT_NOT_FOUND` and denials to their `httpStatus` (default `403`) and `code`. `'404'` returns a byte-identical generic `NotFoundError` (`code: 'NOT_FOUND'`) for `not_found`, `denied`, `admit` denials, and cross-tenant auth mismatches. `onEvent` receives the internal reason.
+- **Cache and resilience:** `cache` accepts `{ ttlMs, negativeTtlMs?, maxEntries?, maxInFlight? }` or a custom `TenantCacheStore<TData>`. Cache and in-flight keys frame `(source, value, sub)`. `invalidate(tenantId?)` advances a generation counter so an earlier in-flight lookup cannot repopulate the cache. Excess distinct misses fail with `503 TENANT_RESOLVER_OVERLOADED`; timeouts fail with `503 TENANT_RESOLVER_TIMEOUT`. `coalesce` defaults to `true` and can be disabled for `workerd` cross-request I/O isolation.
+- **Instance API:** `middleware({ optional? })`, `resolve(ref, signal?)` for background jobs and webhooks (same lookup, `schema`, and cache; `admit` does not run), instance-scoped `get(ctx)` / `require(ctx)`, and `invalidate(tenantId?)`. In optional mode only an absent selector result continues without a tenant; a supplied but unknown or denied tenant fails closed. `require()` without mounted middleware throws `500 TENANT_NOT_MOUNTED`. String `skip` rules match an exact path; a trailing `/*` opts in to descendants.
+- **Keys:** `tenantKey(tenantId, namespace, key)` produces length-prefixed `t:<len>:<tenantId>:<len>:<namespace>:<key>`.
+
+### 17.4 Subpaths
+
+- **`@nextrush/tenancy/class`:** `createTenantGuard` and `CurrentTenant`. The primary path is `@UseMiddleware(tenancy.middleware())` with `@CurrentTenant()`. `LazyGuardContext` in `@nextrush/class` forwards `raw` and `ip` so `createTenantGuard` sees the same host and client IP.
+- **`@nextrush/tenancy/cls`:** `createTenantClsStore` and `tenantClsMiddleware`. The store holds the request carrier and reads the tenant through it on access, so a tenant resolved by later route-level middleware or a guard is visible. `store.run(tenant, fn)` binds an explicit tenant for background jobs. Requires `AsyncLocalStorage` (Bun, Node >= 24, Deno).
+- **`@nextrush/tenancy/testing`:** `createTestTenant`.
+
+### 17.5 Rejected Pre-Release Design
+
+An unpublished prototype was replaced before release. Removed: `rateLimitKey` (X-Forwarded-For bypass), `postgresRlsSetter`, `withTenantTx`, `assertTenantMatch` (database coupling), `RequireTenantGuard`, `mockTenantResolver`, `hasTenant`, public `setTenant`, `composeExtractors`, `TenantStatus`, fixed hierarchy fields, and 11 exported error factories. The prototype's rule that an explicit `extractRequestedScope` overrides the ambient tenant was rejected because it allowed auth and tenancy to disagree on one request.
+
+### 17.6 Remaining Future Work
 
 - Optional opt-in `"sideEffects": false` scale subpaths if real consumer demand proves they belong in the framework rather than app/IdP code: `@nextrush/auth/scope` (hierarchical `scopePath` & `ScopeConstraint` builders), `@nextrush/auth/audit` (buffered audit sinks).
 - First-class provider adapter if a standalone NextRush identity library is built in the future (implements `AuthProvider` with zero changes to `@nextrush/auth`).
@@ -904,6 +983,9 @@ Each milestone lands as an atomic commit. Reverting any milestone cleanly restor
 | Date | Decision | Reference |
 |---|---|---|
 | `2026-12-29` | Adopted thin, high-integrity 4-contract `@nextrush/auth` architecture (zero IAM duplication), strict JWKS/webhook security, honest AX capability boundary, and explicit `@Public`/`@AuthPolicy` semantics. | [ADR-0049](../../adr/framework-composition/ADR-0049-hexagonal-auth-context-and-policy-engine.md) (v2.0) |
+| `2026-12-31` | Extended RFC-063 in place (v2.2) with standalone L3 `@nextrush/tenancy` (plus optional `nextrush/tenancy`), L1 `TENANT_CONTEXT_KEY` + `TenantContext`, and zero-glue auto-read in `@nextrush/auth`'s `resolveAuthority()` (Issue `#178`). | [ADR-0050](../../adr/package-governance/ADR-0050-five-layer-independent-package-architecture.md) |
+| `2026-12-31` | Adopted the Shape C tenancy contract before first release: `Tenant<TData>` with `ScopeNode[]` paths, required `resolve`, Standard Schema `schema`, per-request `admit`, `denyMode` masking, read-through CLS, and no database helpers (§17.3–§17.5). | [ADR-0044](../../adr/governance/ADR-0044-v5-hardened-product-call-register.md) (Call 2, `v4`) |
+| `2026-12-31` | Made tenant/auth scope agreement an L1 invariant in `@nextrush/stage-meta`, enforced by both packages in every mount order and authority setup. Supersedes explicit `extractRequestedScope` override; opt-out is `allowCrossTenantAmbient: true` (§17.2). | `packages/stage-meta/src/tenancy-binding.ts` |
 
 ### 19.1 Final decision record
 

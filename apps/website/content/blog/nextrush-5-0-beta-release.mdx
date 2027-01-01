@@ -109,7 +109,7 @@ at **`1.0.0-beta.0`**.
 ### 2. Unified IR (`PipelineSegment[]`) and cold-compiler decoupling
 
 Application boot now lowers registered routes, middleware, and extensions into a typed
-`PipelineSegment[]` graph inside `CompiledAppIR`. `compileApp(app)` runs `verifyIR()` across
+`PipelineSegment[]` graph inside `CompiledAppIR`. `compileApp(app)` runs `verifyCompiledAppFast()` across
 twelve invariants (`IR-INV-01` through `IR-INV-12`) at pre-pass, post-transform, and final
 boundaries, failing fast at boot with `NR_IR_INVARIANT_VIOLATION`, `NR_IR_SCHEMA_MISMATCH`, or
 `NR_IR_PASS_FAILED` instead of serving a misordered middleware or security chain.

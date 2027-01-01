@@ -75,7 +75,7 @@ test('the report section is empty when no framework was measured', () => {
 const declares = (id, pattern) => FRAMEWORK_DEVIATIONS[id].some((d) => pattern.test(d.setting));
 
 test('FA13: the NextRush Node targets disclose the per-request deadline and socket timeouts the adapter adds', () => {
-  for (const id of ['nextrush-v4', 'nextrush-v4-class']) {
+  for (const id of ['nextrush-node', 'nextrush-node-class']) {
     assert.ok(declares(id, /per-request deadline/i), id);
     const entry = FRAMEWORK_DEVIATIONS[id].find((d) => /per-request deadline/i.test(d.setting));
     assert.equal(entry.direction, 'costs');

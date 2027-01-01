@@ -1,0 +1,6127 @@
+{
+  "runId": "2026-12-31T08-02-45",
+  "timestamp": "2026-12-31T14:05:30.197Z",
+  "profile": "release",
+  "publishable": false,
+  "tool": "oha",
+  "primaryConnection": 256,
+  "connections": [
+    64,
+    256
+  ],
+  "frameworks": [
+    {
+      "id": "raw-node",
+      "name": "Raw Node.js"
+    },
+    {
+      "id": "nextrush-node",
+      "name": "NextRush (Node)"
+    },
+    {
+      "id": "nextrush-node-class",
+      "name": "NextRush (Node class)"
+    },
+    {
+      "id": "nestjs-node",
+      "name": "NestJS 12 (Node)"
+    }
+  ],
+  "likeForLikeScenarioIds": [
+    "hello-world",
+    "json-serialize",
+    "route-params",
+    "query-string",
+    "post-json",
+    "realistic-api",
+    "high-params"
+  ],
+  "overall": {
+    "likeForLike": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 14,
+          "wins": 14,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 14,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "ratio": 0.9168574393177056,
+          "lo": 0.9140429774178122,
+          "hi": 0.9198388718010372,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 14,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "ratio": 0.9010873048182569,
+          "lo": 0.8982864519189093,
+          "hi": 0.903966303044554,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2.5,
+          "measurements": 14,
+          "rank": 3
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.6794178687035615,
+          "lo": 0.6770821320182681,
+          "hi": 0.6816825883824279,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 14,
+          "rank": 4
+        }
+      ],
+      "cellCount": 14,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "equalWork": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 10,
+          "wins": 10,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 10,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "ratio": 0.9225211665918744,
+          "lo": 0.9189453563857439,
+          "hi": 0.9262850725943631,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 10,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "ratio": 0.9041527187210265,
+          "lo": 0.9005979962650288,
+          "hi": 0.9077731397672595,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2.4,
+          "measurements": 10,
+          "rank": 3
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.6700442768464856,
+          "lo": 0.6676310477110023,
+          "hi": 0.672769163642218,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 10,
+          "rank": 4
+        }
+      ],
+      "cellCount": 10,
+      "baselineMissing": false,
+      "scenarioCount": 5,
+      "declaredScenarioCount": 5,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "all": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 16,
+          "wins": 16,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 16,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "ratio": 0.9219849784674655,
+          "lo": 0.9193912413164153,
+          "hi": 0.9246929878286274,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 16,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "ratio": 0.8975286355448469,
+          "lo": 0.8950647078098013,
+          "hi": 0.9002720715598143,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2.6,
+          "measurements": 16,
+          "rank": 3
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.6650763629826545,
+          "lo": 0.6630684110147339,
+          "hi": 0.6671114191443127,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 16,
+          "rank": 4
+        }
+      ],
+      "cellCount": 16,
+      "baselineMissing": false,
+      "scenarioCount": 8,
+      "declaredScenarioCount": 8,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    }
+  },
+  "scoring": {
+    "metric": "geometric mean of per-cell mean-throughput ratio to the runtime baseline",
+    "interval": "95% percentile bootstrap over per-run throughput",
+    "resamples": 2000,
+    "tie": "intervals overlap, or fewer than two runs per cell"
+  },
+  "ratios": {
+    "hello-world": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9274350684762637,
+          "lo": 0.9120758648467087,
+          "hi": 0.9457782607472746,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9286822826560629,
+          "lo": 0.915668066893237,
+          "hi": 0.9448841179881174,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6862613261245849,
+          "lo": 0.6752354960037961,
+          "hi": 0.6999421315308659,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.939554251018375,
+          "lo": 0.9292092051457278,
+          "hi": 0.9526779999185838,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9400622316421078,
+          "lo": 0.9280252417768714,
+          "hi": 0.953173795337188,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6981018660504034,
+          "lo": 0.6887210944184979,
+          "hi": 0.7082879641405082,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "json-serialize": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9223028827886645,
+          "lo": 0.9093589033516842,
+          "hi": 0.9363412589435527,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9184480000919145,
+          "lo": 0.905842268192635,
+          "hi": 0.9318443801451168,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6838012467841371,
+          "lo": 0.6759832791560517,
+          "hi": 0.6930677511079565,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9319276137564306,
+          "lo": 0.9213774870885583,
+          "hi": 0.9435644243761723,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9228593996038251,
+          "lo": 0.9137452764895019,
+          "hi": 0.9323755255349541,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6920555365351619,
+          "lo": 0.6863299584078031,
+          "hi": 0.6985124030170687,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "route-params": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9024815536465826,
+          "lo": 0.8909577975800461,
+          "hi": 0.9169380724342763,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8972380980620259,
+          "lo": 0.8858414313133548,
+          "hi": 0.9104062589879766,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.685805989367166,
+          "lo": 0.6771662756942545,
+          "hi": 0.6965837471645119,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9102033263674821,
+          "lo": 0.9033399616962599,
+          "hi": 0.9173475683210761,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9064156452653375,
+          "lo": 0.8978666274474781,
+          "hi": 0.9146408869264885,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6899827913945352,
+          "lo": 0.6819382482850346,
+          "hi": 0.6970240483587424,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "query-string": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9312717330989231,
+          "lo": 0.9218264724166306,
+          "hi": 0.9409414184106732,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9216389480297155,
+          "lo": 0.9112266026365777,
+          "hi": 0.9312925586985782,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.73039951915936,
+          "lo": 0.7184792515340968,
+          "hi": 0.7404421381305873,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9419325126918849,
+          "lo": 0.9303994092408879,
+          "hi": 0.9521452024668046,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.9357714834546167,
+          "lo": 0.9259757038751133,
+          "hi": 0.9438830350219012,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7264878238626963,
+          "lo": 0.7161404326253353,
+          "hi": 0.7356631645215309,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "post-json": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.8696619316852823,
+          "lo": 0.8604336797854997,
+          "hi": 0.8787415709006391,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8596951776274868,
+          "lo": 0.850602186673715,
+          "hi": 0.8694135363522487,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6772579291954913,
+          "lo": 0.6687922928298219,
+          "hi": 0.6852546259918895,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.8709943155549021,
+          "lo": 0.8630878503576045,
+          "hi": 0.878105242358826,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8594946013073284,
+          "lo": 0.8513261029628852,
+          "hi": 0.866548408507869,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6813018493150398,
+          "lo": 0.672976940175823,
+          "hi": 0.688862230214523,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "realistic-api": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9485638864357726,
+          "lo": 0.9369760154782775,
+          "hi": 0.9632603468209028,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8758176397584397,
+          "lo": 0.8629734958759806,
+          "hi": 0.8904043548308387,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6288476261378352,
+          "lo": 0.6218239798490804,
+          "hi": 0.6371755619605861,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9431253839046598,
+          "lo": 0.9352087085910747,
+          "hi": 0.952395411689479,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.87551520461627,
+          "lo": 0.8680727613832581,
+          "hi": 0.8842211522288375,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6315311827220216,
+          "lo": 0.6267154866219993,
+          "hi": 0.6376421531923929,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "middleware-stack": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9569435588415597,
+          "lo": 0.9479424932037017,
+          "hi": 0.9665547738429126,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8675723236739864,
+          "lo": 0.860616740169884,
+          "hi": 0.874654913168793,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.5632484592930296,
+          "lo": 0.5591671331208362,
+          "hi": 0.5677165128699873,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9604390671017713,
+          "lo": 0.9510667540766967,
+          "hi": 0.9702071662313366,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8784784922952183,
+          "lo": 0.870382612406805,
+          "hi": 0.8871441225552656,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.5825412629671718,
+          "lo": 0.5770786122406851,
+          "hi": 0.5887783419554544,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "high-params": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.8947553553408896,
+          "lo": 0.8868216957593671,
+          "hi": 0.9037399863087228,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8837905624518502,
+          "lo": 0.8734631200711099,
+          "hi": 0.894476583754774,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6477887485528553,
+          "lo": 0.6416382106753893,
+          "hi": 0.6543081827577396,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node": {
+          "ratio": 0.9065362906628246,
+          "lo": 0.899623387374159,
+          "hi": 0.9137911028699229,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-node-class": {
+          "ratio": 0.8952456266965032,
+          "lo": 0.8874696520328524,
+          "hi": 0.9046157292171431,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6609105767320351,
+          "lo": 0.6561437032178753,
+          "hi": 0.666194334012886,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    }
+  },
+  "ratioPerConnection": {
+    "64": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 7,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "ratio": 0.9134499177019593,
+          "lo": 0.9089442554836848,
+          "hi": 0.9179370694795527,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "ratio": 0.8975757566242853,
+          "lo": 0.8931491027962872,
+          "hi": 0.90232676430273,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2.6,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.676508786334619,
+          "lo": 0.6731454518683118,
+          "hi": 0.6800865802816279,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 7,
+          "rank": 4
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    },
+    "256": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 7,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "ratio": 0.920277672307482,
+          "lo": 0.9168426971447747,
+          "hi": 0.9238333151234017,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "ratio": 0.904612591095758,
+          "lo": 0.9013701255138761,
+          "hi": 0.9081749541058866,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2.4,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.6823394605334308,
+          "lo": 0.6793985614650578,
+          "hi": 0.6851639138097854,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 7,
+          "rank": 4
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    }
+  },
+  "positions": {
+    "rows": [
+      {
+        "fwId": "raw-node",
+        "positions": [
+          0,
+          3,
+          2,
+          1,
+          0,
+          3,
+          2,
+          1
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "nextrush-node",
+        "positions": [
+          1,
+          0,
+          3,
+          2,
+          1,
+          0,
+          3,
+          2
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "nextrush-node-class",
+        "positions": [
+          2,
+          1,
+          0,
+          3,
+          2,
+          1,
+          0,
+          3
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "nestjs-node",
+        "positions": [
+          3,
+          2,
+          1,
+          0,
+          3,
+          2,
+          1,
+          0
+        ],
+        "meanPosition": 1.5
+      }
+    ],
+    "spread": 0,
+    "balanced": true,
+    "frameworkCount": 4
+  },
+  "resolution": {
+    "count": 7,
+    "pairs": [
+      {
+        "scenarioId": "hello-world",
+        "connection": 64,
+        "a": "nextrush-node-class",
+        "b": "nextrush-node"
+      },
+      {
+        "scenarioId": "hello-world",
+        "connection": 256,
+        "a": "nextrush-node-class",
+        "b": "nextrush-node"
+      },
+      {
+        "scenarioId": "json-serialize",
+        "connection": 64,
+        "a": "nextrush-node",
+        "b": "nextrush-node-class"
+      },
+      {
+        "scenarioId": "json-serialize",
+        "connection": 256,
+        "a": "nextrush-node",
+        "b": "nextrush-node-class"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 64,
+        "a": "nextrush-node",
+        "b": "nextrush-node-class"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 256,
+        "a": "nextrush-node",
+        "b": "nextrush-node-class"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 256,
+        "a": "nextrush-node",
+        "b": "nextrush-node-class"
+      }
+    ],
+    "tiedFrameworkPairs": [
+      {
+        "key": "nextrush-node ~ nextrush-node-class",
+        "cells": 7
+      }
+    ]
+  },
+  "winners": {
+    "hello-world": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 117987.41,
+      "connection": 256
+    },
+    "json-serialize": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 117191.42,
+      "connection": 256
+    },
+    "route-params": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 110972.59,
+      "connection": 256
+    },
+    "query-string": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 82883.18,
+      "connection": 256
+    },
+    "post-json": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 80948.07,
+      "connection": 256
+    },
+    "realistic-api": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 88681.27,
+      "connection": 256
+    },
+    "middleware-stack": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 100835,
+      "connection": 256
+    },
+    "high-params": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 112641,
+      "connection": 256
+    }
+  },
+  "rankings": {
+    "hello-world": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 126198.92,
+          "values": [
+            124840.34274370436,
+            127853.51536643055,
+            119497.53002176667,
+            127464.39035753791,
+            129288.6194510098,
+            125762.56575539455,
+            125939.57144927562,
+            128944.8234300683
+          ],
+          "stddev": 3126.78,
+          "cv": 2.48,
+          "p50": "0.42ms",
+          "p75": "0.65ms",
+          "p90": "0.80ms",
+          "p95": "0.84ms",
+          "p99": "0.98ms",
+          "p999": "1.15ms",
+          "quantileEligibility": {
+            "okRequests": 30291686,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15145843,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1514584.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 302916.86,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 30291.69,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3029.17,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 117198.7,
+          "values": [
+            116960.80910793282,
+            118354.35234811092,
+            117333.68030027002,
+            117058.32615746434,
+            116785.67721707562,
+            117280.0430447415,
+            116375.18163798683,
+            117441.53761785913
+          ],
+          "stddev": 578.72,
+          "cv": 0.49,
+          "p50": "0.46ms",
+          "p75": "0.64ms",
+          "p90": "0.87ms",
+          "p95": "0.92ms",
+          "p99": "1.04ms",
+          "p999": "1.27ms",
+          "quantileEligibility": {
+            "okRequests": 28130255,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14065127.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1406512.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 281302.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28130.26,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2813.03,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 117041.3,
+          "values": [
+            116739.2429916053,
+            119969.55139230838,
+            116668.95925840465,
+            114880.65583097513,
+            115470.23815995529,
+            117226.9889016639,
+            117344.53126460538,
+            118030.26297370532
+          ],
+          "stddev": 1560.48,
+          "cv": 1.33,
+          "p50": "0.46ms",
+          "p75": "0.66ms",
+          "p90": "0.87ms",
+          "p95": "0.92ms",
+          "p99": "1.06ms",
+          "p999": "1.30ms",
+          "quantileEligibility": {
+            "okRequests": 28092628,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14046314,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1404631.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 280926.28,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28092.63,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2809.26,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 86605.44,
+          "values": [
+            86492.4571912007,
+            86827.72123962242,
+            87602.6132510098,
+            85462.80835884115,
+            87913.3392617829,
+            85043.06924344071,
+            85861.6658455509,
+            87639.83018828106
+          ],
+          "stddev": 1078.15,
+          "cv": 1.24,
+          "p50": "0.59ms",
+          "p75": "0.64ms",
+          "p90": "1.14ms",
+          "p95": "1.21ms",
+          "p99": "2.65ms",
+          "p999": "13.22ms",
+          "quantileEligibility": {
+            "okRequests": 20789729,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10394864.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1039486.45,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 207897.29,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 20789.73,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2078.97,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 117987.41,
+          "values": [
+            117092.79077365922,
+            116774.62097011095,
+            113889.471013922,
+            118955.70955000774,
+            119049.47236651355,
+            118103.94549338968,
+            120110.77311918886,
+            119922.47176887703
+          ],
+          "stddev": 2049.27,
+          "cv": 1.74,
+          "p50": "2.05ms",
+          "p75": "2.11ms",
+          "p90": "2.26ms",
+          "p95": "2.42ms",
+          "p99": "4.16ms",
+          "p999": "4.51ms",
+          "quantileEligibility": {
+            "okRequests": 28321499,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14160749.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1416074.95,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 283214.99,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28321.5,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2832.15,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 110915.51,
+          "values": [
+            110561.7749845235,
+            109830.40537030436,
+            112781.1488178429,
+            112209.37754743184,
+            112027.70196957105,
+            110543.70012378403,
+            109355.61809860014,
+            110014.3132408975
+          ],
+          "stddev": 1258,
+          "cv": 1.13,
+          "p50": "2.20ms",
+          "p75": "2.26ms",
+          "p90": "2.41ms",
+          "p95": "2.65ms",
+          "p99": "4.46ms",
+          "p999": "4.84ms",
+          "quantileEligibility": {
+            "okRequests": 26624344,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13312172,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1331217.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 266243.44,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 26624.34,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2662.43,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 110855.57,
+          "values": [
+            110864.85620666586,
+            111306.4080651493,
+            111280.67420971875,
+            110789.6621517683,
+            109502.48952353431,
+            111785.35469721362,
+            111668.51562914635,
+            109646.59713743476
+          ],
+          "stddev": 862.41,
+          "cv": 0.78,
+          "p50": "2.19ms",
+          "p75": "2.25ms",
+          "p90": "2.40ms",
+          "p95": "2.65ms",
+          "p99": "4.44ms",
+          "p999": "4.83ms",
+          "quantileEligibility": {
+            "okRequests": 26610456,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13305228,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1330522.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 266104.56,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 26610.46,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2661.05,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 82367.23,
+          "values": [
+            82568.69558660107,
+            83104.78457344325,
+            82522.33356888888,
+            80825.08347108457,
+            81371.19189573335,
+            81770.3888194369,
+            83848.2163245493,
+            82927.13707821081
+          ],
+          "stddev": 988.65,
+          "cv": 1.2,
+          "p50": "2.79ms",
+          "p75": "2.87ms",
+          "p90": "4.30ms",
+          "p95": "4.86ms",
+          "p99": "5.82ms",
+          "p999": "17.56ms",
+          "quantileEligibility": {
+            "okRequests": 19774701,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9887350.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 988735.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 197747.01,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19774.7,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1977.47,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "json-serialize": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 123561.05,
+          "values": [
+            122550.84030633066,
+            124737.707966994,
+            118888.12627094584,
+            123322.45607216145,
+            124682.46097375997,
+            124431.10707725401,
+            124077.12353412028,
+            125798.56463738262
+          ],
+          "stddev": 2124.2,
+          "cv": 1.72,
+          "p50": "0.43ms",
+          "p75": "0.63ms",
+          "p90": "0.83ms",
+          "p95": "0.87ms",
+          "p99": "0.95ms",
+          "p999": "1.15ms",
+          "quantileEligibility": {
+            "okRequests": 29657304,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14828652,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1482865.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 296573.04,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 29657.3,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2965.73,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 113960.71,
+          "values": [
+            113018.91032779578,
+            111826.02851948909,
+            114242.28089888174,
+            112054.3986449142,
+            114199.85512489815,
+            115049.27408387058,
+            114804.12603005211,
+            116490.81515477742
+          ],
+          "stddev": 1581.69,
+          "cv": 1.39,
+          "p50": "0.47ms",
+          "p75": "0.61ms",
+          "p90": "0.90ms",
+          "p95": "0.94ms",
+          "p99": "1.05ms",
+          "p999": "1.30ms",
+          "quantileEligibility": {
+            "okRequests": 27353078,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13676539,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1367653.9,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 273530.78,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 27353.08,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2735.31,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 113484.4,
+          "values": [
+            111736.81818547194,
+            116217.26003681992,
+            113042.14749425618,
+            114927.57352158433,
+            113532.05391419108,
+            112148.45732119794,
+            111476.8964496577,
+            114793.97508313616
+          ],
+          "stddev": 1704.32,
+          "cv": 1.5,
+          "p50": "0.48ms",
+          "p75": "0.60ms",
+          "p90": "0.91ms",
+          "p95": "0.96ms",
+          "p99": "1.05ms",
+          "p999": "1.29ms",
+          "quantileEligibility": {
+            "okRequests": 27238855,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13619427.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1361942.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 272388.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 27238.86,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2723.89,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 84491.2,
+          "values": [
+            83710.16648897623,
+            85485.92888523973,
+            84839.82719212859,
+            83528.76210579576,
+            84031.57465588054,
+            84194.62042017758,
+            84496.36041216367,
+            85642.35119175153
+          ],
+          "stddev": 781.18,
+          "cv": 0.92,
+          "p50": "0.60ms",
+          "p75": "0.66ms",
+          "p90": "1.17ms",
+          "p95": "1.24ms",
+          "p99": "2.72ms",
+          "p999": "13.24ms",
+          "quantileEligibility": {
+            "okRequests": 20282322,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10141161,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1014116.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 202823.22,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 20282.32,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2028.23,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 117191.42,
+          "values": [
+            116644.84155576702,
+            116551.33068971374,
+            114294.00125593085,
+            117421.51004678087,
+            117615.48385162443,
+            118152.80566344777,
+            117284.73628457611,
+            119566.6447580227
+          ],
+          "stddev": 1507.64,
+          "cv": 1.29,
+          "p50": "2.08ms",
+          "p75": "2.13ms",
+          "p90": "2.24ms",
+          "p95": "2.46ms",
+          "p99": "4.21ms",
+          "p999": "4.54ms",
+          "quantileEligibility": {
+            "okRequests": 28130274,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14065137,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1406513.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 281302.74,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28130.27,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2813.03,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 109213.92,
+          "values": [
+            110533.56075546716,
+            108447.7047431115,
+            111169.2783857421,
+            107150.25719479145,
+            107715.58431768275,
+            108750.81555379572,
+            110404.4852306571,
+            109539.67147246489
+          ],
+          "stddev": 1433.96,
+          "cv": 1.31,
+          "p50": "2.24ms",
+          "p75": "2.29ms",
+          "p90": "2.41ms",
+          "p95": "2.67ms",
+          "p99": "4.52ms",
+          "p999": "4.89ms",
+          "quantileEligibility": {
+            "okRequests": 26215855,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13107927.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1310792.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 262158.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 26215.86,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2621.59,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 108151.2,
+          "values": [
+            109389.07114318402,
+            108562.91942472097,
+            107654.58456072473,
+            109601.20076526688,
+            107632.72727136868,
+            107409.84497029624,
+            106631.05663350166,
+            108328.21779083517
+          ],
+          "stddev": 1015,
+          "cv": 0.94,
+          "p50": "2.26ms",
+          "p75": "2.32ms",
+          "p90": "2.45ms",
+          "p95": "2.67ms",
+          "p99": "4.57ms",
+          "p999": "4.91ms",
+          "quantileEligibility": {
+            "okRequests": 25960752,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12980376,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1298037.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 259607.52,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25960.75,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2596.08,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 81102.97,
+          "values": [
+            80754.48404042874,
+            81325.58971847696,
+            81765.71663898868,
+            80694.47509199411,
+            80957.62471484141,
+            81311.39182595538,
+            81302.28105806491,
+            80712.20119552012
+          ],
+          "stddev": 384.35,
+          "cv": 0.47,
+          "p50": "2.84ms",
+          "p75": "2.92ms",
+          "p90": "4.35ms",
+          "p95": "4.97ms",
+          "p99": "5.96ms",
+          "p999": "17.67ms",
+          "quantileEligibility": {
+            "okRequests": 19471723,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9735861.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 973586.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 194717.23,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19471.72,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1947.17,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "route-params": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 116963.09,
+          "values": [
+            116814.09851980198,
+            116471.17233951887,
+            112183.93872917138,
+            116124.27087604962,
+            117963.87253859853,
+            118156.67074439912,
+            118886.52194365056,
+            119104.1785255918
+          ],
+          "stddev": 2220.62,
+          "cv": 1.9,
+          "p50": "0.46ms",
+          "p75": "0.61ms",
+          "p90": "0.88ms",
+          "p95": "0.92ms",
+          "p99": "1.00ms",
+          "p999": "1.21ms",
+          "quantileEligibility": {
+            "okRequests": 28074012,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14037006,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1403700.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 280740.12,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28074.01,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2807.4,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 105557.03,
+          "values": [
+            104917.2448479107,
+            104027.29998937683,
+            106222.2969584326,
+            105234.42590501407,
+            105703.39986023505,
+            105651.43229452343,
+            108048.74593860579,
+            104651.40747150982
+          ],
+          "stddev": 1216.27,
+          "cv": 1.15,
+          "p50": "0.51ms",
+          "p75": "0.63ms",
+          "p90": "0.99ms",
+          "p95": "1.03ms",
+          "p99": "1.13ms",
+          "p999": "1.40ms",
+          "quantileEligibility": {
+            "okRequests": 25336613,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12668306.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1266830.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 253366.13,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25336.61,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2533.66,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 104943.74,
+          "values": [
+            103931.58182948965,
+            105613.10780116759,
+            103788.29049784796,
+            104285.44143159692,
+            105445.43679466493,
+            104991.77787332832,
+            106727.67010171065,
+            104766.62077411165
+          ],
+          "stddev": 978.97,
+          "cv": 0.93,
+          "p50": "0.52ms",
+          "p75": "0.62ms",
+          "p90": "0.99ms",
+          "p95": "1.04ms",
+          "p99": "1.13ms",
+          "p999": "1.38ms",
+          "quantileEligibility": {
+            "okRequests": 25189603,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12594801.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1259480.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 251896.03,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25189.6,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2518.96,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 80213.99,
+          "values": [
+            80106.97243095547,
+            80264.0161621428,
+            79672.30067293275,
+            79801.41607720788,
+            80888.37518320224,
+            78636.82682270756,
+            80840.50724074407,
+            81501.48955712856
+          ],
+          "stddev": 883.99,
+          "cv": 1.1,
+          "p50": "0.64ms",
+          "p75": "0.70ms",
+          "p90": "1.24ms",
+          "p95": "1.32ms",
+          "p99": "2.66ms",
+          "p999": "12.94ms",
+          "quantileEligibility": {
+            "okRequests": 19256187,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9628093.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 962809.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 192561.87,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19256.19,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1925.62,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 110972.59,
+          "values": [
+            110658.1174961517,
+            111411.73893789852,
+            109019.66659055195,
+            111348.91262304602,
+            110902.38801437993,
+            111905.31033546159,
+            110448.07876131852,
+            112086.52149909968
+          ],
+          "stddev": 973.81,
+          "cv": 0.88,
+          "p50": "2.20ms",
+          "p75": "2.26ms",
+          "p90": "2.42ms",
+          "p95": "2.55ms",
+          "p99": "4.44ms",
+          "p999": "4.80ms",
+          "quantileEligibility": {
+            "okRequests": 26637878,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13318939,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1331893.9,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 266378.78,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 26637.88,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2663.79,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 101007.62,
+          "values": [
+            101441.1277058021,
+            100331.77239075038,
+            101108.48076615446,
+            101071.73289603827,
+            100182.10675891634,
+            101858.65497040711,
+            102212.85954234756,
+            99854.24237609707
+          ],
+          "stddev": 832.17,
+          "cv": 0.82,
+          "p50": "2.42ms",
+          "p75": "2.48ms",
+          "p90": "2.61ms",
+          "p95": "2.84ms",
+          "p99": "4.89ms",
+          "p999": "5.28ms",
+          "quantileEligibility": {
+            "okRequests": 24246570,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12123285,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1212328.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 242465.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24246.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2424.66,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 100587.29,
+          "values": [
+            101474.19025884311,
+            101597.76539220769,
+            99074.60107316653,
+            101541.94338465313,
+            100384.73669719367,
+            98902.3706310284,
+            101260.47240365857,
+            100462.26725576547
+          ],
+          "stddev": 1092.57,
+          "cv": 1.09,
+          "p50": "2.42ms",
+          "p75": "2.48ms",
+          "p90": "2.61ms",
+          "p95": "2.84ms",
+          "p99": "4.89ms",
+          "p999": "5.28ms",
+          "quantileEligibility": {
+            "okRequests": 24145836,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12072918,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1207291.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 241458.36,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24145.84,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2414.58,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 76569.18,
+          "values": [
+            76847.94344602438,
+            77484.36732476836,
+            75930.46993004541,
+            76408.74787794067,
+            76568.36831338752,
+            74206.33244064015,
+            77656.78184423031,
+            77450.41799252467
+          ],
+          "stddev": 1127.04,
+          "cv": 1.47,
+          "p50": "3.00ms",
+          "p75": "3.09ms",
+          "p90": "4.65ms",
+          "p95": "5.11ms",
+          "p99": "6.29ms",
+          "p999": "17.31ms",
+          "quantileEligibility": {
+            "okRequests": 18383685,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9191842.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 919184.25,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 183836.85,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18383.69,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1838.37,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "query-string": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 85753.99,
+          "values": [
+            84697.18062192864,
+            85102.06267768632,
+            84519.91882551569,
+            87507.35182060997,
+            85571.80840388194,
+            87075.94100851176,
+            85304.59599384037,
+            86253.09509751514
+          ],
+          "stddev": 1093.54,
+          "cv": 1.28,
+          "p50": "0.64ms",
+          "p75": "0.73ms",
+          "p90": "1.23ms",
+          "p95": "1.29ms",
+          "p99": "1.42ms",
+          "p999": "1.63ms",
+          "quantileEligibility": {
+            "okRequests": 20585473,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10292736.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1029273.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 205854.73,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 20585.47,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2058.55,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 79860.27,
+          "values": [
+            79431.26588978105,
+            79822.64862964071,
+            79102.6455081368,
+            81048.64553820404,
+            78946.95781272023,
+            80905.2695566021,
+            79283.90891807988,
+            80340.82532825293
+          ],
+          "stddev": 816,
+          "cv": 1.02,
+          "p50": "0.70ms",
+          "p75": "0.77ms",
+          "p90": "1.33ms",
+          "p95": "1.39ms",
+          "p99": "1.51ms",
+          "p999": "1.78ms",
+          "quantileEligibility": {
+            "okRequests": 19171035,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9585517.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 958551.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 191710.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19171.04,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1917.1,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 79034.22,
+          "values": [
+            78280.68376518696,
+            78794.44883000808,
+            77976.82140673295,
+            79805.22253663462,
+            77817.2626158954,
+            80096.79401715334,
+            79624.35076956188,
+            79878.18487242439
+          ],
+          "stddev": 926.47,
+          "cv": 1.17,
+          "p50": "0.70ms",
+          "p75": "0.78ms",
+          "p90": "1.33ms",
+          "p95": "1.40ms",
+          "p99": "1.52ms",
+          "p999": "1.78ms",
+          "quantileEligibility": {
+            "okRequests": 18972463,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9486231.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 948623.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 189724.63,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18972.46,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1897.25,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 62634.68,
+          "values": [
+            63442.11653164043,
+            63370.248646103944,
+            63502.486153874175,
+            62701.80590994178,
+            62339.45169683363,
+            59726.23615136915,
+            63358.673634527935,
+            62636.39093357222
+          ],
+          "stddev": 1254.76,
+          "cv": 2,
+          "p50": "0.85ms",
+          "p75": "0.90ms",
+          "p90": "1.63ms",
+          "p95": "1.74ms",
+          "p99": "2.84ms",
+          "p999": "9.80ms",
+          "quantileEligibility": {
+            "okRequests": 15033781,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 7516890.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 751689.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 150337.81,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 15033.78,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1503.38,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 82883.18,
+          "values": [
+            82708.07859365665,
+            82113.09935229972,
+            85259.24938014374,
+            83012.0769152169,
+            82053.48705807191,
+            82817.55359020212,
+            82518.68048053264,
+            82583.22493169717
+          ],
+          "stddev": 1014.29,
+          "cv": 1.22,
+          "p50": "2.97ms",
+          "p75": "3.03ms",
+          "p90": "3.18ms",
+          "p95": "3.33ms",
+          "p99": "5.98ms",
+          "p999": "6.37ms",
+          "quantileEligibility": {
+            "okRequests": 19898849,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9949424.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 994942.45,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 198988.49,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19898.85,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1989.88,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 78070.36,
+          "values": [
+            76894.8549678322,
+            76928.69276306056,
+            77937.62183283476,
+            79551.98991421687,
+            77179.03432226529,
+            78795.65543545115,
+            78521.15661195297,
+            78753.89983435649
+          ],
+          "stddev": 992.04,
+          "cv": 1.27,
+          "p50": "3.14ms",
+          "p75": "3.21ms",
+          "p90": "3.36ms",
+          "p95": "3.51ms",
+          "p99": "6.32ms",
+          "p999": "6.73ms",
+          "quantileEligibility": {
+            "okRequests": 18744172,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9372086,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 937208.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 187441.72,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18744.17,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1874.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 77559.72,
+          "values": [
+            76885.2849463869,
+            78463.16180361237,
+            77282.47351089225,
+            77159.50833410044,
+            76938.08471343388,
+            77564.35092371606,
+            78509.85379126384,
+            77675.02203303264
+          ],
+          "stddev": 633.65,
+          "cv": 0.82,
+          "p50": "3.18ms",
+          "p75": "3.25ms",
+          "p90": "3.40ms",
+          "p95": "3.54ms",
+          "p99": "6.40ms",
+          "p999": "6.80ms",
+          "quantileEligibility": {
+            "okRequests": 18621659,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9310829.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 931082.95,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 186216.59,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18621.66,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1862.17,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 60213.62,
+          "values": [
+            59636.06336590671,
+            61305.80768291216,
+            60178.52429809361,
+            60892.32885991502,
+            59963.69795167145,
+            58120.89459850958,
+            60227.35001360464,
+            61384.309297695465
+          ],
+          "stddev": 1055.66,
+          "cv": 1.75,
+          "p50": "3.89ms",
+          "p75": "3.97ms",
+          "p90": "5.63ms",
+          "p95": "5.94ms",
+          "p99": "12.45ms",
+          "p999": "15.39ms",
+          "quantileEligibility": {
+            "okRequests": 14454424,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 7227212,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 722721.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 144544.24,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 14454.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1445.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "post-json": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 83010.51,
+          "values": [
+            81365.6575450436,
+            82759.8748344754,
+            82979.77523416294,
+            81688.3572863806,
+            83257.7464848673,
+            83735.79721791932,
+            83579.1242239638,
+            84717.77138126362
+          ],
+          "stddev": 1091.7,
+          "cv": 1.32,
+          "p50": "0.66ms",
+          "p75": "0.73ms",
+          "p90": "1.27ms",
+          "p95": "1.33ms",
+          "p99": "1.44ms",
+          "p999": "2.15ms",
+          "quantileEligibility": {
+            "okRequests": 19926819,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9963409.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 996340.95,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 199268.19,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19926.82,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1992.68,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 72191.08,
+          "values": [
+            71582.57768702785,
+            72232.32683603195,
+            72265.09535960761,
+            71361.41602979312,
+            73210.30655110662,
+            73070.75987939844,
+            72329.2260308835,
+            71476.9564932371
+          ],
+          "stddev": 697.7,
+          "cv": 0.97,
+          "p50": "0.77ms",
+          "p75": "0.83ms",
+          "p90": "1.47ms",
+          "p95": "1.54ms",
+          "p99": "1.66ms",
+          "p999": "2.34ms",
+          "quantileEligibility": {
+            "okRequests": 17329881,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 8664940.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 866494.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 173298.81,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 17329.88,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1732.99,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 71363.74,
+          "values": [
+            72731.96459569053,
+            71213.47861036054,
+            71140.86100817617,
+            70833.22219117037,
+            70561.74858851265,
+            70970.44374384466,
+            71035.83004092646,
+            72422.35314807149
+          ],
+          "stddev": 779.36,
+          "cv": 1.09,
+          "p50": "0.78ms",
+          "p75": "0.85ms",
+          "p90": "1.49ms",
+          "p95": "1.56ms",
+          "p99": "1.68ms",
+          "p999": "2.34ms",
+          "quantileEligibility": {
+            "okRequests": 17130970,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 8565485,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 856548.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 171309.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 17130.97,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1713.1,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 56219.53,
+          "values": [
+            56475.615239466824,
+            56986.381106622575,
+            56729.38301748396,
+            55596.841983081715,
+            55671.62126362357,
+            54780.30842120271,
+            56530.17564518046,
+            56985.898550943064
+          ],
+          "stddev": 788.92,
+          "cv": 1.4,
+          "p50": "0.95ms",
+          "p75": "1.00ms",
+          "p90": "1.83ms",
+          "p95": "1.94ms",
+          "p99": "3.46ms",
+          "p999": "13.19ms",
+          "quantileEligibility": {
+            "okRequests": 13494109,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 6747054.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 674705.45,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 134941.09,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 13494.11,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1349.41,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 80948.07,
+          "values": [
+            80038.45143681625,
+            80769.58255700668,
+            81492.89437028789,
+            80602.06126055957,
+            79897.24688525428,
+            80932.2802973137,
+            81027.72001326275,
+            82824.28457559818
+          ],
+          "stddev": 918.6,
+          "cv": 1.13,
+          "p50": "3.03ms",
+          "p75": "3.09ms",
+          "p90": "3.23ms",
+          "p95": "3.82ms",
+          "p99": "6.09ms",
+          "p999": "6.90ms",
+          "quantileEligibility": {
+            "okRequests": 19434202,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9717101,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 971710.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 194342.02,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19434.2,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1943.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 70505.3,
+          "values": [
+            70605.19182010781,
+            71074.84883437645,
+            71260.42263281191,
+            69622.33928263691,
+            70420.27243934548,
+            70147.47537906167,
+            70277.15933399468,
+            70634.72725500946
+          ],
+          "stddev": 519.38,
+          "cv": 0.74,
+          "p50": "3.49ms",
+          "p75": "3.56ms",
+          "p90": "3.69ms",
+          "p95": "4.35ms",
+          "p99": "7.00ms",
+          "p999": "7.88ms",
+          "quantileEligibility": {
+            "okRequests": 16927104,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 8463552,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 846355.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 169271.04,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 16927.1,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1692.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 69574.43,
+          "values": [
+            69998.89056931128,
+            70433.57613648241,
+            69623.84261353509,
+            69086.19760780975,
+            69213.45192869936,
+            68977.35853305174,
+            69337.81857355485,
+            69924.26406769284
+          ],
+          "stddev": 510.5,
+          "cv": 0.73,
+          "p50": "3.54ms",
+          "p75": "3.61ms",
+          "p90": "3.76ms",
+          "p95": "4.39ms",
+          "p99": "7.09ms",
+          "p999": "7.98ms",
+          "quantileEligibility": {
+            "okRequests": 16703070,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 8351535,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 835153.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 167030.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 16703.07,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1670.31,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 55150.07,
+          "values": [
+            55056.273965556145,
+            55768.59391443752,
+            55404.963741419866,
+            55070.34550515548,
+            54656.224286801604,
+            53548.31764448826,
+            55735.38313880452,
+            55960.42981829402
+          ],
+          "stddev": 781.16,
+          "cv": 1.42,
+          "p50": "4.23ms",
+          "p75": "4.32ms",
+          "p90": "6.32ms",
+          "p95": "6.80ms",
+          "p99": "8.84ms",
+          "p999": "19.75ms",
+          "quantileEligibility": {
+            "okRequests": 13239308,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 6619654,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 661965.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 132393.08,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 13239.31,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1323.93,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "realistic-api": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 90859.95,
+          "values": [
+            91835.02230951162,
+            89929.565740339,
+            91419.86782780167,
+            92207.64462971191,
+            87526.46182245822,
+            90986.42266381926,
+            91802.40373071596,
+            91172.22995324964
+          ],
+          "stddev": 1514.69,
+          "cv": 1.67,
+          "p50": "0.60ms",
+          "p75": "0.74ms",
+          "p90": "1.13ms",
+          "p95": "1.19ms",
+          "p99": "1.37ms",
+          "p999": "1.55ms",
+          "quantileEligibility": {
+            "okRequests": 21809503,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10904751.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1090475.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 218095.03,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 21809.5,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2180.95,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 86186.47,
+          "values": [
+            85280.38536967123,
+            87658.66105570119,
+            87077.10905776545,
+            85326.88949538181,
+            85049.11636335026,
+            87938.22740288523,
+            85547.47017135096,
+            85613.8971476776
+          ],
+          "stddev": 1172.23,
+          "cv": 1.36,
+          "p50": "0.64ms",
+          "p75": "0.73ms",
+          "p90": "1.23ms",
+          "p95": "1.28ms",
+          "p99": "1.40ms",
+          "p999": "1.67ms",
+          "quantileEligibility": {
+            "okRequests": 20688944,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10344472,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1034447.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 206889.44,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 20688.94,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2068.89,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 79576.75,
+          "values": [
+            79502.46273636213,
+            81821.44055965646,
+            80201.78274412286,
+            78606.79988599457,
+            78940.3281370707,
+            79092.90411810184,
+            77724.87032082674,
+            80723.40351660147
+          ],
+          "stddev": 1296.09,
+          "cv": 1.63,
+          "p50": "0.69ms",
+          "p75": "0.77ms",
+          "p90": "1.33ms",
+          "p95": "1.38ms",
+          "p99": "1.52ms",
+          "p999": "1.80ms",
+          "quantileEligibility": {
+            "okRequests": 19102448,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9551224,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 955122.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 191024.48,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 19102.45,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1910.24,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 57137.07,
+          "values": [
+            57197.25486278279,
+            57634.89259449258,
+            57389.02368722184,
+            57055.13631281714,
+            57285.15314681051,
+            56059.496739227485,
+            57133.591223409945,
+            57341.97412662601
+          ],
+          "stddev": 470.07,
+          "cv": 0.82,
+          "p50": "0.93ms",
+          "p75": "0.98ms",
+          "p90": "1.82ms",
+          "p95": "2.09ms",
+          "p99": "2.85ms",
+          "p999": "10.02ms",
+          "quantileEligibility": {
+            "okRequests": 13714352,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 6857176,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 685717.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 137143.52,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 13714.35,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1371.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 88681.27,
+          "values": [
+            89702.22096794276,
+            88216.47162102687,
+            88705.18010829332,
+            89225.4098468367,
+            86235.03438567715,
+            89096.58399898953,
+            88917.7931486588,
+            89351.45040571182
+          ],
+          "stddev": 1083.43,
+          "cv": 1.22,
+          "p50": "2.75ms",
+          "p75": "2.83ms",
+          "p90": "2.98ms",
+          "p95": "3.10ms",
+          "p99": "5.56ms",
+          "p999": "5.93ms",
+          "quantileEligibility": {
+            "okRequests": 21289665,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10644832.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1064483.25,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 212896.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 21289.67,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2128.97,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 83637.55,
+          "values": [
+            83185.94379997849,
+            83098.90859526403,
+            82859.11215516929,
+            84310.94934883245,
+            84048.8440621465,
+            84331.95079338188,
+            83024.65397960783,
+            84240.07714249444
+          ],
+          "stddev": 648.47,
+          "cv": 0.78,
+          "p50": "2.93ms",
+          "p75": "3.01ms",
+          "p90": "3.15ms",
+          "p95": "3.32ms",
+          "p99": "5.92ms",
+          "p999": "6.30ms",
+          "quantileEligibility": {
+            "okRequests": 20079820,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10039910,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1003991,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 200798.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 20079.82,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2007.98,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 77641.8,
+          "values": [
+            77644.08580118987,
+            77032.90980952482,
+            77968.13341502122,
+            78555.21065429797,
+            77668.13205830961,
+            76663.05254333548,
+            77714.52875177801,
+            77888.33537873901
+          ],
+          "stddev": 577.71,
+          "cv": 0.74,
+          "p50": "3.16ms",
+          "p75": "3.24ms",
+          "p90": "3.38ms",
+          "p95": "3.54ms",
+          "p99": "6.37ms",
+          "p999": "6.76ms",
+          "quantileEligibility": {
+            "okRequests": 18640797,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9320398.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 932039.85,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 186407.97,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18640.8,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1864.08,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 56004.99,
+          "values": [
+            56090.243425919674,
+            55971.05420590299,
+            56132.416807052476,
+            56655.26857768092,
+            55906.25628841767,
+            55351.324007802374,
+            55901.43345678769,
+            56031.89205818081
+          ],
+          "stddev": 357.77,
+          "cv": 0.64,
+          "p50": "4.13ms",
+          "p75": "4.26ms",
+          "p90": "5.79ms",
+          "p95": "6.09ms",
+          "p99": "13.47ms",
+          "p999": "16.91ms",
+          "quantileEligibility": {
+            "okRequests": 13444114,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 6722057,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 672205.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 134441.14,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 13444.11,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1344.41,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "middleware-stack": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 105116.3,
+          "values": [
+            105863.49086119735,
+            104094.41400963286,
+            105525.8995758523,
+            105444.65914097057,
+            104791.21150908378,
+            106135.68578914847,
+            105652.51385058249,
+            103422.54010749457
+          ],
+          "stddev": 939.55,
+          "cv": 0.89,
+          "p50": "0.51ms",
+          "p75": "0.62ms",
+          "p90": "0.98ms",
+          "p95": "1.03ms",
+          "p99": "1.13ms",
+          "p999": "1.35ms",
+          "quantileEligibility": {
+            "okRequests": 25230548,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12615274,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1261527.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 252305.48,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25230.55,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2523.05,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 100590.37,
+          "values": [
+            100193.59904157765,
+            101016.43346150548,
+            99082.10052395344,
+            99280.14903502101,
+            102073.21919597093,
+            102470.46843178358,
+            100140.9089870566,
+            100466.0652420219
+          ],
+          "stddev": 1211.94,
+          "cv": 1.2,
+          "p50": "0.54ms",
+          "p75": "0.64ms",
+          "p90": "1.03ms",
+          "p95": "1.08ms",
+          "p99": "1.18ms",
+          "p999": "1.46ms",
+          "quantileEligibility": {
+            "okRequests": 24144435,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12072217.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1207221.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 241444.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24144.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2414.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 91195.99,
+          "values": [
+            91430.66828180163,
+            91711.45515622506,
+            90578.12921278924,
+            91468.11239622899,
+            91278.09869012762,
+            89687.57384516062,
+            90930.38954413329,
+            92483.52692783921
+          ],
+          "stddev": 826.95,
+          "cv": 0.91,
+          "p50": "0.60ms",
+          "p75": "0.69ms",
+          "p90": "1.15ms",
+          "p95": "1.19ms",
+          "p99": "1.32ms",
+          "p999": "1.60ms",
+          "quantileEligibility": {
+            "okRequests": 21890632,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10945316,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1094531.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 218906.32,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 21890.63,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2189.06,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 59206.6,
+          "values": [
+            58448.96188523165,
+            59365.96971759431,
+            58953.255044678735,
+            59441.153636433824,
+            60029.6784275196,
+            58819.776839634826,
+            59340.58708156607,
+            59253.37790085107
+          ],
+          "stddev": 472.96,
+          "cv": 0.8,
+          "p50": "0.89ms",
+          "p75": "0.95ms",
+          "p90": "1.75ms",
+          "p95": "2.12ms",
+          "p99": "2.79ms",
+          "p999": "10.21ms",
+          "quantileEligibility": {
+            "okRequests": 14210962,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 7105481,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 710548.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 142109.62,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 14210.96,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1421.1,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 100835,
+          "values": [
+            101789.87557296113,
+            98512.5845739468,
+            100432.80333235387,
+            102335.11967452383,
+            100158.47095236524,
+            100639.61264868417,
+            100978.19161958822,
+            101833.3169754706
+          ],
+          "stddev": 1208.93,
+          "cv": 1.2,
+          "p50": "2.42ms",
+          "p75": "2.49ms",
+          "p90": "2.62ms",
+          "p95": "2.77ms",
+          "p99": "4.89ms",
+          "p999": "5.25ms",
+          "quantileEligibility": {
+            "okRequests": 24204851,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12102425.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1210242.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 242048.51,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24204.85,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2420.49,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 96845.87,
+          "values": [
+            96580.80403314048,
+            98073.9312044452,
+            97461.07335432849,
+            95371.49888821277,
+            96137.4663947974,
+            96704.64331349805,
+            97794.04785442234,
+            96643.4979318873
+          ],
+          "stddev": 893.82,
+          "cv": 0.92,
+          "p50": "2.52ms",
+          "p75": "2.59ms",
+          "p90": "2.74ms",
+          "p95": "2.95ms",
+          "p99": "5.10ms",
+          "p999": "5.51ms",
+          "quantileEligibility": {
+            "okRequests": 23247887,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 11623943.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1162394.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 232478.87,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 23247.89,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2324.79,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 88581.38,
+          "values": [
+            88821.25890562986,
+            89860.14737751134,
+            87801.31340455693,
+            87319.85225079644,
+            89019.85945557992,
+            88972.17758178986,
+            87861.42723517801,
+            88994.97229907625
+          ],
+          "stddev": 838.97,
+          "cv": 0.95,
+          "p50": "2.75ms",
+          "p75": "2.83ms",
+          "p90": "3.00ms",
+          "p95": "3.18ms",
+          "p99": "5.55ms",
+          "p999": "6.00ms",
+          "quantileEligibility": {
+            "okRequests": 21265281,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 10632640.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1063264.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 212652.81,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 21265.28,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2126.53,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 58740.55,
+          "values": [
+            58611.47178685666,
+            58213.612025149785,
+            59586.76827947912,
+            58422.73722810707,
+            57983.221420847745,
+            58597.12539030058,
+            59014.012913855695,
+            59495.42260605757
+          ],
+          "stddev": 579.43,
+          "cv": 0.99,
+          "p50": "3.92ms",
+          "p75": "4.08ms",
+          "p90": "5.40ms",
+          "p95": "5.72ms",
+          "p99": "13.12ms",
+          "p999": "17.13ms",
+          "quantileEligibility": {
+            "okRequests": 14100722,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 7050361,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 705036.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 141007.22,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 14100.72,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1410.07,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "high-params": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 119626.9,
+          "values": [
+            118578.89495262966,
+            119046.55101954257,
+            117181.3767944544,
+            120429.67003383537,
+            121696.50959389508,
+            120325.37499416809,
+            120126.45518745059,
+            119630.35277264439
+          ],
+          "stddev": 1367,
+          "cv": 1.14,
+          "p50": "0.45ms",
+          "p75": "0.62ms",
+          "p90": "0.86ms",
+          "p95": "0.90ms",
+          "p99": "0.99ms",
+          "p999": "1.19ms",
+          "quantileEligibility": {
+            "okRequests": 28712918,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14356459,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1435645.9,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 287129.18,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28712.92,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2871.29,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 107036.81,
+          "values": [
+            107339.17518558499,
+            106993.1423615755,
+            106563.93321805533,
+            106533.28317383335,
+            106166.61021512032,
+            106142.12998279855,
+            108824.54043314255,
+            107731.64766312134
+          ],
+          "stddev": 910.81,
+          "cv": 0.85,
+          "p50": "0.51ms",
+          "p75": "0.63ms",
+          "p90": "0.97ms",
+          "p95": "1.02ms",
+          "p99": "1.12ms",
+          "p999": "1.36ms",
+          "quantileEligibility": {
+            "okRequests": 25691919,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12845959.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1284595.95,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 256919.19,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25691.92,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2569.19,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 105725.12,
+          "values": [
+            104009.75660517879,
+            107705.94885371439,
+            104530.02866733362,
+            107292.20005510615,
+            107032.19827268325,
+            104814.56665650205,
+            105755.31019220807,
+            104660.97963149226
+          ],
+          "stddev": 1435.32,
+          "cv": 1.36,
+          "p50": "0.51ms",
+          "p75": "0.62ms",
+          "p90": "0.98ms",
+          "p95": "1.02ms",
+          "p99": "1.12ms",
+          "p999": "1.37ms",
+          "quantileEligibility": {
+            "okRequests": 25377494,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12688747,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1268874.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 253774.94,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25377.49,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2537.75,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 77492.96,
+          "values": [
+            78319.26328195145,
+            78345.04473875758,
+            77288.07224458763,
+            76879.70602813,
+            77314.0305325836,
+            76003.33080655406,
+            77865.07422852305,
+            77929.1474019741
+          ],
+          "stddev": 793.42,
+          "cv": 1.02,
+          "p50": "0.67ms",
+          "p75": "0.72ms",
+          "p90": "1.29ms",
+          "p95": "1.37ms",
+          "p99": "2.72ms",
+          "p999": "12.75ms",
+          "quantileEligibility": {
+            "okRequests": 18602944,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 9301472,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 930147.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 186029.44,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 18602.94,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1860.29,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 112641,
+          "values": [
+            112825.4657108937,
+            110582.64206660386,
+            111662.24963369199,
+            113384.7149565489,
+            113763.41613458782,
+            112321.75375112606,
+            113239.43302763833,
+            113348.34708110365
+          ],
+          "stddev": 1069.19,
+          "cv": 0.95,
+          "p50": "2.16ms",
+          "p75": "2.21ms",
+          "p90": "2.32ms",
+          "p95": "2.52ms",
+          "p99": "4.37ms",
+          "p999": "4.69ms",
+          "quantileEligibility": {
+            "okRequests": 27038243,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13519121.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1351912.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 270382.43,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 27038.24,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2703.82,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node",
+          "name": "NextRush (Node)",
+          "rps": 102113.16,
+          "values": [
+            103015.34586356014,
+            102883.52344293137,
+            101575.3027463656,
+            102682.8247267473,
+            101835.5785354182,
+            100995.2659354291,
+            102659.87364615385,
+            101257.53990794487
+          ],
+          "stddev": 790.92,
+          "cv": 0.77,
+          "p50": "2.38ms",
+          "p75": "2.45ms",
+          "p90": "2.60ms",
+          "p95": "2.83ms",
+          "p99": "4.82ms",
+          "p999": "5.21ms",
+          "quantileEligibility": {
+            "okRequests": 24511616,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12255808,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1225580.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 245116.16,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24511.62,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2451.16,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-node-class",
+          "name": "NextRush (Node class)",
+          "rps": 100841.37,
+          "values": [
+            101051.75249741269,
+            102276.65906262385,
+            99584.52851344075,
+            102444.59817339122,
+            100190.34220741333,
+            100419.30655853476,
+            101102.189888135,
+            99661.54421247153
+          ],
+          "stddev": 1089.97,
+          "cv": 1.08,
+          "p50": "2.42ms",
+          "p75": "2.48ms",
+          "p90": "2.62ms",
+          "p95": "2.83ms",
+          "p99": "4.90ms",
+          "p999": "5.27ms",
+          "quantileEligibility": {
+            "okRequests": 24206705,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12103352.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1210335.25,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 242067.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 24206.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2420.67,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 74445.63,
+          "values": [
+            74765.15294457742,
+            75113.0535686347,
+            74214.42585899125,
+            73688.36523372655,
+            74056.14267992169,
+            73898.24144203967,
+            74843.4456651116,
+            74986.21357579317
+          ],
+          "stddev": 544.62,
+          "cv": 0.73,
+          "p50": "3.09ms",
+          "p75": "3.19ms",
+          "p90": "4.81ms",
+          "p95": "5.20ms",
+          "p99": "6.48ms",
+          "p999": "17.50ms",
+          "quantileEligibility": {
+            "okRequests": 17874233,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 8937116.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 893711.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 178742.33,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 17874.23,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 1787.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    }
+  },
+  "system": {
+    "platform": "linux",
+    "arch": "x64",
+    "nodeVersion": "v26.15.1",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "cpuCores": 8,
+    "totalMemory": "15.33 GB",
+    "freeMemory": "14.56 GB",
+    "kernelVersion": "7.0.0-1021-aws",
+    "uptime": "0h",
+    "timestamp": "2026-12-31T08:02:46.942Z",
+    "toolVersion": "oha 1.17.0",
+    "cpuPinning": "off",
+    "physicalCoreGroups": [
+      [
+        0,
+        4
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        2,
+        6
+      ],
+      [
+        3,
+        7
+      ]
+    ],
+    "allowedCpuSet": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  }
+}

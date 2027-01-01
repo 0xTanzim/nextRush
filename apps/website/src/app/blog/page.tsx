@@ -1,12 +1,13 @@
-import { blogSource } from '@/lib/source';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BlogIndexClient, type BlogPostSummary } from '@/components/blog/blog-index-client';
 import { toAbsoluteUrl } from '@/config/appConfig';
-import { BookOpen, Sparkles } from 'lucide-react';
+import { blogSource } from '@/lib/source';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Blog',
-  description: 'Release notes and design-decision deep dives for NextRush.',
+  title: 'Engineering Blog',
+  description: 'Architecture deep dives, release notes, compiler internals, and verified benchmarks for NextRush.',
   alternates: {
     canonical: toAbsoluteUrl('/blog'),
   },
@@ -15,81 +16,67 @@ export const metadata: Metadata = {
 function formatDate(date: string): string {
   return new Date(date).toLocaleDateString('en-US', {
     year: 'numeric',
-    month: 'long',
+    month: 'short',
     day: 'numeric',
   });
 }
 
+function estimateReadingMinutes(slug: string): number {
+  try {
+    const raw = readFileSync(join(process.cwd(), 'content', 'blog', `${slug}.mdx`), 'utf8');
+    const words = raw.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter(Boolean).length;
+    return Math.max(2, Math.round(words / 210));
+  } catch {
+    return 4;
+  }
+}
+
 export default function BlogPage() {
-  const pages = blogSource
+  const posts: BlogPostSummary[] = blogSource
     .getPages()
     .slice()
-    .sort((a, b) => new Date(b.data.date).getTime() - new Date(a.data.date).getTime());
-  const count = pages.length;
+    .sort((a, b) => new Date(b.data.date).getTime() - new Date(a.data.date).getTime())
+    .map((page) => {
+      const slug = page.slugs[0] ?? '';
+      return {
+        slug,
+        url: page.url,
+        title: page.data.title,
+        description: page.data.description ?? '',
+        date: page.data.date,
+        formattedDate: formatDate(page.data.date),
+        author: page.data.author,
+        tags: page.data.tags,
+        readingMinutes: estimateReadingMinutes(slug),
+      };
+    });
 
   return (
     <main className="min-h-[80vh] bg-fd-background">
-      <div className="relative border-b border-fd-border/80 bg-[color-mix(in_srgb,var(--color-fd-muted)_35%,var(--color-fd-background))]">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_80%_-30%,color-mix(in_srgb,var(--brand-500)_10%,transparent),transparent_60%)]"
-        />
-        <div className="relative mx-auto w-full max-w-4xl px-4 py-14 text-center sm:px-6 md:py-20">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card px-3 py-1 text-xs font-medium text-fd-muted-foreground">
-            <Sparkles className="size-3.5 text-[var(--learning-context)]" aria-hidden />
-            Blog
+      <div className="border-b border-fd-border/80 bg-gradient-to-b from-[color-mix(in_srgb,var(--color-fd-primary)_7%,var(--color-fd-background))] to-fd-background">
+        <div className="mx-auto w-full max-w-[1600px] px-5 py-12 sm:px-8 lg:px-10 md:py-16">
+          <div className="grid grid-cols-12 items-end gap-6">
+            <div className="col-span-12 lg:col-span-8">
+              <span className="inline-flex items-center rounded-full border border-fd-primary/30 bg-fd-primary/10 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-fd-primary">
+                NextRush Engineering
+              </span>
+              <h1 className="mt-4 text-balance text-3xl font-bold tracking-tight text-fd-foreground sm:text-4xl lg:text-5xl">
+                Architecture, compiler &amp; release notes
+              </h1>
+              <p className="mt-4 max-w-2xl text-pretty text-base leading-relaxed text-fd-muted-foreground sm:text-lg">
+                Deep dives into CompiledAppIR, runtime performance, security boundaries, and verified v5 decisions.
+              </p>
+            </div>
+            <div className="col-span-12 flex items-center gap-3 text-xs text-fd-muted-foreground lg:col-span-4 lg:justify-end">
+              <span className="rounded-full border border-fd-border bg-fd-card px-3 py-1.5 font-mono shadow-xs">
+                {posts.length} published stories
+              </span>
+            </div>
           </div>
-          <h1 className="mb-4 text-4xl font-bold tracking-tight md:text-5xl">
-            Release notes &amp; design decisions
-          </h1>
-          <p className="mx-auto max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
-            What changed, why it changed, and how it maps to the code in this repository.
-          </p>
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
-        {count === 0 ? (
-          <div className="rounded-xl border border-dashed border-fd-border bg-fd-card/50 px-6 py-16 text-center">
-            <BookOpen className="mx-auto mb-3 size-10 text-fd-muted-foreground opacity-80" />
-            <p className="text-fd-muted-foreground">No posts published yet. Check back soon.</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-5">
-            {pages.map((page) => (
-              <Link
-                key={page.url}
-                href={page.url}
-                className="group flex flex-col rounded-xl border border-fd-border bg-fd-card p-6 text-left transition-colors hover:border-[var(--border-strong)]"
-              >
-                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-fd-muted-foreground">
-                  <time dateTime={page.data.date}>{formatDate(page.data.date)}</time>
-                  <span aria-hidden>·</span>
-                  <span>{page.data.author}</span>
-                </div>
-                <h2 className="mb-2 text-xl font-semibold leading-snug text-fd-foreground group-hover:text-fd-primary">
-                  {page.data.title}
-                </h2>
-                <p className="mb-3 text-sm leading-relaxed text-fd-muted-foreground">
-                  {page.data.description}
-                </p>
-                {page.data.tags.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {page.data.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full bg-fd-secondary px-2.5 py-0.5 text-xs text-fd-muted-foreground"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
+      <BlogIndexClient posts={posts} />
     </main>
   );
 }

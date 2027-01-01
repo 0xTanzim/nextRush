@@ -76,14 +76,14 @@ const find = (result, fw, scenario, conn) =>
 
 test('a clearly faster run is "faster", a clearly slower one is "slower", noise is a "tie"', () => {
   const a = report({
-    'nextrush-v4': {
+    'nextrush-node': {
       'hello-world': { 64: [99, 100, 101] },
       'json-serialize': { 64: [99, 100, 101] },
       'route-params': { 64: [80, 100, 120] },
     },
   });
   const b = report({
-    'nextrush-v4': {
+    'nextrush-node': {
       'hello-world': { 64: [119, 120, 121] },
       'json-serialize': { 64: [79, 80, 81] },
       'route-params': { 64: [85, 102, 118] },
@@ -93,9 +93,9 @@ test('a clearly faster run is "faster", a clearly slower one is "slower", noise 
   const result = compareRuns(a, b);
 
   assert.equal(result.schema, COMPARE_SCHEMA);
-  assert.equal(find(result, 'nextrush-v4', 'hello-world', 64).verdict, 'faster');
-  assert.equal(find(result, 'nextrush-v4', 'json-serialize', 64).verdict, 'slower');
-  assert.equal(find(result, 'nextrush-v4', 'route-params', 64).verdict, 'tie');
+  assert.equal(find(result, 'nextrush-node', 'hello-world', 64).verdict, 'faster');
+  assert.equal(find(result, 'nextrush-node', 'json-serialize', 64).verdict, 'slower');
+  assert.equal(find(result, 'nextrush-node', 'route-params', 64).verdict, 'tie');
   assert.deepEqual(result.summary, {
     faster: 1,
     slower: 1,

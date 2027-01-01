@@ -65,7 +65,7 @@ test('describeBenchmarkSchema emits complete AX discovery JSON', () => {
   });
   assert.equal(schema.schemaVersion, 'nextrush-benchmark/v4');
   assert.ok(schema.profiles.modern);
-  assert.ok(schema.targets['nextrush-v4']);
+  assert.ok(schema.targets['nextrush-node']);
   assert.ok(schema.targets['nextrush-bun']);
   assert.deepEqual(schema.options.map((option) => option.name), ['perf']);
   assert.deepEqual(schema.exitCodes, { 0: 'pass' });
@@ -177,4 +177,30 @@ test('--no-validate removes the parity cost from the plan estimate', () => {
   const skipped = build({ 'no-validate': true });
   assert.equal(skipped.parityCheck, false);
   assert.ok(validated.estimate.harnessOverheadMinutes >= skipped.estimate.harnessOverheadMinutes);
+});
+
+test('plan estimatedMinutes includes --rate-sweep and --gc-pass time when enabled', () => {
+  const build = (args) => {
+    const invocation = resolveRunInvocation({ profile: 'release', suite: 'core', rt: 'node', frameworks: 'raw-node,nextrush-node,hono,fastify', ...args }, { driverAvailable: () => true });
+    return buildRunPlan(invocation, {
+      args,
+      pins: { pinCores: null, clientPinCores: null },
+      environmentStart: { hostLoadAvg: 0 },
+      buildFreshness: { checked: true, staleCount: 0, stale: [] },
+    });
+  };
+  const base = build({});
+  const withExtras = build({ 'rate-sweep': true, 'gc-pass': true });
+  assert.ok(withExtras.estimate.rateSweepMinutes > 30, `expected >30m rateSweepMinutes, got ${withExtras.estimate.rateSweepMinutes}`);
+  assert.ok(withExtras.estimate.gcPassMinutes > 1, `expected >1m gcPassMinutes, got ${withExtras.estimate.gcPassMinutes}`);
+  assert.ok(withExtras.estimatedMinutes > base.estimatedMinutes + 30);
+  assert.equal(withExtras.estimatedMinutes, withExtras.estimate.totalMinutes);
+});
+
+test('--rate-sweep selects oha by default when no explicit --tool is passed', () => {
+  const invocation = resolveRunInvocation(
+    { profile: 'release', suite: 'core', rt: 'node', 'rate-sweep': true },
+    { driverAvailable: (id) => id === 'wrk' || id === 'oha' }
+  );
+  assert.equal(invocation.toolName, 'oha');
 });

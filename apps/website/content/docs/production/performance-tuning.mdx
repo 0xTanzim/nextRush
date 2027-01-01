@@ -48,10 +48,10 @@ app.use(authMiddleware);`,
 app.use(cors());
 app.use(helmet());
 app.use(requestId());
-app.use(bodyParser());
 app.use(authMiddleware);
+app.use(bodyParser());
 app.route('/api', router);`,
-    consequence: 'Drops blocked requests before allocating or parsing request bodies.',
+    consequence: 'Drops blocked and unauthenticated requests before allocating or parsing request bodies.',
   }}
 />
 
@@ -125,10 +125,20 @@ Use an explicit upper bound on any in-memory `Map` cache, and stream large files
 
 ```typescript
 import { createReadStream } from 'node:fs';
+import { basename, resolve, sep } from 'node:path';
+
+const FILES_ROOT = resolve('./files');
 
 router.get('/download/:file', async (ctx) => {
+  const safeName = basename(ctx.params.file ?? '');
+  const target = resolve(FILES_ROOT, safeName);
+  if (!target.startsWith(`${FILES_ROOT}${sep}`)) {
+    ctx.status = 400;
+    ctx.json({ error: 'Invalid file name' });
+    return;
+  }
   ctx.set('content-type', 'application/octet-stream');
-  const stream = createReadStream(`./files/${ctx.params.file}`);
+  const stream = createReadStream(target);
   await ctx.stream(async (writer) => {
     for await (const chunk of stream) {
       await writer.write(chunk as Buffer);
@@ -150,6 +160,16 @@ NODE_OPTIONS="--max-old-space-size=2048"
 ```
 
 Register a `SIGTERM` handler that calls `server.close()` with a forced-exit fallback timer so deploys drain active requests cleanly. See [Reliability](/docs/production/reliability) for the full shutdown contract.
+
+## Choose request state and DB pooling carefully
+
+| Mechanism | Cost & Trade-off | Best For |
+|---|---|---|
+| `ctx.state` | Plain object on the request context (no `AsyncLocalStorage`) | Hot-path request metadata, auth claims, trace IDs |
+| `@nextrush/cls` | `AsyncLocalStorage` propagation across async boundaries (requires `nodejs_compat` on Cloudflare Workers); see [CLS](/docs/concepts/cls) | Deep helper/repository access when passing `ctx` is impractical |
+| DI `scope: 'request'` | Per-request instance allocation and disposal | Stateful services that must isolate mutable fields per request |
+
+Specific app-level RPS gains and CLS overhead are **UNMEASURED** until benchmarked against your real workload.
 
 ## Benchmark every change
 
@@ -176,7 +196,7 @@ Measure before and after an optimization on the same machine and runtime:
 ## Next steps
 
 <Cards>
-  <Card title="Benchmarking" href="/docs/getting-started/benchmarking">
+  <Card title="Benchmarks" href="/docs/benchmarks">
     Methodology for reproducible and publishable throughput numbers.
   </Card>
   <Card title="Routing" href="/docs/concepts/routing">

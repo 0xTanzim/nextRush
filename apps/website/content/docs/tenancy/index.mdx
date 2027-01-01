@@ -1,0 +1,163 @@
+---
+title: Tenant Resolution
+description: Resolve the tenant that owns a request before authentication runs, freeze strict JSON data, keep L1 hits synchronous, and bind one-way to @nextrush/auth.
+keywords: [tenant, tenancy, multi-tenant, defineTenancy, subdomain, custom-domain, ScopeNode, nextrush]
+---
+
+<DocHero eyebrow="Tenant">
+
+Multi-tenant SaaS apps and hierarchical ERPs must identify the owning tenant before authorization runs. `@nextrush/tenancy` provides a two-stage `defineTenancy()` builder, standalone tree-shakeable selectors, strict JSON freezing, synchronous L1 cache hits, and one-way containment with `@nextrush/auth`.
+
+The package includes zero database or ORM code. Keep queries and row-level security inside your repository layer, keyed by `tenant.tenantId` and `tenant.path`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/tenancy</DocHeroPill>
+  <DocHeroPill>Strict JSON</DocHeroPill>
+  <DocHeroPill>Sync L1 fast path</DocHeroPill>
+  <DocHeroPill>One-way @nextrush/auth binding</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/tenancy" />
+
+<CheckListCard tone="ok" pill="What you learn here">
+  <CheckItem tone="ok">Parse tenant identifiers with `subdomain()`, `customDomain()`, `header()`, `pathParam()`, `pathSegment()`, and `customSource()`</CheckItem>
+  <CheckItem tone="ok">Return frozen strict JSON records with zero-annotation TypeScript inference</CheckItem>
+  <CheckItem tone="ok">Keep global root resolution separate from route-level `narrow()` and `@nextrush/auth` grants</CheckItem>
+  <CheckItem tone="ok">Enforce data residency with `region` and `cell` checks before handlers execute</CheckItem>
+</CheckListCard>
+
+## How a request gets its tenant
+
+<DiagramFrame
+  mode="mermaid"
+  track="shared"
+  title="Day-Zero tenant resolution and narrowing flow"
+  caption="Root resolution runs once globally. Route-level narrow() extends tenant.path using a separate bounded scope cache."
+  legend={[
+    { label: 'Incoming request', tone: 'muted' },
+    { label: 'Checks', tone: 'gate' },
+    { label: 'Allowed', tone: 'ok' },
+    { label: 'Rejected', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Req["HTTP request"]:::input --> Sel["Selectors"]:::gate
+    Sel -->|malformed| E400["400 TENANT_INVALID_IDENTIFIER"]:::err
+    Sel -->|signed| Ver["Web Crypto verify (0 fallback)"]:::gate
+    Ver -->|invalid| E401["401 TENANT_TOKEN_INVALID"]:::err
+    Sel -->|L1 hit + sync admit| Next["next()"]:::ok
+    Sel -->|miss| Res["L2 raw envelope -> resolve + schema"]:::gate
+    Res --> Reg["region / cell 421"]:::gate
+    Reg --> Adm["admit()"]:::gate
+    Adm --> Nar["narrow() scope cache"]:::gate
+    Nar --> Auth["@nextrush/auth ScopedGrant"]:::gate
+    Auth --> Next`}
+  axFallback={`Tenant resolution flow: selectors parse subdomain, custom domain, header, path, or signed token. Malformed identifiers return 400 TENANT_INVALID_IDENTIFIER. Invalid signed tokens return 401 TENANT_TOKEN_INVALID with zero fallback. Sync L1 hits with sync or absent admit invoke next() directly without allocating a Promise. Cache misses read raw pre-schema L2 envelopes or coalesce upstream lookups, enforce region and cell (421), run admit(), extend tenant.path monotonically via narrow(), and bind one-way to @nextrush/auth ScopedGrant projection.`}
+/>
+
+## Quick start
+
+Run on Bun first, then Node `>= 24`, Edge, Lambda, or Deno. Keep functional and class tracks separate.
+
+<TrackCodeTabs title="Resolve a tenant from the subdomain" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/app.ts"
+import { createApp, errorHandler } from 'nextrush';
+import { defineTenancy, okTenant, subdomain, tenantNotFound } from '@nextrush/tenancy';
+
+export const tenancy = defineTenancy()
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .resolve(async ({ value, signal }) => {
+    const row = await db.findTenant(value, { signal });
+    return row ? okTenant(row.id, { plan: row.plan }) : tenantNotFound();
+  })
+  .cache({ ttlMs: 30_000 })
+  .build();
+
+export const app = createApp();
+app.use(errorHandler());
+app.use(tenancy.middleware());
+
+app.get('/whoami', (ctx) => {
+  const tenant = tenancy.require(ctx);
+  ctx.json({ tenantId: tenant.tenantId, plan: tenant.data.plan });
+});
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/payroll.controller.ts"
+import { Controller, Get, Module, UseGuard } from 'nextrush/class';
+import { header } from '@nextrush/tenancy';
+import { defineClassTenancy } from '@nextrush/tenancy/class';
+
+export const erp = defineClassTenancy('erp')
+  .from(header('x-tenant-id'))
+  .scopes('company', 'branch')
+  .inject(DbService)
+  .resolve((db) => ({ value, signal }) => db.findTenant(value, { signal }))
+  .resolveScope((db) => ({ tenant, kind, value }) => db.resolveScope(tenant, kind, value))
+  .build();
+
+@Module({ imports: [DatabaseModule, erp.module({ imports: [DatabaseModule] })] })
+export class AppModule {}
+
+@Controller('/companies/:companyId')
+@UseGuard(erp.Guard)
+@erp.Narrow('company', 'companyId')
+export class PayrollController {
+  @Get('/branches/:branchId/runs')
+  @erp.Narrow('branch', 'branchId')
+  list(@erp.CurrentTenant() tenant: ReturnType<typeof erp.require>) {
+    return { tenantId: tenant.tenantId, path: tenant.path };
+  }
+}
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+## The frozen Tenant record
+
+Every resolved tenant is deeply frozen at `ctx.state[TENANT_CONTEXT_KEY]`. Non-JSON values such as `Date`, `Map`, `Set`, `BigInt`, getters, sparse arrays, extra non-index array keys, symbol keys, and cycles fail closed with `500 TENANT_INVALID_RECORD`.
+
+<ApiTable
+  title="Tenant<TData, K>"
+  track="shared"
+  rows={[
+    { name: 'tenantId', type: 'string', behavior: 'Canonical tenant ID returned by your resolver (max 128 chars).' },
+    { name: 'path', type: 'readonly ScopeNode<K>[]', behavior: 'Ordered { kind, id } nodes beneath the tenant, up to depth 16.' },
+    { name: 'data', type: 'Readonly<TData>', behavior: 'Deeply frozen pure JSON value validated by optional schema().' },
+    { name: 'region', type: 'string | undefined', behavior: 'Optional data residency boundary checked against .regions().' },
+    { name: 'cell', type: 'string | undefined', behavior: 'Optional deployment cell checked against .cells().' },
+    { name: 'version', type: 'number | undefined', behavior: 'Optional monotonic revision used for minVersion stale checks (503 TENANT_STALE).' },
+  ]}
+/>
+
+## Standalone selectors
+
+<ApiTable
+  title="Selectors"
+  track="shared"
+  rows={[
+    { name: 'subdomain(options)', type: 'NamedSelector', behavior: 'Reads the label before rootDomain. Always reserves www and enforces ASCII-only labels before lowercasing.' },
+    { name: 'customDomain(options?)', type: 'NamedSelector', behavior: 'Reads the full hostname excluding ignoreDomains. Canonical IP literals return undefined; non-canonical forms return 400.' },
+    { name: 'header(name?, options?)', type: 'NamedSelector', behavior: 'Reads an HTTP header (default x-tenant-id). Rejects mixed-case multi-value and conflicting duplicate headers.' },
+    { name: 'pathParam(param, options?)', type: 'NamedSelector', behavior: 'Reads a matched route parameter.' },
+    { name: 'pathSegment(index?, options?)', type: 'NamedSelector', behavior: 'Reads a path segment after optional prefix while preserving case and rejecting dot-segment traversal.' },
+    { name: 'customSource(name, fn)', type: 'NamedSelector', behavior: 'Accepts a string, TenantRef, or undefined from custom request logic.' },
+  ]}
+/>
+
+## Where to go next
+
+<Cards>
+  <Card title="Caching and invalidation" description="Sync L1 hits, raw-envelope L2 stores, negative LRU protection, and fenced invalidation." href="/docs/tenancy/caching-and-invalidation" />
+  <Card title="Narrowing and Class DI" description="Two-stage hierarchical ERP scopes, @Narrow, @Skip, @Optional, and zero-ALS workers." href="/docs/tenancy/narrowing-and-class-di" />
+  <Card title="Propagation and pools" description="Web Crypto HMAC tokens, region 421 checks, and lease-safe shared resource pools." href="/docs/tenancy/propagation-and-pools" />
+  <Card title="Tenant API reference" description="Complete exports across all five subpaths, error codes, and runtime status." href="/docs/tenancy/reference" />
+  <Card title="Multi-tenant authorization" description="Combine pre-auth tenancy with one-way @nextrush/auth ScopedGrant checks." href="/docs/auth/multi-tenant-authorization" />
+</Cards>

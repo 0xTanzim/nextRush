@@ -31,6 +31,8 @@ import type {
   ShutdownOptions,
   StaticInjectableConstructor,
   Token,
+  TokenCarrier,
+  TokenInput,
   ValueProvider,
 } from '@nextrush/types';
 
@@ -67,6 +69,8 @@ export type {
   ShutdownOptions,
   StaticInjectableConstructor,
   Token,
+  TokenCarrier,
+  TokenInput,
   ValueProvider,
 };
 

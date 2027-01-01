@@ -18,15 +18,15 @@ test('WORKLOAD_BUDGETS defines versioned primary, secondary, and guardrail metri
 
 test('evaluateMandatoryCellCoverage returns INCONCLUSIVE when any mandatory cell is missing', () => {
   const incomplete = evaluateMandatoryCellCoverage(
-    ['nextrush-v4|hello-world|64'],
-    ['nextrush-v4|hello-world|64', 'nextrush-v4|realistic-api|64']
+    ['nextrush-node|hello-world|64'],
+    ['nextrush-node|hello-world|64', 'nextrush-node|realistic-api|64']
   );
   assert.equal(incomplete.verdict, 'INCONCLUSIVE');
-  assert.deepEqual(incomplete.missingCells, ['nextrush-v4|realistic-api|64']);
+  assert.deepEqual(incomplete.missingCells, ['nextrush-node|realistic-api|64']);
 
   const complete = evaluateMandatoryCellCoverage(
-    ['nextrush-v4|hello-world|64', 'nextrush-v4|realistic-api|64'],
-    ['nextrush-v4|hello-world|64', 'nextrush-v4|realistic-api|64']
+    ['nextrush-node|hello-world|64', 'nextrush-node|realistic-api|64'],
+    ['nextrush-node|hello-world|64', 'nextrush-node|realistic-api|64']
   );
   assert.equal(complete.verdict, 'COMPLETE');
   assert.deepEqual(complete.missingCells, []);

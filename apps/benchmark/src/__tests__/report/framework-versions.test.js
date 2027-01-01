@@ -54,12 +54,12 @@ test('the existing node and bun arguments still feed the node and bun baselines'
   const versions = resolveFrameworkVersions({ nodeVersion: 'v26.4.0', bunVersion: 'v1.4.5', nextrushVersion: '4.0.0' });
   assert.equal(versions['raw-node'], 'Node v26.4.0');
   assert.equal(versions['raw-bun'], 'Bun v1.4.5');
-  assert.equal(versions['nextrush-v4'], '4.0.0 (workspace)');
+  assert.equal(versions['nextrush-node'], '4.0.0 (workspace)');
   assert.equal(versions['nextrush-bun'], '4.0.0 (workspace)');
 });
 
 test('target detection reads the catalog flag, not a name prefix', () => {
-  assert.equal(isTargetFramework('nextrush-v4'), true);
+  assert.equal(isTargetFramework('nextrush-node'), true);
   assert.equal(isTargetFramework('nextrush-bun'), true);
   assert.equal(isTargetFramework('hono'), false);
   assert.equal(isTargetFramework('nextrush-unregistered'), false);

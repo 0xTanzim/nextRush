@@ -10,8 +10,18 @@ import {
   tagAuthMiddleware,
   throwIfRequestAborted,
 } from './audit.js';
-import { validateImpersonation } from './authority.js';
-import { freezeStringList, normalizeScope, sanitizeClaims, setAuth } from './context.js';
+import { denyScope, validateImpersonation, type AuthorityStage } from './authority.js';
+import {
+  assertNoRolesAndGrantsMix,
+  findAmbientTenantFailure,
+  freezeStringList,
+  normalizeGrants,
+  normalizeScope,
+  prepareAuth,
+  sanitizeClaims,
+  setAuth,
+  storeAuth,
+} from './context.js';
 import {
   authConfigError,
   authInvalidCredentialsError,
@@ -26,7 +36,9 @@ import type {
   AuthMode,
   AuthProvider,
   AuthResolution,
+  CrossTenantDenialMode,
   ImpersonationContext,
+  ScopedGrant,
   TenantScope,
 } from './types.js';
 
@@ -38,6 +50,7 @@ export interface OkAuthInput<
   readonly roles?: readonly TRole[];
   readonly permissions?: readonly TPermission[];
   readonly scope?: TenantScope;
+  readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
   readonly method?: AuthMethod;
   readonly sessionId?: string;
   readonly entitlements?: readonly string[];
@@ -67,6 +80,8 @@ export function okAuth<
 >(
   input: OkAuthInput<TRole, TPermission>
 ): { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission> } {
+  const grants = input.grants !== undefined ? normalizeGrants(input.grants) : undefined;
+  assertNoRolesAndGrantsMix(input.roles, input.permissions, grants);
   const roles = freezeStringList(input.roles) as readonly TRole[];
   const permissions = freezeStringList(input.permissions) as readonly TPermission[];
   const claims = sanitizeClaims(input.claims);
@@ -94,6 +109,7 @@ export function okAuth<
     ...(input.method !== undefined ? { method: input.method } : {}),
     ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
     ...(scope !== undefined ? { scope } : {}),
+    ...(grants !== undefined ? { grants } : {}),
     ...(entitlements !== undefined ? { entitlements } : {}),
     ...(input.impersonation !== undefined ? { impersonation: input.impersonation } : {}),
     ...(input.authorityVersion !== undefined ? { authorityVersion: input.authorityVersion } : {}),
@@ -137,6 +153,8 @@ export interface AuthenticateOptions extends AuthAuditOptions {
   readonly name?: string;
   readonly mode?: AuthMode;
   readonly replace?: boolean;
+  readonly crossTenantDenialMode?: CrossTenantDenialMode;
+  readonly allowCrossTenantAmbient?: boolean;
 }
 
 function attachProviderName<
@@ -273,6 +291,20 @@ export function authenticate<
   provider: AuthProvider<TRole, TPermission>,
   options?: AuthenticateOptions
 ): Middleware {
+  return createAuthenticateStage(provider, options);
+}
+
+export function createAuthenticateStage<
+  TRole extends string = string,
+  TPermission extends string = string,
+>(
+  provider: AuthProvider<TRole, TPermission>,
+  options: AuthenticateOptions | undefined,
+  chain?: {
+    readonly authority: AuthorityStage<TRole, TPermission> | undefined;
+    readonly afterStored: Middleware;
+  }
+): Middleware {
   if (typeof (provider as AuthProvider<TRole, TPermission> | undefined)?.authenticate !== 'function') {
     throw authConfigError('authenticate() requires a valid AuthProvider');
   }
@@ -280,6 +312,8 @@ export function authenticate<
 
   const mode: AuthMode = options?.mode ?? 'required';
   const replace = options?.replace === true;
+  const binding = options?.allowCrossTenantAmbient === true ? 'allow-cross-tenant' : 'enforce';
+  const crossTenantDenialMode = options?.crossTenantDenialMode;
   const onDecision = options?.onDecision;
   const mandatory = options?.mandatoryAudit === true;
   const minimize = options?.minimizeAuditIdentifiers === true;
@@ -332,10 +366,31 @@ export function authenticate<
           });
         }
       }
-      const stored = setAuth(ctx, res.auth, { replace });
+      const stored = prepareAuth(ctx, res.auth, replace);
+      let proceed: () => void | Promise<void> = next;
+      const failure = binding === 'enforce' ? findAmbientTenantFailure(ctx, stored) : undefined;
+      if (failure === undefined) {
+        storeAuth(ctx, stored, binding === 'enforce' ? 'verified' : binding);
+        if (chain !== undefined) proceed = () => chain.afterStored(ctx, next);
+      } else if (chain?.authority !== undefined) {
+        // A stale token scope stays off ctx.state until authority replaces it.
+        const authority = chain.authority;
+        proceed = () => authority(ctx, next, stored);
+      } else {
+        return denyScope(
+          ctx,
+          stored,
+          stored.scope?.tenantId,
+          failure,
+          crossTenantDenialMode,
+          options,
+          startedAt,
+          'authenticate'
+        );
+      }
       if (onDecision === undefined) {
         throwIfRequestAborted(ctx);
-        return next();
+        return proceed();
       }
       const now = clock();
       const auditResult = emitAudit(
@@ -362,7 +417,7 @@ export function authenticate<
       );
       return afterAudit(auditResult, () => {
         throwIfRequestAborted(ctx);
-        return next();
+        return proceed();
       });
     }
 

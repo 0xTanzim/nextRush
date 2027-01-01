@@ -22,6 +22,10 @@ export class LazyGuardContext implements GuardContext {
     return this._ctx.path;
   }
 
+  get originalPath(): string | undefined {
+    return this._ctx.originalPath;
+  }
+
   get url(): string | undefined {
     return this._ctx.url;
   }
@@ -48,6 +52,14 @@ export class LazyGuardContext implements GuardContext {
 
   get signal(): AbortSignal | undefined {
     return this._ctx.signal;
+  }
+
+  get raw(): unknown {
+    return this._ctx.raw;
+  }
+
+  get ip(): string | undefined {
+    return this._ctx.ip;
   }
 
   get metadata(): ReadonlyMap<string | symbol, unknown> {

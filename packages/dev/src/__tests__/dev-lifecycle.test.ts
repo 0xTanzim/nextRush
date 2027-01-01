@@ -12,7 +12,9 @@ describe('dev() lifecycle — crash reporting (task 4.3, F-04)', () => {
     exitCallback = undefined;
     errorLines = [];
     vi.spyOn(runtime, 'getCwd').mockReturnValue(FIXTURE_DIR);
-    vi.spyOn(runtime, 'existsSync').mockReturnValue(true);
+    vi.spyOn(runtime, 'existsSync').mockImplementation(
+      (path: string) => !path.endsWith('nextrush.config.ts') && !path.endsWith('package.json')
+    );
     vi.spyOn(console, 'error').mockImplementation((message: unknown) => {
       errorLines.push(String(message));
     });
@@ -66,7 +68,9 @@ describe('dev() lifecycle — SIGINT awaits child termination (task 4.3, F-04)',
     killSpy = vi.fn<(signal?: string) => void>();
 
     vi.spyOn(runtime, 'getCwd').mockReturnValue(FIXTURE_DIR);
-    vi.spyOn(runtime, 'existsSync').mockReturnValue(true);
+    vi.spyOn(runtime, 'existsSync').mockImplementation(
+      (path: string) => !path.endsWith('nextrush.config.ts') && !path.endsWith('package.json')
+    );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(runtime, 'onSignal').mockImplementation((signal, handler) => {
       registeredHandlers.set(signal, handler);

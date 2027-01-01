@@ -226,7 +226,7 @@ test('buildScoreboard excludes INVALID_CONTAMINATED cells and single-run contami
           },
         },
       },
-      'nextrush-v4': {
+      'nextrush-node': {
         framework: 'NextRush v4',
         scenarios: {
           'hello-world': {
@@ -264,7 +264,7 @@ test('buildScoreboard excludes INVALID_CONTAMINATED cells and single-run contami
 
   const sb = buildScoreboard(report);
   assert.equal(sb.cells['raw-node']['hello-world'][64], null);
-  assert.equal(sb.cells['nextrush-v4']['hello-world'][64], null);
+  assert.equal(sb.cells['nextrush-node']['hello-world'][64], null);
   assert.equal(sb.winners['hello-world'].fwId, 'fastify');
 });
 

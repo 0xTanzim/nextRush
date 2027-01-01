@@ -1,0 +1,83 @@
+---
+title: Propagation and Resource Pools
+description: Sign and verify cross-service tenant tokens with Web Crypto HMAC-SHA256, enforce region and cell boundaries, and manage lease-safe shared resource pools.
+keywords: [tenancy, propagation, trustSigned, createTenantSigner, createTenantVerifier, replayStore, createTenantResourcePool, region, cell]
+---
+
+<DocHero eyebrow="Tenant">
+
+When an API gateway forwards a tenant to internal services or background queues, headers alone can be spoofed. `@nextrush/tenancy/propagation` verifies HMAC-SHA256 tokens using Web Crypto with zero fallback to weaker selectors, while `createTenantResourcePool()` manages per-tenant database clients and caches without tearing down live leases.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Web Crypto HMAC-SHA256</DocHeroPill>
+  <DocHeroPill>Zero selector fallback</DocHeroPill>
+  <DocHeroPill>Default jti + ReplayStore</DocHeroPill>
+  <DocHeroPill>Active-lease pool drain</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Signed cross-service propagation (`@nextrush/tenancy/propagation`)
+
+Wire format: `v1.<kid>.<base64url(claimsJson)>.<base64url(hmacSha256)>`. Verification uses constant-time `crypto.subtle.verify` with per-instance key caching and no `alg` header field.
+
+- `sign()` generates `jti` via `crypto.randomUUID()` by default.
+- `verify()` requires `jti` whenever `replayStore` is configured, returning `401 TENANT_TOKEN_INVALID` if missing or replayed.
+- `trustSigned(verifier)` defaults to `mode: 'load'`: it verifies the token, loads the canonical tenant via `resolve()`, and verifies `path` (returning `409 TENANT_SCOPE_MOVED` if a parent or leaf moved).
+- Opt-in `mode: 'claims'` skips origin lookup and requires the `data` claim to be present (missing `data` returns `401 TENANT_TOKEN_INVALID`).
+- An invalid or expired signed token always fails with `401 TENANT_TOKEN_INVALID` and never falls back to subsequent selectors.
+
+```typescript title="src/propagation.ts"
+import { defineTenancy, okTenant } from '@nextrush/tenancy';
+import { createTenantSigner, createTenantVerifier, trustSigned } from '@nextrush/tenancy/propagation';
+
+export const signer = createTenantSigner({
+  issuer: 'api-gateway',
+  audience: 'billing-svc',
+  activeKid: 'k2',
+  keys: { k2: process.env.TENANT_KEY_K2! },
+});
+
+export const verifier = createTenantVerifier({
+  issuer: 'api-gateway',
+  audience: 'billing-svc',
+  keys: { k2: process.env.TENANT_KEY_K2!, k1: process.env.TENANT_KEY_K1! },
+  replayStore: redisReplayStore,
+});
+
+export const billingTenancy = defineTenancy('billing-svc')
+  .from(trustSigned(verifier))
+  .regions('us-east-1', 'eu-central-1')
+  .resolve(async ({ value }) => okTenant(value, await db.findTenant(value)))
+  .build();
+```
+
+Use `packTenantEnvelope()` and `unpackTenantEnvelope()` for queue jobs. Mismatched `region` or `cell` returns `421 TENANT_WRONG_REGION` or `421 TENANT_WRONG_CELL` (or byte-identical `404` under `denyMode: '404'`).
+
+## Lease-safe shared resource pools
+
+Never store live DB clients, WebSockets, or SDK instances inside `Tenant.data`. `Tenant.data` must stay pure frozen JSON. Manage live resources with `createTenantResourcePool()` instead:
+
+- Coalesces concurrent cold `create()` calls per composite key (for example `tenantId + region + version`).
+- Increments `activeLeases` before running `fn` in `use(tenant, fn)` and decrements in `finally`.
+- Marks LRU-evicted or invalidated entries as `draining` and delays `dispose()` until `activeLeases === 0`.
+- Never caches failed `create()` attempts so subsequent calls can retry.
+- `close()` rejects new `use()` calls and waits for active leases to release before disposing every entry.
+
+```typescript title="src/pools.ts"
+import { createTenantResourcePool } from '@nextrush/tenancy';
+
+export const dbPool = createTenantResourcePool(billingTenancy, {
+  maxEntries: 64,
+  key: (tenant) => `${tenant.tenantId}:${tenant.region ?? 'default'}:v${tenant.version ?? 0}`,
+  create: async (tenant, signal) => openTenantClient(tenant.tenantId, { signal }),
+  dispose: async (client) => client.end(),
+});
+
+const rows = await dbPool.use(tenant, (client) => client.query('SELECT * FROM invoices'));
+```
+
+<Cards>
+  <Card title="Tenant API reference" description="Complete exports, error codes, and runtime matrix." href="/docs/tenancy/reference" />
+  <Card title="Tenant overview" description="Return to selectors and quick start." href="/docs/tenancy" />
+</Cards>

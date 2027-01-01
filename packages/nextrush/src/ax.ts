@@ -33,12 +33,17 @@ export const computeRouteSemanticHash = ax.computeRouteSemanticHash;
 export const computeSemanticHash = ax.computeSemanticHash;
 export const context = ax.context;
 export const createReceipt = ax.createReceipt;
+export const diffModels = ax.diffModels;
 export const doctor = ax.doctor;
+export const doctorFingerprint = ax.doctorFingerprint;
 export const effectBitNames = ax.effectBitNames;
 export const explain = ax.explain;
 export const inspect = ax.inspect;
 export const inspectCompiledIR = ax.inspectCompiledIR;
 export const inspectCompiledIRReport = ax.inspectCompiledIRReport;
+export const matchExplainPattern = ax.matchExplainPattern;
+export const matchesPathPrefix = ax.matchesPathPrefix;
+export const matrix = ax.matrix;
 export const middleware = ax.middleware;
 export const projectRoute = ax.projectRoute;
 export const projectStage = ax.projectStage;
@@ -64,15 +69,29 @@ export type {
   CompiledIRDiagnostic,
   CompiledRouteDiagnostic,
   ContextOptions,
+  DoctorCheckGroup,
+  DoctorFailOn,
+  DoctorFormat,
   DoctorOptions,
+  DoctorRatchetResult,
+  DoctorReportWithRatchet,
   FilterOptions,
   FilteredInspection,
+  GroupedDoctorReport,
   InspectOptions,
   InspectSection,
+  MatrixOptions,
   MiddlewareReport,
+  ModelDiffReport,
+  ModelHashKey,
   ProjectedStandardSchema,
   ReceiptOptions,
+  RouteDiffSummary,
+  RouteModificationDiff,
   SecurityAnalysisOptions,
+  SecurityMatrixReport,
+  SecurityMatrixRow,
+  SecurityMatrixSummary,
   SemanticAppProjection,
   SemanticRouteProjection,
   SemanticStageProjection,

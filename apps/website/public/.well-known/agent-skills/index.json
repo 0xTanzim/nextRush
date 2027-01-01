@@ -6,28 +6,35 @@
       "type": "skill-md",
       "description": "Hub skill for building TypeScript APIs, SaaS backends, and multi-runtime apps with NextRush. Routes to pure nextrush-functional, nextrush-class, and companion nextrush-auth with Bun-first defaults, security rules, and nextrush.error.v1.",
       "url": "/.well-known/agent-skills/nextrush/SKILL.md",
-      "digest": "sha256:2bd0315bf83673b90957e09885f8f845cd74f4ea60cc4082d1df267faec13eeb"
+      "digest": "sha256:2978d9b8adef853f061e878bfc8809d9f85f741dcee0ae6718f7c0b48c5a68f0"
     },
     {
       "name": "nextrush-functional",
       "type": "skill-md",
       "description": "Pure Functional NextRush skill (createApp, createRouter, zero DI, Bun-first adapters, Standard Schema validation, streaming, real-boundary tests).",
       "url": "/.well-known/agent-skills/nextrush-functional/SKILL.md",
-      "digest": "sha256:96c6393db93af1284125d79e03cdf1cee42862927685cd344b5dc152be535488"
+      "digest": "sha256:f5fc08193f45d74560460881332700805262acafce405c7f822fd7d13ef1792c"
     },
     {
       "name": "nextrush-class",
       "type": "skill-md",
       "description": "Pure Class-Based NextRush skill (nextrush/class, @Module, @Controller, static readonly inject with zero reflect-metadata, singular decorators, @nextrush/cls, createTestModule).",
       "url": "/.well-known/agent-skills/nextrush-class/SKILL.md",
-      "digest": "sha256:0bc82f3c1ea8d205fa9379c9f121c8745cd7f9dbf266bc0dfb73896abb5b00d7"
+      "digest": "sha256:ad754340b60ba06dadc121533d60d221e3ac65e29dab20d14e69907115201b7a"
     },
     {
       "name": "nextrush-auth",
       "type": "skill-md",
       "description": "Decoupled L1 authentication verification, live multi-tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, HMAC webhooks, and class guard parity for @nextrush/auth.",
       "url": "/.well-known/agent-skills/nextrush-auth/SKILL.md",
-      "digest": "sha256:b871c75a6cde2d73047f994dd1a58c19d1fdf2e9d413ad209ea50dfb14786860"
+      "digest": "sha256:405affc1e76eecb8ff56754af2a11e5034acb4d89d9eaf5d17438d7617a88d6e"
+    },
+    {
+      "name": "nextrush-tenancy",
+      "type": "skill-md",
+      "description": "Pre-auth multi-tenancy for NextRush (@nextrush/tenancy and nextrush/tenancy): defineTenancy(), selectors, strict JSON, sync L1 cache, raw-envelope L2 TenantStore, fenced invalidate(), two-stage narrow(), defineClassTenancy(), /cls, Web Crypto propagation, and createTenantResourcePool().",
+      "url": "/.well-known/agent-skills/nextrush-tenancy/SKILL.md",
+      "digest": "sha256:8eb2b3202a35622c0460d4684d5b51687d3e79ca0e5f858ac46ec6697b8efdee"
     }
   ]
 }

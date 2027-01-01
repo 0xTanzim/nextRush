@@ -1,49 +1,116 @@
 # Config, Logging, Health Checks, and Graceful Shutdown
 
-Install the observability and operations middleware:
+Install `@nextrush/config` and the observability/operations middleware:
 
 ```bash
-bun add zod @nextrush/request-id @nextrush/logger @nextrush/health
+bun add @nextrush/config @nextrush/request-id @nextrush/logger @nextrush/health
 ```
 
-## 1. Validate environment variables at startup (`src/config/env.ts`)
+*(Optionally add `zod`, `valibot`, `arktype`, or any Standard Schema v1 validator — `@nextrush/config` works with zero external validator deps, any Standard Schema library, or custom TypeScript functions.)*
 
-Parse env vars once at boot and fail fast on missing or invalid settings. Pass the typed config object into `buildApp(config)` instead of reading `process.env` inside routes or services.
+## 1. Validate environment variables and secrets at startup (`src/config/env.ts`)
+
+Use `@nextrush/config` (also re-exported by `nextrush/config`) to load, validate, freeze, and redact configuration once at boot. Never scatter raw `process.env` reads inside routes or services, and never mutate `process.env`.
+
+### Mode A — Zero-dependency `env.*` specs (recommended default)
 
 ```typescript
-import { z } from 'zod';
+import { defineConfig, env } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files'; // Node/Bun/Deno only; omit on Edge
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  DATABASE_URL: z.string().url(),
-  ALLOWED_ORIGINS: z
-    .string()
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    )
-    .refine((list) => list.length > 0, 'ALLOWED_ORIGINS must include at least one origin'),
-  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
-});
-
-export type AppConfig = z.infer<typeof envSchema>;
-
-export function loadConfig(raw: Record<string, string | undefined>): AppConfig {
-  const result = envSchema.safeParse(raw);
-  if (!result.success) {
-    const details = result.error.issues
-      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-      .join('\n');
-    throw new Error(`Invalid environment configuration:\n${details}`);
-  }
-  return result.data;
-}
+export const config = defineConfig(
+  {
+    NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+    PORT: env.port({ default: 3000 }),
+    DEBUG: env.bool({ default: false }), // handles true/1/yes/on vs false/0/no/off safely
+    DATABASE_URL: env.url({ secret: true }),
+    JWT_SECRET: env.secret({ minLength: 32 }),
+    ALLOWED_ORIGINS: env.csv({ minItems: 1 }),
+    LOG_LEVEL: env.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal'], { default: 'info' }),
+  },
+  {
+    // Loads .env -> .env.<NODE_ENV> -> .env.local (skipped when NODE_ENV=test) -> runtime env
+    from: envFiles(),
+  },
+);
 ```
 
-On Cloudflare Workers or Edge runtimes, pass the platform bindings object to `loadConfig(env)` inside your adapter entrypoint instead of reading `process.env`.
+### Mode B — Any Standard Schema v1 library (Zod, Valibot, ArkType, Effect, TypeBox)
+
+```typescript
+import { defineConfig, parseEnvBool, parseEnvCsv, parseEnvPort } from '@nextrush/config';
+import { z } from 'zod';
+
+export const config = defineConfig(
+  z.object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.preprocess(parseEnvPort, z.number().int()).default(3000),
+    DEBUG: z.preprocess(parseEnvBool, z.boolean()).default(false),
+    DATABASE_URL: z.string().url(),
+    ALLOWED_ORIGINS: z.preprocess(parseEnvCsv, z.array(z.string().url()).min(1)),
+  }),
+  { secrets: ['DATABASE_URL'] },
+);
+```
+
+### Mode C — Custom validator function (Joi, Yup, Ajv, Typia, or plain TS)
+
+```typescript
+import { defineConfig, parseEnvPort } from '@nextrush/config';
+
+export const config = defineConfig(
+  (raw) => ({
+    port: parseEnvPort(raw.PORT ?? 3000),
+    apiKey: String(raw.API_KEY ?? ''),
+  }),
+  { secrets: ['apiKey'] },
+);
+```
+
+### Feature slices, remote secrets, Workers bindings, and tests
+
+- **Feature slices:** `{ prefix: 'DATABASE_' }` maps `DATABASE_URL` → `dbConfig.URL` and reports missing keys as `DATABASE_URL`.
+- **Remote secrets (async):** `defineConfig()` is strictly synchronous (throws `CONFIG_ASYNC_REQUIRED` if given an async source or schema). Use `await loadConfig()` for AWS Secrets Manager, Vault, GCP, or Doppler — earlier sources appear on the frozen `ctx.current` snapshot under `timeoutMs` (default `10_000`) and `AbortSignal`:
+
+```typescript
+import { env, loadConfig } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files';
+
+export const config = await loadConfig(
+  { SECRET_ARN: env.string(), DB_PASSWORD: env.secret() },
+  {
+    from: [
+      ...envFiles(),
+      {
+        name: 'vault-prod',
+        kind: 'remote',
+        secret: true, // redacts every key returned by this source automatically
+        timeoutMs: 5_000,
+        async load({ current, signal }) {
+          return fetchRemoteSecrets(String(current.SECRET_ARN), { signal });
+        },
+      },
+    ],
+  },
+);
+```
+
+- **Cloudflare Workers / Edge bindings:** omit `@nextrush/config/files` (no `node:fs`) and use `const readEnv = defineConfig.fromBinding(schema);` (WeakMap-memoized per binding object).
+- **Redaction & manifest:** `JSON.stringify(config)` and `console.log(config)` mask secrets and URL credentials as `"[REDACTED]"` recursively (nested objects, `Map`, `Set`, `URL`), while direct reads (`config.JWT_SECRET`) return the real value. When logging a config object via `@nextrush/logger`, pass `JSON.parse(JSON.stringify(config))` so `toJSON()` runs first (`@nextrush/log` copies enumerable keys directly instead of calling `toJSON()`). Call `describeConfig(config)` for the `nextrush.config.v1` manifest (key provenance, redaction flags, typo `nearMisses`).
+- **Tests (zero FS):** `import { createTestConfig } from '@nextrush/config/testing';`
+
+```typescript
+import { createTestConfig } from '@nextrush/config/testing';
+import { env } from '@nextrush/config';
+
+const testConfig = createTestConfig(
+  { PORT: env.port({ default: 3000 }), DATABASE_URL: env.url({ secret: true }) },
+  { DATABASE_URL: 'postgres://test:test@localhost:5432/app' },
+);
+```
+
+- **Class/DI apps (`@nextrush/config/class` or `nextrush/config`):** wire configs with `ConfigModule.forRoot([dbConfig], { global: false })` or `await ConfigModule.forRootAsync(...)` and inject `dbConfig` directly via `static readonly inject = [dbConfig] as const` (or `createConfigToken<DbConfig>('DB_CONFIG')` for deferred async bootstrap). Raw escape hatch: `dbConfig[DI_TOKEN]`. Note: `@Config({ prefix })` from `@nextrush/di` / `nextrush/class` is metadata-only and does not load `.env` files or validate values.
+- **Error codes:** `CONFIG_VALIDATION_FAILED`, `CONFIG_SOURCE_FAILED`, `CONFIG_SOURCE_TIMEOUT`, `CONFIG_FILE_NOT_FOUND`, `CONFIG_FILE_PARSE_FAILED` (never swallowed by `optional: true`), `CONFIG_ASYNC_REQUIRED`, `CONFIG_INVALID_SOURCE`, `CONFIG_INVALID_SCHEMA`, `CONFIG_INVALID_TOKEN`, `CONFIG_INVALID_INSTANCE`, `CONFIG_COERCE_FAILED`, and `CONFIG_PEER_MISSING` (from `nextrush/config`).
 
 ## 2. Request IDs and structured logging with redaction
 
@@ -126,11 +193,10 @@ Register resource cleanup with `app.onClose()` inside `src/app.ts` or your entry
 ```typescript
 import { serve } from '@nextrush/adapter-bun';
 // Or on Node >= 24: import { serve } from 'nextrush/serve';
-import { loadConfig } from './config/env.js';
+import { config } from './config/env.js';
 import { createDbPool } from './db/pool.js';
 import { buildApp } from './app.js';
 
-const config = loadConfig(process.env);
 const db = createDbPool(config.DATABASE_URL);
 let isDraining = false;
 

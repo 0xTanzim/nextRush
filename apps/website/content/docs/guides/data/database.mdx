@@ -304,7 +304,7 @@ app.extend(database());
 app.use(cors());
 app.use(json());
 
-await registerControllers(app, { root: './src', prefix: '/api' });
+registerControllers(app, [UserController], { prefix: '/api' });
 await listen(app, 8080);
 ```
 

@@ -37,7 +37,7 @@ export function resolveTargetLaunch(rt, { serverRel, entry, built = false }, tmp
     };
   }
 
-  const defaultMap = { node: 'node/nextrush-v4.js', bun: 'bun/nextrush-bun.js', deno: 'deno/nextrush-deno.js' };
+  const defaultMap = { node: 'node/nextrush-node.js', bun: 'bun/nextrush-bun.js', deno: 'deno/nextrush-deno.js' };
   const rel = serverRel || defaultMap[rt];
   if (!rel) {
     return resolveTargetLaunch(rt, { entry: 'serve-nextrush' }, tmpWorkDir);

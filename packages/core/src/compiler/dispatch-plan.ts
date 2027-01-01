@@ -333,14 +333,44 @@ export function buildCompiledDispatchPlan(
       return compileStageExecutor(fallbackAll, { warnDoubleResponse });
     }
 
+    const tryDefault405 = (ctx: Context, method: string, path: string): boolean => {
+      const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+      const matchPath =
+        carrier._canonicalForPath === path && carrier._canonicalValuePath !== undefined
+          ? carrier._canonicalValuePath
+          : path;
+      const info = matcher.findAllowed(matchPath) as {
+        readonly allowed: readonly string[];
+        readonly allowHeader: string;
+        readonly acceptQuery?: string;
+      };
+      if (info.allowed.length === 0 || info.allowed.includes(method)) {
+        return false;
+      }
+      ctx.set('Allow', info.allowHeader);
+      if (info.acceptQuery !== undefined && info.acceptQuery.length > 0) {
+        ctx.set('Accept-Query', info.acceptQuery);
+      }
+      ctx.status = 405;
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+      return true;
+    };
+
     const dispatchMiss = (ctx: Context): Promise<void> => {
+      if (postExec !== undefined) {
+        if (ctx.status === 200) {
+          (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+        }
+        ctx.status = 404;
+        return postExec(ctx);
+      }
       if (ctx.status === 200) {
+        if (ctx.method !== 'OPTIONS' && tryDefault405(ctx, ctx.method, ctx.path)) {
+          return RESOLVED_PROMISE;
+        }
         (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
       }
       ctx.status = 404;
-      if (postExec !== undefined) {
-        return postExec(ctx);
-      }
       (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
       return RESOLVED_PROMISE;
     };
@@ -453,6 +483,27 @@ export function buildCompiledDispatchPlan(
         return execMatchedSlot(ctx, slot);
       }
       if (ctx.status === 200) {
+        if (matcher !== null) {
+          const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+          const matchPath =
+            carrier._canonicalForPath === prePath && carrier._canonicalValuePath !== undefined
+              ? carrier._canonicalValuePath
+              : prePath;
+          const info = matcher.findAllowed(matchPath) as {
+            readonly allowed: readonly string[];
+            readonly allowHeader: string;
+            readonly acceptQuery?: string;
+          };
+          if (info.allowed.length > 0 && !info.allowed.includes('GET')) {
+            ctx.set('Allow', info.allowHeader);
+            if (info.acceptQuery !== undefined && info.acceptQuery.length > 0) {
+              ctx.set('Accept-Query', info.acceptQuery);
+            }
+            ctx.status = 405;
+            (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+            return RESOLVED_PROMISE;
+          }
+        }
         (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
       }
       ctx.status = 404;

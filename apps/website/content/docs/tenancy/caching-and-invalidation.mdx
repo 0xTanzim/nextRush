@@ -1,0 +1,77 @@
+---
+title: Caching and Invalidation
+description: Keep L1 hits synchronous, store raw pre-schema envelopes in L2, protect negative caches during targeted invalidation, and fence in-flight writes.
+keywords: [tenancy, cache, invalidate, invalidateLocal, TenantStore, minVersion, bypassCache, onStoreError, negative-cache]
+---
+
+<DocHero eyebrow="Tenant">
+
+Tenant lookups sit on every request path, so caching has to be both fast and predictable under suspension or role changes. `@nextrush/tenancy` keeps L1 hits synchronous, stores raw pre-schema JSON envelopes in external L2 stores, and fences in-flight pre-invalidation L2 writes before `invalidate()` resolves.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Sync L1 fast path</DocHeroPill>
+  <DocHeroPill>Raw L2 envelopes</DocHeroPill>
+  <DocHeroPill>Fenced invalidate()</DocHeroPill>
+  <DocHeroPill>Negative LRU preserved</DocHeroPill>
+</div>
+
+</DocHero>
+
+## How the cache layers interact
+
+- **L1 memory cache (`cache({ ttlMs, negativeTtlMs?, maxEntries?, maxScopeEntries?, clock?, onInvalidate? })`):** when a request hits L1 and `admit` is absent or synchronous, `middleware()` returns `undefined` directly without allocating a `Promise`.
+- **Ref-counted coalescing:** concurrent cold misses for the same key share one upstream `resolve()` call. The shared `AbortController` cancels only after the last waiter aborts.
+- **L2 external store (`cacheStore(store, options?)`):** implements `{ namespace, get(key), set(key, value, { ttlMs, tenantId }), invalidate({ namespace, tenantId? }) }`. It persists raw pre-schema JSON envelopes (`{ v: 1, tenantId, path, rawData, region?, cell?, version? }`) so transforming schemas run once per pod miss and never validate output as input.
+
+## Fenced invalidation contract
+
+Targeted `await tenancy.invalidate('acme')` follows a strict sequence so suspended tenants cannot reappear from an in-flight write:
+
+1. Bumps the local `generation` counter and captures `cutoff`.
+2. Clears `inFlight` coalesced entries and evicts only `acme` from L1 via the O(1) `byTenantId` index. Negative LRU entries stay intact to block subdomain DDoS storms.
+3. Drains matching in-flight pre-invalidation `l2.set()` promises (`writeGen < cutoff`) for `acme`. Unrelated tenants do not wait.
+4. Calls `store.invalidate({ namespace, tenantId: 'acme' })` and then invokes `onInvalidate('acme')` so sibling pods call `tenancy.invalidateLocal('acme')`.
+
+Fail-closed `set()` rejections still reject the originating lookup with `503 TENANT_CACHE_FAILED`, while `drainWrites()` swallows them so `invalidate()` completes cleanly. Failures inside `store.invalidate()` always throw `503 TENANT_CACHE_FAILED`.
+
+```typescript title="src/tenancy.ts"
+import { defineTenancy, okTenant, subdomain, tenantNotFound } from '@nextrush/tenancy';
+
+export const tenancy = defineTenancy('app')
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .resolve(async ({ value, signal }) => {
+    const row = await db.findTenant(value, { signal });
+    return row ? okTenant(row.id, { plan: row.plan }, { version: row.version }) : tenantNotFound();
+  })
+  .cache({
+    ttlMs: 30_000,
+    negativeTtlMs: 10_000,
+    onInvalidate: (tenantId) => redisPub.publish('tenant:invalidate', tenantId ?? '*'),
+  })
+  .cacheStore(redisTenantStore, { onStoreError: 'bypass-to-resolve' })
+  .build();
+```
+
+## Consistency controls for sensitive routes
+
+<ApiTable
+  title="Cache consistency options"
+  track="shared"
+  rows={[
+    { name: 'middleware({ bypassCache: true })', type: 'boolean', behavior: 'Skips L1 and L2 reads and writes for billing, suspension, or admin routes.' },
+    { name: 'load(tenantId, { minVersion })', type: 'number', behavior: 'Forces an origin reload if cached version is lower than minVersion. Throws 503 TENANT_STALE if still unmet.' },
+    { name: 'invalidateLocal(tenantId?)', type: 'void', behavior: 'Bumps generation, clears inFlight, and evicts local L1/scope entries on sibling pods notified via onInvalidate.' },
+    { name: 'onStoreError', type: "'bypass-to-resolve' | 'fail-closed'", behavior: "Defaults to 'bypass-to-resolve' and emits an 'error' event. invalidate() errors always throw 503 TENANT_CACHE_FAILED." },
+  ]}
+/>
+
+## Trade-offs and residual notes
+
+- A hung `TenantStore.set()` holds `invalidate()` with no extra internal timeout; configure socket timeouts inside your store client.
+- If a fresh `v2` write lands while an earlier `invalidate()` is draining `v1`, the completing `store.invalidate()` may evict `v2` once. The next request reloads `v2` cleanly.
+- Real multi-process Redis behavior is currently `UNMEASURED` in this repository. All automated probes ran against the in-memory `TenantStore`.
+
+<Cards>
+  <Card title="Tenant overview" description="Return to selectors, strict JSON, and quick start." href="/docs/tenancy" />
+  <Card title="Narrowing and Class DI" description="See how narrow() uses a separate bounded scope cache." href="/docs/tenancy/narrowing-and-class-di" />
+</Cards>

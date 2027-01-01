@@ -1,75 +1,92 @@
 ---
 title: Overview
-description: Design principles, contracts, router and DI internals, package hierarchy, RFCs, ADRs, and versioning.
-keywords: [architecture, index, nextrush]
+description: NextRush v5 Compiled-IR architecture, 12 boot invariants, Segment-Trie router, @nextrush/stage execution engine, zero-reflection DI, adapters, and package hierarchy.
+keywords: [architecture, index, ir, compiler, nextrush]
 ---
 
-<DocHero eyebrow="How NextRush works internally">
+<DocHero eyebrow="NextRush v5 internal architecture">
 
-This section explains how NextRush works internally: the design decisions behind the public API, the data structures inside the router and DI container, the contracts extensions and adapters must satisfy, and the current state of RFCs and versioning.
+NextRush v5 is built around one unifying design decision: **compile once at boot into an immutable `CompiledAppIR`, verify 12 structural and security invariants (`IR-INV-01..12`), and dispatch requests on pre-specialized execution tiers with zero per-request planning.**
 
-If you want to use a feature instead of contributing to or auditing the framework, start with [Concepts](/docs/concepts) or [Guides](/docs/guides).
+Both the Functional track (`nextrush`) and the Class/DI track (`nextrush/class`) lower into this exact same IR, feeding the Segment-Trie matcher, `@nextrush/stage` executors, OpenAPI emitter, telemetry observers, and `@nextrush/ax` zero-port introspection.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Minimal core</DocHeroPill>
-  <DocHeroPill>Explicit contracts</DocHeroPill>
+  <DocHeroPill>CompiledAppIR v2</DocHeroPill>
+  <DocHeroPill>IR-INV-01..12</DocHeroPill>
+  <DocHeroPill>3 execution tiers</DocHeroPill>
   <DocHeroPill>Zero runtime deps</DocHeroPill>
-  <DocHeroPill>Multi-runtime</DocHeroPill>
+  <DocHeroPill>6 native runtimes</DocHeroPill>
 </div>
 
 </DocHero>
 
-## Principles and contracts
+<DiagramFrame
+  title="NextRush v5 architecture spine: Boot compilation -> Runtime hot path"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Functional / @Module DI"]:::input --> B["compileApp()<br/>CompiledAppIR v2"]:::input
+    B --> C{"verifyCompiledAppFast()<br/>IR-INV-01..12"}:::gate
+    C -->|pass| D["Dispatch Plan<br/>directStatic + slotsById + Trie"]:::ok
+    D --> E["@nextrush/stage<br/>lean / direct / onion"]:::ok
+    C -->|pass| F["@nextrush/ax & OpenAPI<br/>Zero-port live IR"]:::ok`}
+  axFallback="Functional routes and @Module DI controllers lower in compileApp() into CompiledAppIR v2, pass verifyCompiledAppFast() across IR-INV-01..12, emit the runtime dispatch plan (directStatic maps, slotsById, Segment-Trie) executed by @nextrush/stage tiers, and feed @nextrush/ax and OpenAPI directly from the same frozen IR."
+/>
 
-<Cards>
-  <Card title="Design Principles" href="/docs/architecture/design-principles">
-    Minimal core, explicit behavior over hidden magic, and zero external runtime dependencies, verified against source.
-  </Card>
-  <Card title="Contracts" href="/docs/architecture/contracts">
-    The Extension API contract and the Adapter Contract: the two structural interfaces framework authors implement against.
-  </Card>
-</Cards>
-
-## Router, DI container, and middleware internals
+## Compiler spine & design principles
 
 <Cards>
   <Card title="IR Compiler and Invariants" href="/docs/architecture/ir-compiler">
-    How `compileApp()` lowers routes into `CompiledAppIR`, runs passes, and enforces `IR-INV-01` to `IR-INV-12` with `NR_IR_*` errors.
+    The heart of v5: `CompiledAppIR`, `StageKind`, `StageEffects` bitmasks, 3 execution tiers, `skipOnBodyless` pruning, `PlanBuilder` sealing, and all 12 boot invariants (`IR-INV-01..12`).
   </Card>
-  <Card title="Router Internals" href="/docs/architecture/router-internals">
-    The segment trie node structure, four-rung match priority, and audited edge cases.
+  <Card title="Design Principles" href="/docs/architecture/design-principles">
+    Compile-once IR, explicit composition over magic, zero third-party runtime dependencies, and AX-first determinism.
   </Card>
-  <Card title="Dependency Injection Internals" href="/docs/architecture/di-internals">
-    Zero-reflection WeakMap metadata, boot-compiled slot thunks, Plan A through D route allocation, and lifecycle teardown.
+  <Card title="Contracts" href="/docs/architecture/contracts">
+    The Extension API contract and the Adapter Contract that framework authors implement against.
   </Card>
-  <Card title="Middleware Flow" href="/docs/architecture/middleware-internals">
-    The `compose()` engine: dispatch mechanics, error propagation, and the `callback()` pipeline.
-  </Card>
-  <Card title="Capability Composition" href="/docs/architecture/capability-composition">
-    How middleware, registrars, extensions, and adapters compose into one running app.
-  </Card>
-  <Card title="Adapter Contract" href="/docs/architecture/adapters">
-    What the cross-adapter conformance suite enforces across Bun, Node, Edge, Lambda, Deno, and Next.js.
+  <Card title="Why Compiled-IR? (Engineering Blog)" href="/blog/why-compiled-ir-architecture">
+    First-principles engineering deep dive with interactive boot/request simulator and honest trade-offs.
   </Card>
 </Cards>
 
-## Package structure, decisions, and releases
+## Execution engine: router, stages, DI, and adapters
+
+<Cards>
+  <Card title="Router Internals" href="/docs/architecture/router-internals">
+    The `@nextrush/router` segment trie, four-rung match priority, `compileRoutes()`, and `compileMatcher()`.
+  </Card>
+  <Card title="Middleware & Stage Flow" href="/docs/architecture/middleware-internals">
+    `@nextrush/stage` execution engine: unrolled `compose()`, `compileStageExecutor()`, `ctx.next()` wiring, and `tier1-direct` vs `tier1-onion`.
+  </Card>
+  <Card title="Dependency Injection Internals" href="/docs/architecture/di-internals">
+    Zero-reflection `WeakMap` metadata, boot-compiled slot thunks, and how `@Module` controllers lower into the same IR with `1.7%–1.9%` overhead.
+  </Card>
+  <Card title="Capability Composition" href="/docs/architecture/capability-composition">
+    How middleware, registrars, extensions, and adapters compose into one compiled application.
+  </Card>
+  <Card title="Adapter Contract" href="/docs/architecture/adapters">
+    What the cross-adapter conformance suite verifies across Bun, Node 24+, Deno, Cloudflare Workers, Lambda, and Next.js.
+  </Card>
+</Cards>
+
+## Package structure, benchmarks, and decisions
 
 <Cards>
   <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
-    Dependency order, size targets, and a dependency graph generated from every `package.json`.
+    Strict inward dependency order, bundle guardrails, and live dependency graph generated from every `package.json`.
   </Card>
   <Card title="Framework Comparison" href="/docs/architecture/benchmarks">
-    Side-by-side code patterns comparing NextRush, Express, Fastify, Hono, and Koa.
+    Side-by-side code patterns and architecture trade-offs comparing NextRush, Express, Fastify, Hono, and Koa.
   </Card>
   <Card title="RFCs and ADRs" href="/docs/architecture/rfcs">
-    Design proposals and the durable architectural decisions promoted from them.
+    Design proposals and durable architectural decisions promoted from them.
   </Card>
   <Card title="Versioning and Compatibility" href="/docs/architecture/versioning">
-    The mixed-version split across published packages, verified per `package.json`.
+    Public surface stability policy and package versioning verified per `package.json`.
   </Card>
 </Cards>
 
 <CheckListCard tone="info" pill="Contributor workflow">
-  <CheckItem tone="info">Looking for the build, test, and PR workflow? See [Contributing](/docs/community/contributing). It lives outside this section because it covers working on the repo rather than how the framework runs.</CheckItem>
+  <CheckItem tone="info">Looking for the build, test, and PR workflow? See [Contributing](/docs/community/contributing). Looking to build an API with NextRush? Start with [Quick Start](/docs/getting-started/quick-start).</CheckItem>
 </CheckListCard>

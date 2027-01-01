@@ -5,10 +5,12 @@ import { Logo } from '@/components/logo';
 const copyrightYear = new Date().getFullYear();
 
 const runtimeLinks = [
-  { name: 'Node.js', icon: '/icons/nodejs.svg', href: '/docs/getting-started' },
-  { name: 'Bun', icon: '/icons/bun.svg', href: '/docs/getting-started' },
-  { name: 'Deno', icon: '/icons/deno-svgrepo-com.svg', href: '/docs/getting-started' },
-  { name: 'Edge', icon: '/icons/azure-edge-management.svg', href: '/docs/getting-started' },
+  { name: 'Node.js', icon: '/icons/nodejs.svg', href: '/docs/reference/platforms/node', invertDark: false },
+  { name: 'Bun', icon: '/icons/bun.svg', href: '/docs/reference/platforms/bun', invertDark: false },
+  { name: 'Deno', icon: '/icons/deno-svgrepo-com.svg', href: '/docs/reference/platforms/deno', invertDark: true },
+  { name: 'Edge', icon: '/icons/azure-edge-management.svg', href: '/docs/reference/platforms/edge', invertDark: false },
+  { name: 'Serverless', icon: '/icons/serverless.svg', href: '/docs/reference/platforms/serverless', invertDark: false },
+  { name: 'Next.js', icon: '/icons/nextdotjs.svg', href: '/docs/reference/platforms/nextjs', invertDark: true },
 ] as const;
 
 const footerColumns = [
@@ -19,7 +21,7 @@ const footerColumns = [
       ['Framework overview', '/docs/getting-started/overview'],
       ['Guides', '/docs/guides'],
       ['API reference', '/docs/reference'],
-      ['Benchmarks', '/docs/getting-started/benchmarking'],
+      ['Benchmarks', '/docs/benchmarks'],
       ['Blog', '/blog'],
     ],
   },
@@ -59,7 +61,7 @@ export function HomeFooter() {
                 <span className="text-base font-bold">NextRush</span>
               </div>
               <p className="mb-4 max-w-xs text-sm text-fd-muted-foreground">
-                Composable, TypeScript-first HTTP framework for Node.js, Bun, Deno, and Edge.
+                Compiled-IR, TypeScript-first backend framework for Bun, Node.js, Deno, Edge, Serverless, and Next.js.
               </p>
               <div className="flex flex-wrap gap-2">
                 {runtimeLinks.map((runtime) => (
@@ -73,7 +75,7 @@ export function HomeFooter() {
                       alt=""
                       width={14}
                       height={14}
-                      className="size-3.5"
+                      className={runtime.invertDark ? 'size-3.5 dark:invert' : 'size-3.5'}
                       aria-hidden="true"
                     />
                     {runtime.name}

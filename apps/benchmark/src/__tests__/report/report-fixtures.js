@@ -48,9 +48,9 @@ export function composedReport() {
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
         gc: { count: 5, totalPauseMs: '1.00', maxPauseMs: '0.50' },
       },
-      'nextrush-v4': {
+      'nextrush-node': {
         framework: 'NextRush v4',
-        frameworkId: 'nextrush-v4',
+        frameworkId: 'nextrush-node',
         scenarios: scenarios(1200, 8000),
       },
     },

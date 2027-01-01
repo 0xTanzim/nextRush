@@ -12,6 +12,7 @@ import type {
   RouteExplainReport,
   SecurityProfile,
 } from '@nextrush/types';
+import { matchesPathPrefix } from './explain-pattern';
 import { matchExplainPattern } from './explain-pattern';
 import type { ApplicationModel } from './types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
@@ -56,6 +57,7 @@ export interface FilteredInspection {
   readonly mounts?: ApplicationModel['mounts'];
   readonly middleware?: ApplicationModel['middleware'];
   readonly extensions?: ApplicationModel['extensions'];
+  readonly extensionSnapshots?: ApplicationModel['extensionSnapshots'];
   readonly di?: ApplicationModel['di'];
   readonly checks?: ApplicationModel['checks'];
   readonly summary?: InspectSummary;
@@ -110,7 +112,7 @@ function filterRoutes(
   }
   const prefix = opts?.prefix;
   if (prefix !== undefined && prefix.length > 0) {
-    const next = out.filter((r) => r.path.startsWith(prefix));
+    const next = out.filter((r) => matchesPathPrefix(r.path, prefix));
     if (next.length < out.length) omitted.push(`routes:prefix!=${prefix}`);
     out = next;
   }
@@ -197,6 +199,9 @@ export function inspect(app: Application, opts?: InspectOptions): FilteredInspec
     ...(includeSet.has('mounts') ? { mounts: model.mounts } : {}),
     ...(includeSet.has('middleware') ? { middleware: middlewareList } : {}),
     ...(includeSet.has('extensions') ? { extensions: model.extensions } : {}),
+    ...(includeSet.has('extensions') && model.extensionSnapshots !== undefined
+      ? { extensionSnapshots: model.extensionSnapshots }
+      : {}),
     ...(includeSet.has('di') && model.di !== undefined ? { di: model.di } : {}),
     ...(includeSet.has('checks') ? { checks: model.checks } : {}),
     ...(nextCursor !== undefined ? { nextCursor } : {}),

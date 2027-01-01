@@ -213,6 +213,14 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
       }
       break;
 
+    case 'bench':
+      if (showHelp) {
+        axHelp('benchmark');
+      } else {
+        await axCli('benchmark', commandArgs);
+      }
+      break;
+
     default: {
       if (isAxCommand(command)) {
         if (showHelp) {

@@ -28,7 +28,7 @@ test('ledger stores X-Ray rows in SQLite and filters by runtime, scenario, and t
           git: { commit: 'abc1234', dirty: false },
           runtime: 'node',
           runtimeVersion: 'v26.15.1',
-          target: 'node/nextrush-v4.js',
+          target: 'node/nextrush-node.js',
           scenario: 'hello-world',
           verdictClass: 'VERDICT_ELIGIBLE',
           governor: ['powersave'],

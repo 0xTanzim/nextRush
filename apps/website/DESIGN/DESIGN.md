@@ -184,3 +184,11 @@ Use color — intentionally, from a token, with a non-color backup.
 ## Guiding principle
 
 Documentation should feel like a professional development environment — not a marketing site, a portfolio, or a landing page. Developers should remember how easy it was to learn, not how the interface looked. The content is the product; everything else exists to help them understand it faster.
+
+---
+
+## v7.1 Workspace & Motion Contract
+
+- **Editorial 12-column grid vs Studio shell:** Hub pages (`/tutorial` index, landing bands, docs cards) use the responsive `4 → 8 → 12` column grid (`.ds-grid-12`). Interactive coding routes (`/playground` and `/tutorial/[slug]`) use separate routes sharing one fluid `100dvh` resizable split-pane shell (`.ds-studio-shell`) so editors never clip or compete with lesson prose.
+- **Purposeful motion only:** Step-by-step request animation (`.ds-step-row`), scroll reveals (`.ds-scroll-reveal`), and micro-interactions (`.ds-tab-indicator`, `.ds-micro-pop`, `.ds-checkpoint-pulse`) exist solely to clarify state changes, causality, and execution order. All transitions use GPU-only `transform`/`opacity` and disable cleanly under `prefers-reduced-motion: reduce`.
+- **Reusable primitives:** `Grid12`, `ScrollReveal`, `SegmentedTabs`, `CopyCheckButton`, and `StepTraceLab` live in `apps/website/src/components/visuals/studio-primitives.tsx` and are previewed live at `/design-system#layout-motion`.

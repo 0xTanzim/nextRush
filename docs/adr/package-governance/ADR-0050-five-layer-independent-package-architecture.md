@@ -7,8 +7,8 @@
 | **Primary group** | `package-governance` |
 | **Secondary tags** | `release-process`, `repo-tooling`, `framework-composition` |
 | **Status** | Accepted · Implemented |
-| **Date** | 2026-12-30 |
-| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`) |
+| **Date** | 2026-12-30 (amended `2026-12-31`: added L3 `@nextrush/tenancy`, `@nextrush/schedule`, and `@nextrush/config`) |
+| **Governing RFC** | — (operational package-governance & release-isolation change; governed by OpenSpec `five-layer-independent-release-and-ci`; extended by RFC-064/065/066) |
 | **Related** | [ADR-0005](ADR-0005-package-tiers-sealed-surface-deprecation.md), [ADR-0046](ADR-0046-pure-type-only-types-package-and-domain-split.md), `docs/engineering/release-handbook.mdx` |
 
 ---
@@ -23,10 +23,10 @@ Source inspection established two coupled root causes:
 
 ## 2. Decision
 
-1. **Five-layer downward-only DAG (`L1`–`L5`, 48/48 public packages, 0 upward edges across all 4 dependency fields):**
+1. **Five-layer downward-only DAG (`L1`–`L5`, 51/51 public packages, 0 upward edges across all 4 dependency fields):**
    - **L1 (6):** `@nextrush/types`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/stage`
    - **L2 (6):** `@nextrush/di`, `@nextrush/cls`, `@nextrush/stream`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/core`
-   - **L3 (27):** `packages/middleware/*` (16), `@nextrush/auth`, `@nextrush/class`, observability (4), extensions (2), interop (1), `@nextrush/ax`, `@nextrush/testing`
+   - **L3 (30):** `packages/middleware/*` (16), `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/schedule`, `@nextrush/class`, `@nextrush/config`, observability (4), extensions (2), interop (1), `@nextrush/ax`, `@nextrush/testing`
    - **L4 (6):** `@nextrush/adapter-node`, `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-serverless`
    - **L5 (3):** `nextrush`, `@nextrush/dev`, `create-nextrush`
 2. **100% independent versioning:** `.changeset/config.json` sets `"fixed": []`, `"linked": []`, and `"updateInternalDependencies": "minor"`. Published npm versions are never downgraded.
@@ -48,6 +48,6 @@ Source inspection established two coupled root causes:
 ## 5. Compliance & Enforcement
 
 - `scripts/validate-architecture-boundaries.ts`: enforces 5-layer `layer-direction`, `no-workspace-cycles`, `@nextrush/types` `0`-dep purity, middleware `!runtime / !stage`, and `no-pinned-workspace-star`.
-- `scripts/validate-v5-invariants.ts`: enforces `public-package-count` (`48` public, `48` independent).
+- `scripts/validate-v5-invariants.ts`: enforces `public-package-count` (`49` public, `49` independent).
 - `scripts/verify-release-state.ts`: enforces Changesets baseline and workspace integrity.
 - `scripts/create-github-release.ts`: includes `packages/identity` in `WORKSPACE_PACKAGE_DIRS` (tested in `scripts/__tests__/create-github-release.test.ts`).

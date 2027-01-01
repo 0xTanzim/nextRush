@@ -2,7 +2,7 @@ import { CliError } from '../core/cli-error.js';
 import { EXIT } from '../core/exit-codes.js';
 
 export const CLOUD_PLAN_SCHEMA = 'nextrush-benchmark-cloud-plan/v1';
-export const BUDGET_CEILING_USD = 30;
+export const BUDGET_CEILING_USD = 50;
 export const TAG_KEY = 'nextrush-bench';
 const MAX_SSH_RULES = 8;
 

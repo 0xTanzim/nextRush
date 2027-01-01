@@ -12,11 +12,13 @@ export default defineConfig({
     'src/ax.ts',
     'src/class.ts',
     'src/cls.ts',
+    'src/config.ts',
     'src/dev-cli-launcher.ts',
     'src/fetch.ts',
     'src/nextjs.ts',
     'src/node.ts',
     'src/serve.ts',
+    'src/tenancy.ts',
   ],
   format: ['esm'],
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as

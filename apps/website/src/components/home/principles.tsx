@@ -59,10 +59,10 @@ const principles = [
   },
   {
     icon: Gauge,
-    title: 'Predictable',
-    description: 'Trace any request from adapter to response in the order you registered it.',
+    title: 'Compiled & verified',
+    description: 'Routes, middleware, and guards lower to an immutable IR verified at boot.',
     snippet: ['app.use(async (ctx, next) => {', '  await next();', '});'],
-    keyword: 'Ordered pipeline',
+    keyword: '12 IR invariants',
     colorVar: '--ds-info',
     textVar: '--ds-info-text',
     washVar: '--ds-info-wash',
@@ -70,9 +70,9 @@ const principles = [
   {
     icon: Boxes,
     title: 'Portable',
-    description: 'One app model across Bun, Node.js 24+, Edge, Lambda, and Deno. Adapters handle the rest.',
+    description: 'One app model across Bun, Node.js 24+, Deno, Edge, Lambda, and Next.js.',
     snippet: ['import { listen } from "@nextrush/adapter-bun";', 'await listen(app, 8080);'],
-    keyword: 'Five runtimes',
+    keyword: 'Six targets',
     colorVar: '--ds-ok',
     textVar: '--ds-ok-text',
     washVar: '--ds-ok-wash',
@@ -89,7 +89,7 @@ export function Principles() {
             Built around four principles
           </h2>
           <p className="text-base font-medium text-fd-foreground/70 md:text-lg">
-            One small core, explicit middleware, and adapters for five runtimes.
+            One small core, compiled boot invariants, and adapters for six targets.
           </p>
         </div>
         <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">

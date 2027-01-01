@@ -22,7 +22,12 @@ import {
   combineRemoteCellEvidence,
   computeClockSync,
 } from '../core/remote-protocol.js';
-import { resolveProcessCgroupV2Dir } from '../exec/cgroup-v2.js';
+import {
+  probeCgroupCapabilities,
+  resolveProcessCgroupV2Dir,
+  verifyPlacement,
+  verifyScopeEmpty,
+} from '../exec/cgroup-v2.js';
 import { buildScopeUnitName, DEFAULT_POLICY_CONFIG, RUN_MODES } from '../core/policy.js';
 import { readBootId } from '../exec/system.js';
 
@@ -192,8 +197,16 @@ export async function measureRun(tool, scenario, conn, session) {
     if (result?.evidence?.validity?.status === 'INVALID_CONTAMINATED') {
       const reasons = result.evidence.validity.reasonCodes?.join(', ') || 'unknown';
       logWarn(`    Contaminated run (${reasons}) — run excluded from stats.`);
-    } else {
+    } else if (typeof result?.requests === 'number' && result.requests <= 0) {
+      logWarn('    No requests recorded — run excluded from stats.');
+    } else if (result?.distributionIntegrity?.valid === false) {
+      logWarn('    Invalid latency/status distribution — run excluded from stats.');
+    } else if ((result?.errors?.nonOk || 0) > 0) {
       logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
+    } else {
+      const errs = result?.errors ?? {};
+      const detail = `connect=${errs.connect ?? 0}, read=${errs.read ?? 0}, write=${errs.write ?? 0}, timeout=${errs.timeout ?? 0}, total=${errs.total ?? 0}`;
+      logWarn(`    Invalid run (${detail}) — run excluded from stats.`);
     }
   }
   logResult('    RPS', Math.round(result.rps).toLocaleString());
@@ -234,6 +247,8 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
           traceGc,
           pinCores,
           mode,
+          runId: runId ?? 'remote',
+          cgroup: opts.cgroup ?? null,
           leaseTtlMs: REMOTE_LEASE_TTL_MS,
         });
         remoteStarted = true;
@@ -257,12 +272,30 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
           }, REMOTE_HEARTBEAT_INTERVAL_MS);
           remoteHeartbeatTimer.unref?.();
         }
+        const clientCgroupDir = opts.cgroup !== 'off' && process.platform === 'linux'
+          ? resolveProcessCgroupV2Dir(process.pid)
+          : null;
+        const clientScopeMatch = clientCgroupDir
+          ? /\/(nextrush-bench-[a-zA-Z0-9._-]+-driver-[a-zA-Z0-9._-]+\.scope)$/.exec(clientCgroupDir)
+          : null;
+        const clientPlacement = clientScopeMatch
+          ? verifyPlacement({
+              driver: {
+                pid: process.pid,
+                expectedPin: clientPinCores,
+                scopeUnit: clientScopeMatch[1],
+                cgroupDir: clientCgroupDir,
+                cgroupProcsVerified: !verifyScopeEmpty(clientCgroupDir).empty,
+              },
+              capabilities: probeCgroupCapabilities(),
+            })
+          : null;
         const clientTelemetry = createTelemetryCoordinator({
           serverPid: null,
           intervalMs: METRICS_INTERVAL_MS,
           mode,
           hostRole: 'client',
-          placementStrength: 'unverified',
+          placementStrength: clientPlacement?.placementStrength ?? 'unverified',
         });
         remoteTelemetry = createRemoteTelemetryBridge({
           clientTelemetry,

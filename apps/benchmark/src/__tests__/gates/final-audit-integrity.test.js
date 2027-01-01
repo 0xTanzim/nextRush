@@ -46,7 +46,7 @@ test('P1-01: publishable rejects missing requested framework ID', () => {
   const config = makeConfig({
     positionControl: 'rotated',
     runs: 8,
-    frameworks: ['raw-node', 'nextrush-v4'],
+    frameworks: ['raw-node', 'nextrush-node'],
     scenarios: ['hello-world'],
     connections: [64, 256],
   });

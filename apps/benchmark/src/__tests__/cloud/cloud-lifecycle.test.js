@@ -47,6 +47,7 @@ function createFakeAws({ failOn = null } = {}) {
       case 'ec2 authorize-security-group-ingress': return '';
       case 'ec2 create-key-pair': return { KeyName: add('key', 'key', args), KeyMaterial: 'PRIVATE' };
       case 'ec2 run-instances': return { Instances: [{ InstanceId: add('instance', 'i', args, { launch: args }) }] };
+      case 'ec2 create-tags': return '';
       case 'ec2 wait': return '';
       case 'ec2 describe-instances': {
         const hits = list('instance', args);
@@ -96,6 +97,10 @@ test('bringUp creates every tagged resource and an instance that terminates on s
   assert.equal(launch[launch.indexOf('--instance-initiated-shutdown-behavior') + 1], 'terminate');
   assert.match(launch[launch.indexOf('--user-data') + 1], /shutdown -h \+180/);
   assert.equal(launch[launch.indexOf('--metadata-options') + 1], 'HttpTokens=required');
+  const nameTagCall = fake.calls.find(
+    (c) => c[1] === 'create-tags' && c.some((a) => a === 'Key=Name,Value=nb-test')
+  );
+  assert.ok(nameTagCall, 'bringUp must set a Name tag on the instance for AWS Console visibility');
 
   const ingress = fake.calls.filter((c) => c[1] === 'authorize-security-group-ingress');
   assert.deepEqual(ingress.map((call) => call[call.indexOf('--cidr') + 1]), ['203.0.113.5/32', '203.0.113.6/32']);

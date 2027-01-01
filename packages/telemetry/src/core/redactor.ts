@@ -66,6 +66,7 @@ const OPAQUE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'nextrush.event.schema',
   'nextrush.tenant.tier',
   'nextrush.error.fingerprint',
+  'nextrush.error.operator_fingerprint',
   'error.type',
   'error.handled',
 ]);

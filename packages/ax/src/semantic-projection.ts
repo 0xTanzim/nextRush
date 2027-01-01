@@ -1,4 +1,4 @@
-import { readDataProperty } from '@nextrush/http-codec/metadata';
+import { isForbiddenProtoKey, readDataProperty } from '@nextrush/http-codec/metadata';
 import { readStandardSchema } from '@nextrush/schema';
 import {
   classifySecurityCapabilities,
@@ -237,6 +237,7 @@ export function projectMetadataValue(
     }
     const out: Record<string, unknown> = {};
     for (const key of keys) {
+      if (isForbiddenProtoKey(key)) continue;
       let item: unknown;
       try {
         item = rec[key];
@@ -350,6 +351,7 @@ export function canonicalJson(
     }
     const parts: string[] = [];
     for (const key of keys) {
+      if (isForbiddenProtoKey(key)) continue;
       let item: unknown;
       try {
         item = rec[key];

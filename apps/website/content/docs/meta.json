@@ -5,9 +5,11 @@
   "pages": [
     "index",
     "getting-started",
+    "benchmarks",
     "---Learn---",
     "concepts",
     "---Build & Ship---",
+    "tenancy",
     "auth",
     "guides",
     "recipes",

@@ -114,7 +114,7 @@ test('withRecomputedPublishable fails closed on a malformed report with no confi
 test('a fixed-order multi-framework run is rejected on position control', () => {
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
-    order: ['raw-node', 'nextrush-v4'],
+    order: ['raw-node', 'nextrush-node'],
   }));
   const config = makeConfig({ positionControl: 'fixed', runs: 8, positionLog });
   const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
@@ -126,7 +126,7 @@ test('a fixed-order multi-framework run is rejected on position control', () => 
 test('a multi-framework run with no recorded position control is rejected, not silently passed', () => {
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
-    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-node'] : ['nextrush-node', 'raw-node'],
   }));
   const config = makeConfig({ runs: 8, positionLog });
   const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
@@ -138,7 +138,7 @@ test('a multi-framework run with no recorded position control is rejected, not s
 test('a rotated balanced multi-framework run is not rejected on position control', () => {
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
-    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-node'] : ['nextrush-node', 'raw-node'],
   }));
   const config = makeConfig({ positionControl: 'rotated', runs: 8, positionLog });
   const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
@@ -150,7 +150,7 @@ test('a rotated balanced multi-framework run is not rejected on position control
 });
 
 test('a rotated unbalanced multi-framework run is rejected even when positionControl is rotated', () => {
-  const fws = ['raw-node', 'nextrush-v4', 'fastify'];
+  const fws = ['raw-node', 'nextrush-node', 'fastify'];
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
     order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
@@ -207,7 +207,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
   const config = makeConfig();
   const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
     repeat,
-    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-node'] : ['nextrush-node', 'raw-node'],
   }));
   const results = {
     'raw-node': {
@@ -227,7 +227,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
         },
       },
     },
-    'nextrush-v4': {
+    'nextrush-node': {
       scenarios: {
         'hello-world': {
           concurrencyResults: {

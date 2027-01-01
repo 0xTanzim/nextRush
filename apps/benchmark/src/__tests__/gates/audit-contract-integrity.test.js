@@ -21,7 +21,7 @@ const validCell = (mean = 10000, validRuns = 8) => ({
 });
 
 test('publishable rejects empty framework shells without measurements', () => {
-  const outcome = derivePublishable(makePublishableConfig(), { 'nextrush-v4': {}, hono: {} });
+  const outcome = derivePublishable(makePublishableConfig(), { 'nextrush-node': {}, hono: {} });
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /zero measured frameworks/i);
 });
@@ -29,14 +29,14 @@ test('publishable rejects empty framework shells without measurements', () => {
 test('publishable rejects missing required scenario or concurrency cell against config plan', () => {
   const cfg = makePublishableConfig({ scenarios: ['hello-world'], connections: [64, 256], runs: 8 });
   const missingConn = {
-    'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
+    'nextrush-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
   };
   const r1 = derivePublishable(cfg, missingConn);
   assert.equal(r1.publishable, false);
   assert.match(r1.reason, /missing required cell/i);
 
   const missingSc = {
-    'nextrush-v4': { scenarios: { 'json-serialization': { concurrencyResults: { 64: validCell(), 256: validCell() } } } },
+    'nextrush-node': { scenarios: { 'json-serialization': { concurrencyResults: { 64: validCell(), 256: validCell() } } } },
   };
   const r2 = derivePublishable(cfg, missingSc);
   assert.equal(r2.publishable, false);
@@ -46,17 +46,17 @@ test('publishable rejects missing required scenario or concurrency cell against 
 test('publishable rejects cells with fewer validRuns than configured, failed warmup, or allInvalid competitor', () => {
   const cfg = makePublishableConfig({ positionControl: 'rotated', runs: 3 });
   const lowValid = {
-    'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell(10000, 1) } } } },
+    'nextrush-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell(10000, 1) } } } },
   };
   assert.equal(derivePublishable(cfg, lowValid).publishable, false);
 
   const badWarmup = {
-    'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: { ...validCell(), warmup: { failed: true } } } } } },
+    'nextrush-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: { ...validCell(), warmup: { failed: true } } } } } },
   };
   assert.equal(derivePublishable(cfg, badWarmup).publishable, false);
 
   const failedComp = {
-    'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
+    'nextrush-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
     hono: { scenarios: { 'hello-world': { concurrencyResults: { 64: { allInvalid: true, stats: null, validRuns: 0 } } } } },
   };
   assert.equal(derivePublishable(cfg, failedComp).publishable, false);
@@ -65,7 +65,7 @@ test('publishable rejects cells with fewer validRuns than configured, failed war
 test('publishable rejects runs whose end-of-run host load exceeded ceiling', () => {
   const cfg = makePublishableConfig({ environmentEnd: { hostLoadAvg: 2.5 } });
   const res = {
-    'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
+    'nextrush-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
   };
   const outcome = derivePublishable(cfg, res);
   assert.equal(outcome.publishable, false);

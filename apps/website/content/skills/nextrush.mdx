@@ -40,7 +40,7 @@ and [`/skills.json`](/skills.json).
 
 - **Auth & Security** — stateless Bearer/API-key APIs with `helmet()` + `cors()` + `rateLimit()`, and cookie-auth apps with `security({ csrf: { secret, getSessionIdentifier, allowedOrigins } })` (or explicit `sessionBinding: 'none'`).
 - **CRUD, DB & Pagination** — validated request bodies, repository boundaries, and cursor/offset pagination patterns.
-- **Config, Logging & Health** — startup env validation, structured request logging, and liveness/readiness endpoints.
+- **Config, Logging & Health** — vendor-agnostic `@nextrush/config` (`nextrush/config`) with `.env` loading, remote secrets, and redaction, plus structured request logging and liveness/readiness endpoints. See [`/docs/reference/config`](/docs/reference/config).
 - **File Uploads & OpenAPI** — bounded multipart uploads and OpenAPI schema generation.
 - **Errors (`nextrush.error.v1` + opt-in RFC 9457)** — native `nextrush.error.v1` envelopes via `errorHandler()`, plus opt-in `application/problem+json` interop wrappers.
 

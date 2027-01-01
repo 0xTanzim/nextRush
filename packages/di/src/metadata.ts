@@ -1,4 +1,6 @@
 import { MissingDependencyMetadataError } from './errors.js';
+import { DI_TOKEN } from '@nextrush/stage-meta';
+import { unwrapToken } from './token.js';
 import type {
   Constructor,
   DelayedToken,
@@ -124,11 +126,20 @@ export function unwrapDelayedToken<T>(delayed: DelayedToken<T>): Constructor<T> 
 }
 
 export function normalizeDependencySpec(spec: DependencySpec): InjectionDescriptor {
-  if (typeof spec === 'object' && 'token' in spec && !isDelayedToken(spec)) {
-    return {
-      token: spec.token,
-      optional: Boolean(spec.optional),
-    };
+  if (typeof spec === 'object') {
+    // Check DI_TOKEN before 'token' in spec so config objects with a `token` field do not collide.
+    if (DI_TOKEN in spec) {
+      return {
+        token: unwrapToken(spec),
+        optional: false,
+      };
+    }
+    if ('token' in spec && !isDelayedToken(spec)) {
+      return {
+        token: spec.token,
+        optional: Boolean(spec.optional),
+      };
+    }
   }
   return {
     token: spec,

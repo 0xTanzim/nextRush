@@ -1,27 +1,35 @@
 ---
-title: Middleware Flow
-description: "Internal architecture of NextRush's compose() engine: dispatch mechanics, ctx.next() wiring, error propagation, snapshotting, and the callback() pipeline."
-keywords: [architecture, flow, internals, middleware, nextrush]
+title: Middleware & Stage Flow
+description: "Internal architecture of @nextrush/stage: compose() unrolled fastpaths, compileStageExecutor() tiers, ctx.next() wiring, error propagation, and callback() compilation."
+keywords: [architecture, flow, internals, middleware, stage, compose, nextrush]
 ---
 
-<DocHero eyebrow="How the middleware engine works internally">
+<DocHero eyebrow="How the stage & middleware engine works internally">
 
-This page explains how `@nextrush/core`'s middleware engine works internally. For usage patterns and common mistakes, see [Middleware Concepts](/docs/concepts/middleware).
+This page explains how `@nextrush/stage` (re-exported through `@nextrush/core`) compiles and executes middleware chains and IR stage lists. For usage patterns and common mistakes, see [Middleware Concepts](/docs/concepts/middleware), and for boot-time IR lowering see [IR Compiler and Invariants](/docs/architecture/ir-compiler).
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/core/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/core/ARCHITECTURE.md).
+Source: `packages/stage/src/` (`middleware.ts`, `middleware-fastpaths.ts`, `stage-executor.ts`, `exec.ts`) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/stage/ARCHITECTURE.md).
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Five stack shapes</DocHeroPill>
-  <DocHeroPill>One nextFn, two names</DocHeroPill>
-  <DocHeroPill>Errors ride rejection</DocHeroPill>
-  <DocHeroPill>Frozen at ready()</DocHeroPill>
+  <DocHeroPill>@nextrush/stage</DocHeroPill>
+  <DocHeroPill>3 IR execution tiers</DocHeroPill>
+  <DocHeroPill>5 compose() shapes</DocHeroPill>
+  <DocHeroPill>Frozen at boot</DocHeroPill>
 </div>
 
 </DocHero>
 
-## The dispatch mechanism
+## How IR execution tiers map onto `@nextrush/stage`
 
-`compose()` in `@nextrush/core` turns a middleware array into a single function accepting an optional outer `next`:
+In NextRush v5, `compileApp()` does not dump every route into one generic onion loop. Instead, `packages/core/src/compiler/compile-app.ts` compiles each route's `StageIR[]` via `compileStageExecutor()` (`packages/stage/src/stage-executor.ts`) into one of three tiers:
+
+- **`route-first-lean`**: Zero `StageKind.ONION` wrappers, zero pre-stages, and zero telemetry. Invokes the handler directly (or via `directStaticGet`/`directStaticPost`) with zero `next()` closures.
+- **`tier1-direct`**: Has `BEFORE`, `GUARD`, `BODY`, or `VALIDATE` stages (or telemetry), but no `StageKind.ONION` wrappers. Runs a flat pre-compiled stage sequence without onion closure frames, with `skipOnBodyless` stages already pruned at boot for `GET`/`HEAD`/`OPTIONS`.
+- **`tier1-onion`**: Contains one or more `StageKind.ONION` middleware using `await next()`. Executes through the `composePipeline()` onion engine below.
+
+## The `compose()` dispatch mechanism
+
+`compose()` in `@nextrush/stage` (`packages/stage/src/middleware.ts`, re-exported from `@nextrush/core`) turns a middleware array into a single function accepting an optional outer `next`:
 
 ```ts
 import type { Context, Next } from '@nextrush/types';
@@ -32,7 +40,7 @@ type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 The implementation has **five shapes**: dedicated unrolled runners for 0, 1, 2, and 3 middleware, plus index-based `dispatchStep` for 4 or more. The 1-middleware shape handles the common case of a single mounted router.
 
 ```ts
-// @ts-nocheck — excerpt from packages/core/src/compose.ts
+// @ts-nocheck — excerpt from packages/stage/src/middleware.ts
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
   return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
 }
@@ -133,10 +141,10 @@ function createNext(state: DispatchState, i: number): Next {
 
 ## How `ctx.next()` is wired
 
-Both `(ctx) => ctx.next()` and `(ctx, next) => next()` invoke the same underlying `nextFn`. Before calling a middleware, `invokeUnrolledStep` in `packages/core/src/middleware-fastpaths.ts` registers the step's next function via `ctx.setNext`:
+Both `(ctx) => ctx.next()` and `(ctx, next) => next()` invoke the same underlying `nextFn`. Before calling a middleware, `invokeUnrolledStep` in `packages/stage/src/middleware-fastpaths.ts` registers the step's next function via `ctx.setNext`:
 
 ```ts
-// @ts-nocheck — excerpt from packages/core/src/middleware-fastpaths.ts
+// @ts-nocheck — excerpt from packages/stage/src/middleware-fastpaths.ts
 export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
@@ -251,6 +259,9 @@ Both `app.use()` and `compose()` validate eagerly that the stack is an array and
 ## Next steps
 
 <Cards>
+  <Card title="IR Compiler and Invariants" href="/docs/architecture/ir-compiler">
+    How compileApp() lowers stages, enforces IR-INV-01..12, and selects route-first-lean vs tier1-direct vs tier1-onion.
+  </Card>
   <Card title="Middleware Concepts" href="/docs/concepts/middleware">
     Mental model, usage patterns, and common mistakes.
   </Card>

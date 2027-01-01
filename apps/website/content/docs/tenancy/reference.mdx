@@ -1,0 +1,66 @@
+---
+title: Tenant API Reference
+package: '@nextrush/tenancy'
+description: Complete export index, subpath contracts, error codes, testing helpers, and runtime support status for @nextrush/tenancy.
+keywords: [tenancy, reference, exports, errors, TenantError, testing, nextrush/tenancy]
+---
+
+<DocHero eyebrow="Tenant">
+
+`@nextrush/tenancy` ships five subpath entrypoints with zero `node:*` imports in core, `./class`, `./propagation`, and `./testing`. Applications using the umbrella package can also import root exports from `nextrush/tenancy`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>0.1.0-beta.1</DocHeroPill>
+  <DocHeroPill>5 subpaths</DocHeroPill>
+  <DocHeroPill>nextrush/tenancy</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Subpath exports
+
+<ApiTable
+  title="@nextrush/tenancy entrypoints"
+  track="shared"
+  rows={[
+    { name: '@nextrush/tenancy', type: 'Root', behavior: 'defineTenancy, subdomain, customDomain, header, pathParam, pathSegment, customSource, okTenant, tenantNotFound, tenantDenied, getTenant, requireTenant, tenantKey, createTenantResourcePool, TenantError, isTenantError, TENANT_CONTEXT_KEY.' },
+    { name: '@nextrush/tenancy/class', type: 'Class DI', behavior: 'defineClassTenancy, createTenantGuard, CurrentTenant.' },
+    { name: '@nextrush/tenancy/cls', type: 'ALS Bridge', behavior: 'createTenantClsStore, tenantClsMiddleware.' },
+    { name: '@nextrush/tenancy/propagation', type: 'Web Crypto', behavior: 'createTenantSigner, createTenantVerifier, trustSigned, packTenantEnvelope, unpackTenantEnvelope.' },
+    { name: '@nextrush/tenancy/testing', type: 'Testing', behavior: 'createTestTenant, seedTestTenant, createMemoryTenantStore.' },
+    { name: 'nextrush/tenancy', type: 'Umbrella', behavior: 'Optional peer-guarded re-export of @nextrush/tenancy root exports.' },
+  ]}
+/>
+
+## Key error codes
+
+Branch on `error.code`, not `error.message`.
+
+<ApiTable
+  title="Common TenantError codes"
+  track="shared"
+  rows={[
+    { name: 'TENANT_INVALID_IDENTIFIER', type: '400', behavior: 'Malformed subdomain, non-canonical IP host, conflicting duplicate header, or traversal segment.' },
+    { name: 'TENANT_TOKEN_INVALID', type: '401', behavior: 'Expired, tampered, wrong-audience, missing-jti (with replayStore), or missing-data (claims mode) signed token.' },
+    { name: 'TENANT_AUTH_MISMATCH', type: '403', behavior: 'Authenticated principal scope or grants do not cover the ambient tenant.' },
+    { name: 'TENANT_NOT_FOUND', type: '404', behavior: 'Resolver returned tenantNotFound() or request was masked under denyMode: "404".' },
+    { name: 'TENANT_SCOPE_MOVED', type: '409', behavior: 'load({ path }) could not reproduce the requested canonical path.' },
+    { name: 'TENANT_WRONG_REGION / TENANT_WRONG_CELL', type: '421', behavior: 'Resolved tenant region or cell is outside the allowed set (masked to 404 when denyMode: "404").' },
+    { name: 'TENANT_CONFIG_INVALID', type: '500', behavior: 'Invalid builder config or auth guard ordered before TENANCY_STAGE_KEY guard.' },
+    { name: 'TENANT_INVALID_RECORD', type: '500', behavior: 'Resolver returned non-JSON data (Date, Map, Set, BigInt, getter, sparse array, extra array/symbol key, cycle) or invalid path.' },
+    { name: 'TENANT_CACHE_FAILED', type: '503', behavior: 'L2 store.invalidate() failed, or store.get()/set() failed under onStoreError: "fail-closed".' },
+    { name: 'TENANT_STALE', type: '503', behavior: 'Origin reload still returned a version below load({ minVersion }).' },
+  ]}
+/>
+
+## Runtime verification status
+
+- **Bun `1.5.0`:** verified (Vitest and `bun test`, including L2 write-fence probes).
+- **Node `>= 24` (`v26.15.1`):** verified (Vitest, umbrella subpath, typecheck).
+- **Deno `2.9.9`:** verified (`dist/index.js` live resolution probe).
+- **Cloudflare Workers (`workerd`), Edge, Lambda, and multi-process Redis:** `UNMEASURED`.
+
+<Cards>
+  <Card title="Tenant overview" description="Return to selectors, strict JSON, and quick start." href="/docs/tenancy" />
+  <Card title="Multi-tenant authorization" description="One-way containment rules with @nextrush/auth." href="/docs/auth/multi-tenant-authorization" />
+</Cards>

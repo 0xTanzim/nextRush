@@ -37,10 +37,10 @@ test('parseRatesList validates rates and resolveOfferedRates scales percentage e
 test('REPORT.md renders p95/p99.9 columns plus optional rateSweep and gcSaturation sections', () => {
   const report = composedReport();
   report.rateSweep = [
-    { frameworkId: 'nextrush-v4', framework: 'NextRush v4', scenarioId: 'hello-world', offeredRps: 25000, achievedRps: 24990, p50: '0.45ms', p95: '0.92ms', p99: '1.85ms', p999: '3.40ms', nonOk: 0 },
+    { frameworkId: 'nextrush-node', framework: 'NextRush v4', scenarioId: 'hello-world', offeredRps: 25000, achievedRps: 24990, p50: '0.45ms', p95: '0.92ms', p99: '1.85ms', p999: '3.40ms', nonOk: 0 },
   ];
   report.gcSaturation = [
-    { frameworkId: 'nextrush-v4', framework: 'NextRush v4', count: 140, scavenges: 138, markCompacts: 2, totalPauseMs: 42.5, avgPauseMs: 0.3, maxPauseMs: 1.8, rssPeak: '48.2 MB' },
+    { frameworkId: 'nextrush-node', framework: 'NextRush v4', count: 140, scavenges: 138, markCompacts: 2, totalPauseMs: 42.5, avgPauseMs: 0.3, maxPauseMs: 1.8, rssPeak: '48.2 MB' },
   ];
   const board = buildScoreboard(report);
   assert.equal(board.rateSweep.length, 1);

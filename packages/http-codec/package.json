@@ -61,6 +61,11 @@
       "nextrush-source": "./src/symbols.ts",
       "types": "./dist/symbols.d.ts",
       "import": "./dist/symbols.js"
+    },
+    "./redact": {
+      "nextrush-source": "./src/redact.ts",
+      "types": "./dist/redact.d.ts",
+      "import": "./dist/redact.js"
     }
   },
   "files": [

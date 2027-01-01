@@ -24,7 +24,7 @@ Never mix Functional and Class-Based APIs in the same feature. If your repo impo
 | **Functional** (`createApp`, `createRouter`) | [nextrush.dev/skills/nextrush-functional](https://nextrush.dev/skills/nextrush-functional) | [llms-functional.txt](https://nextrush.dev/llms-functional.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-functional` |
 | **Class-Based** (`@Module`, `@Controller`, DI) | [nextrush.dev/skills/nextrush-class](https://nextrush.dev/skills/nextrush-class) | [llms-class.txt](https://nextrush.dev/llms-class.txt) | `npx skills add 0xTanzim/nextrush --skill nextrush-class` |
 | **Auth Companion** (`@nextrush/auth`, both tracks) | [nextrush.dev/skills/nextrush-auth](https://nextrush.dev/skills/nextrush-auth) | [docs/auth](https://nextrush.dev/docs/auth) | `npx skills add 0xTanzim/nextrush --skill nextrush-auth` |
-| **Dogfooding & Feedback** (opt-in, user-invoked) | [nextrush-dogfood](https://github.com/0xTanzim/nextRush/blob/main/skills/nextrush-dogfood/SKILL.md) | [GitHub Issues](https://github.com/0xTanzim/nextRush/issues) | `npx skills add 0xTanzim/nextrush --skill nextrush-dogfood` |
+| **Dogfooding & Feedback** (issues, reports & PRs) | [nextrush-dogfood](https://github.com/0xTanzim/nextRush/blob/main/skills/nextrush-dogfood/SKILL.md) | [GitHub Issues](https://github.com/0xTanzim/nextRush/issues) | `npx skills add 0xTanzim/nextrush --skill nextrush-dogfood` |
 
 Direct skill definitions: [nextrush-functional](https://nextrush.dev/.well-known/agent-skills/nextrush-functional/SKILL.md) | [nextrush-class](https://nextrush.dev/.well-known/agent-skills/nextrush-class/SKILL.md) | [nextrush-auth](https://nextrush.dev/.well-known/agent-skills/nextrush-auth/SKILL.md)
 
@@ -98,10 +98,11 @@ Load only the recipe you need:
 
 | Area | Reference |
 |---|---|
+| Pre-auth multi-tenancy (`@nextrush/tenancy`: `defineTenancy()`, `narrow()`, fenced L1/L2 cache, propagation, pools) | [nextrush-tenancy](../nextrush-tenancy/SKILL.md) |
+| Decoupled auth (`@nextrush/auth`, Better Auth, JWKS, webhooks) & automatic `@nextrush/tenancy` scope binding | [nextrush-auth](../nextrush-auth/SKILL.md) |
 | Auth, JWT, cookies, CSRF, CORS | [references/auth-and-security.md](references/auth-and-security.md) |
-| Decoupled auth (`@nextrush/auth`, Better Auth, JWKS, webhooks) | [nextrush-auth](../nextrush-auth/SKILL.md) |
 | CRUD, databases, pagination | [references/crud-db-pagination.md](references/crud-db-pagination.md) |
-| Config, logging, health, ops | [references/config-logging-ops.md](references/config-logging-ops.md) |
+| Config (`@nextrush/config` / `nextrush/config`), logging, health, ops | [references/config-logging-ops.md](references/config-logging-ops.md) |
 | File uploads and OpenAPI docs | [references/uploads-and-openapi.md](references/uploads-and-openapi.md) |
 | Middleware order and security preset | [references/middleware-security.md](references/middleware-security.md) |
 | `nextrush.error.v1` and opt-in RFC 9457 | [references/error-contracts-rfc9457.md](references/error-contracts-rfc9457.md) |
@@ -116,6 +117,7 @@ Load only the recipe you need:
 | SSE, NDJSON, and streams | [references/streaming.md](references/streaming.md) |
 | Testing with `toFetchHandler(app)` (`nextrush/fetch`) and `createTestModule` | [references/testing.md](references/testing.md) |
 | Continuation-Local Storage (`nextrush/cls` / `@nextrush/cls`) | [references/cls.md](references/cls.md) |
+| Cron & scheduling (`@nextrush/schedule`, BullMQ/SQS/Cloudflare/multi-tenant) | [references/schedule.md](references/schedule.md) |
 | Observability, OTel & Profiling (`@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`) | [references/observability.md](references/observability.md) |
 | AX CLI & programmatic `@nextrush/ax` (`nextrush/ax`) | [references/ax-cli.md](references/ax-cli.md) |
 | Project scaffolding (`bun create nextrush`) | [references/scaffolding.md](references/scaffolding.md) |

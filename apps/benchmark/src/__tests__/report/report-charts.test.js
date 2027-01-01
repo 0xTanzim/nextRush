@@ -47,7 +47,7 @@ function fixture() {
     configuration: { connections: [1, 64], runs: 3, scenarios: ['hello-world', 'middleware-stack'] },
     results: {
       'raw-node': { framework: 'Raw Node.js', frameworkId: 'raw-node', scenarios: mk(1000, 9000, 500, 4000, '1.50ms') },
-      'nextrush-v4': { framework: 'NextRush v4', frameworkId: 'nextrush-v4', scenarios: mk(1200, 8000, 400, 5000, '2.50ms') },
+      'nextrush-node': { framework: 'NextRush v4', frameworkId: 'nextrush-node', scenarios: mk(1200, 8000, 400, 5000, '2.50ms') },
       express: { framework: 'Express "quoted"', frameworkId: 'express', scenarios: mk(800, 3000, 300, 2000, '9.00ms') },
     },
   };
@@ -90,7 +90,7 @@ test('concurrencyScalingChart omits a null data point instead of emitting 0', ()
   const report = fixture();
   report.configuration.connections = [1, 64, 256];
   report.results['raw-node'].scenarios['hello-world'].concurrencyResults[256] = cell(18000);
-  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[256] = cell(16000);
+  report.results['nextrush-node'].scenarios['hello-world'].concurrencyResults[256] = cell(16000);
 
   const chart = concurrencyScalingChart(buildScoreboard(report), 'hello-world');
 
@@ -121,7 +121,7 @@ test('scenarioProfileRadar omits a null axis value instead of emitting 0', () =>
     scenarioId: id,
     concurrencyResults: { 64: cell(15000) },
   };
-  report.results['nextrush-v4'].scenarios[id] = {
+  report.results['nextrush-node'].scenarios[id] = {
     scenario: 'JSON Serialize',
     scenarioId: id,
     concurrencyResults: { 64: cell(14000) },
@@ -143,7 +143,7 @@ test('scenarioProfileRadar normalizes each like-for-like scenario to percent of 
   assert.match(radar, /axis hello_world\["Hello World"\]/);
   assert.doesNotMatch(radar, /Middleware Stack/);
   assert.match(radar, /curve raw_node\["Raw Node.js"\]\{100\}/);
-  assert.match(radar, /curve nextrush_v4\["NextRush v4"\]\{89\}/);
+  assert.match(radar, /curve nextrush_node\["NextRush v4"\]\{89\}/);
   assert.match(radar, /max 100/);
 });
 
@@ -197,7 +197,7 @@ test('toCsv emits one row per framework/scenario/connection with rank and ratio'
   assert.equal(row[header.indexOf('ratio_to_baseline')], '1');
   const nextrush = lines
     .map((l) => l.split(','))
-    .find((f) => f[3] === 'nextrush-v4' && f[5] === 'hello-world' && f[8] === '64');
+    .find((f) => f[3] === 'nextrush-node' && f[5] === 'hello-world' && f[8] === '64');
   assert.ok(Math.abs(Number(nextrush[header.indexOf('ratio_to_baseline')]) - 8000 / 9000) < 1e-3);
 });
 

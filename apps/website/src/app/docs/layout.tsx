@@ -5,7 +5,17 @@ import { SkillsSidebarPromo } from '@/components/skills-sidebar-promo';
 import { baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
+import { BookOpen, Building2, Code2, KeyRound, LifeBuoy, Network } from 'lucide-react';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+function TabIcon({ children }: { readonly children: ReactNode }) {
+  return (
+    <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] text-[var(--ds-fg-secondary)]">
+      {children}
+    </span>
+  );
+}
 
 function SidebarFooterLinks() {
   return (
@@ -17,6 +27,9 @@ function SidebarFooterLinks() {
         <div className="grid grid-cols-2 gap-1 text-xs">
           <Link href="/docs" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Docs
+          </Link>
+          <Link href="/docs/tenancy" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
+            Tenant
           </Link>
           <Link href="/docs/auth" className="rounded-md p-1 hover:bg-fd-accent text-fd-muted-foreground hover:text-fd-accent-foreground font-medium">
             Auth
@@ -70,7 +83,12 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
   const docsTabs = [
     {
       title: 'Docs',
-      description: 'Getting Started, Learn, Capabilities, Examples, and Production.',
+      description: 'Core guides & production',
+      icon: (
+        <TabIcon>
+          <BookOpen className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
       url: '/docs',
       urls: buildTabUrls(
         ['/docs/getting-started', '/docs/concepts', '/docs/guides', '/docs/recipes', '/docs/production'],
@@ -78,26 +96,57 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
       ),
     },
     {
+      title: 'Tenant',
+      description: 'Multi-tenant isolation',
+      icon: (
+        <TabIcon>
+          <Building2 className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
+      url: '/docs/tenancy',
+      urls: buildTabUrls(['/docs/tenancy']),
+    },
+    {
       title: 'Auth',
-      description: 'Identity verification, multi-tenant authority, authorization, Better Auth, JWKS, and webhooks.',
+      description: 'Identity, guards & RBAC',
+      icon: (
+        <TabIcon>
+          <KeyRound className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
       url: '/docs/auth',
       urls: buildTabUrls(['/docs/auth']),
     },
     {
       title: 'Reference',
-      description: 'Complete API reference for all 48 packages and Error Explorer.',
+      description: '51 packages & errors',
+      icon: (
+        <TabIcon>
+          <Code2 className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
       url: '/docs/reference',
       urls: buildTabUrls(['/docs/reference', '/docs/errors']),
     },
     {
       title: 'Architecture',
-      description: 'Internals, contracts, router/DI engine, benchmarks, and RFCs.',
+      description: 'IR compiler & RFCs',
+      icon: (
+        <TabIcon>
+          <Network className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
       url: '/docs/architecture',
       urls: buildTabUrls(['/docs/architecture']),
     },
     {
       title: 'Support',
-      description: 'FAQ, troubleshooting, glossary, roadmap, and community.',
+      description: 'FAQ, help & community',
+      icon: (
+        <TabIcon>
+          <LifeBuoy className="size-3" aria-hidden="true" />
+        </TabIcon>
+      ),
       url: '/docs/help/faq',
       urls: buildTabUrls(['/docs/help', '/docs/community']),
     },

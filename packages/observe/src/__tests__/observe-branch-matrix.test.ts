@@ -373,12 +373,28 @@ describe('handle tracing, context and background work', () => {
       ['INTERNAL', 500, true],
     ]);
     const span = spans[0]!;
-    expect(span.attributes).toEqual({ tag: 'a', 'code.stack_first_line': 'Error: boom', 'error.type': 'Error', 'error.handled': true, 'nextrush.error.fingerprint': fpWithStack, 'exception.message': 'boom' });
+    expect(span.attributes).toMatchObject({
+      tag: 'a',
+      'code.stack_first_line': 'Error: boom',
+      'error.type': 'Error',
+      'error.handled': true,
+      'nextrush.error.fingerprint': fpWithStack,
+      'nextrush.error.code': 'INTERNAL_ERROR',
+      'exception.message': 'boom',
+    });
+    expect(span.attributes?.['nextrush.error.operator_fingerprint']).toMatch(/^[0-9a-f]{8}$/);
     const ev0 = span.events?.[0];
     expect(span.events?.map((e) => e.name)).toEqual(['exception']);
     expect([ev0?.attributes?.['exception.type'], ev0?.attributes?.['exception.message'], String(ev0?.attributes?.['exception.stacktrace']).split('\n')[0]]).toEqual(['Error', 'boom', 'Error: boom']);
     const plainSpan = spans[1]!;
-    expect(plainSpan.attributes).toEqual({ 'error.type': 'string', 'error.handled': true, 'nextrush.error.fingerprint': fpPlain, 'exception.message': 'a plain string' });
+    expect(plainSpan.attributes).toMatchObject({
+      'error.type': 'string',
+      'error.handled': true,
+      'nextrush.error.fingerprint': fpPlain,
+      'nextrush.error.code': 'INTERNAL_ERROR',
+      'exception.message': 'a plain string',
+    });
+    expect(plainSpan.attributes?.['nextrush.error.operator_fingerprint']).toMatch(/^[0-9a-f]{8}$/);
     expect(Object.prototype.hasOwnProperty.call(plainSpan.attributes, 'code.stack_first_line')).toBe(false);
     expect([plainSpan.events?.[0]?.attributes?.['exception.type'], String(plainSpan.events?.[0]?.attributes?.['exception.stacktrace']).split('\n')[0]]).toEqual(['string', 'string: a plain string']);
   });

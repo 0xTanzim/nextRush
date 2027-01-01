@@ -499,7 +499,11 @@ describe('hot-path allocations and single-pass normalization', () => {
     const roles = freezeStringList(['admin', 'editor']);
     expect(freezeStringList(roles)).toBe(roles);
 
-    const scope = normalizeScope({ tenantId: 't-1', branchId: 'b-1', metadata: { region: 'us' } });
+    const scope = normalizeScope({
+      tenantId: 't-1',
+      path: [{ kind: 'branch', id: 'b-1' }],
+      metadata: { region: 'us' },
+    });
     expect(normalizeScope(scope)).toBe(scope);
 
     const principal = normalizePrincipal({

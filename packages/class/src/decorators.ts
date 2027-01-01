@@ -1,4 +1,5 @@
 import type { Constructor } from '@nextrush/di';
+import type { Middleware as CoreMiddleware } from '@nextrush/types';
 import { joinNormalizedPath } from '@nextrush/http-codec/text';
 import { acceptQuery } from '@nextrush/router';
 import { CLASS_PARAM_DECORATOR_FACTORY_KEY, isRouteAuthPolicy } from '@nextrush/stage-meta';
@@ -67,7 +68,7 @@ interface MutableControllerMeta {
 interface Stage3DecoratorContext {
   readonly kind: 'class' | 'method' | 'getter' | 'setter' | 'field' | 'accessor';
   readonly name: string | symbol;
-  readonly metadata?: Record<PropertyKey, unknown>;
+  readonly metadata?: Record<PropertyKey, unknown> | undefined;
 }
 
 export function isStage3Context(value: unknown): value is Stage3DecoratorContext & Stage3DecoratorContextMeta {
@@ -126,6 +127,23 @@ function mergeTags(
   return out;
 }
 
+function mergeResponseHeaders(
+  base: RouteDocMetadata['responseHeaders'],
+  next: RouteDocMetadata['responseHeaders'],
+): RouteDocMetadata['responseHeaders'] {
+  if (!base) return next;
+  if (!next) return base;
+  const out: Record<number, Record<string, { readonly description?: string; readonly schema?: StandardSchemaV1 }>> = {};
+  for (const [codeKey, headers] of Object.entries(base)) {
+    out[Number(codeKey)] = { ...headers };
+  }
+  for (const [codeKey, headers] of Object.entries(next)) {
+    const code = Number(codeKey);
+    out[code] = { ...out[code], ...headers };
+  }
+  return out;
+}
+
 function mergeRouteDoc(
   base: RouteDocMetadata | undefined,
   next: RouteDocMetadata | undefined,
@@ -135,6 +153,11 @@ function mergeRouteDoc(
   return {
     summary: next.summary ?? base.summary,
     description: next.description ?? base.description,
+    statusCode: next.statusCode ?? base.statusCode,
+    operationId: next.operationId ?? base.operationId,
+    security: next.security ?? base.security,
+    requestMediaType: next.requestMediaType ?? base.requestMediaType,
+    responseMediaType: next.responseMediaType ?? base.responseMediaType,
     tags: mergeTags(base.tags, next.tags),
     deprecated: next.deprecated ?? base.deprecated,
     visibility: next.visibility ?? base.visibility,
@@ -152,6 +175,7 @@ function mergeRouteDoc(
       base.responseDescriptions || next.responseDescriptions
         ? { ...base.responseDescriptions, ...next.responseDescriptions }
         : undefined,
+    responseHeaders: mergeResponseHeaders(base.responseHeaders, next.responseHeaders),
   };
 }
 
@@ -530,7 +554,14 @@ export function Public(): DualClassAndMethodDecorator {
 
 export function UseMiddleware(
   ...middlewares: MiddlewareFn[]
+): DualClassAndMethodDecorator;
+export function UseMiddleware(
+  ...middlewares: (MiddlewareFn | CoreMiddleware)[]
+): DualClassAndMethodDecorator;
+export function UseMiddleware(
+  ...middlewares: (MiddlewareFn | CoreMiddleware)[]
 ): DualClassAndMethodDecorator {
+  const fns = middlewares as MiddlewareFn[];
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -539,19 +570,19 @@ export function UseMiddleware(
       if (propertyKey.kind === 'class') {
         mergeStage3MetaInto(target, propertyKey.metadata);
         const ctrl = getOrCreateControllerMeta(target);
-        ctrl.middlewares.unshift(...middlewares);
+        ctrl.middlewares.unshift(...fns);
       } else {
         const route = resolveMethodRouteTarget(target, propertyKey);
-        route.middlewares.unshift(...middlewares);
+        route.middlewares.unshift(...fns);
       }
       return;
     }
     if (propertyKey === undefined) {
       const ctrl = getOrCreateControllerMeta(target);
-      ctrl.middlewares.unshift(...middlewares);
+      ctrl.middlewares.unshift(...fns);
     } else {
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
-      route.middlewares.unshift(...middlewares);
+      route.middlewares.unshift(...fns);
     }
   }) as DualClassAndMethodDecorator;
 }

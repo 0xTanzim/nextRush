@@ -241,7 +241,6 @@ export function startCrashWatchdog({
       disarmed = true;
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, timeoutMs);
-        timer.unref?.();
         child.once('exit', () => {
           clearTimeout(timer);
           resolve();

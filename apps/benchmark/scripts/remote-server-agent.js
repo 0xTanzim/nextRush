@@ -5,6 +5,7 @@ import http from 'node:http';
 
 import { METRICS_INTERVAL_MS, PORT } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
+import { DEFAULT_POLICY_CONFIG, RUN_MODES, buildScopeUnitName } from '../src/core/policy.js';
 import { REMOTE_AGENT_SCHEMA_V2, REMOTE_LEASE_TTL_MS } from '../src/core/remote-protocol.js';
 import { readBoottimeMs } from '../src/exec/host-telemetry.js';
 import { runtimeOf } from '../src/exec/runtimes.js';
@@ -215,11 +216,20 @@ const server = http.createServer(async (req, res) => {
       const port = Number.isInteger(body.port) && body.port >= 1 && body.port <= 65535 ? body.port : PORT;
       const result = await runSerialized(async () => {
         await stopActive();
+        const mode = body.mode ?? RUN_MODES.DEVELOPER;
+        const useCgroup = body.cgroup !== 'off' && process.platform === 'linux';
+        const scopeUnit = useCgroup ? buildScopeUnitName(body.runId ?? 'remote', 'server', process.pid) : null;
+        const weights = mode === RUN_MODES.CONTROLLED
+          ? DEFAULT_POLICY_CONFIG.controlled.cgroupWeights
+          : DEFAULT_POLICY_CONFIG.developer.cgroupWeights;
         const handle = await startServer(fw.file, port, {
           traceGc: body.traceGc === true,
           pinCores: body.pinCores ?? null,
           runtime,
           host: '0.0.0.0',
+          cgroupOptions: useCgroup
+            ? { enabled: true, scopeUnit, cpuWeight: weights.cpuWeight, ioWeight: weights.ioWeight }
+            : null,
         });
         const backlog = readListenBacklog(port);
         let expectedStarttime = null;
@@ -233,7 +243,7 @@ const server = http.createServer(async (req, res) => {
         const telemetry = createTelemetryCoordinator({
           serverPid: handle.child.pid,
           intervalMs: METRICS_INTERVAL_MS,
-          mode: body.mode ?? 'developer',
+          mode,
           hostRole: 'server',
           placementStrength: handle.placement?.placementStrength ?? 'unverified',
         });

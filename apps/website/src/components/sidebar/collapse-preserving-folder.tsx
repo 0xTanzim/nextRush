@@ -32,7 +32,7 @@ const itemVariants = cva(
       },
       highlight: {
         true:
-          "data-[active=true]:before:content-[''] data-[active=true]:before:bg-fd-primary data-[active=true]:before:absolute data-[active=true]:before:w-px data-[active=true]:before:inset-y-2.5 data-[active=true]:before:inset-s-2.5",
+          "data-[active=true]:before:content-[''] data-[active=true]:before:bg-[var(--ds-fn)] data-[active=true]:before:absolute data-[active=true]:before:w-[2px] data-[active=true]:before:rounded-full data-[active=true]:before:inset-y-1.5 data-[active=true]:before:inset-s-2.5",
       },
     },
   },

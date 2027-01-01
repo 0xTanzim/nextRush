@@ -8,7 +8,7 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 
 ## Core Capabilities
 
-- **Multi-Runtime Benchmarking (14 Targets):** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `nestjs-node`, `fastify`, `hono`, `elysia-node`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
+- **Multi-Runtime Benchmarking (14 Targets):** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-node`, `nextrush-node-class`, `nestjs-node`, `fastify`, `hono`, `elysia-node`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
 - **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction` + `--stats-success-breakdown`), and **`wrk2`** (C/HdrHistogram open-loop; diagnostic-only).
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.

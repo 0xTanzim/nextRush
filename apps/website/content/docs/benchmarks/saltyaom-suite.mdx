@@ -1,0 +1,49 @@
+---
+title: SaltyAom HTTP Benchmark Suite (Community)
+description: Independent Mode 1 Full results from SaltyAom/bun-http-framework-benchmark across 32 Bun, Node.js, and Deno targets measuring Geomean RPS, RSS memory, startup, and bundle size.
+keywords: [benchmarks, saltyaom, bun, node, deno, memory, rss, startup, bundle, nextrush, hono, elysia, fastify, nestjs]
+---
+
+<DocHero eyebrow="Community Suite · Bun, Node & Deno">
+
+We ran the upstream `SaltyAom/bun-http-framework-benchmark` suite (Mode 1 Full) verbatim on AWS EC2 `c8i.2xlarge` (`us-east-1`). All 32 targets across Bun, Node.js, and Deno passed `verify-frameworks.ts` before measurement with `bombardier v1.2.6` (3 trials per endpoint).
+
+Unlike pure throughput suites, SaltyAom measures throughput alongside operational footprint: after-load RSS memory, cold startup latency, and bundled output size.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>32 / 32 Targets Verified</DocHeroPill>
+  <DocHeroPill>Bun, Node &amp; Deno</DocHeroPill>
+  <DocHeroPill>Speed + RSS + Startup</DocHeroPill>
+  <DocHeroPill>bombardier Mode 1 Full</DocHeroPill>
+</div>
+
+</DocHero>
+
+<BenchmarkSuiteNav active="saltyaom" />
+
+<SaltyAomSuiteExplorer />
+
+## Honest interpretation of runtime and routing differences
+
+Comparing frameworks across three runtimes and eight metrics requires reading each axis in context rather than isolating a single column.
+
+<CheckListCard tone="ok" pill="Observed highlights and caveats">
+  <CheckItem tone="ok">On Node.js, `nextrush` achieves `17,376.1` geomean RPS while recording the lowest after-load RSS memory (`127.1 MB`, starting from `86.6 MB`) of all 15 Node targets, beating `fastify` (`166.9 MB`), `hono` (`173.8 MB`), `nest` (`184.4 MB`), and `express` (`193.1 MB`).</CheckItem>
+  <CheckItem tone="ok">On Node.js Class/DI, `nextrush-class` (`17,338.7` geomean) stays within `0.2%` of functional `nextrush` and runs `2.35x` faster than `nest` (`7,394.5`) with a `341.2 KB` bundle versus `1.3 MB` and `73.8 ms` startup versus `138.9 ms`.</CheckItem>
+  <CheckItem tone="ok">On Bun, `nextrush` (`42,763.2` geomean, `175,509` Ping RPS) outperforms `hono` (`41,972.2` geomean) and exceeds `bun-web-standard` on Ping (`171,507`), while `nextrush-class` reaches `41,784.3`.</CheckItem>
+  <CheckItem tone="warn" icon="alert">Bun entries marked `routes` (`bun`, `elysia`, `elysia-aot`) dispatch static endpoints through `Bun.serve({ routes })`, which bypasses the Web Standard `fetch()` handler. Standard `fetch()` frameworks (`bun-web-standard`, `h3`, `nextrush`, `hono`) are directly comparable with one another.</CheckItem>
+</CheckListCard>
+
+## Continue exploring benchmarks
+
+<Cards>
+  <Card title="NextRush Two-Machine Suite" href="/docs/benchmarks">
+    Two-machine oha release and stress runs (64c to 1024c) with p50/p99 latency distributions.
+  </Card>
+  <Card title="Fastify Benchmark Suite (Node)" href="/docs/benchmarks/fastify-suite">
+    25 GET and 10 POST Node.js targets measured with autocannon.
+  </Card>
+  <Card title="Methodology and Raw Archives" href="/docs/benchmarks/methodology">
+    Archive checksums, fairness rules, and local reproduction commands.
+  </Card>
+</Cards>

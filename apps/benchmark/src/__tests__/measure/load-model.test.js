@@ -12,8 +12,9 @@ import { makePublishableConfig } from '../gates/publishable-fixtures.js';
 
 const base = { connections: 64, threads: 2, duration: '10s', method: 'GET', headers: {}, url: 'http://127.0.0.1:3000/' };
 
-test('FA5: oha without a rate is closed-loop and gets no rate or correction flag', () => {
+test('FA5: oha without a rate is closed-loop, waits for in-flight requests (-w), and gets no rate or correction flag', () => {
   const args = buildOhaArgs(base);
+  assert.ok(args.includes('-w'));
   assert.ok(!args.includes('-q'));
   assert.ok(!args.includes('--latency-correction'));
 });
@@ -100,7 +101,7 @@ function report(configuration) {
     tool: 'wrk',
     system: {},
     configuration: { connections: [64], runs: 3, scenarios: ['hello-world'], positionControl: 'rotated', ...configuration },
-    results: { 'raw-node': fw('raw-node', 9000), 'nextrush-v4': fw('nextrush-v4', 8000) },
+    results: { 'raw-node': fw('raw-node', 9000), 'nextrush-node': fw('nextrush-node', 8000) },
   };
 }
 

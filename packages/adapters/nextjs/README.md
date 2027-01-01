@@ -148,7 +148,7 @@ below for how this splits further as the API grows.
 
 - **Callable, destructurable handler set** — `handle(app)` returns a function that also carries `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` as properties, so both export styles work (Next.js App Router rejects unknown named exports such as HTTP `QUERY`)
 - **One engine per route module** — repeated `handle(app)` calls with the same app and equivalent options share one initialized engine, matched by `timeout` value and `onError` identity
-- **Class/DI support** — pass a factory (`() => Application | Promise<Application>`) for apps needing `await registerModule(...)` before use
+- **Class/DI support** — pass a factory (`() => Application | Promise<Application>`) for apps using `registerModule(...)` (or `await registerModuleAsync(...)` for async modules) before use
 - **Background work** — `ctx.waitUntil()` is wired to Next's `after()` when available, and never throws even if `after()` itself does
 - **Mount-mismatch diagnostic** — in development, a mounted-prefix mistake logs an actionable hint instead of a bare 404
 
@@ -258,12 +258,12 @@ app.route('/api', api); // requests to /api/users match
 ### Class-based apps (DI, modules, guards)
 
 ```ts
-import { registerModule } from 'nextrush/class';
+import { registerModuleAsync } from 'nextrush/class';
 import { AppModule } from '@/server/app.module';
 
 export const { GET, POST } = handle(async () => {
   const app = createApp();
-  await registerModule(app, AppModule, { prefix: '/api' });
+  await registerModuleAsync(app, AppModule, { prefix: '/api' });
   return app;
 });
 ```

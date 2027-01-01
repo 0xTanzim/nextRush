@@ -438,3 +438,31 @@ Motion only communicates state (expand, collapse, navigate, appear). No decorati
 ```
 
 **The one rule that keeps this alive:** author against Semantic tokens. Foundation is edited by the design-system owner; `--color-fd-*` is edited by nobody (it's derived). If you're typing a hex into a component, stop — the value belongs in Foundation and the role belongs in Semantic.
+
+---
+
+## 16. v7.1 Layout Grid, Studio Type Scale & Motion Tokens
+
+Additive tokens supporting editorial hubs (`/tutorial`), landing bands, and active coding workspaces (`/playground`, `/tutorial/[slug]`). Implemented in `apps/website/src/app/global.css` and showcased live at `/design-system#layout-motion`.
+
+| Group | Token / Class | Value / Behavior |
+| --- | --- | --- |
+| Grid | `--ds-grid-max` | `80rem` (`1280px`) |
+| Grid | `--ds-grid-gutter-sm` / `--ds-grid-gutter` | `1rem` / `1.5rem` |
+| Grid | `--ds-grid-pad-sm` / `--ds-grid-pad` | `1rem` / `1.5rem` |
+| Grid | `.ds-grid-12` | Responsive `4` (mobile) → `8` (`sm`) → `12` (`lg`) columns |
+| Grid | `.ds-col-full` / `.ds-col-hero` / `.ds-col-aside` / `.ds-col-half` / `.ds-col-third` / `.ds-col-quarter` | `12` / `8` / `4` / `6` / `4` / `3` desktop spans |
+| Studio | `--ds-studio-topbar` / `--ds-studio-pane-min` | `3.25rem` / `18rem` |
+| Studio | `.ds-studio-shell` | Fluid `100dvh` topbar + resizable pane grid (not fixed 12-col) |
+| Type | `--ds-text-ui` / `--ds-lead-ui` | `0.875rem` / `1.4` |
+| Type | `--ds-text-step` | `0.75rem` |
+| Type | `--ds-text-code-studio` / `--ds-lead-code` | `0.875rem` (14px mobile floor) / `1.58` |
+| Type | `.ds-tabular` | `font-variant-numeric: tabular-nums` for `ms`, status, line numbers |
+| Motion | `--ds-ease-emphasized` | `cubic-bezier(0.2, 0, 0, 1)` |
+| Motion | `--ds-dur-micro` / `--ds-dur-step` / `--ds-dur-panel` / `--ds-stagger` | `90ms` / `280ms` / `320ms` / `55ms` |
+| Motion | `.ds-step-row[data-state]` | `idle` · `active` · `done` · `short` · `error` step rail & transition |
+| Scroll | `.ds-scroll-reveal` / `.ds-scroll-progress` | Native CSS `animation-timeline: view()` / `scroll(root)` with `IntersectionObserver` fallback |
+| Micro | `.ds-tab-rail` + `.ds-tab-indicator` | Sliding active tab indicator (`translateX` + `width`) |
+| Micro | `.ds-btn-press` / `.ds-micro-pop` / `.ds-checkpoint-pulse` | Press detent, copy check flip, single checkpoint pass ring |
+
+Every new motion class collapses to instant/static inside `@media (prefers-reduced-motion: reduce)`.

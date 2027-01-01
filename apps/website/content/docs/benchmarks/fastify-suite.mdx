@@ -1,0 +1,48 @@
+---
+title: Fastify Benchmark Suite (Community)
+description: Independent Node.js benchmark results from fastify/benchmarks across 25 GET targets and 10 POST JSON echo targets using autocannon.
+keywords: [benchmarks, fastify, nextrush, autocannon, nodejs, community, throughput, p99]
+---
+
+<DocHero eyebrow="Community Suite · Node.js">
+
+To verify NextRush v5 outside our own harness, we ran the upstream `fastify/benchmarks` suite verbatim on AWS EC2 `c8i.2xlarge` (`us-east-1`) using `autocannon -c 100 -p 10 -d 40`. Every target completed with zero socket or HTTP errors.
+
+This suite runs client and server on one host with HTTP pipelining (`-p 10`), so keep these figures separate from our two-machine `oha` results.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>autocannon -c 100 -p 10 -d 40</DocHeroPill>
+  <DocHeroPill>25 GET &amp; 10 POST targets</DocHeroPill>
+  <DocHeroPill>0 Errors Across All Runs</DocHeroPill>
+  <DocHeroPill>Single-Machine Node</DocHeroPill>
+</div>
+
+</DocHero>
+
+<BenchmarkSuiteNav active="fastify" />
+
+<FastifySuiteExplorer />
+
+## Reading full frameworks versus minimal routers
+
+The upstream `fastify/benchmarks` repository mixes bare `node:http` and thin routing shims (`connect`, `polka`, `0http`, `restana`, `micro`) in the same list as full HTTP frameworks (`nextrush`, `fastify`, `h3`, `hono`, `elysia`, `adonisjs`, `koa`, `express`, `hapi`). Use the `Full Frameworks` filter above for an apples-to-apples comparison, or switch to `All Targets` to inspect every entry in rank order.
+
+<CheckListCard tone="ok" pill="Observed highlights on c8i.2xlarge">
+  <CheckItem tone="ok">On `GET /` JSON across 25 targets, `nextrush-class` (`184,496.0 req/s`, `p99 11ms`) and `nextrush` (`183,945.6 req/s`, `p99 11ms`) rank first and second among full frameworks, ahead of `fastify` (`181,036.8 req/s`), `h3` (`167,152.0 req/s`), `hono` (`164,595.2 req/s`), and `express` (`99,790.4 req/s`).</CheckItem>
+  <CheckItem tone="ok">On `POST /` JSON echo across 10 targets, `nextrush-class` (`102,771.2 req/s`, `p99 18ms`) ranks second overall right behind bare `node-http` (`119,916.8 req/s`), ahead of `fastify` (`102,564.8 req/s`), `nextrush` (`101,523.2 req/s`), `h3` (`96,638.4 req/s`), and `hono` (`89,851.2 req/s`).</CheckItem>
+  <CheckItem tone="info">The archived verbatim summary lives at `apps/benchmark/archives/v5-2026-12-31/community-suites/fastify-benchmarks/SUMMARY.md`.</CheckItem>
+</CheckListCard>
+
+## Continue exploring benchmarks
+
+<Cards>
+  <Card title="NextRush Two-Machine Suite" href="/docs/benchmarks">
+    Dedicated two-machine Release and Stress (64c to 1024c) runs across Bun and Node.
+  </Card>
+  <Card title="SaltyAom Suite (Bun, Node, Deno)" href="/docs/benchmarks/saltyaom-suite">
+    32-target multi-runtime comparison covering throughput, after-load RSS memory, startup, and bundle size.
+  </Card>
+  <Card title="Methodology and Raw Archives" href="/docs/benchmarks/methodology">
+    Topology rules, SHA-256 checksums, and local reproduction steps.
+  </Card>
+</Cards>

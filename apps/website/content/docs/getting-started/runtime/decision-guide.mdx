@@ -27,7 +27,7 @@ Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno below to match your 
   <CheckItem tone="ok"><strong>When</strong> to choose each runtime based on deployment constraints and caveats</CheckItem>
 </CheckListCard>
 
-## Plug one `toFetchHandler(app)` into all five runtimes
+## Plug one `toFetchHandler(app)` into all six targets
 
 Click each runtime socket below (in priority order **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**) to inspect the exact entrypoint, ingress mapping, and platform caveats:
 
@@ -55,7 +55,7 @@ Always use the matching `@nextrush/adapter-*` package instead of hand-rolling `n
 
 <ConceptCards cols={2}>
   <ConceptCard title="L1 portable core" tone="ok" badge="0 node:*">
-    `@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and standard Web middleware run on all five runtimes without polyfills.
+    `@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and standard Web middleware run on all six targets without polyfills.
   </ConceptCard>
   <ConceptCard title="CLS L1 vs L2 split" tone="info" badge="Explicit subpath">
     `@nextrush/cls` imports `AsyncLocalStorage` from `node:async_hooks`. On Edge Workers, import the zero-`node:*` entrypoint from `@nextrush/cls/edge`.

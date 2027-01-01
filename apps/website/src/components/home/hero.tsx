@@ -6,8 +6,8 @@ import { DOCS_GETTING_STARTED } from '@/lib/docs-links';
 
 const trustItems = [
   'Zero third-party runtime dependencies',
-  'Web-standard APIs',
-  'MIT Licensed',
+  '12 boot-time IR invariants',
+  'Web-standard APIs · MIT Licensed',
 ] as const;
 
 export function Hero() {
@@ -23,7 +23,7 @@ export function Hero() {
       >
         <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[var(--surface-page)] to-transparent" />
       </div>
-      <div className="relative container mx-auto px-4 pt-8 pb-10 md:pt-12 lg:pt-14 lg:pb-12">
+      <div className="relative container mx-auto px-4 pt-10 pb-14 md:pt-14 lg:pt-16 lg:pb-20">
         <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,42fr)_minmax(0,58fr)] lg:gap-12">
           <div className="min-w-0">
             <div className="mb-6 inline-flex max-w-full flex-wrap items-center gap-2 rounded-md border border-fd-border bg-fd-card px-3 py-1 animate-fade-up motion-reduce:animate-none">
@@ -36,11 +36,13 @@ export function Hero() {
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
                 <span>Node.js 24+</span>
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+                <span>Deno</span>
+                <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
                 <span>Edge</span>
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
                 <span>Lambda</span>
                 <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
-                <span>Deno</span>
+                <span>Next.js</span>
               </span>
             </div>
 
@@ -55,9 +57,9 @@ export function Hero() {
             </h1>
 
             <p className="mb-8 max-w-[32rem] text-[1.0625rem] leading-[1.7] text-fd-muted-foreground animate-fade-up motion-reduce:animate-none animate-delay-200">
-              A TypeScript backend framework with explicit routing, middleware, and typed
-              errors. Start with one Web-Standard core and run it on Bun, Node.js 24+,
-              Edge, Lambda, or Deno.
+              A compiled-IR TypeScript backend framework with functional and
+              zero-reflect-metadata Class/DI tracks. Write once against Web standards and
+              run on Bun, Node.js 24+, Deno, Edge, Lambda, or Next.js App Router.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 animate-fade-up motion-reduce:animate-none animate-delay-300">

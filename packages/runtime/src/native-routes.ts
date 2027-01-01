@@ -237,11 +237,15 @@ function isUnsafeNativeParam(v: string): boolean {
 }
 
 function finalizeNativeResponse(ctx: NativeContext): Response {
-  if (!ctx.responded && ctx.status === 404) {
-    if (ctx._commitStaticNotFound !== undefined) {
-      ctx._commitStaticNotFound();
-    } else {
-      ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
+  if (!ctx.responded) {
+    if (ctx.status === 404) {
+      if (ctx._commitStaticNotFound !== undefined) {
+        ctx._commitStaticNotFound();
+      } else {
+        ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
+      }
+    } else if (ctx.status === 405) {
+      ctx.json(toErrorEnvelope(new HttpError(405, 'Method Not Allowed', { expose: true })));
     }
   }
   return ctx.getResponse();

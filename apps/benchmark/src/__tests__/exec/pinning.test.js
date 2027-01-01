@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 
 import { CODE_DIRS, ROOT_DIR } from '../../core/paths.js';
+import { resolvePinning } from '../../cli/run-plan.js';
 import { wrapWithTaskset } from '../../exec/pinning.js';
 
 const linuxWithTaskset = { platform: 'linux', taskset: () => true, warn: () => {} };
@@ -51,4 +52,9 @@ test("building a taskset command line lives in one place", () => {
     .filter((file) => /command\s*=\s*'taskset'|\['-c',\s*String\(\w*[Pp]in|\['taskset'/.test(readFileSync(file, 'utf8')))
     .map((file) => relative(ROOT_DIR, file));
   assert.deepEqual(offenders, []);
+});
+
+test('resolvePinning skips single-machine disjoint pinning on dedicated two-machine clients', () => {
+  const result = resolvePinning({}, { platform: 'linux', env: { REMOTE_AGENT_URL: 'http://10.77.1.33:8081' } });
+  assert.deepEqual(result, { pinCores: null, clientPinCores: null, sharesPhysicalCore: false });
 });

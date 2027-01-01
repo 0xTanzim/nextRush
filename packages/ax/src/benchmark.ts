@@ -683,22 +683,24 @@ export async function benchmark(app: Application, opts: BenchmarkOptions = {}): 
           sampleStatusCodes[codeKey] = (sampleStatusCodes[codeKey] ?? 0) + 1;
           totalStatusCodes[codeKey] = (totalStatusCodes[codeKey] ?? 0) + 1;
 
-          if (sampleLatencies.length < DEFAULT_LATENCY_RESERVOIR_CAP) {
-            sampleLatencies.push(outcome.latencyMs);
-          } else {
-            reservoirCapped = true;
-            const idx = Math.floor(nextRand(rng) * sampleObs);
-            if (idx < DEFAULT_LATENCY_RESERVOIR_CAP) {
-              sampleLatencies[idx] = outcome.latencyMs;
+          if (!outcome.errored && !outcome.timedOut) {
+            if (sampleLatencies.length < DEFAULT_LATENCY_RESERVOIR_CAP) {
+              sampleLatencies.push(outcome.latencyMs);
+            } else {
+              reservoirCapped = true;
+              const idx = Math.floor(nextRand(rng) * sampleObs);
+              if (idx < DEFAULT_LATENCY_RESERVOIR_CAP) {
+                sampleLatencies[idx] = outcome.latencyMs;
+              }
             }
-          }
-          if (allLatencies.length < DEFAULT_LATENCY_RESERVOIR_CAP) {
-            allLatencies.push(outcome.latencyMs);
-          } else {
-            reservoirCapped = true;
-            const idx = Math.floor(nextRand(rng) * totalObservations);
-            if (idx < DEFAULT_LATENCY_RESERVOIR_CAP) {
-              allLatencies[idx] = outcome.latencyMs;
+            if (allLatencies.length < DEFAULT_LATENCY_RESERVOIR_CAP) {
+              allLatencies.push(outcome.latencyMs);
+            } else {
+              reservoirCapped = true;
+              const idx = Math.floor(nextRand(rng) * totalObservations);
+              if (idx < DEFAULT_LATENCY_RESERVOIR_CAP) {
+                allLatencies[idx] = outcome.latencyMs;
+              }
             }
           }
           if (outcome.timedOut && performance.now() - sampleStart >= durationMs) {

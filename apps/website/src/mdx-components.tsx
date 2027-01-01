@@ -5,7 +5,6 @@ import {
     ArchitectQuestion,
     BenchmarkBars,
     BenchmarkCardGrid,
-    BenchmarkDashboard,
     BenchmarkLegend,
     Challenge,
     ChallengeList,
@@ -85,11 +84,23 @@ import {
     TerminalRun,
     TrackCodeTabs,
     TrackPanel,
+    BenchmarkSuiteNav,
+    FastifySuiteExplorer,
+    NextRushSuiteExplorer,
+    SaltyAomSuiteExplorer,
     TradeoffCard,
     TradeoffGrid,
     ValidationGateVisualizer,
 } from '@/components/mdx';
-import { AuthBoundaryVisualizer, AuthPipelineVisualizer, ClsIsolationVisualizer } from '@/components/visuals';
+import { BenchmarkStrip } from '@/components/home/benchmark-strip';
+import {
+  AuthBoundaryVisualizer,
+  AuthPipelineVisualizer,
+  AxSystemVisualizer,
+  ClsIsolationVisualizer,
+  IrCompilerVisualizer,
+  YouTubeEmbed,
+} from '@/components/visuals';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab } from 'fumadocs-ui/components/tabs';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -115,7 +126,6 @@ const customComponents = {
 
   BenchmarkBars,
   BenchmarkCardGrid,
-  BenchmarkDashboard,
   BenchmarkLegend,
   DocHero,
   DocHeroPill,
@@ -162,6 +172,7 @@ const customComponents = {
   AuthPipelineVisualizer,
   ClassPipelineVisualizer,
   ClsIsolationVisualizer,
+  IrCompilerVisualizer,
   CodeWorkbench,
   ConceptCard,
   ConceptCards,
@@ -195,9 +206,16 @@ const customComponents = {
   TerminalRun,
   TrackCodeTabs,
   TrackPanel,
+  BenchmarkStrip,
+  BenchmarkSuiteNav,
+  FastifySuiteExplorer,
+  NextRushSuiteExplorer,
+  SaltyAomSuiteExplorer,
   TradeoffCard,
   TradeoffGrid,
   ValidationGateVisualizer,
+  YouTubeEmbed,
+  AxSystemVisualizer,
 };
 
 export function getMDXComponents(components?: MDXComponents): MDXComponents {

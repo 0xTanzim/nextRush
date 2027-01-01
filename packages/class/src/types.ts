@@ -61,10 +61,15 @@ export interface RouteDocMetadata {
   };
   readonly responses?: Readonly<Record<number, StandardSchemaV1>>;
   readonly responseDescriptions?: Readonly<Record<number, string>>;
+  readonly responseHeaders?: CoreRouteMetadata['responseHeaders'];
   readonly statusCode?: number;
   readonly summary?: string;
   readonly description?: string;
   readonly tags?: readonly string[];
+  readonly operationId?: string;
+  readonly security?: CoreRouteMetadata['security'];
+  readonly requestMediaType?: string;
+  readonly responseMediaType?: string;
   readonly deprecated?: boolean;
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
@@ -76,6 +81,9 @@ export interface RouteContext {
   readonly path: string;
   readonly url?: string;
   readonly signal?: AbortSignal | undefined;
+  readonly raw?: unknown;
+  readonly ip?: string | undefined;
+  readonly originalPath?: string | undefined;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -143,6 +151,9 @@ export interface GuardContext {
   readonly body: unknown;
   readonly state: Record<string, unknown>;
   readonly signal?: AbortSignal | undefined;
+  readonly raw?: unknown;
+  readonly ip?: string | undefined;
+  readonly originalPath?: string | undefined;
   readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
   getMetadata(key: string | symbol): unknown;
@@ -177,7 +188,7 @@ export type FilterInput = Constructor<ExceptionFilter> | ExceptionFilter;
 export interface Stage3DecoratorContextMeta {
   readonly kind: string;
   readonly name: string | symbol | undefined;
-  readonly metadata?: Record<PropertyKey, unknown>;
+  readonly metadata?: Record<PropertyKey, unknown> | undefined;
 }
 
 type AnyClassCtor = abstract new (...args: never[]) => unknown;
@@ -189,7 +200,7 @@ export interface DualClassDecorator {
     context: {
       readonly kind: 'class';
       readonly name: string | undefined;
-      readonly metadata?: Record<PropertyKey, unknown>;
+      readonly metadata?: Record<PropertyKey, unknown> | undefined;
     },
   ): T | undefined;
 }
@@ -205,7 +216,7 @@ export interface DualMethodDecorator {
     context: {
       readonly kind: 'method';
       readonly name: string | symbol;
-      readonly metadata?: Record<PropertyKey, unknown>;
+      readonly metadata?: Record<PropertyKey, unknown> | undefined;
     },
   ): ((this: This, ...args: Args) => Return) | undefined;
 }

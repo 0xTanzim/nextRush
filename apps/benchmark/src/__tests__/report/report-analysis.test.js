@@ -59,13 +59,13 @@ function run(
 
 const SIX = (rps) => ({
   'raw-node': { name: 'Raw Node.js', rps: rps + 2000 },
-  'nextrush-v4': { name: 'NextRush v4', rps },
+  'nextrush-node': { name: 'NextRush v4', rps },
 });
 
 test('history excludes a run with a different framework set from the trend lines', () => {
   const md = buildHistory([
     run('2026-01-01', SIX(30000)),
-    run('2026-01-02', { 'nextrush-v4': { name: 'NextRush v4', rps: 30000 } }),
+    run('2026-01-02', { 'nextrush-node': { name: 'NextRush v4', rps: 30000 } }),
     run('2026-01-03', SIX(31000)),
   ]);
 
@@ -107,7 +107,7 @@ test('throughputLatencyQuadrant normalizes both axes into the 0-1 range', () => 
   const scoreboard = buildScoreboard(
     run('q', {
       'raw-node': { name: 'Raw Node.js', rps: 30000, p99: '5.00ms' },
-      'nextrush-v4': { name: 'NextRush v4', rps: 20000, p99: '9.00ms' },
+      'nextrush-node': { name: 'NextRush v4', rps: 20000, p99: '9.00ms' },
     })
   );
   const chart = throughputLatencyQuadrant(scoreboard, 'hello-world', 64);
@@ -138,7 +138,7 @@ test('efficiency table reports throughput per CPU percent and per megabyte of RS
         cpu: { cpuAvgPct: 200, cpuMaxPct: 250, samples: 30 },
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
       },
-      'nextrush-v4': {
+      'nextrush-node': {
         name: 'NextRush v4',
         rps: 15000,
         memory: { rssPeak: '150.0 MB', rssAvg: '140.0 MB', samples: 30 },
@@ -177,11 +177,11 @@ test('FA8: efficiency uses the resources measured during the scenario cell itsel
   const input = withCellResources(
     run('e', {
       'raw-node': { name: 'Raw Node.js', rps: 30000, memory: { rssPeak: '999.0 MB', samples: 30 }, cpu: { cpuAvgPct: 999, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
-      'nextrush-v4': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '999.0 MB', samples: 30 }, cpu: { cpuAvgPct: 999, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+      'nextrush-node': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '999.0 MB', samples: 30 }, cpu: { cpuAvgPct: 999, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
     }),
     {
       'raw-node': [cellResources(100, 100 * 1024 * 1024), cellResources(300, 100 * 1024 * 1024), cellResources(200, 100 * 1024 * 1024)],
-      'nextrush-v4': [cellResources(150, 150 * 1024 * 1024), cellResources(150, 150 * 1024 * 1024)],
+      'nextrush-node': [cellResources(150, 150 * 1024 * 1024), cellResources(150, 150 * 1024 * 1024)],
     }
   );
   const md = efficiencySection(buildScoreboard(input)).join('\n');
@@ -197,11 +197,11 @@ test('FA8: starved run windows are ignored, and a cell with none falls back to t
   const input = withCellResources(
     run('e', {
       'raw-node': { name: 'Raw Node.js', rps: 30000, memory: { rssPeak: '100.0 MB', samples: 30 }, cpu: { cpuAvgPct: 200, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
-      'nextrush-v4': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '150.0 MB', samples: 30 }, cpu: { cpuAvgPct: 150, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+      'nextrush-node': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '150.0 MB', samples: 30 }, cpu: { cpuAvgPct: 150, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
     }),
     {
       'raw-node': [cellResources(null, null, { starved: true }), cellResources(null, null, { starved: true })],
-      'nextrush-v4': [cellResources(10, 1024, { starved: true })],
+      'nextrush-node': [cellResources(10, 1024, { starved: true })],
     }
   );
   const md = efficiencySection(buildScoreboard(input)).join('\n');

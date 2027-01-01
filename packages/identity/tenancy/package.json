@@ -1,0 +1,111 @@
+{
+  "name": "@nextrush/tenancy",
+  "version": "0.1.0-beta.1",
+  "description": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./class": {
+      "nextrush-source": "./src/class.ts",
+      "types": "./dist/class.d.ts",
+      "import": "./dist/class.js"
+    },
+    "./cls": {
+      "nextrush-source": "./src/cls.ts",
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
+    },
+    "./propagation": {
+      "nextrush-source": "./src/propagation.ts",
+      "types": "./dist/propagation.d.ts",
+      "import": "./dist/propagation.js"
+    },
+    "./testing": {
+      "nextrush-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo",
+    "lint": "oxlint src",
+    "exports:check": "publint --strict && attw --pack . --profile esm-only --no-emoji"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
+    "@nextrush/schema": "workspace:^",
+    "@nextrush/stage-meta": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@nextrush/class": {
+      "optional": true
+    },
+    "@nextrush/cls": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nextrush/auth": "workspace:*",
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "arktype": "catalog:",
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing",
+    "zod": "catalog:tooling"
+  },
+  "keywords": [
+    "nextrush",
+    "tenancy",
+    "multi-tenant",
+    "saas",
+    "subdomain",
+    "standard-schema",
+    "cls"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/identity/tenancy"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/tenancy#readme",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

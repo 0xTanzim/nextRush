@@ -21,7 +21,7 @@ Hub: [nextrush.dev/skills/nextrush](https://nextrush.dev/skills/nextrush) ([SKIL
 ## Install
 
 ```bash
-bun add nextrush @nextrush/adapter-bun @nextrush/body-parser @nextrush/validation @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
+bun add nextrush @nextrush/config @nextrush/adapter-bun @nextrush/body-parser @nextrush/validation @nextrush/helmet @nextrush/cors @nextrush/rate-limit zod
 bun add -D vitest
 ```
 
@@ -36,6 +36,7 @@ src/
 ├── routes/           # createRouter() HTTP handlers
 ├── services/         # Pure business logic (no Request/Response coupling)
 ├── repositories/     # Data access and external APIs
+├── config/           # @nextrush/config validated env & remote secrets
 └── schemas/          # Zod / Standard Schema validators (@nextrush/validation)
 ```
 
@@ -89,6 +90,30 @@ For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `
 
 For **decoupled authentication, tenant authority resolution, RBAC/ABAC authorization, Better Auth, JWKS/OIDC, and webhook HMAC**, load [nextrush-auth](../nextrush-auth/SKILL.md) (`@nextrush/auth`).
 
+## Runtime Config & Secrets (`@nextrush/config` / `nextrush/config`)
+
+Validate env once at boot with zero validator lock-in (built-in `env.*`, any Standard Schema v1 library, or custom TS function):
+
+```typescript
+import { defineConfig, env } from '@nextrush/config';
+import { envFiles } from '@nextrush/config/files'; // Node/Bun/Deno only; omit on Edge
+
+export const config = defineConfig(
+  {
+    NODE_ENV: env.enum(['development', 'test', 'production'], { default: 'development' }),
+    PORT: env.port({ default: 8080 }),
+    DATABASE_URL: env.url({ secret: true }),
+    JWT_SECRET: env.secret({ minLength: 32 }),
+  },
+  { from: envFiles() }, // .env -> .env.<NODE_ENV> -> .env.local (skipped in test) -> runtime env
+);
+```
+
+- Use `await loadConfig(...)` for async remote secret sources (`ctx.current`, `secret: true`, `timeoutMs`, `signal`).
+- On Cloudflare Workers, omit `@nextrush/config/files` and use `const readEnv = defineConfig.fromBinding(schema);`.
+- In tests, use `createTestConfig(schema, overrides)` from `@nextrush/config/testing`.
+- Full recipe (Zod/Valibot/custom modes, redaction, error codes, `describeConfig()`): [config-logging-ops.md](../nextrush/references/config-logging-ops.md).
+
 ## Entrypoint (`src/index.ts`) and Runtime Table
 
 ```typescript
@@ -141,6 +166,35 @@ app.use(notFoundHandler({ render: (ctx) => ({ ok: false, error: 'Not found', pat
 ```
 
 For request timing headers, use `responseTime()` / `serverTiming()` from `@nextrush/telemetry` or `@nextrush/observe` (replaces removed `@nextrush/timer`).
+
+## Multi-Tenancy (`@nextrush/tenancy`)
+
+Resolve the tenant before auth with `@nextrush/tenancy` (or `nextrush/tenancy`). A `Tenant<TData, K>` is `{ tenantId, path, data, region?, cell?, version? }`, where `path` lists `{ kind, id }` scope nodes and `data` is strictly validated pure JSON.
+
+```typescript
+import { defineTenancy, okTenant, subdomain, tenantKey, tenantNotFound } from '@nextrush/tenancy';
+
+const tenancy = defineTenancy()
+  .from(subdomain({ rootDomain: 'example.com' }))
+  .resolve(async ({ value, signal }) =>
+    value === 'acme' ? okTenant('t-acme', { plan: 'pro' }) : tenantNotFound()
+  )
+  .cache({ ttlMs: 30_000 })
+  .build();
+
+app.use(tenancy.middleware());
+app.get('/tenant', (ctx) => {
+  const tenant = tenancy.require(ctx);
+  ctx.json({ tenantId: tenant.tenantId, plan: tenant.data.plan, key: tenantKey(tenant, 'cache', 'home') });
+});
+```
+
+- Selectors: `subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`. Pass multiple to `.from(...)`.
+- Builder methods: `.scopes(...)`, `.schema(std)`, `.regions(...)`, `.cells(...)`, `.resolve(...)`, `.resolveScope(...)`, `.admit(...)`, `.cache(...)`, `.cacheStore(store, opts?)`, `.limits(...)`, `.denyMode('403' | '404')`, `.skip(...)`, `.onEvent(...)`, `.build()`.
+- Instance: `middleware({ optional?, bypassCache? })`, `narrow(kind, paramOrSelector, opts?)`, `load(tenantId, { path?, minVersion?, actorId?, signal? })`, `resolve(ref, signal?)`, `get(ctx)`, `require(ctx)`, `invalidate(tenantId?)`, `invalidateLocal(tenantId?)`.
+- Rate-limit per tenant with `keyGenerator` returning `tenantKey(tenant, 'rl', ctx.ip || 'unknown')`. Keep RLS and other database isolation in your repository code.
+- `@nextrush/tenancy/propagation` exports `createTenantSigner`, `createTenantVerifier`, `trustSigned`, `packTenantEnvelope`, `unpackTenantEnvelope`. Shared pools use `createTenantResourcePool()`.
+- `@nextrush/auth` (`0.3.0-beta.0+`) enforces strictly one-way `ScopedGrant` containment against the active tenant path. See [nextrush-auth](../nextrush-auth/SKILL.md).
 
 ## Real-Pipeline Tests (`src/app.test.ts`)
 

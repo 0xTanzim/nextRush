@@ -1,0 +1,6125 @@
+{
+  "runId": "2026-12-31T08-01-38",
+  "timestamp": "2026-12-31T14:11:55.370Z",
+  "profile": "release",
+  "publishable": false,
+  "tool": "oha",
+  "primaryConnection": 256,
+  "connections": [
+    64,
+    256
+  ],
+  "frameworks": [
+    {
+      "id": "raw-bun",
+      "name": "Raw Bun"
+    },
+    {
+      "id": "nextrush-bun",
+      "name": "NextRush (Bun)"
+    },
+    {
+      "id": "hono-bun",
+      "name": "Hono (Bun)"
+    },
+    {
+      "id": "elysia-bun",
+      "name": "Elysia (Bun)"
+    }
+  ],
+  "likeForLikeScenarioIds": [
+    "hello-world",
+    "json-serialize",
+    "route-params",
+    "query-string",
+    "post-json",
+    "realistic-api",
+    "high-params"
+  ],
+  "overall": {
+    "likeForLike": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.006167154541973,
+          "lo": 1.0046115381901377,
+          "hi": 1.007716151905948,
+          "resolved": true,
+          "cells": 14,
+          "wins": 4,
+          "sharedLeads": 0,
+          "avgRank": 1.7,
+          "measurements": 14,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 14,
+          "wins": 6,
+          "sharedLeads": 0,
+          "avgRank": 1.9,
+          "measurements": 14,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9935752757333085,
+          "lo": 0.9920284588335385,
+          "hi": 0.9950472158740967,
+          "resolved": true,
+          "cells": 14,
+          "wins": 4,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 14,
+          "rank": 3
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8792732310840851,
+          "lo": 0.8779547947615949,
+          "hi": 0.8806187721076832,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 14,
+          "rank": 4
+        }
+      ],
+      "cellCount": 14,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "equalWork": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0092579716417485,
+          "lo": 1.0075081057932114,
+          "hi": 1.0109926402898373,
+          "resolved": true,
+          "cells": 10,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 1.8,
+          "measurements": 10,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 10,
+          "wins": 4,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 10,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9997238369609972,
+          "lo": 0.9978311076835635,
+          "hi": 1.0015834251285123,
+          "resolved": true,
+          "cells": 10,
+          "wins": 4,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 10,
+          "rank": 2
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8722269579333849,
+          "lo": 0.8707045319889836,
+          "hi": 0.8737280128516445,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 10,
+          "rank": 4
+        }
+      ],
+      "cellCount": 10,
+      "baselineMissing": false,
+      "scenarioCount": 5,
+      "declaredScenarioCount": 5,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "all": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0075496138343296,
+          "lo": 1.0061509263747175,
+          "hi": 1.0089720042444448,
+          "resolved": true,
+          "cells": 16,
+          "wins": 6,
+          "sharedLeads": 0,
+          "avgRank": 1.6,
+          "measurements": 16,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 16,
+          "wins": 6,
+          "sharedLeads": 0,
+          "avgRank": 1.9,
+          "measurements": 16,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9892830882150004,
+          "lo": 0.9878581616321012,
+          "hi": 0.9907283638416139,
+          "resolved": true,
+          "cells": 16,
+          "wins": 4,
+          "sharedLeads": 0,
+          "avgRank": 2.1,
+          "measurements": 16,
+          "rank": 3
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8571071523560985,
+          "lo": 0.8559179380473636,
+          "hi": 0.8582798298330849,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 16,
+          "rank": 4
+        }
+      ],
+      "cellCount": 16,
+      "baselineMissing": false,
+      "scenarioCount": 8,
+      "declaredScenarioCount": 8,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    }
+  },
+  "scoring": {
+    "metric": "geometric mean of per-cell mean-throughput ratio to the runtime baseline",
+    "interval": "95% percentile bootstrap over per-run throughput",
+    "resamples": 2000,
+    "tie": "intervals overlap, or fewer than two runs per cell"
+  },
+  "ratios": {
+    "hello-world": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0521110256146173,
+          "lo": 1.045971349568704,
+          "hi": 1.0577121218159717,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9548773881412906,
+          "lo": 0.9483128366474566,
+          "hi": 0.9609929732254374,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0395914619982813,
+          "lo": 1.0328394679531667,
+          "hi": 1.0457073944742457,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.053903421750516,
+          "lo": 1.0497952181208017,
+          "hi": 1.057657398374221,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9463859391581961,
+          "lo": 0.9418126404175948,
+          "hi": 0.9503596486207727,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0371630585884442,
+          "lo": 1.0325077472022177,
+          "hi": 1.041545824015005,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "json-serialize": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0413112499537105,
+          "lo": 1.0347976021704122,
+          "hi": 1.0473383502286289,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9120110884109075,
+          "lo": 0.9059325086717728,
+          "hi": 0.9174408104260113,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0129937406473082,
+          "lo": 1.006890435558104,
+          "hi": 1.0184513230390704,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0503189467470377,
+          "lo": 1.045801361171364,
+          "hi": 1.0551415865462748,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9072814111425147,
+          "lo": 0.9032278327075013,
+          "hi": 0.9114995014399234,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0166706615641232,
+          "lo": 1.0115972405936606,
+          "hi": 1.0218491545326187,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "route-params": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9958946881409383,
+          "lo": 0.9886996638258977,
+          "hi": 1.0023503545935593,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8979329330259826,
+          "lo": 0.8917944292264649,
+          "hi": 0.9032156526710932,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.011623505284053,
+          "lo": 1.0038408006752277,
+          "hi": 1.0186643872958945,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 1.0034524508669187,
+          "lo": 0.9960858810595448,
+          "hi": 1.0107639077962542,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8925202625139403,
+          "lo": 0.8860338470505847,
+          "hi": 0.8985848058476482,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0220934837242617,
+          "lo": 1.0163792927878568,
+          "hi": 1.0266286792912351,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "query-string": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9953015768544189,
+          "lo": 0.9916627923104776,
+          "hi": 1.0001384970899552,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9188396271074506,
+          "lo": 0.9150894012555134,
+          "hi": 0.9227232718038842,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0375509294141565,
+          "lo": 1.0331752527695577,
+          "hi": 1.041873229184056,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.997264401430608,
+          "lo": 0.993997113198058,
+          "hi": 1.000599196683569,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.9235099211062473,
+          "lo": 0.9190278671673905,
+          "hi": 0.9277099386926482,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0393026047472689,
+          "lo": 1.0355882483195198,
+          "hi": 1.0426624103517252,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "post-json": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9629638682290637,
+          "lo": 0.9558727494285756,
+          "hi": 0.9701742070288291,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8761439435942014,
+          "lo": 0.8694988582242458,
+          "hi": 0.8825138836370471,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9612147589858742,
+          "lo": 0.9535570841550676,
+          "hi": 0.9688094436837554,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9585955057693623,
+          "lo": 0.952835091739191,
+          "hi": 0.9640194219357424,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8713289087068324,
+          "lo": 0.8647387200453577,
+          "hi": 0.8769791963491625,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9589327494313774,
+          "lo": 0.9522362858655039,
+          "hi": 0.9649786632706668,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "realistic-api": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9663588095718995,
+          "lo": 0.9603216020265317,
+          "hi": 0.9721253797964471,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.7941861893339569,
+          "lo": 0.790402330028911,
+          "hi": 0.7979391400047441,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9880122467116476,
+          "lo": 0.9831944331670979,
+          "hi": 0.9932529182608572,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9662261508909193,
+          "lo": 0.9606570831269993,
+          "hi": 0.9717998806948753,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.795382324659189,
+          "lo": 0.7911053528753136,
+          "hi": 0.79912788025513,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.986093151947532,
+          "lo": 0.9805954645036384,
+          "hi": 0.9917525968557548,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "middleware-stack": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9648352922611226,
+          "lo": 0.9589440241046822,
+          "hi": 0.9710211787645333,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.7193107016824846,
+          "lo": 0.7157491697991426,
+          "hi": 0.7228673481459216,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0186568743748967,
+          "lo": 1.0127331452548372,
+          "hi": 1.0246898392328323,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9546964644647941,
+          "lo": 0.9509214145706377,
+          "hi": 0.9582742442055624,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.7143506825627565,
+          "lo": 0.7116612660467869,
+          "hi": 0.7169139559530435,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 1.0159053076619162,
+          "lo": 1.0104246330353945,
+          "hi": 1.0211757744457048,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    },
+    "high-params": {
+      "64": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.9425308034872866,
+          "lo": 0.9380930796880159,
+          "hi": 0.9472351724508108,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8259007427930756,
+          "lo": 0.8222000123143856,
+          "hi": 0.8294583025112134,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9909318898121414,
+          "lo": 0.986782253475842,
+          "hi": 0.995399230090385,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      },
+      "256": {
+        "raw-bun": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-bun"
+        },
+        "nextrush-bun": {
+          "ratio": 0.935003771665487,
+          "lo": 0.9304345838221426,
+          "hi": 0.9398423521851842,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "hono-bun": {
+          "ratio": 0.8151713834024501,
+          "lo": 0.8115629265071177,
+          "hi": 0.819426037239492,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        },
+        "elysia-bun": {
+          "ratio": 0.9892167926352642,
+          "lo": 0.9836522329674091,
+          "hi": 0.9952170191478831,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-bun"
+        }
+      }
+    }
+  },
+  "ratioPerConnection": {
+    "64": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0056487956025222,
+          "lo": 1.0034019818972046,
+          "hi": 1.0079478402404587,
+          "resolved": true,
+          "cells": 7,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 1.7,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 3,
+          "sharedLeads": 0,
+          "avgRank": 1.9,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.9930684185525837,
+          "lo": 0.9908579537874618,
+          "hi": 0.9953116833999276,
+          "resolved": true,
+          "cells": 7,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8812972763054276,
+          "lo": 0.8793032139277858,
+          "hi": 0.8832434311703968,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 7,
+          "rank": 4
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    },
+    "256": {
+      "rows": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "ratio": 1.0066857806681306,
+          "lo": 1.004757798073638,
+          "hi": 1.008671393824498,
+          "resolved": true,
+          "cells": 7,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 1.7,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 3,
+          "sharedLeads": 0,
+          "avgRank": 1.9,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "ratio": 0.994082391611417,
+          "lo": 0.9919804115983261,
+          "hi": 0.9960383613909125,
+          "resolved": true,
+          "cells": 7,
+          "wins": 2,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "ratio": 0.8772538344179669,
+          "lo": 0.8753229057681619,
+          "hi": 0.8790933860694553,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4,
+          "measurements": 7,
+          "rank": 4
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    }
+  },
+  "positions": {
+    "rows": [
+      {
+        "fwId": "raw-bun",
+        "positions": [
+          0,
+          3,
+          2,
+          1,
+          0,
+          3,
+          2,
+          1
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "nextrush-bun",
+        "positions": [
+          1,
+          0,
+          3,
+          2,
+          1,
+          0,
+          3,
+          2
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "hono-bun",
+        "positions": [
+          2,
+          1,
+          0,
+          3,
+          2,
+          1,
+          0,
+          3
+        ],
+        "meanPosition": 1.5
+      },
+      {
+        "fwId": "elysia-bun",
+        "positions": [
+          3,
+          2,
+          1,
+          0,
+          3,
+          2,
+          1,
+          0
+        ],
+        "meanPosition": 1.5
+      }
+    ],
+    "spread": 0,
+    "balanced": true,
+    "frameworkCount": 4
+  },
+  "resolution": {
+    "count": 6,
+    "pairs": [
+      {
+        "scenarioId": "route-params",
+        "connection": 64,
+        "a": "raw-bun",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 256,
+        "a": "nextrush-bun",
+        "b": "raw-bun"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 64,
+        "a": "raw-bun",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 256,
+        "a": "raw-bun",
+        "b": "nextrush-bun"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 64,
+        "a": "nextrush-bun",
+        "b": "elysia-bun"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 256,
+        "a": "elysia-bun",
+        "b": "nextrush-bun"
+      }
+    ],
+    "tiedFrameworkPairs": [
+      {
+        "key": "nextrush-bun ~ raw-bun",
+        "cells": 4
+      },
+      {
+        "key": "elysia-bun ~ nextrush-bun",
+        "cells": 2
+      }
+    ]
+  },
+  "winners": {
+    "hello-world": {
+      "fwId": "nextrush-bun",
+      "name": "NextRush (Bun)",
+      "rps": 198252.92,
+      "connection": 256
+    },
+    "json-serialize": {
+      "fwId": "nextrush-bun",
+      "name": "NextRush (Bun)",
+      "rps": 193378.53,
+      "connection": 256
+    },
+    "route-params": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 179133.04,
+      "connection": 256
+    },
+    "query-string": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 141583.62,
+      "connection": 256
+    },
+    "post-json": {
+      "fwId": "raw-bun",
+      "name": "Raw Bun",
+      "rps": 136228.28,
+      "connection": 256
+    },
+    "realistic-api": {
+      "fwId": "raw-bun",
+      "name": "Raw Bun",
+      "rps": 133329.15,
+      "connection": 256
+    },
+    "middleware-stack": {
+      "fwId": "elysia-bun",
+      "name": "Elysia (Bun)",
+      "rps": 164711.65,
+      "connection": 256
+    },
+    "high-params": {
+      "fwId": "raw-bun",
+      "name": "Raw Bun",
+      "rps": 171342.85,
+      "connection": 256
+    }
+  },
+  "rankings": {
+    "hello-world": {
+      "64": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 193443.98,
+          "values": [
+            193937.65963471032,
+            194326.30481753245,
+            193011.81727379793,
+            193766.88598034027,
+            193973.01355169291,
+            192733.8308929137,
+            192808.52922294976,
+            192993.76195577235
+          ],
+          "stddev": 621.51,
+          "cv": 0.32,
+          "p50": "0.28ms",
+          "p75": "0.42ms",
+          "p90": "0.49ms",
+          "p95": "0.53ms",
+          "p99": "0.77ms",
+          "p999": "1.45ms",
+          "quantileEligibility": {
+            "okRequests": 46434468,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 23217234,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2321723.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 464344.68,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 46434.47,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4643.45,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 191142.09,
+          "values": [
+            192722.27407419696,
+            189851.13089141916,
+            190583.9085173805,
+            191634.1236111668,
+            192212.8589566434,
+            191099.0150836764,
+            191204.06527978112,
+            189829.38061361277
+          ],
+          "stddev": 1041.47,
+          "cv": 0.54,
+          "p50": "0.28ms",
+          "p75": "0.43ms",
+          "p90": "0.49ms",
+          "p95": "0.54ms",
+          "p99": "0.74ms",
+          "p999": "1.57ms",
+          "quantileEligibility": {
+            "okRequests": 45882570,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22941285,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2294128.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 458825.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 45882.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4588.26,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 183862.7,
+          "values": [
+            186520.79668737596,
+            183190.4128724861,
+            182595.16997867197,
+            185422.13987823253,
+            184304.02525020015,
+            183242.92569133948,
+            182371.91673007447,
+            183254.22467418815
+          ],
+          "stddev": 1450.49,
+          "cv": 0.79,
+          "p50": "0.29ms",
+          "p75": "0.46ms",
+          "p90": "0.52ms",
+          "p95": "0.56ms",
+          "p99": "0.70ms",
+          "p999": "1.26ms",
+          "quantileEligibility": {
+            "okRequests": 44136246,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22068123,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2206812.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 441362.46,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 44136.25,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4413.62,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 175566.34,
+          "values": [
+            177667.14596025558,
+            174710.93103787428,
+            175778.1163972029,
+            174360.46462471067,
+            176184.7786604925,
+            174298.77287808942,
+            174953.47573663676,
+            176577.0039573943
+          ],
+          "stddev": 1197.04,
+          "cv": 0.68,
+          "p50": "0.30ms",
+          "p75": "0.48ms",
+          "p90": "0.55ms",
+          "p95": "0.59ms",
+          "p99": "0.85ms",
+          "p999": "1.37ms",
+          "quantileEligibility": {
+            "okRequests": 42147693,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21073846.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2107384.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 421476.93,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 42147.69,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4214.77,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 198252.92,
+          "values": [
+            198569.06302434596,
+            198303.26833044254,
+            197318.23956782452,
+            198143.2540209947,
+            197833.0913467493,
+            198468.97048982803,
+            198455.55033081435,
+            198931.90049312898
+          ],
+          "stddev": 494.71,
+          "cv": 0.25,
+          "p50": "1.19ms",
+          "p75": "1.25ms",
+          "p90": "1.63ms",
+          "p95": "2.29ms",
+          "p99": "2.49ms",
+          "p999": "3.20ms",
+          "quantileEligibility": {
+            "okRequests": 47588588,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 23794294,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2379429.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 475885.88,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 47588.59,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4758.86,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 195103.84,
+          "values": [
+            194955.71992972118,
+            195807.14684611524,
+            196421.8285834815,
+            194541.72505973527,
+            194553.96626103553,
+            194169.77609113048,
+            195353.2280507261,
+            195027.3094806415
+          ],
+          "stddev": 738,
+          "cv": 0.38,
+          "p50": "1.22ms",
+          "p75": "1.26ms",
+          "p90": "1.60ms",
+          "p95": "2.34ms",
+          "p99": "2.53ms",
+          "p999": "3.35ms",
+          "quantileEligibility": {
+            "okRequests": 46834769,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 23417384.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2341738.45,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 468347.69,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 46834.77,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4683.48,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 188112.98,
+          "values": [
+            189942.05017052562,
+            187654.08508187154,
+            188360.33925585923,
+            189071.09891532778,
+            187003.60545515936,
+            187996.56192372227,
+            187708.04242047542,
+            187168.08640276873
+          ],
+          "stddev": 988.24,
+          "cv": 0.53,
+          "p50": "1.27ms",
+          "p75": "1.32ms",
+          "p90": "1.56ms",
+          "p95": "2.43ms",
+          "p99": "2.62ms",
+          "p999": "3.19ms",
+          "quantileEligibility": {
+            "okRequests": 45158271,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22579135.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2257913.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 451582.71,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 45158.27,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4515.83,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 178027.48,
+          "values": [
+            178821.13133374744,
+            178519.77652624296,
+            179050.25868298876,
+            177915.4770399074,
+            177302.04169278094,
+            178483.05637439198,
+            176842.35750523137,
+            177285.76284324046
+          ],
+          "stddev": 812.34,
+          "cv": 0.46,
+          "p50": "1.34ms",
+          "p75": "1.38ms",
+          "p90": "1.77ms",
+          "p95": "2.54ms",
+          "p99": "2.78ms",
+          "p999": "3.36ms",
+          "quantileEligibility": {
+            "okRequests": 42739980,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21369990,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2136999,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 427399.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 42739.98,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4274,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "json-serialize": {
+      "64": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 189412.32,
+          "values": [
+            190970.558122434,
+            189261.27900755472,
+            189013.67960047,
+            189952.25661065493,
+            188465.45469547115,
+            189093.33534982623,
+            190270.0752897804,
+            188271.89275968596
+          ],
+          "stddev": 920.87,
+          "cv": 0.49,
+          "p50": "0.28ms",
+          "p75": "0.43ms",
+          "p90": "0.50ms",
+          "p95": "0.54ms",
+          "p99": "0.79ms",
+          "p999": "1.44ms",
+          "quantileEligibility": {
+            "okRequests": 45469406,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22734703,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2273470.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 454694.06,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 45469.41,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4546.94,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 184261.42,
+          "values": [
+            185035.15836526966,
+            184196.1647783706,
+            184436.50038488177,
+            183109.20904578696,
+            185410.95639175051,
+            183647.0056372187,
+            184271.34590166612,
+            183985.02999051218
+          ],
+          "stddev": 730.62,
+          "cv": 0.4,
+          "p50": "0.29ms",
+          "p75": "0.45ms",
+          "p90": "0.51ms",
+          "p95": "0.56ms",
+          "p99": "0.81ms",
+          "p999": "1.65ms",
+          "quantileEligibility": {
+            "okRequests": 44232744,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22116372,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2211637.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 442327.44,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 44232.74,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4423.27,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 181897.89,
+          "values": [
+            184938.23228783815,
+            182288.75246797028,
+            181218.0553941246,
+            182490.92862461085,
+            181703.0785754543,
+            181870.6500996978,
+            180559.82266829742,
+            180113.57859839583
+          ],
+          "stddev": 1474.7,
+          "cv": 0.81,
+          "p50": "0.29ms",
+          "p75": "0.47ms",
+          "p90": "0.53ms",
+          "p95": "0.56ms",
+          "p99": "0.74ms",
+          "p999": "1.27ms",
+          "quantileEligibility": {
+            "okRequests": 43665587,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21832793.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2183279.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 436655.87,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 43665.59,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4366.56,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 165892.89,
+          "values": [
+            166698.57218454432,
+            166213.89294329568,
+            166180.0173324305,
+            164275.75426337516,
+            165789.35160854738,
+            165258.87115752275,
+            166075.2905502751,
+            166651.3716575003
+          ],
+          "stddev": 799.2,
+          "cv": 0.48,
+          "p50": "0.31ms",
+          "p75": "0.51ms",
+          "p90": "0.58ms",
+          "p95": "0.63ms",
+          "p99": "0.91ms",
+          "p999": "1.41ms",
+          "quantileEligibility": {
+            "okRequests": 39826682,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19913341,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1991334.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 398266.82,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 39826.68,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3982.67,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 193378.53,
+          "values": [
+            193987.93574029478,
+            193073.1809550456,
+            193836.36059264463,
+            192620.2984205312,
+            192810.09191064382,
+            192946.1499800415,
+            193939.0855486162,
+            193815.13797507924
+          ],
+          "stddev": 568.72,
+          "cv": 0.29,
+          "p50": "1.23ms",
+          "p75": "1.27ms",
+          "p90": "1.67ms",
+          "p95": "2.35ms",
+          "p99": "2.55ms",
+          "p999": "3.24ms",
+          "quantileEligibility": {
+            "okRequests": 46420716,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 23210358,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2321035.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 464207.16,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 46420.72,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4642.07,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 187183.41,
+          "values": [
+            187326.15002372413,
+            187905.7004461304,
+            187290.337438089,
+            186756.04895507242,
+            187958.12796262058,
+            187003.79246819374,
+            187860.24712770013,
+            185366.84610460929
+          ],
+          "stddev": 855.79,
+          "cv": 0.46,
+          "p50": "1.27ms",
+          "p75": "1.32ms",
+          "p90": "1.68ms",
+          "p95": "2.42ms",
+          "p99": "2.64ms",
+          "p999": "3.46ms",
+          "quantileEligibility": {
+            "okRequests": 44935094,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22467547,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2246754.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 449350.94,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 44935.09,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4493.51,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 184114.1,
+          "values": [
+            185064.3561373615,
+            183863.5980662699,
+            185308.2876416242,
+            185180.18143226576,
+            182070.7257037639,
+            184094.84132769585,
+            184268.12522932614,
+            183062.70386214898
+          ],
+          "stddev": 1123.34,
+          "cv": 0.61,
+          "p50": "1.30ms",
+          "p75": "1.34ms",
+          "p90": "1.64ms",
+          "p95": "2.48ms",
+          "p99": "2.67ms",
+          "p999": "3.24ms",
+          "quantileEligibility": {
+            "okRequests": 44198736,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 22099368,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2209936.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 441987.36,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 44198.74,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4419.87,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 167043.3,
+          "values": [
+            166780.08413287625,
+            167557.41872733712,
+            166737.19603858737,
+            166252.60126370945,
+            167442.1319586929,
+            166915.22556134616,
+            166602.5836716266,
+            168059.1799213701
+          ],
+          "stddev": 592.12,
+          "cv": 0.35,
+          "p50": "1.43ms",
+          "p75": "1.48ms",
+          "p90": "1.87ms",
+          "p95": "2.70ms",
+          "p99": "2.97ms",
+          "p999": "3.55ms",
+          "quantileEligibility": {
+            "okRequests": 40107123,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20053561.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2005356.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 401071.23,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 40107.12,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4010.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "route-params": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 176647.37,
+          "values": [
+            178763.35966505492,
+            176995.3832793028,
+            176177.978625558,
+            177173.51512267132,
+            176849.637203999,
+            174859.51645631995,
+            175658.27168734386,
+            176701.29879256486
+          ],
+          "stddev": 1153.52,
+          "cv": 0.65,
+          "p50": "0.29ms",
+          "p75": "0.47ms",
+          "p90": "0.55ms",
+          "p95": "0.58ms",
+          "p99": "0.89ms",
+          "p999": "1.68ms",
+          "quantileEligibility": {
+            "okRequests": 42405731,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21202865.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2120286.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 424057.31,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 42405.73,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4240.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 174617.7,
+          "values": [
+            175250.98034043805,
+            173121.21496607378,
+            175305.93260647185,
+            174269.1978906058,
+            173542.9466783457,
+            173195.8210605473,
+            177899.47093544653,
+            174356.0382540173
+          ],
+          "stddev": 1569.85,
+          "cv": 0.9,
+          "p50": "0.30ms",
+          "p75": "0.48ms",
+          "p90": "0.55ms",
+          "p95": "0.59ms",
+          "p99": "0.81ms",
+          "p999": "1.31ms",
+          "quantileEligibility": {
+            "okRequests": 41920438,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20960219,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2096021.9,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 419204.38,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 41920.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4192.04,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 173900.84,
+          "values": [
+            174609.37722209512,
+            174568.4425391615,
+            174132.1495987081,
+            172130.86141345956,
+            174755.441940117,
+            173398.7644980101,
+            174698.7199719918,
+            172912.96462029073
+          ],
+          "stddev": 980.45,
+          "cv": 0.56,
+          "p50": "0.30ms",
+          "p75": "0.48ms",
+          "p90": "0.55ms",
+          "p95": "0.59ms",
+          "p99": "0.89ms",
+          "p999": "1.52ms",
+          "quantileEligibility": {
+            "okRequests": 41747923,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20873961.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2087396.15,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 417479.23,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 41747.92,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4174.79,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 156794.98,
+          "values": [
+            157352.0068700741,
+            156057.41025413165,
+            156674.41380946783,
+            157593.93799788025,
+            157190.57010325408,
+            156434.0984481806,
+            155641.35420264892,
+            157416.0789214761
+          ],
+          "stddev": 708.17,
+          "cv": 0.45,
+          "p50": "0.33ms",
+          "p75": "0.55ms",
+          "p90": "0.62ms",
+          "p95": "0.67ms",
+          "p99": "1.00ms",
+          "p999": "1.49ms",
+          "quantileEligibility": {
+            "okRequests": 37643612,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 18821806,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1882180.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 376436.12,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 37643.61,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3764.36,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 179133.04,
+          "values": [
+            178739.2446836908,
+            179832.97429592695,
+            178657.33902638603,
+            179449.417499677,
+            179246.5663884691,
+            179137.4392148862,
+            178891.41043352356,
+            179109.94811446458
+          ],
+          "stddev": 386.04,
+          "cv": 0.22,
+          "p50": "1.33ms",
+          "p75": "1.38ms",
+          "p90": "1.79ms",
+          "p95": "2.51ms",
+          "p99": "2.76ms",
+          "p999": "3.55ms",
+          "quantileEligibility": {
+            "okRequests": 43004180,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21502090,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2150209,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 430041.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 43004.18,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4300.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 175866,
+          "values": [
+            178940.26353661768,
+            176183.12088987106,
+            175827.2212232249,
+            173199.55366233256,
+            175803.99400322218,
+            176114.0394867522,
+            175606.0366129423,
+            175253.75396191486
+          ],
+          "stddev": 1566.2,
+          "cv": 0.89,
+          "p50": "1.35ms",
+          "p75": "1.40ms",
+          "p90": "1.81ms",
+          "p95": "2.55ms",
+          "p99": "2.81ms",
+          "p999": "3.51ms",
+          "quantileEligibility": {
+            "okRequests": 42221401,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21110700.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2111070.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 422214.01,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 42221.4,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4222.14,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 175260.92,
+          "values": [
+            178112.44449969433,
+            174312.63443345725,
+            176172.72583011526,
+            174365.14886509304,
+            175018.4987811299,
+            174414.07153952835,
+            174446.39998665726,
+            175245.42176902853
+          ],
+          "stddev": 1314.96,
+          "cv": 0.75,
+          "p50": "1.37ms",
+          "p75": "1.42ms",
+          "p90": "1.70ms",
+          "p95": "2.59ms",
+          "p99": "2.82ms",
+          "p999": "3.40ms",
+          "quantileEligibility": {
+            "okRequests": 42075871,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 21037935.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2103793.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 420758.71,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 42075.87,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4207.59,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 156423.92,
+          "values": [
+            157850.9657305857,
+            155404.24882948466,
+            156578.71276065652,
+            156915.48859732508,
+            155500.32341065546,
+            154892.13860395623,
+            155788.5472941476,
+            158460.94062902505
+          ],
+          "stddev": 1258.93,
+          "cv": 0.8,
+          "p50": "1.53ms",
+          "p75": "1.58ms",
+          "p90": "1.98ms",
+          "p95": "2.76ms",
+          "p99": "3.19ms",
+          "p999": "3.74ms",
+          "quantileEligibility": {
+            "okRequests": 37559102,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 18779551,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1877955.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 375591.02,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 37559.1,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3755.91,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "query-string": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 141732.09,
+          "values": [
+            141285.95354931947,
+            142705.73405825475,
+            141342.22344402657,
+            141412.11733079798,
+            142319.81416661915,
+            140426.2400581163,
+            142821.5845265016,
+            141543.09179260136
+          ],
+          "stddev": 817.21,
+          "cv": 0.58,
+          "p50": "0.36ms",
+          "p75": "0.61ms",
+          "p90": "0.69ms",
+          "p95": "0.75ms",
+          "p99": "1.22ms",
+          "p999": "1.87ms",
+          "quantileEligibility": {
+            "okRequests": 34024791,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 17012395.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1701239.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 340247.91,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 34024.79,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3402.48,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 136602.54,
+          "values": [
+            137107.81270014663,
+            136553.20019962185,
+            136419.36128624654,
+            135918.4028064333,
+            136689.4841235484,
+            136281.6353203146,
+            136740.8560384294,
+            137109.5870207467
+          ],
+          "stddev": 404.63,
+          "cv": 0.3,
+          "p50": "0.38ms",
+          "p75": "0.63ms",
+          "p90": "0.72ms",
+          "p95": "0.78ms",
+          "p99": "1.14ms",
+          "p999": "1.48ms",
+          "quantileEligibility": {
+            "okRequests": 32791236,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16395618,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1639561.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 327912.36,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32791.24,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3279.12,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 135960.73,
+          "values": [
+            137874.88458184752,
+            135700.0716994594,
+            135376.5704186778,
+            135863.80181939155,
+            136008.33104329335,
+            135871.4210210664,
+            135781.1666571234,
+            135209.5598775808
+          ],
+          "stddev": 818.48,
+          "cv": 0.6,
+          "p50": "0.37ms",
+          "p75": "0.63ms",
+          "p90": "0.73ms",
+          "p95": "0.78ms",
+          "p99": "1.25ms",
+          "p999": "1.70ms",
+          "quantileEligibility": {
+            "okRequests": 32637530,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16318765,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1631876.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 326375.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32637.53,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3263.75,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 125515.83,
+          "values": [
+            125327.35619107667,
+            125362.08573177943,
+            125614.18290303624,
+            124547.73750244894,
+            126053.78203067368,
+            124551.55352743757,
+            126271.55561898937,
+            126398.37973202944
+          ],
+          "stddev": 714.67,
+          "cv": 0.57,
+          "p50": "0.41ms",
+          "p75": "0.69ms",
+          "p90": "0.79ms",
+          "p95": "0.85ms",
+          "p99": "1.28ms",
+          "p999": "1.64ms",
+          "quantileEligibility": {
+            "okRequests": 30126976,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15063488,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1506348.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 301269.76,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 30126.98,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3012.7,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 141583.62,
+          "values": [
+            140780.22987716884,
+            141719.30951321826,
+            141859.40452201682,
+            142308.6590580245,
+            141610.49458244367,
+            141571.81655404743,
+            141963.87080087524,
+            140855.18079331217
+          ],
+          "stddev": 526.67,
+          "cv": 0.37,
+          "p50": "1.67ms",
+          "p75": "1.74ms",
+          "p90": "2.25ms",
+          "p95": "2.83ms",
+          "p99": "3.62ms",
+          "p999": "4.24ms",
+          "quantileEligibility": {
+            "okRequests": 33994520,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16997260,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1699726,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 339945.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 33994.52,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3399.45,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 136229.45,
+          "values": [
+            135898.57940961863,
+            136661.7622762117,
+            136202.95581942322,
+            137053.05132293724,
+            136523.76357896815,
+            135459.08397930773,
+            135843.30958351394,
+            136193.0823633538
+          ],
+          "stddev": 507.92,
+          "cv": 0.37,
+          "p50": "1.75ms",
+          "p75": "1.82ms",
+          "p90": "2.23ms",
+          "p95": "2.55ms",
+          "p99": "3.72ms",
+          "p999": "4.16ms",
+          "quantileEligibility": {
+            "okRequests": 32699956,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16349978,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1634997.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 326999.56,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32699.96,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3270,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 135856.78,
+          "values": [
+            136619.47718161446,
+            136406.96964718268,
+            135505.58301813298,
+            135800.4093382057,
+            135367.38845696984,
+            135685.1222484608,
+            135511.83414144255,
+            135957.45162500854
+          ],
+          "stddev": 448.65,
+          "cv": 0.33,
+          "p50": "1.74ms",
+          "p75": "1.81ms",
+          "p90": "2.32ms",
+          "p95": "2.76ms",
+          "p99": "3.86ms",
+          "p999": "4.30ms",
+          "quantileEligibility": {
+            "okRequests": 32610860,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16305430,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1630543,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 326108.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32610.86,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3261.09,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 125809.25,
+          "values": [
+            125608.81145375916,
+            125874.2800711522,
+            126986.73725961655,
+            125944.19197260334,
+            126187.63251554435,
+            124411.50748424562,
+            125154.27027084092,
+            126306.54717273629
+          ],
+          "stddev": 776.65,
+          "cv": 0.62,
+          "p50": "1.88ms",
+          "p75": "1.96ms",
+          "p90": "2.43ms",
+          "p95": "2.80ms",
+          "p99": "4.14ms",
+          "p999": "4.50ms",
+          "quantileEligibility": {
+            "okRequests": 30199321,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15099660.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1509966.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 301993.21,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 30199.32,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3019.93,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "post-json": {
+      "64": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 135446.73,
+          "values": [
+            137551.30418374192,
+            136179.9426321706,
+            135265.26751957662,
+            135213.04463303706,
+            134809.52370701192,
+            134349.7938620585,
+            136379.2629034441,
+            133825.72564763142
+          ],
+          "stddev": 1204.81,
+          "cv": 0.89,
+          "p50": "0.39ms",
+          "p75": "0.64ms",
+          "p90": "0.74ms",
+          "p95": "0.78ms",
+          "p99": "1.02ms",
+          "p999": "1.52ms",
+          "quantileEligibility": {
+            "okRequests": 32513307,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16256653.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1625665.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 325133.07,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32513.31,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3251.33,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 130430.31,
+          "values": [
+            131828.9124665713,
+            130527.89253533896,
+            130926.91065452865,
+            130044.67348318642,
+            129876.73871141089,
+            129605.97987393904,
+            129080.88870175941,
+            131550.48421097067
+          ],
+          "stddev": 957.87,
+          "cv": 0.73,
+          "p50": "0.40ms",
+          "p75": "0.66ms",
+          "p90": "0.76ms",
+          "p95": "0.82ms",
+          "p99": "1.26ms",
+          "p999": "1.84ms",
+          "quantileEligibility": {
+            "okRequests": 31307131,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15653565.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1565356.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 313071.31,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31307.13,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3130.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 130193.4,
+          "values": [
+            129623.56006187947,
+            130978.88828178683,
+            129497.54248887944,
+            130306.10084547478,
+            129501.37162546144,
+            132154.32923507466,
+            130769.09614443131,
+            128716.30289161224
+          ],
+          "stddev": 1087.33,
+          "cv": 0.84,
+          "p50": "0.40ms",
+          "p75": "0.66ms",
+          "p90": "0.77ms",
+          "p95": "0.82ms",
+          "p99": "1.29ms",
+          "p999": "2.00ms",
+          "quantileEligibility": {
+            "okRequests": 31250714,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15625357,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1562535.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 312507.14,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31250.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3125.07,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 118670.83,
+          "values": [
+            120231.4116351723,
+            118264.3530415051,
+            118602.67835528245,
+            118849.43053918409,
+            118695.18264949905,
+            118656.0248817723,
+            117038.06190501341,
+            119029.53632697168
+          ],
+          "stddev": 880.96,
+          "cv": 0.74,
+          "p50": "0.44ms",
+          "p75": "0.72ms",
+          "p90": "0.85ms",
+          "p95": "0.91ms",
+          "p99": "1.33ms",
+          "p999": "1.74ms",
+          "quantileEligibility": {
+            "okRequests": 28483970,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14241985,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1424198.5,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 284839.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28483.97,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2848.4,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 136228.28,
+          "values": [
+            137988.47494487502,
+            136912.28825316933,
+            136462.2900969601,
+            135664.62633270706,
+            135154.96883633456,
+            136694.39878245528,
+            135922.44520730092,
+            135026.7443370764
+          ],
+          "stddev": 988.87,
+          "cv": 0.73,
+          "p50": "1.77ms",
+          "p75": "1.83ms",
+          "p90": "2.17ms",
+          "p95": "2.62ms",
+          "p99": "3.63ms",
+          "p999": "4.19ms",
+          "quantileEligibility": {
+            "okRequests": 32700229,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16350114.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1635011.45,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 327002.29,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32700.23,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3270.02,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 130633.76,
+          "values": [
+            131680.7893383025,
+            130164.255354531,
+            129706.76827433208,
+            130800.65344491578,
+            131437.93035586446,
+            131108.00346844483,
+            131334.3720617751,
+            128837.29735016305
+          ],
+          "stddev": 985.15,
+          "cv": 0.75,
+          "p50": "1.82ms",
+          "p75": "1.88ms",
+          "p90": "2.38ms",
+          "p95": "2.96ms",
+          "p99": "3.79ms",
+          "p999": "4.56ms",
+          "quantileEligibility": {
+            "okRequests": 31357031,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15678515.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1567851.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 313570.31,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31357.03,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3135.7,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 130587.82,
+          "values": [
+            131659.69900167963,
+            130984.12466358613,
+            130471.31165220091,
+            130252.05641047687,
+            130316.90589839991,
+            129441.29161837431,
+            130148.94489793645,
+            131428.19851461894
+          ],
+          "stddev": 728.9,
+          "cv": 0.56,
+          "p50": "1.83ms",
+          "p75": "1.89ms",
+          "p90": "2.38ms",
+          "p95": "2.87ms",
+          "p99": "3.81ms",
+          "p999": "4.51ms",
+          "quantileEligibility": {
+            "okRequests": 31345731,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15672865.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1567286.55,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 313457.31,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31345.73,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3134.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 118699.64,
+          "values": [
+            119126.71932476554,
+            117492.30847785223,
+            119542.95898476825,
+            119780.5789762286,
+            118953.82470896926,
+            118138.06570086746,
+            117357.39718036895,
+            119205.25222925004
+          ],
+          "stddev": 922.49,
+          "cv": 0.78,
+          "p50": "2.01ms",
+          "p75": "2.08ms",
+          "p90": "2.55ms",
+          "p95": "2.88ms",
+          "p99": "4.25ms",
+          "p999": "4.78ms",
+          "quantileEligibility": {
+            "okRequests": 28492475,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 14246237.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1424623.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 284924.75,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 28492.48,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2849.25,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "realistic-api": {
+      "64": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 133030.22,
+          "values": [
+            134287.38543529506,
+            133553.10143239808,
+            133649.37718227084,
+            132559.4162652473,
+            133045.75530935757,
+            131842.51325015665,
+            132561.14916397873,
+            132743.0894899546
+          ],
+          "stddev": 772.03,
+          "cv": 0.58,
+          "p50": "0.39ms",
+          "p75": "0.65ms",
+          "p90": "0.75ms",
+          "p95": "0.80ms",
+          "p99": "1.17ms",
+          "p999": "1.57ms",
+          "quantileEligibility": {
+            "okRequests": 31932507,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15966253.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1596625.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 319325.07,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31932.51,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3193.25,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 131435.49,
+          "values": [
+            132086.1159040642,
+            130269.32927026408,
+            130955.23652218653,
+            131071.65455746798,
+            131660.548779868,
+            131060.69595947639,
+            132449.88308669435,
+            131930.45546058836
+          ],
+          "stddev": 718.27,
+          "cv": 0.55,
+          "p50": "0.39ms",
+          "p75": "0.65ms",
+          "p90": "0.76ms",
+          "p95": "0.81ms",
+          "p99": "1.26ms",
+          "p999": "2.06ms",
+          "quantileEligibility": {
+            "okRequests": 31549162,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15774581,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1577458.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 315491.62,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31549.16,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3154.92,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 128554.93,
+          "values": [
+            130249.07984629669,
+            128664.83672453427,
+            128382.7760813473,
+            129164.50251539948,
+            128635.08917911013,
+            128388.77855969734,
+            126599.24795192303,
+            128355.11603455679
+          ],
+          "stddev": 1012.92,
+          "cv": 0.79,
+          "p50": "0.40ms",
+          "p75": "0.67ms",
+          "p90": "0.77ms",
+          "p95": "0.83ms",
+          "p99": "1.30ms",
+          "p999": "2.01ms",
+          "quantileEligibility": {
+            "okRequests": 30856574,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15428287,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1542828.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 308565.74,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 30856.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3085.66,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 105650.77,
+          "values": [
+            105936.90374393713,
+            105857.97993977783,
+            106421.51455988656,
+            105684.58895822699,
+            105084.35326227764,
+            105100.10011719253,
+            105203.47530675732,
+            105917.21387928823
+          ],
+          "stddev": 480.35,
+          "cv": 0.45,
+          "p50": "0.49ms",
+          "p75": "0.82ms",
+          "p90": "0.96ms",
+          "p95": "1.03ms",
+          "p99": "1.49ms",
+          "p999": "1.88ms",
+          "quantileEligibility": {
+            "okRequests": 25359056,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12679528,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1267952.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 253590.56,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25359.06,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2535.91,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 133329.15,
+          "values": [
+            134854.75218366066,
+            133288.89724193065,
+            132667.06227335814,
+            132624.69215264422,
+            132649.8432468046,
+            134533.2477859789,
+            132862.9076644457,
+            133151.79498167854
+          ],
+          "stddev": 880.25,
+          "cv": 0.66,
+          "p50": "1.80ms",
+          "p75": "1.86ms",
+          "p90": "2.32ms",
+          "p95": "2.61ms",
+          "p99": "3.72ms",
+          "p999": "4.31ms",
+          "quantileEligibility": {
+            "okRequests": 32004202,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16002101,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1600210.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 320042.02,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 32004.2,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3200.42,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 131474.96,
+          "values": [
+            132183.61379400938,
+            131283.65643940782,
+            131232.67217046974,
+            130806.44638782818,
+            132960.49923743008,
+            130606.45348895784,
+            131721.66829005285,
+            131004.68191657064
+          ],
+          "stddev": 782.63,
+          "cv": 0.6,
+          "p50": "1.82ms",
+          "p75": "1.88ms",
+          "p90": "2.35ms",
+          "p95": "3.02ms",
+          "p99": "3.79ms",
+          "p999": "4.56ms",
+          "quantileEligibility": {
+            "okRequests": 31558822,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15779411,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1577941.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 315588.22,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 31558.82,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3155.88,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 128826.11,
+          "values": [
+            129964.68856650146,
+            128771.88682879954,
+            128585.14273436525,
+            128700.50096717334,
+            128321.28322672841,
+            129853.91900675576,
+            127422.39769397405,
+            128989.06983807206
+          ],
+          "stddev": 817.78,
+          "cv": 0.63,
+          "p50": "1.85ms",
+          "p75": "1.92ms",
+          "p90": "2.42ms",
+          "p95": "3.03ms",
+          "p99": "3.90ms",
+          "p999": "4.61ms",
+          "quantileEligibility": {
+            "okRequests": 30923697,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 15461848.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1546184.85,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 309236.97,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 30923.7,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3092.37,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 106047.65,
+          "values": [
+            106532.15293505444,
+            105810.76458429429,
+            106715.78695440482,
+            105945.94860536476,
+            106024.19462556626,
+            105702.05109623933,
+            105248.6940233128,
+            106401.59938623737
+          ],
+          "stddev": 482.73,
+          "cv": 0.46,
+          "p50": "2.23ms",
+          "p75": "2.34ms",
+          "p90": "2.82ms",
+          "p95": "3.21ms",
+          "p99": "4.90ms",
+          "p999": "5.25ms",
+          "quantileEligibility": {
+            "okRequests": 25456472,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 12728236,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1272823.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 254564.72,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 25456.47,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2545.65,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "middleware-stack": {
+      "64": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 163286.67,
+          "values": [
+            164329.32053636882,
+            162686.56731309445,
+            164357.56154819895,
+            164763.33988992823,
+            163214.0877316073,
+            162163.42920106807,
+            163440.10590245732,
+            161338.91064065867
+          ],
+          "stddev": 1186.76,
+          "cv": 0.73,
+          "p50": "0.32ms",
+          "p75": "0.52ms",
+          "p90": "0.59ms",
+          "p95": "0.63ms",
+          "p99": "0.91ms",
+          "p999": "1.94ms",
+          "quantileEligibility": {
+            "okRequests": 39200617,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19600308.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1960030.85,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 392006.17,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 39200.62,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3920.06,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 160296.04,
+          "values": [
+            160797.90556504714,
+            160259.88464781287,
+            160757.52198060995,
+            159082.87759195082,
+            162066.81848774813,
+            159504.45187155827,
+            159702.49677902416,
+            160196.38085926752
+          ],
+          "stddev": 930.62,
+          "cv": 0.58,
+          "p50": "0.33ms",
+          "p75": "0.54ms",
+          "p90": "0.61ms",
+          "p95": "0.65ms",
+          "p99": "0.86ms",
+          "p999": "1.41ms",
+          "quantileEligibility": {
+            "okRequests": 38483233,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19241616.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1924161.65,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 384832.33,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 38483.23,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3848.32,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 154659.28,
+          "values": [
+            157042.93013440046,
+            154018.51554244402,
+            153887.01031917363,
+            155034.713211551,
+            153729.40558715732,
+            155756.8238129919,
+            154477.705697264,
+            153327.12566630656
+          ],
+          "stddev": 1236.73,
+          "cv": 0.8,
+          "p50": "0.34ms",
+          "p75": "0.55ms",
+          "p90": "0.63ms",
+          "p95": "0.68ms",
+          "p99": "1.08ms",
+          "p999": "1.95ms",
+          "quantileEligibility": {
+            "okRequests": 37130459,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 18565229.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1856522.95,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 371304.59,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 37130.46,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3713.05,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 115302.66,
+          "values": [
+            115059.14015155616,
+            115672.72667694997,
+            116462.95803701453,
+            115411.68686064458,
+            114256.40222665333,
+            114757.23196153046,
+            115348.9194654594,
+            115452.20348629619
+          ],
+          "stddev": 651.49,
+          "cv": 0.57,
+          "p50": "0.44ms",
+          "p75": "0.76ms",
+          "p90": "0.87ms",
+          "p95": "0.95ms",
+          "p99": "1.40ms",
+          "p999": "1.79ms",
+          "quantileEligibility": {
+            "okRequests": 27675004,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13837502,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1383750.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 276750.04,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 27675,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2767.5,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 164711.65,
+          "values": [
+            165295.240822607,
+            165798.06403457082,
+            164688.43395097,
+            164550.97739828826,
+            163880.0888216719,
+            162921.3857639512,
+            166012.0927447265,
+            164546.92694089137
+          ],
+          "stddev": 1011.51,
+          "cv": 0.61,
+          "p50": "1.45ms",
+          "p75": "1.50ms",
+          "p90": "1.72ms",
+          "p95": "2.74ms",
+          "p99": "3.00ms",
+          "p999": "3.92ms",
+          "quantileEligibility": {
+            "okRequests": 39546961,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19773480.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1977348.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 395469.61,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 39546.96,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3954.7,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 162132.88,
+          "values": [
+            163605.65430135207,
+            161954.43654332007,
+            162279.60760025348,
+            161438.68217901597,
+            162910.96761595918,
+            161595.70296027517,
+            160876.04858561078,
+            162401.92423789867
+          ],
+          "stddev": 866.05,
+          "cv": 0.53,
+          "p50": "1.48ms",
+          "p75": "1.53ms",
+          "p90": "1.87ms",
+          "p95": "2.79ms",
+          "p99": "3.05ms",
+          "p999": "3.62ms",
+          "quantileEligibility": {
+            "okRequests": 38927120,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19463560,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1946356,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 389271.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 38927.12,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3892.71,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 154787.69,
+          "values": [
+            154682.85288571325,
+            155563.02349013987,
+            155270.02385248794,
+            154564.15968756579,
+            154528.54896039094,
+            154386.8607531879,
+            155102.50805275058,
+            154203.5055411902
+          ],
+          "stddev": 472.52,
+          "cv": 0.31,
+          "p50": "1.53ms",
+          "p75": "1.59ms",
+          "p90": "2.08ms",
+          "p95": "2.84ms",
+          "p99": "3.20ms",
+          "p999": "4.06ms",
+          "quantileEligibility": {
+            "okRequests": 37165668,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 18582834,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1858283.4,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 371656.68,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 37165.67,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3716.57,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 115819.73,
+          "values": [
+            116217.7010316639,
+            115786.50677138621,
+            115551.73845375753,
+            116010.39450033855,
+            115854.7329831972,
+            115646.10121082953,
+            115581.95452330344,
+            115908.72706375625
+          ],
+          "stddev": 227.87,
+          "cv": 0.2,
+          "p50": "2.03ms",
+          "p75": "2.15ms",
+          "p90": "2.63ms",
+          "p95": "3.05ms",
+          "p99": "4.53ms",
+          "p999": "4.86ms",
+          "quantileEligibility": {
+            "okRequests": 27801242,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 13900621,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1390062.1,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 278012.42,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 27801.24,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 2780.12,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "high-params": {
+      "64": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 169578.38,
+          "values": [
+            170130.05922662484,
+            170119.1327646016,
+            170090.68017890473,
+            170713.3388127519,
+            169359.80580303888,
+            168969.4804224958,
+            169270.43668565454,
+            167974.14357782205
+          ],
+          "stddev": 864.73,
+          "cv": 0.51,
+          "p50": "0.31ms",
+          "p75": "0.49ms",
+          "p90": "0.57ms",
+          "p95": "0.61ms",
+          "p99": "0.80ms",
+          "p999": "1.37ms",
+          "quantileEligibility": {
+            "okRequests": 40711366,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20355683,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2035568.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 407113.66,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 40711.37,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4071.14,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 168040.63,
+          "values": [
+            168763.07939171052,
+            168351.23916106997,
+            168502.71246237302,
+            167463.55754087292,
+            169287.95930501152,
+            167120.99292417482,
+            167428.27507476977,
+            167407.21778956422
+          ],
+          "stddev": 787.65,
+          "cv": 0.47,
+          "p50": "0.31ms",
+          "p75": "0.49ms",
+          "p90": "0.57ms",
+          "p95": "0.62ms",
+          "p99": "0.93ms",
+          "p999": "1.88ms",
+          "quantileEligibility": {
+            "okRequests": 40342467,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20171233.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2017123.35,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 403424.67,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 40342.47,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4034.25,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 159832.85,
+          "values": [
+            159479.69974826823,
+            160083.80662859106,
+            159162.48709069268,
+            159961.91302190057,
+            160512.41872793224,
+            161121.5263626712,
+            160042.03457787255,
+            158298.92320426562
+          ],
+          "stddev": 859.65,
+          "cv": 0.54,
+          "p50": "0.33ms",
+          "p75": "0.54ms",
+          "p90": "0.61ms",
+          "p95": "0.65ms",
+          "p99": "1.00ms",
+          "p999": "1.82ms",
+          "quantileEligibility": {
+            "okRequests": 38373444,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19186722,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1918672.2,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 383734.44,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 38373.44,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3837.34,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 140054.91,
+          "values": [
+            139725.7311732394,
+            140875.8077434336,
+            140130.93246811404,
+            140203.42655900583,
+            140651.56375520726,
+            139127.41419927275,
+            140458.72008303652,
+            139265.7149959275
+          ],
+          "stddev": 633.83,
+          "cv": 0.45,
+          "p50": "0.36ms",
+          "p75": "0.61ms",
+          "p90": "0.70ms",
+          "p95": "0.76ms",
+          "p99": "1.19ms",
+          "p999": "1.62ms",
+          "quantileEligibility": {
+            "okRequests": 33622160,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16811080,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1681108,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 336221.6,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 33622.16,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3362.22,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-bun",
+          "name": "Raw Bun",
+          "rps": 171342.85,
+          "values": [
+            172199.34373234826,
+            170477.9358965246,
+            171350.55760028333,
+            169162.7245836899,
+            172318.16066436734,
+            171882.9038602132,
+            172717.9135429073,
+            170633.291443391
+          ],
+          "stddev": 1187.54,
+          "cv": 0.69,
+          "p50": "1.39ms",
+          "p75": "1.44ms",
+          "p90": "1.74ms",
+          "p95": "2.64ms",
+          "p99": "2.87ms",
+          "p999": "3.45ms",
+          "quantileEligibility": {
+            "okRequests": 41136796,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20568398,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2056839.8,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 411367.96,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 41136.8,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4113.68,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-bun",
+          "name": "Elysia (Bun)",
+          "rps": 169495.23,
+          "values": [
+            170256.86079527225,
+            170966.8937795802,
+            168686.5086207517,
+            167860.20818013125,
+            170128.35634701623,
+            169645.26463816673,
+            169258.55617232167,
+            169159.17859659612
+          ],
+          "stddev": 975.82,
+          "cv": 0.58,
+          "p50": "1.40ms",
+          "p75": "1.46ms",
+          "p90": "1.86ms",
+          "p95": "2.66ms",
+          "p99": "2.92ms",
+          "p999": "3.85ms",
+          "quantileEligibility": {
+            "okRequests": 40693974,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 20346987,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 2034698.7,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 406939.74,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 40693.97,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 4069.4,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-bun",
+          "name": "NextRush (Bun)",
+          "rps": 160206.21,
+          "values": [
+            160490.28065238695,
+            160011.59998317677,
+            160439.44528091006,
+            160417.61229684344,
+            160659.1666106921,
+            161306.12228804867,
+            159229.20871869443,
+            159096.28144035858
+          ],
+          "stddev": 738.64,
+          "cv": 0.46,
+          "p50": "1.48ms",
+          "p75": "1.54ms",
+          "p90": "1.98ms",
+          "p95": "2.75ms",
+          "p99": "3.07ms",
+          "p999": "3.96ms",
+          "quantileEligibility": {
+            "okRequests": 38467301,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 19233650.5,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1923365.05,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 384673.01,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 38467.3,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3846.73,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono-bun",
+          "name": "Hono (Bun)",
+          "rps": 139673.79,
+          "values": [
+            140094.2215314969,
+            139611.95190097828,
+            139757.4689269063,
+            139537.0382688631,
+            139041.69783313948,
+            139827.63939959483,
+            139595.7937052775,
+            139924.51853289575
+          ],
+          "stddev": 315.88,
+          "cv": 0.23,
+          "p50": "1.70ms",
+          "p75": "1.76ms",
+          "p90": "2.23ms",
+          "p95": "2.70ms",
+          "p99": "3.70ms",
+          "p999": "4.14ms",
+          "quantileEligibility": {
+            "okRequests": 33533166,
+            "driver": "oha",
+            "trialCount": 8,
+            "quantiles": {
+              "p50": {
+                "quantile": "p50",
+                "expectedTailObs": 16766583,
+                "minTailObs": 10,
+                "minOkRequestsRequired": 20,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p95": {
+                "quantile": "p95",
+                "expectedTailObs": 1676658.3,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 400,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p99": {
+                "quantile": "p99",
+                "expectedTailObs": 335331.66,
+                "minTailObs": 20,
+                "minOkRequestsRequired": 2000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p999": {
+                "quantile": "p999",
+                "expectedTailObs": 33533.17,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 50000,
+                "status": "eligible",
+                "publishable": true
+              },
+              "p9999": {
+                "quantile": "p9999",
+                "expectedTailObs": 3353.32,
+                "minTailObs": 50,
+                "minOkRequestsRequired": 500000,
+                "status": "eligible",
+                "publishable": true
+              }
+            },
+            "caveats": []
+          },
+          "nonOk": 0,
+          "validRuns": 8,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        }
+      ]
+    }
+  },
+  "system": {
+    "platform": "linux",
+    "arch": "x64",
+    "nodeVersion": "v26.15.1",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "cpuCores": 8,
+    "totalMemory": "15.33 GB",
+    "freeMemory": "14.57 GB",
+    "kernelVersion": "7.0.0-1021-aws",
+    "uptime": "0h",
+    "timestamp": "2026-12-31T08:01:40.102Z",
+    "toolVersion": "oha 1.17.0",
+    "cpuPinning": "off",
+    "physicalCoreGroups": [
+      [
+        0,
+        4
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        2,
+        6
+      ],
+      [
+        3,
+        7
+      ]
+    ],
+    "allowedCpuSet": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  }
+}

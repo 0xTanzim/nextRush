@@ -27,6 +27,7 @@ export const packageLinks: Readonly<Record<string, PackageLinks>> = {
   '@nextrush/testing': { guide: '/docs/guides/testing/testing' },
 
   '@nextrush/auth': { reference: '/docs/auth/reference', guide: '/docs/auth' },
+  '@nextrush/tenancy': { reference: '/docs/tenancy/reference', guide: '/docs/tenancy' },
   '@nextrush/helmet': { reference: '/docs/reference/helmet', guide: '/docs/guides/security/security' },
   '@nextrush/cors': { reference: '/docs/reference/cors', guide: '/docs/guides/security/security' },
   '@nextrush/csrf': { reference: '/docs/reference/csrf', guide: '/docs/guides/security/security' },

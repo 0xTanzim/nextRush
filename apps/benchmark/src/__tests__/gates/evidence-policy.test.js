@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import { test } from 'node:test';
+import { captureEnvironmentSnapshot } from '../../exec/system.js';
 
 import { PROFILES, PUBLISHABLE_PROFILE_NAMES } from '../../../catalog/profiles.js';
 import {
@@ -181,6 +183,39 @@ test('C8: shared blocker predicates produce identical codes across pre-flight an
   assert.equal(checkHostLoad({ hostLoadAvg: 5, logicalCpus: 4 }).code, 'E_PUBLISH_HOST_LOAD');
 });
 
+test('captureEnvironmentSnapshot records logicalCpus and derivePublishable scales host-load ceiling on multi-core hosts', () => {
+  const snap = captureEnvironmentSnapshot();
+  assert.equal(snap.logicalCpus, os.cpus().length);
+
+  assert.equal(checkHostLoad({ hostLoadAvg: 0.85, hostLoadAvgEnd: 1.78, logicalCpus: 8 }), null);
+  assert.equal(checkHostLoad({ hostLoadAvg: 0.85, hostLoadAvgEnd: 2.81, logicalCpus: 8 }).code, 'E_PUBLISH_HOST_LOAD');
+
+  const okViaEnv = derivePublishable(
+    makePublishableConfig({
+      mode: 'controlled',
+      runs: 8,
+      hostLoadAvgAtStart: 0.85,
+      environmentStart: { hostLoadAvg: 0.85, logicalCpus: 8 },
+      environmentEnd: { hostLoadAvg: 1.78, logicalCpus: 8 },
+    }),
+    resultsWithTimeouts(0, 8)
+  );
+  assert.equal(okViaEnv.publishable, true, okViaEnv.reason);
+
+  const okViaSystemFallback = derivePublishable(
+    makePublishableConfig({
+      mode: 'controlled',
+      runs: 8,
+      hostLoadAvgAtStart: 0.85,
+      environmentStart: { hostLoadAvg: 0.85 },
+      environmentEnd: { hostLoadAvg: 1.78 },
+      system: { cpuCores: 8 },
+    }),
+    resultsWithTimeouts(0, 8)
+  );
+  assert.equal(okViaSystemFallback.publishable, true, okViaSystemFallback.reason);
+});
+
 test('publishable profile membership cannot be overridden by a caller supplied boolean', () => {
   assert.equal(
     checkPublishProfile({ profile: 'quick', profilePublishable: true, publishableProfiles: ['full'] }).code,
@@ -243,10 +278,10 @@ test('multi-framework publishable runs require an observed position log', () => 
   });
   const results = {
     'raw-node': makeFrameworkResults(),
-    'nextrush-v4': makeFrameworkResults(),
+    'nextrush-node': makeFrameworkResults(),
   };
   const outcome = derivePublishable(
-    makePublishableConfig({ mode: 'controlled', runs: 8, frameworks: ['raw-node', 'nextrush-v4'], positionControl: 'rotated' }),
+    makePublishableConfig({ mode: 'controlled', runs: 8, frameworks: ['raw-node', 'nextrush-node'], positionControl: 'rotated' }),
     results
   );
   assert.equal(outcome.publishable, false);

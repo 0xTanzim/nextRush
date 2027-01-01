@@ -473,7 +473,7 @@ describe('structural checks and strict severity promotion', () => {
       message: 'Production application has no registered error handler.',
       fix: 'Register app.setErrorHandler(fn) or app.use(errorHandler()) before routes.',
       retryable: false,
-      state: 'observed',
+      state: 'inferred',
     });
   });
 
@@ -524,7 +524,7 @@ describe('structural checks and strict severity promotion', () => {
         message: 'Sample diagnostic',
         fix: 'Resolve the compiler diagnostic reported on the compiled IR.',
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       },
       {
         id: 'ir-diag-NR_IR_ROUTE-POST /orders',
@@ -535,7 +535,7 @@ describe('structural checks and strict severity promotion', () => {
         message: 'Route diagnostic',
         fix: 'Resolve the compiler diagnostic reported on the compiled IR.',
         retryable: false,
-        state: 'observed',
+        state: 'inferred',
       },
     ]);
   });

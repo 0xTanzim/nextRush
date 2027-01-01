@@ -1,7 +1,7 @@
 {
   "name": "nextrush",
   "version": "5.0.0-beta.3",
-  "description": "Minimal, modular, blazing fast Node.js framework",
+  "description": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -36,6 +36,16 @@
       "nextrush-source": "./src/auth.ts",
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js"
+    },
+    "./tenancy": {
+      "nextrush-source": "./src/tenancy.ts",
+      "types": "./dist/tenancy.d.ts",
+      "import": "./dist/tenancy.js"
+    },
+    "./config": {
+      "nextrush-source": "./src/config.ts",
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
     },
     "./node": {
       "nextrush-source": "./src/node.ts",
@@ -113,7 +123,9 @@
     "./dist/auth.js",
     "./dist/ax.js",
     "./dist/class.js",
-    "./dist/cls.js"
+    "./dist/cls.js",
+    "./dist/config.js",
+    "./dist/tenancy.js"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:^",
@@ -129,7 +141,9 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^"
+    "@nextrush/config": "workspace:^",
+    "@nextrush/di": "workspace:^",
+    "@nextrush/tenancy": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
@@ -147,7 +161,13 @@
     "@nextrush/cls": {
       "optional": true
     },
+    "@nextrush/config": {
+      "optional": true
+    },
     "@nextrush/di": {
+      "optional": true
+    },
+    "@nextrush/tenancy": {
       "optional": true
     }
   },
@@ -158,11 +178,13 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
+    "@nextrush/config": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
     "@nextrush/openapi": "workspace:*",
     "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/tenancy": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

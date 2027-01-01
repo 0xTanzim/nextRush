@@ -115,7 +115,7 @@ await serve(app, { port: 3000 });
 
 <TradeoffGrid>
   <TradeoffCard kind="benefits">
-    Enforces safe ordering (`helmet -> cookies -> rateLimit -> csrf`), merges audit hooks, and preserves `StageEffects` and `SecurityCapability` tags for `verifyIR()`.
+    Enforces safe ordering (`helmet -> cookies -> rateLimit -> csrf`), merges audit hooks, and preserves `StageEffects` and `SecurityCapability` tags for `verifyCompiledAppFast()`.
   </TradeoffCard>
   <TradeoffCard kind="costs">
     All four sub-middlewares are always included in the cascade; use the individual packages when you only need one layer (for example, CORS + helmet on a stateless API).

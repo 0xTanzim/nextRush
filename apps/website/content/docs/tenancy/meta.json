@@ -1,0 +1,16 @@
+{
+  "title": "Tenant",
+  "icon": "Building2",
+  "root": true,
+  "description": "Pre-auth multi-tenancy, hierarchical scope narrowing, fenced L1/L2 caching, signed propagation, Class DI, and lease-safe resource pools with @nextrush/tenancy.",
+  "pages": [
+    "index",
+    "---Core Concepts---",
+    "caching-and-invalidation",
+    "narrowing-and-class-di",
+    "propagation-and-pools",
+    "---Reference---",
+    "reference"
+  ],
+  "references": ["../auth/multi-tenant-authorization", "../reference/class", "../guides/security"]
+}

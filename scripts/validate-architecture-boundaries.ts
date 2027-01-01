@@ -51,7 +51,7 @@ const TYPES_TOKEN_ALLOWLIST = new Set<string>();
 
 const LOC_BUDGETS: readonly { readonly dir: string; readonly maxLines: number }[] = [
   // Raised for 8-family SSOT consolidation (Wave 0).
-  { dir: 'packages/http-codec/src', maxLines: 1450 },
+  { dir: 'packages/http-codec/src', maxLines: 1600 },
   { dir: 'packages/schema/src', maxLines: 250 },
 ];
 
@@ -2170,7 +2170,9 @@ const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
   '@nextrush/runtime': 2,
   '@nextrush/core': 2,
   '@nextrush/auth': 3,
+  '@nextrush/tenancy': 3,
   '@nextrush/class': 3,
+  '@nextrush/config': 3,
   '@nextrush/telemetry': 3,
   '@nextrush/profiler': 3,
   '@nextrush/otel': 3,

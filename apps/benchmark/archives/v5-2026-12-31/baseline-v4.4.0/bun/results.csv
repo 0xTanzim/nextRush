@@ -1,0 +1,81 @@
+run_id,profile,tool,framework_id,framework,scenario_id,scenario,identical_work,connections,rps_mean,rps_stddev,cv_pct,latency_p50,latency_p99,non_2xx,valid_runs,perf_ipc,perf_cycles_per_req,rank,tied_with_next,ratio_to_baseline,ratio_lo,ratio_hi
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,hello-world,Hello World,true,64,195052.5,1819.03,0.93,0.31ms,0.58ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,hello-world,Hello World,true,256,195240.32,635.63,0.33,1.22ms,2.49ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,json-serialize,JSON Serialization,true,64,189971.73,1196.95,0.63,0.32ms,0.61ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,json-serialize,JSON Serialization,true,256,189704.64,1023.4,0.54,1.24ms,2.57ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,route-params,Route Parameters,true,64,183361.15,1050.85,0.57,0.32ms,0.62ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,route-params,Route Parameters,true,256,181451.25,1104.82,0.61,1.32ms,2.71ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,query-string,Query Strings,true,64,129571.67,179.81,0.14,0.41ms,0.92ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,query-string,Query Strings,true,256,126461.03,190.72,0.15,1.94ms,3.91ms,0,3,,,4,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,post-json,POST JSON,true,64,135882.82,428.39,0.32,0.39ms,0.86ms,0,3,,,1,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,post-json,POST JSON,true,256,134610.59,316.03,0.23,1.81ms,3.67ms,0,3,,,1,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,realistic-api,Realistic API,true,64,124540.96,408.88,0.33,0.42ms,0.95ms,0,3,,,2,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,realistic-api,Realistic API,true,256,124594.76,263.85,0.21,1.96ms,3.96ms,0,3,,,2,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,middleware-stack,Middleware Stack,false,64,153996.56,958.39,0.62,0.34ms,0.76ms,0,3,,,2,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,middleware-stack,Middleware Stack,false,256,153891.65,558.7,0.36,1.57ms,3.18ms,0,3,,,2,false,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,high-params,High Params (8),true,64,172566.25,1258.39,0.73,0.32ms,0.68ms,0,3,,,3,true,1,1,1
+2026-12-12T02-01-08,modern,wrk,raw-bun,Raw Bun,high-params,High Params (8),true,256,170961.86,1512.75,0.88,1.39ms,2.88ms,0,3,,,3,true,1,1,1
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),hello-world,Hello World,true,64,205643.04,651.87,0.32,0.30ms,0.56ms,0,3,,,1,false,1.0543,1.0461,1.0649
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),hello-world,Hello World,true,256,204152.17,369.34,0.18,1.15ms,2.37ms,0,3,,,2,true,1.0456,1.0422,1.0487
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),json-serialize,JSON Serialization,true,64,198382.01,930.41,0.47,0.31ms,0.57ms,0,3,,,1,true,1.0443,1.0369,1.0517
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),json-serialize,JSON Serialization,true,256,196651.9,1223.81,0.62,1.19ms,2.46ms,0,3,,,2,false,1.0366,1.029,1.0443
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),route-params,Route Parameters,true,64,186969.77,1451.46,0.78,0.32ms,0.62ms,0,3,,,2,true,1.0197,1.009,1.028
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),route-params,Route Parameters,true,256,186096.16,824.25,0.44,1.27ms,2.63ms,0,3,,,2,false,1.0256,1.0185,1.0323
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),query-string,Query Strings,true,64,137654.27,640.55,0.47,0.38ms,0.88ms,0,3,,,2,false,1.0624,1.057,1.0665
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),query-string,Query Strings,true,256,135370.2,259.26,0.19,1.79ms,3.65ms,0,3,,,2,true,1.0704,1.0681,1.0728
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),post-json,POST JSON,true,64,112249.3,288.45,0.26,0.47ms,1.27ms,0,3,,,5,false,0.8261,0.8232,0.8291
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),post-json,POST JSON,true,256,110688.73,188.78,0.17,2.19ms,4.43ms,0,3,,,4,false,0.8223,0.8201,0.8245
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),realistic-api,Realistic API,true,64,119157.63,526.15,0.44,0.44ms,1.05ms,0,3,,,3,false,0.9568,0.9523,0.9617
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),realistic-api,Realistic API,true,256,118938.97,368.04,0.31,2.06ms,4.16ms,0,3,,,3,false,0.9546,0.9515,0.958
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),middleware-stack,Middleware Stack,false,64,149026.13,1279.35,0.86,0.35ms,0.81ms,0,3,,,3,false,0.9677,0.9584,0.978
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),middleware-stack,Middleware Stack,false,256,146801.02,1331.78,0.91,1.64ms,3.35ms,0,3,,,3,false,0.9539,0.9461,0.9618
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),high-params,High Params (8),true,64,176085.56,499.58,0.28,0.32ms,0.69ms,0,3,,,1,true,1.0204,1.0127,1.0274
+2026-12-12T02-01-08,modern,wrk,nextrush-bun,NextRush (Bun),high-params,High Params (8),true,256,174494.68,825.39,0.47,1.37ms,2.81ms,0,3,,,1,true,1.0207,1.0119,1.03
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),hello-world,Hello World,true,64,203256.73,791.51,0.39,0.30ms,0.60ms,0,3,,,3,false,1.0421,1.0335,1.0526
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),hello-world,Hello World,true,256,203280.79,928.39,0.46,1.16ms,2.38ms,0,3,,,2,false,1.0412,1.036,1.0463
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),json-serialize,JSON Serialization,true,64,194552.84,369.79,0.19,0.31ms,0.61ms,0,3,,,3,false,1.0241,1.0186,1.0307
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),json-serialize,JSON Serialization,true,256,194906.89,389.95,0.2,1.21ms,2.50ms,0,3,,,3,false,1.0274,1.0215,1.0323
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),route-params,Route Parameters,true,64,186432.45,911,0.49,0.32ms,0.63ms,0,3,,,2,false,1.0167,1.0096,1.0238
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),route-params,Route Parameters,true,256,184416.06,1218.81,0.66,1.29ms,2.64ms,0,3,,,3,false,1.0163,1.0084,1.0244
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),query-string,Query Strings,true,64,137796.22,606.85,0.44,0.37ms,0.90ms,0,3,,,2,true,1.0635,1.0584,1.0675
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),query-string,Query Strings,true,256,135006.41,551.97,0.41,1.80ms,3.68ms,0,3,,,2,false,1.0676,1.0637,1.072
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),post-json,POST JSON,true,64,112826.17,343.7,0.3,0.47ms,1.33ms,0,3,,,4,false,0.8303,0.8269,0.8337
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),post-json,POST JSON,true,256,110972.47,1121.43,1.01,2.18ms,4.42ms,0,3,,,4,true,0.8244,0.8179,0.8339
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),realistic-api,Realistic API,true,64,113740.98,685.61,0.6,0.47ms,1.11ms,0,3,,,4,false,0.9133,0.907,0.9182
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),realistic-api,Realistic API,true,256,113469.22,299.4,0.26,2.15ms,4.36ms,0,3,,,4,false,0.9107,0.9079,0.9134
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),middleware-stack,Middleware Stack,false,64,127887.55,46.29,0.04,0.41ms,1.00ms,0,3,,,4,false,0.8305,0.8257,0.836
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),middleware-stack,Middleware Stack,false,256,126066.89,803.49,0.64,1.92ms,3.91ms,0,3,,,4,false,0.8192,0.8132,0.824
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),high-params,High Params (8),true,64,172211.78,845.38,0.49,0.32ms,0.74ms,0,3,,,3,false,0.9979,0.9899,1.006
+2026-12-12T02-01-08,modern,wrk,nextrush-bun-class,NextRush (Bun class),high-params,High Params (8),true,256,170660.75,1931.85,1.13,1.40ms,2.90ms,0,3,,,3,false,0.9982,0.9853,1.0114
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),hello-world,Hello World,true,64,186437.81,719.51,0.39,0.32ms,0.63ms,0,3,,,5,false,0.9558,0.948,0.9661
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),hello-world,Hello World,true,256,184714.4,1018.27,0.55,1.29ms,2.66ms,0,3,,,5,false,0.9461,0.9412,0.9512
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),json-serialize,JSON Serialization,true,64,174989.62,581.72,0.33,0.32ms,0.68ms,0,3,,,5,false,0.9211,0.9154,0.9274
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),json-serialize,JSON Serialization,true,256,172257.6,819.67,0.48,1.38ms,2.84ms,0,3,,,5,false,0.908,0.9023,0.9138
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),route-params,Route Parameters,true,64,165219.27,362.54,0.22,0.33ms,0.72ms,0,3,,,5,false,0.9011,0.8963,0.9061
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),route-params,Route Parameters,true,256,162102.57,1374.19,0.85,1.49ms,3.05ms,0,3,,,5,false,0.8934,0.8854,0.9018
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),query-string,Query Strings,true,64,124805.93,661.83,0.53,0.42ms,0.98ms,0,3,,,5,false,0.9632,0.958,0.9675
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),query-string,Query Strings,true,256,123478.81,546.82,0.44,1.97ms,4.01ms,0,3,,,5,false,0.9764,0.972,0.9803
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),post-json,POST JSON,true,64,119461.43,841.99,0.7,0.43ms,1.01ms,0,3,,,3,false,0.8792,0.8731,0.8851
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),post-json,POST JSON,true,256,117241.58,176,0.15,2.09ms,4.22ms,0,3,,,3,false,0.871,0.8688,0.8732
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),realistic-api,Realistic API,true,64,104439.3,338.28,0.32,0.51ms,1.19ms,0,3,,,5,false,0.8386,0.8352,0.8422
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),realistic-api,Realistic API,true,256,103788.88,300.6,0.29,2.36ms,4.79ms,0,3,,,5,false,0.833,0.8306,0.8358
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),middleware-stack,Middleware Stack,false,64,115467.18,476.1,0.41,0.46ms,1.08ms,0,3,,,5,false,0.7498,0.7447,0.755
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),middleware-stack,Middleware Stack,false,256,113630.26,581.29,0.51,2.15ms,4.38ms,0,3,,,5,false,0.7384,0.7342,0.7426
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),high-params,High Params (8),true,64,143584.39,153.25,0.11,0.35ms,0.86ms,0,3,,,5,false,0.8321,0.8258,0.8374
+2026-12-12T02-01-08,modern,wrk,hono-bun,Hono (Bun),high-params,High Params (8),true,256,141272.29,753.4,0.53,1.72ms,3.51ms,0,3,,,5,false,0.8263,0.8187,0.8339
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),hello-world,Hello World,true,64,207550.26,2268.06,1.09,0.28ms,0.60ms,0,3,,,1,true,1.0641,1.0504,1.0779
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),hello-world,Hello World,true,256,208208.83,65.76,0.03,1.11ms,2.33ms,0,3,,,1,false,1.0664,1.0626,1.0688
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),json-serialize,JSON Serialization,true,64,198378.71,2263.25,1.14,0.30ms,0.60ms,0,3,,,1,false,1.0443,1.0321,1.0565
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),json-serialize,JSON Serialization,true,256,199572.86,1756.36,0.88,1.17ms,2.44ms,0,3,,,1,false,1.052,1.0419,1.0618
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),route-params,Route Parameters,true,64,191189.42,265.13,0.14,0.32ms,0.63ms,0,3,,,1,false,1.0427,1.0371,1.0485
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),route-params,Route Parameters,true,256,189585.7,271.37,0.14,1.24ms,2.57ms,0,3,,,1,false,1.0448,1.0381,1.0497
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),query-string,Query Strings,true,64,144977.68,1327.26,0.92,0.35ms,0.85ms,0,3,,,1,false,1.1189,1.1105,1.1293
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),query-string,Query Strings,true,256,142250.61,1306.06,0.92,1.70ms,3.48ms,0,3,,,1,false,1.1249,1.1161,1.1353
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),post-json,POST JSON,true,64,130180.79,431.91,0.33,0.40ms,1.01ms,0,3,,,2,false,0.958,0.954,0.9621
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),post-json,POST JSON,true,256,128988.04,854.08,0.66,1.87ms,3.82ms,0,3,,,2,false,0.9582,0.9509,0.9633
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),realistic-api,Realistic API,true,64,130315.17,300.07,0.23,0.40ms,0.96ms,0,3,,,1,false,1.0464,1.0425,1.0502
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),realistic-api,Realistic API,true,256,129428.15,1268.11,0.98,1.87ms,3.80ms,0,3,,,1,false,1.0388,1.0282,1.0478
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),middleware-stack,Middleware Stack,false,64,158052.28,955.7,0.6,0.34ms,0.76ms,0,3,,,1,false,1.0263,1.0184,1.0343
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),middleware-stack,Middleware Stack,false,256,156062.25,273.13,0.18,1.53ms,3.15ms,0,3,,,1,false,1.0141,1.0106,1.0183
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),high-params,High Params (8),true,64,175936.36,1870.07,1.06,0.32ms,0.73ms,0,3,,,1,false,1.0195,1.0081,1.032
+2026-12-12T02-01-08,modern,wrk,elysia-bun,Elysia (Bun),high-params,High Params (8),true,256,174192.37,356.56,0.2,1.37ms,2.82ms,0,3,,,1,false,1.0189,1.0106,1.0271

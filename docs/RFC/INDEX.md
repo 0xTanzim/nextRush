@@ -24,11 +24,11 @@ Use the group that best describes the **primary engineering concern**. A proposa
 
 | Group | Scope | RFCs |
 | --- | --- | ---: |
-| [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
+| [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 11 |
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 13 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 4 |
-| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 6 |
+| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 8 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
 | [`documentation/`](documentation/) | Documentation-site information architecture and content experience | 2 |
 | [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 2 |
@@ -123,6 +123,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 012 | [Module system (`@Module` + `registerModule`)](class-runtime/012-modules.md) | Shipped |
 | 022 | [`@nextrush/core` — Bounded, cancellation-aware teardown lifecycle](class-runtime/022-bounded-teardown-lifecycle.md) | Shipped — see ADR-0012 |
 | 032 | [`@nextrush/session` position — what the framework owns and what it defers](class-runtime/032-session-position.md) | Draft — see ADR-0020, no code shipped |
+| 065 | [`@nextrush/schedule` — Portable Cron and Occurrence Engine](class-runtime/065-portable-cron-scheduler.md) | Approved — M-01..M-03 in progress (see ADR-0051) |
 
 ### Runtime adapters
 
@@ -175,7 +176,9 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 058 | [Compiled Application IR, Unified Dispatch, and Adapter-Aware Lowering](framework-composition/058-unified-dispatch-compiled-route-tables.md) | In Review (v0.4) — clean-break & contracts folded in (`DEC-02`/`DEC-03`), M-00 starting |
 | 059 | [Native Pipeline Segment Model, Required Router Compile Contract & Minimal IR Pass Manager](framework-composition/059-ir-pipeline-and-pass-manager.md) | Implemented (Waves 5A–5E) |
 | 060 | [Core IR Platform Lock — StageEffects, Phase-Strict PassManager, Always-On IR Verification & AX Semantic Intelligence](framework-composition/060-ir-platform-lock.md) | Implemented |
-| 063 | [Decoupled Multi-Tenant `@nextrush/auth` & `@nextrush/class` Guard/AX Parity](framework-composition/063-decoupled-auth-and-class-guard-parity.md) | Approved — Phase 0 in progress (see ADR-0049) |
+| 063 | [Decoupled Multi-Tenant `@nextrush/auth` & `@nextrush/class` Guard/AX Parity](framework-composition/063-decoupled-auth-and-class-guard-parity.md) | Approved — Phase 0 in progress (see ADR-0049; §17 superseded by RFC-064) |
+| 064 | [Day-Zero Multi-Tenant Architecture (`@nextrush/tenancy`), Hierarchical Scoped Roles, Class DI Parity, and Distributed ERP Propagation](framework-composition/064-multi-tenant-architecture.md) | Verified — Architecture Freeze v1.1 (supersedes RFC-063 §17; includes `@nextrush/auth` `0.3.0-beta.0` clean-break) |
+| 066 | [`@nextrush/config` — Vendor-Agnostic, Layered, Secret-Safe Configuration](framework-composition/066-decoupled-config-and-secrets.md) | Approved — Implemented (#179) |
 
 ### Scaffolding
 

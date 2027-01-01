@@ -90,6 +90,14 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/config",
+      "dir": "packages/config",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/core",
       "dir": "packages/core",
       "hasTsconfig": true,
@@ -140,6 +148,14 @@
     {
       "name": "@nextrush/events",
       "dir": "packages/extensions/events",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
+      "name": "@nextrush/schedule",
+      "dir": "packages/extensions/schedule",
       "hasTsconfig": true,
       "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
@@ -380,6 +396,14 @@
     {
       "name": "@nextrush/telemetry",
       "dir": "packages/telemetry",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
+      "name": "@nextrush/tenancy",
+      "dir": "packages/identity/tenancy",
       "hasTsconfig": true,
       "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,

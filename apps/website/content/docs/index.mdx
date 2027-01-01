@@ -1,18 +1,19 @@
 ---
 title: NextRush Documentation
-description: "Visual-first, multi-runtime TypeScript backend framework: Bun-first, Node >= 24, Edge, Lambda, and Deno with strictly separated Functional and Class-Based tracks."
-keywords: [documentation, index, nextrush, bun, typescript]
+icon: Home
+description: "Compiled-IR, multi-runtime TypeScript backend framework: Bun, Node >= 24, Deno, Edge, Lambda, and Next.js App Router with separated Functional and zero-reflect-metadata Class/DI tracks."
+keywords: [documentation, index, nextrush, bun, typescript, compiled-ir, benchmarks]
 ---
 
-<DocHero eyebrow="One toFetchHandler(app) across every runtime">
+<DocHero eyebrow="Compiled-IR · 12 boot invariants · 6 targets">
 
-NextRush is a **runtime-independent, Web-Standards-first TypeScript backend framework**. Core packages carry zero third-party runtime dependencies and zero `node:*` imports, so one `toFetchHandler(app)` handler from `nextrush/fetch` runs unchanged across **Bun (#1)**, **Node >= 24**, **Edge Workers**, **AWS Lambda**, and **Deno**.
+NextRush is a **runtime-independent, Web-Standards-first TypeScript backend framework**. Core packages carry zero third-party runtime dependencies and zero `node:*` imports, lowering routes, middleware, and guards into a boot-verified `CompiledAppIR`. One `toFetchHandler(app)` handler from `nextrush/fetch` runs unchanged across **Bun**, **Node >= 24**, **Deno**, **Edge Workers**, **AWS Lambda**, and **Next.js App Router**.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Bun-first</DocHeroPill>
-  <DocHeroPill>Node &gt;= 24</DocHeroPill>
+  <DocHeroPill>Bun Stress 1024c #1</DocHeroPill>
+  <DocHeroPill>51 packages</DocHeroPill>
   <DocHeroPill>Zero runtime deps</DocHeroPill>
-  <DocHeroPill>Functional &amp; Class tracks</DocHeroPill>
+  <DocHeroPill>Functional &amp; Class/DI</DocHeroPill>
 </div>
 
 </DocHero>
@@ -29,20 +30,26 @@ Before reading a single paragraph of theory, step through how NextRush processes
   <Card title="Start with Bun (60 seconds)" href="/docs/getting-started/quick-start">
     Install, run your first API, and inspect structured error envelopes.
   </Card>
-  <Card title="Explore Core Visual Concepts" href="/docs/concepts">
-    Interactive Segment Trie, Middleware Onion, Context Anatomy, DI Scopes, and SSE Streaming.
+  <Card title="v5 Benchmarks & Methodology" href="/docs/benchmarks">
+    Two-machine AWS c8i.2xlarge results (Release &amp; Stress up to 1024c), Fastify Suite, and SaltyAom Suite.
   </Card>
-  <Card title="Pick a Target Runtime" href="/docs/getting-started/runtime/decision-guide">
-    Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno with live adapter sockets.
+  <Card title="Explore Fundamentals" href="/docs/concepts">
+    Visual guides for Application, Segment Trie, Middleware Onion, Context, DI Scopes, and SSE Streaming.
+  </Card>
+  <Card title="Compiled-IR Architecture" href="/docs/architecture/ir-compiler">
+    How `plan-builder.ts` and `verifyCompiledAppFast()` enforce `IR-INV-01..12` before traffic arrives.
+  </Card>
+  <Card title="Multi-Tenancy & Auth" href="/docs/tenancy">
+    Tenant, org, and branch isolation (`@nextrush/tenancy`) paired with decoupled L1 auth (`@nextrush/auth`).
   </Card>
   <Card title="Compare Frameworks" href="/docs/getting-started/comparison">
-    Honest side-by-side matrix against Hono, Fastify, Express, and NestJS.
+    Updated v5 capability matrix and benchmark snapshot against Elysia, Hono, Fastify, Express, and NestJS.
   </Card>
-  <Card title="Interactive CLI" href="/docs/getting-started/cli">
-    Preview human-readable `--plain` tables beside deterministic Agent JSON schemas.
+  <Card title="Pick a Target Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Compare Bun, Node >= 24, Deno, Edge Workers, AWS Lambda, and Next.js App Router.
   </Card>
   <Card title="API Reference" href="/docs/reference">
-    Every package export, type signature, and error code contract.
+    Every export, type signature, and error code contract across all 51 packages.
   </Card>
 </Cards>
 
@@ -50,10 +57,10 @@ Before reading a single paragraph of theory, step through how NextRush processes
 
 NextRush supports both **Functional** and **Class-Based** architectures without forcing them together on the same page:
 
-- **`ƒ Functional` (`nextrush`):** `createApp()`, `createRouter()`, and `(ctx, next) => await next()`. Zero decorators, zero DI container. Agent bundle: `/llms-functional.txt`.
-- **`@ Class-Based` (`nextrush/class`):** `@Controller`, `@Get`, `static readonly inject` (zero `reflect-metadata`, requires `experimentalDecorators: true`), Guards, Interceptors, and Exception Filters. Agent bundle: `/llms-class.txt`.
+- **`ƒ Functional` (`nextrush`):** `createApp()`, `createRouter()`, and `(ctx, next) => await next()`. Zero decorators, zero DI container. Server helpers live on `nextrush/node`, `nextrush/serve`, and `nextrush/fetch`. Agent bundle: `/llms-functional.txt`.
+- **`@ Class-Based` (`nextrush/class`):** `@Controller`, `@Get`, `static readonly inject` (zero `reflect-metadata`), boot-enforced module visibility (`DI_MODULE_VISIBILITY`), Guards, Interceptors, and Exception Filters. Agent bundle: `/llms-class.txt`.
 
-## Core visual concepts
+## Core visual fundamentals
 
 <Cards>
   <Card title="Segment Trie Routing" href="/docs/concepts/routing">

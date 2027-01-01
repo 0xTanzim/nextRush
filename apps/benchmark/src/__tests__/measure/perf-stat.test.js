@@ -80,9 +80,9 @@ test('generateArtifacts renders perf stat hardware counter table and CSV columns
     tool: 'oha',
     configuration: { runs: 1, connections: [64], duration: '2s', scenarios: ['hello-world'] },
     results: {
-      'nextrush-v4': {
+      'nextrush-node': {
         framework: 'NextRush v4',
-        frameworkId: 'nextrush-v4',
+        frameworkId: 'nextrush-node',
         memory: { samples: 2, rssPeak: '40.0 MB', rssAvg: '38.0 MB' },
         cpu: { samples: 2, cpuAvgPct: 80, cpuMaxPct: 90 },
         sampleCoverage: { coveragePct: 100, starved: false },

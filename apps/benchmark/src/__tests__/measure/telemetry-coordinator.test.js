@@ -120,7 +120,7 @@ test('telemetry coordinator keeps observerCount=1, isolates mid-cell event, thro
   coordinator.endPhase();
 
   hostLoadSpike = false;
-  coordinator.beginCell('cell-1', { frameworkId: 'nextrush-v4', scenarioId: 'hello-world', connections: 64 });
+  coordinator.beginCell('cell-1', { frameworkId: 'nextrush-node', scenarioId: 'hello-world', connections: 64 });
   for (let i = 0; i < 8; i++) {
     mono += 500; boot += 500;
     await coordinator.sampleNow();
@@ -128,7 +128,7 @@ test('telemetry coordinator keeps observerCount=1, isolates mid-cell event, thro
   const cell1 = await coordinator.endCell('cell-1');
 
   // Cell 2 gets sustained spike -> INVALID_CONTAMINATED
-  coordinator.beginCell('cell-2', { frameworkId: 'nextrush-v4', scenarioId: 'hello-world', connections: 256 });
+  coordinator.beginCell('cell-2', { frameworkId: 'nextrush-node', scenarioId: 'hello-world', connections: 256 });
   hostLoadSpike = true;
   for (let i = 0; i < 5; i++) {
     mono += 500; boot += 500;

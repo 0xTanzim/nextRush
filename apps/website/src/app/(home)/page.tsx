@@ -1,3 +1,4 @@
+import { BenchmarkStrip } from '@/components/home/benchmark-strip';
 import { Features } from '@/components/home/features';
 import { Hero } from '@/components/home/hero';
 import { HomeCta } from '@/components/home/home-cta';
@@ -14,6 +15,7 @@ export default function HomePage() {
         <Hero />
       </div>
 
+      <BenchmarkStrip />
       <QuickInstall />
       <Principles />
       <Features />

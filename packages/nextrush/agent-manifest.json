@@ -2,7 +2,7 @@
   "schema": "nextrush.package-manifest.v1",
   "name": "nextrush",
   "version": "5.0.0-beta.3",
-  "description": "Minimal, modular, blazing fast Node.js framework",
+  "description": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
   "source": "packages/nextrush",
   "entrypoints": [
     ".",
@@ -10,10 +10,12 @@
     "./ax",
     "./class",
     "./cls",
+    "./config",
     "./fetch",
     "./nextjs",
     "./node",
-    "./serve"
+    "./serve",
+    "./tenancy"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:^",
@@ -29,7 +31,9 @@
     "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^"
+    "@nextrush/config": "workspace:^",
+    "@nextrush/di": "workspace:^",
+    "@nextrush/tenancy": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

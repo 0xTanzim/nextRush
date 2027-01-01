@@ -1,0 +1,223 @@
+---
+title: NextRush v5 — Compiled-IR verification, two pure tracks, and verified multi-runtime speed
+description: >
+  Introducing NextRush v5: a single immutable CompiledAppIR verified at boot across 12 invariants,
+  functional and zero-reflect-metadata Class/DI tracks on one portable core, 6 native runtimes,
+  and reproducible two-machine benchmarks.
+author: NextRush Team
+date: '2027-01-01'
+tags:
+  - release
+  - architecture
+  - benchmarks
+---
+
+<DocStatStrip>
+  <DocStat value="99.4%" label="Of raw Bun throughput" />
+  <DocStat value="1.33×" label="Faster than NestJS 12" />
+  <DocStat value="127.1 MB" label="Lowest Node after-load RSS" />
+</DocStatStrip>
+
+<Callout type="info" title="Release status">
+  NextRush v5 is currently published under the npm `@beta` dist-tag while final stable 5.0.0
+  release checks complete. Production users on `latest` remain on 4.4.0 until the stable release
+  workflow runs. For breaking import changes, see the
+  [5.0.0-beta.0 migration post](/blog/nextrush-5-0-beta-release).
+</Callout>
+
+TypeScript backend frameworks usually force a trade-off on day one: keep routing simple and
+assemble architecture by hand, or adopt a heavy dependency container and runtime metadata layer
+up front.
+
+**NextRush v5** removes that trade-off. It ships 51 modular packages, zero third-party runtime
+dependencies in the core, and permanent ESM on TypeScript 7.x — all built on one portable core
+that runs natively across **Bun, Node 24+, Deno, Edge, Lambda, and Next.js App Router**.
+
+```bash
+pnpm create nextrush my-api
+cd my-api && pnpm dev
+```
+
+## Launch film
+
+<YouTubeEmbed
+  id="hfjz7PKK6c8"
+  title="NextRush v5 Launch: Compiled-IR Multi-Runtime TypeScript Backend"
+  duration="0:59"
+  caption="Play inline or open directly on YouTube."
+/>
+
+## Compiled-IR boot verification
+
+In v5, NextRush separates boot-time planning from hot-path request handling. Every registered
+route, middleware stage, guard, and extension lowers into a single immutable `CompiledAppIR` and
+passes 12 structural and security invariants before the server accepts a single request.
+
+<IrCompilerVisualizer />
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Fail-fast security" tone="err" badge="IR-INV-08">
+    Placing authorization before authentication, reading request bodies before a security gate, or
+    dropping a guard aborts boot immediately instead of shipping silently.
+  </ConceptCard>
+  <ConceptCard title="Zero wrapper tax" tone="ok" badge="route-first-lean">
+    Routes without onion wrappers execute on unrolled fastpaths, while Class/DI controllers
+    pre-compile their dependency graphs at startup.
+  </ConceptCard>
+  <ConceptCard title="Deterministic tooling" tone="info" badge="AX-first">
+    Every CLI command, OpenAPI generator, and AI coding agent reads the exact same compiled model
+    with zero port binding and zero AST guessing.
+  </ConceptCard>
+</ConceptCards>
+
+Read the full specification in the [IR Compiler docs](/docs/architecture/ir-compiler) or the
+engineering deep-dive: [Why NextRush v5 compiles your backend into an IR](/blog/why-compiled-ir-architecture).
+
+## Two pure tracks on one core
+
+Start with clean functional routes, or scale to modular controllers and dependency injection with
+**zero `reflect-metadata`**. Both tracks lower to the exact same engine, router, error contract,
+and security primitives.
+
+### Functional track
+
+```ts title="app.ts"
+import { createApp, createRouter } from 'nextrush';
+import { listen } from 'nextrush/serve';
+import { json } from '@nextrush/body-parser';
+
+const app = createApp();
+app.use(json());
+
+const users = createRouter();
+users.get('/', (ctx) => ctx.json([{ id: 1, name: 'Alice' }]));
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+
+app.route('/users', users);
+await listen(app, 8080);
+```
+
+### Class and DI track
+
+```ts title="users.module.ts"
+import { createApp } from 'nextrush';
+import { listen } from 'nextrush/serve';
+import { Controller, Get, Module, Param, Service, registerModule } from 'nextrush/class';
+
+@Service()
+class UserService {
+  findById(id: string) {
+    return { id, name: 'Alice' };
+  }
+}
+
+@Controller('/users')
+class UserController {
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
+
+  @Get('/:id<int>')
+  findOne(@Param('id') id: string) {
+    return this.users.findById(id);
+  }
+}
+
+@Module({ controllers: [UserController], providers: [UserService] })
+class AppModule {}
+
+const app = createApp();
+registerModule(app, AppModule, { prefix: '/api' });
+await listen(app, 8080);
+```
+
+## Six native runtimes, zero Node coupling
+
+Core, router, middleware, auth, tenancy, config, and telemetry rely strictly on Web-standard APIs
+with zero `node:*` imports. Export the same app anywhere with `toFetchHandler(app)`:
+
+```ts title="worker.ts"
+import { createApp } from 'nextrush';
+import { toFetchHandler } from 'nextrush/fetch';
+
+const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+
+export default { fetch: toFetchHandler(app) };
+```
+
+<RuntimeAdapterVisualizer />
+
+## Reproducible v5 benchmarks
+
+Our primary numbers come from two-machine runs (`oha 1.17.0`) across separate AWS `c8i.2xlarge`
+instances (8 vCPU each, pipelining 1, parity-validated before timing). Scores below are geometric
+mean throughput ratios relative to the bare runtime baseline (`1.000`).
+
+| Suite | Workload | Result (Geomean Ratio vs Raw) |
+| --- | --- | --- |
+| **Bun Functional** | Release · 64c & 256c | Elysia 1.006 · Raw 1.000 · **NextRush Fn 0.994** · Hono 0.879 |
+| **Bun Class / DI** | Release · 64c & 256c | Raw 1.000 · **NextRush Fn 0.995** · **Class/DI 0.975** · Hono 0.880 |
+| **Bun Stress** | Stress · 256c–1024c | Raw 1.000 · **NextRush Fn 0.938 (#1 fw)** · **Class/DI 0.860** · Elysia 0.819 |
+| **Node Functional** | Release · 64c & 256c | Raw 1.000 · Fastify 0.955 · **NextRush Fn 0.918** · Hono 0.707 |
+| **Node Class / DI** | Release · 64c & 256c | Raw 1.000 · **NextRush Fn 0.917** · **Class/DI 0.901** · NestJS 12 0.679 (**1.33× faster**) |
+| **Node Stress** | Stress · 256c–1024c | Raw 1.000 · Fastify 0.933 · **NextRush Fn 0.896** · **Class/DI 0.880** · Hono 0.735 |
+
+### Independent community suites
+
+We also ran NextRush v5 inside two well-known single-machine community harnesses on `c8i.2xlarge`
+(kept strictly separate from the two-machine ratios above):
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Fastify Benchmarks (Node.js)" tone="ok" badge="#1 Full Framework">
+    On `GET /` (25 targets, autocannon -c 100 -p 10 -d 40), NextRush Class hits **184,496 req/s**
+    (p99 11ms) and NextRush Functional hits **183,946 req/s**, both ahead of Fastify (181,037 req/s).
+    On `POST /` JSON echo, NextRush Class places #2 overall at **102,771 req/s**.
+  </ConceptCard>
+  <ConceptCard title="SaltyAom Mode 1 (Node & Bun)" tone="bun" badge="127.1 MB Lowest RSS">
+    Across 15 Node targets (bombardier v1.2.6), NextRush posts **17,376 geomean** with the lowest
+    after-load RSS in the suite (**127.1 MB**), and NextRush Class runs **2.34× faster** than NestJS.
+    On Bun (11 targets), NextRush hits **42,763 geomean** (175,509 Ping), ahead of Hono (41,972).
+  </ConceptCard>
+</ConceptCards>
+
+Explore every scenario, tail-latency plot, and the SHA-256 raw data archive interactively at
+[nextrush.dev/docs/benchmarks](/docs/benchmarks).
+
+## Built-in SaaS primitives and AX tooling
+
+NextRush v5 ships production building blocks designed for both human engineers and coding agents:
+
+<StepFlow cols={4} label="Built-in v5 capabilities">
+  <StepFlowItem step="01" title="Pre-auth Tenancy" tone="info">
+    Resolve tenants before auth with frozen JSON records and synchronous L1 cache hits.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Decoupled L1 Auth" tone="warn">
+    Fail-closed RBAC, cross-tenant denial defaults, and canonical error envelopes.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="OpenAPI & Realtime" tone="fn">
+    Standard Schema validation, OpenAPI 3.1/3.2 specs, SSE/NDJSON streams, and cron jobs.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="AX Diagnostics" tone="ok">
+    Zero-port CLI inspection, 19 versioned JSON schemas, bundled llms.txt, and errors.json.
+  </StepFlowItem>
+</StepFlow>
+
+*(Hono, Elysia, NestJS, and Fastify also ship AI/agent tooling in their ecosystems; NextRush's
+focus is deterministic boot-time IR inspection and structured error envelopes.)*
+
+## Get started
+
+<Cards>
+  <Card title="Quick Start" href="/docs/getting-started/quick-start">
+    Scaffold a new Bun or Node 24+ API with pnpm create nextrush my-api.
+  </Card>
+  <Card title="5.0.0-beta.0 Migration Guide" href="/blog/nextrush-5-0-beta-release">
+    Upgrade guide for server entrypoints, subpaths, and breaking changes.
+  </Card>
+  <Card title="Interactive v5 Benchmarks" href="/docs/benchmarks">
+    Explore every Release, Stress, Fastify, and SaltyAom workload.
+  </Card>
+  <Card title="Browse all 51 packages" href="/packages">
+    Inspect every core, middleware, adapter, and identity package.
+  </Card>
+</Cards>

@@ -1,6 +1,6 @@
 ---
 title: Versioning & Compatibility
-description: NextRush's mixed-version reality across 48 public packages, Changesets fixed/independent policy, ESM-only rule, and Node >=24 floor.
+description: NextRush's mixed-version reality across 51 public packages, Changesets fixed/independent policy, ESM-only rule, and Node >=24 floor.
 keywords: [architecture, compatibility, nextrush, versioning]
 ---
 
@@ -9,7 +9,7 @@ keywords: [architecture, compatibility, nextrush, versioning]
 The real version split verified directly against every package's `package.json`, alongside the release policy in `.changeset/config.json` and the root [README](https://github.com/0xTanzim/nextRush/blob/main/README.md).
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>48 independent</DocHeroPill>
+  <DocHeroPill>51 independent</DocHeroPill>
   <DocHeroPill>5-layer DAG</DocHeroPill>
   <DocHeroPill>ESM-only</DocHeroPill>
   <DocHeroPill>Node >=24 floor</DocHeroPill>
@@ -18,16 +18,16 @@ The real version split verified directly against every package's `package.json`,
 </DocHero>
 
 <CheckListCard tone="warn" pill="Never cite one framework version">
-  <CheckItem tone="warn" icon="alert">48 public packages span several version lines. Always verify and cite the specific package's `package.json` version rather than a single "NextRush X.Y.Z" number.</CheckItem>
+  <CheckItem tone="warn" icon="alert">51 public packages span several version lines. Always verify and cite the specific package's `package.json` version rather than a single "NextRush X.Y.Z" number.</CheckItem>
 </CheckListCard>
 
 ## The real split from source
 
-`pnpm validate:package-registry` currently discovers 48 publishable packages under `packages/**`. Every package versions independently inside a strict 5-layer downward-only DAG (`L1` to `L5`):
+`pnpm validate:package-registry` currently discovers 51 publishable packages under `packages/**`. Every package versions independently inside a strict 5-layer downward-only DAG (`L1` to `L5`):
 
 - **Layer 1 (6):** Foundation contracts & wire primitives (`@nextrush/types`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/errors`, `@nextrush/stage`)
 - **Layer 2 (6):** Core engine & runtime fabric (`@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/di`, `@nextrush/stream`, `@nextrush/cls`)
-- **Layer 3 (27):** Platform capabilities (middleware, `@nextrush/auth`, `@nextrush/class`, observability, extensions, interop, `@nextrush/ax`, `@nextrush/testing`)
+- **Layer 3 (28):** Platform capabilities (middleware, `@nextrush/auth`, `@nextrush/tenancy`, `@nextrush/class`, observability, extensions, interop, `@nextrush/ax`, `@nextrush/testing`)
 - **Layer 4 (6):** Runtime & platform adapters (`@nextrush/adapter-*`)
 - **Layer 5 (3):** Distribution meta & CLI tooling (`nextrush`, `@nextrush/dev`, `create-nextrush`)
 
@@ -46,7 +46,7 @@ See the [Compatibility Matrix](/docs/help/compatibility-matrix) for the full per
 Two details to keep accurate:
 
 - Every publishable package uses `workspace:^` for internal `dependencies`, `peerDependencies`, and `optionalDependencies` (never exact-pin `workspace:*`, enforced by `validate:architecture-boundaries`).
-- All 48 public packages release independently: a patch or prerelease fix in `@nextrush/auth` or `@nextrush/core` publishes only that package, while a breaking major bump in a Layer 1 package automatically flags out-of-range dependents.
+- All 51 public packages release independently: a patch or prerelease fix in `@nextrush/auth` or `@nextrush/core` publishes only that package, while a breaking major bump in a Layer 1 package automatically flags out-of-range dependents.
 
 ## Semantic versioning policy
 
@@ -75,7 +75,7 @@ NextRush is permanently ESM-only. No `@nextrush/*` package `exports` map will ev
     On Node `>=22.12` (below NextRush's `>=24` floor), CommonJS callers can run `require('nextrush')` natively on synchronous import graphs, or use `const { createApp } = await import('nextrush')`.
   </ConceptCard>
   <ConceptCard title="No doubled maintenance" tone="info">
-    Dual-publishing 48 packages would double verification of `exports`, types, source maps, and runtime behavior on every release.
+    Dual-publishing 51 packages would double verification of `exports`, types, source maps, and runtime behavior on every release.
   </ConceptCard>
   <ConceptCard title="CI-enforced" tone="ok" code="validate:esm-only">
     `pnpm validate:esm-only` (`scripts/validate-esm-only.ts`, part of `pnpm verify`) fails if any published package gains a `require` condition or drops `"type": "module"`.
@@ -101,6 +101,6 @@ Every published package declares `"engines": { "node": ">=24.0.0" }`. This is a 
     The real dependency edges behind this version split.
   </Card>
   <Card title="Packages Directory" href="/packages">
-    Browse all 48 packages with their current version and status badges.
+    Browse all 51 packages with their current version and status badges.
   </Card>
 </Cards>

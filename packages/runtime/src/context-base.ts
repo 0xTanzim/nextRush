@@ -230,6 +230,15 @@ export abstract class AbstractContextBase<TCold extends ContextCold = ContextCol
     return this._next ? this._next() : RESOLVED_NEXT;
   }
 
+  toJSON(): Record<string, unknown> {
+    return {
+      method: this._method,
+      path: this.path,
+      params: this.params,
+      status: this.status,
+    };
+  }
+
   throw(status: number, message?: string): never {
     throw new HttpError(status, message);
   }

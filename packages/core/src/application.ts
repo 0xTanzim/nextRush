@@ -28,12 +28,15 @@ import type { PipelineSegment } from './compiler/pipeline-segments';
 import type { PlanObserver } from './compiler/plan-builder';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import {
+  appNotReadyError,
   assertNotClosed,
   assertNotPoisoned,
+  closedDuringBootError,
   getActiveBootSetupScope,
   hasActiveBootSetupAls,
   runApplicationBoot,
   runApplicationShutdown,
+  runExtensionServeHooks,
   runExtensionTeardown,
   trySyncApplicationBoot,
   type ApplicationBootTarget,
@@ -135,6 +138,7 @@ export interface ApplicationMountRecord {
 export interface ApplicationLedgerSnapshot {
   readonly middleware: readonly import('@nextrush/types').MiddlewareIdentity[];
   readonly mounts: readonly ApplicationMountRecord[];
+  readonly extensions: readonly Extension<unknown>[];
 }
 
 function looksLikeInlineContract(value: unknown): boolean {
@@ -772,7 +776,7 @@ export class Application {
         }
       }
     }
-    return { middleware, mounts };
+    return { middleware, mounts, extensions: Object.freeze(this.extensions.slice()) };
   }
 
   hasDecorator(name: string): boolean {
@@ -807,12 +811,7 @@ export class Application {
     assertNotClosed(this);
     assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0 && this.router) {
-      throw new NextRushError(
-        'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
-        {
-          code: 'APP_NOT_READY',
-        }
-      );
+      throw appNotReadyError('compile');
     }
     return (this._compiledApp ??= compileApp(this));
   }
@@ -849,12 +848,7 @@ export class Application {
     assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
-        throw new NextRushError(
-          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
-          {
-            code: 'APP_NOT_READY',
-          }
-        );
+        throw appNotReadyError('callback');
       }
       if (this.extensions.length > 0) {
         this.logger.warn('callback() called before ready(): extend() extensions not initialized.');
@@ -872,6 +866,11 @@ export class Application {
     this._flags |= FLAG_RUNNING;
   }
 
+  /** Server adapters call this once listening. Runs each booted extension's `onServe()` once per lifecycle epoch. */
+  notifyServed(): Promise<void> {
+    return runExtensionServeHooks(this as unknown as ApplicationBootTarget);
+  }
+
   onClose(hook: () => void | Promise<void>): void {
     if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
@@ -879,10 +878,7 @@ export class Application {
     const alsScope = getActiveBootSetupScope();
     if (alsScope?.target === (this as unknown as ApplicationBootTarget)) {
       if (alsScope.epoch !== this._lifecycleEpoch) {
-        throw new NextRushError(
-          `Application was closed while extension "${alsScope.extension.name}" was booting`,
-          { code: 'APP_CLOSED_DURING_BOOT' }
-        );
+        throw closedDuringBootError(alsScope.extension.name);
       }
       alsScope.ownedCloseHooks.push(hook);
       alsScope.hooks.push(hook);

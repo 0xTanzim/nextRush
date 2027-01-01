@@ -34,6 +34,7 @@ export interface AgentReportRouteSummary {
 
 export interface AgentReportErrorGroup {
   readonly fingerprint: string;
+  readonly operatorFingerprint?: string;
   readonly count: number;
   readonly route: string;
   readonly rootCauseChain: readonly string[];
@@ -240,6 +241,7 @@ export function buildAgentReport(input: BuildAgentReportInput): AgentReport {
     string,
     {
       fingerprint: string;
+      operatorFingerprint?: string;
       count: number;
       route: string;
       rootCauseChain: string[];
@@ -302,12 +304,17 @@ export function buildAgentReport(input: BuildAgentReportInput): AgentReport {
           const method = typeof attrs['http.request.method'] === 'string' ? attrs['http.request.method'].toUpperCase() : 'GET';
           const route = typeof attrs['http.route'] === 'string' ? attrs['http.route'] : (t.rootSpanName ?? s.name);
           const replayability: ReplayabilityLevel = 'metadata-only';
+          const operatorFingerprint =
+            typeof attrs['nextrush.error.operator_fingerprint'] === 'string'
+              ? attrs['nextrush.error.operator_fingerprint']
+              : undefined;
           const code = typeof attrs['nextrush.error.code'] === 'string' ? attrs['nextrush.error.code'] : undefined;
           const fix = typeof attrs['nextrush.error.fix'] === 'string' ? attrs['nextrush.error.fix'] : undefined;
           const docs = typeof attrs['nextrush.error.docs'] === 'string' ? attrs['nextrush.error.docs'] : undefined;
           const retryable = typeof attrs['nextrush.error.retryable'] === 'boolean' ? attrs['nextrush.error.retryable'] : undefined;
           grp = {
             fingerprint: fp,
+            ...(operatorFingerprint !== undefined ? { operatorFingerprint } : {}),
             count: 0,
             route,
             rootCauseChain: chain,

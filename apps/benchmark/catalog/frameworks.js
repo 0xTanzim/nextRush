@@ -8,21 +8,21 @@ export const FRAMEWORKS = {
     isBaseline: true,
     version: { runtime: 'node', label: 'Node' },
   },
-  'nextrush-v4': {
-    name: 'NextRush v4',
-    file: 'node/nextrush-v4.js',
+  'nextrush-node': {
+    name: 'NextRush (Node)',
+    file: 'node/nextrush-node.js',
     runtime: 'node',
     category: 'functional',
-    description: 'NextRush v4 functional path — @nextrush/core + @nextrush/router + @nextrush/adapter-node',
+    description: 'NextRush functional path — @nextrush/core + @nextrush/router + @nextrush/adapter-node',
     isTarget: true,
     version: { workspace: true },
   },
-  'nextrush-v4-class': {
-    name: 'NextRush v4 (class)',
-    file: 'node/nextrush-v4-class.js',
+  'nextrush-node-class': {
+    name: 'NextRush (Node class)',
+    file: 'node/nextrush-node-class.js',
     runtime: 'node',
     category: 'class',
-    description: 'NextRush v4 class/DI path — @Controller + registerControllers()',
+    description: 'NextRush class/DI path — @Controller + registerControllers()',
     isTarget: true,
     version: { workspace: true },
   },
@@ -88,7 +88,7 @@ export const FRAMEWORKS = {
     file: 'bun/nextrush-bun.js',
     runtime: 'bun',
     category: 'functional',
-    description: 'NextRush v4 functional path on Bun native HTTP',
+    description: 'NextRush functional path on Bun native HTTP',
     isTarget: true,
     version: { workspace: true },
   },
@@ -97,7 +97,7 @@ export const FRAMEWORKS = {
     file: 'bun/nextrush-bun-class.js',
     runtime: 'bun',
     category: 'class',
-    description: 'NextRush v4 class/DI path on Bun native HTTP',
+    description: 'NextRush class/DI path on Bun native HTTP',
     isTarget: true,
     version: { workspace: true },
   },
@@ -121,8 +121,8 @@ export const FRAMEWORKS = {
 
 export const DEFAULT_FRAMEWORKS = [
   'raw-node',
-  'nextrush-v4',
-  'nextrush-v4-class',
+  'nextrush-node',
+  'nextrush-node-class',
   'fastify',
   'hono',
   'elysia-node',
@@ -130,7 +130,7 @@ export const DEFAULT_FRAMEWORKS = [
   'koa',
   'express',
 ];
-export const CLASS_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'nextrush-v4-class', 'nestjs-node'];
+export const CLASS_FRAMEWORKS = ['raw-node', 'nextrush-node', 'nextrush-node-class', 'nestjs-node'];
 export const BUN_FRAMEWORKS = ['raw-bun', 'nextrush-bun', 'nextrush-bun-class', 'hono-bun', 'elysia-bun'];
 
 export function isTargetFramework(id) {

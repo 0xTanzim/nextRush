@@ -1,7 +1,10 @@
 'use client';
 
 import { CopyButton } from '@/components/copy-button';
-import { ChevronDown, FileCode, Play, RotateCcw, Terminal } from 'lucide-react';
+import { encodeShareHash } from '@/lib/sandbox/share';
+import type { SandboxHttpMethod } from '@/lib/sandbox/contracts';
+import { ArrowUpRight, ChevronDown, FileCode, Play, RotateCcw, Terminal } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -102,23 +105,24 @@ await listen(app, 8080);`,
   {
     id: 'request-lifecycle',
     title: 'Request Lifecycle',
-    description: 'Explore the request processing flow.',
+    description: 'Explore per-request middleware flow.',
     filename: 'main.ts',
     source: `import { createApp } from "nextrush";
 import { listen } from "nextrush/serve";
 
 const app = createApp();
-const trace: string[] = [];
 
 app.use(async (ctx, next) => {
-  trace.push("before: logger");
+  const start = performance.now();
+  ctx.state.trace = ["before: logger"];
   await next();
-  trace.push("after: logger");
+  const ms = (performance.now() - start).toFixed(2);
+  console.log(\`\${ctx.method} \${ctx.path} \${ctx.status} (\${ms}ms)\`);
 });
 
 app.get("/trace", (ctx) => {
-  trace.push("handler");
-  ctx.json({ trace: [...trace] });
+  const trace = [...(ctx.state.trace as string[]), "handler"];
+  ctx.json({ trace });
 });
 
 await listen(app, 8080);`,
@@ -131,11 +135,80 @@ await listen(app, 8080);`,
         '{',
         '  "trace": [',
         '    "before: logger",',
-        '    "handler",',
-        '    "after: logger"',
+        '    "handler"',
         '  ]',
         '}',
       ],
+    },
+  },
+  {
+    id: 'class-di',
+    title: 'Class & DI',
+    description: 'Zero-reflect-metadata modules and controllers.',
+    filename: 'app.ts',
+    source: `import { createApp } from "nextrush";
+import {
+  Controller, Get, Module,
+  Param, Service, registerModule,
+} from "nextrush/class";
+import { listen } from "nextrush/serve";
+
+@Service()
+class UserService {
+  findById(id: string) {
+    return { id, name: "Alice" };
+  }
+}
+
+@Controller("/users")
+class UserController {
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
+
+  @Get("/:id")
+  findOne(@Param("id") id: string) {
+    return this.users.findById(id);
+  }
+}
+
+@Module({
+  controllers: [UserController],
+  providers: [UserService],
+})
+class AppModule {}
+
+const app = createApp();
+registerModule(app, AppModule, { prefix: "/api" });
+await listen(app, 8080);`,
+    request: { method: 'GET', path: '/api/users/42' },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      tone: 'success',
+      body: ['{', '  "id": "42",', '  "name": "Alice"', '}'],
+    },
+  },
+  {
+    id: 'portable-fetch',
+    title: 'Portable Fetch',
+    description: 'Run on Workers, Deno, Edge, or Next.js.',
+    filename: 'worker.ts',
+    source: `import { createApp } from "nextrush";
+import { toFetchHandler } from "nextrush/fetch";
+
+const app = createApp();
+
+app.get("/health", (ctx) => ctx.json({ ok: true }));
+
+export default {
+  fetch: toFetchHandler(app),
+};`,
+    request: { method: 'GET', path: '/health' },
+    response: {
+      status: 200,
+      statusText: 'OK',
+      tone: 'success',
+      body: ['{', '  "ok": true', '}'],
     },
   },
   {
@@ -235,6 +308,7 @@ interface RunState {
 const INITIAL_RUN: RunState = { phase: 'idle', typed: '' };
 
 export function HeroCodeExample() {
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState(examples[0].id);
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
@@ -670,7 +744,7 @@ export function HeroCodeExample() {
                     }`}
                   >
                     {example.response.body.map((line, i) => (
-                      <span key={i} className="block break-words">
+                      <span key={i} className="block whitespace-pre-wrap break-words">
                         {tokenize(line).map((tok, j) => (
                           <span key={j} className={TOKEN_CLASS[tok.kind] ?? ''}>
                             {tok.text}
@@ -686,9 +760,37 @@ export function HeroCodeExample() {
                 </p>
               ) : null}
             </div>
-            <p className="mt-2.5 font-sans text-xs leading-none text-fd-muted-foreground">
-              Simulated in your browser
-            </p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-sans text-xs leading-none text-fd-muted-foreground">
+              <span>Preview on home · Real runtime in Playground</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const portableCode = example.source
+                    .replace(/import\s+\{\s*listen\s*\}\s+from\s+["']nextrush\/serve["'];?\n?/g, '')
+                    .replace(/await\s+listen\(\s*app\s*,\s*\d+\s*\);?/g, 'export default app;');
+                  try {
+                    const hash = await encodeShareHash({
+                      version: 1,
+                      track: 'functional',
+                      entry: example.filename,
+                      files: { [example.filename]: portableCode },
+                      request: {
+                        method: example.request.method as SandboxHttpMethod,
+                        path: example.request.path,
+                        headers: {},
+                      },
+                    });
+                    router.push(`/playground${hash}`);
+                  } catch {
+                    router.push('/playground');
+                  }
+                }}
+                className="ds-focus inline-flex cursor-pointer items-center gap-1 font-medium text-[var(--brand-link)] hover:underline"
+              >
+                Open in Playground
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <span className="sr-only" aria-live="polite">
             {done

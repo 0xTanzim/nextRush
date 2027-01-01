@@ -31,7 +31,7 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
       if (requested?.tenantId === 'tenant-a') {
         return {
           status: 'active',
-          scope: { tenantId: 'tenant-a', branchId: 'main' },
+          scope: { tenantId: 'tenant-a', path: [{ kind: 'branch', id: 'main' }] },
           roles: ['editor'],
           permissions: ['invoices:write'],
           authorityVersion: 7,
@@ -40,7 +40,7 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
       if (requested?.tenantId === 'tenant-b') {
         return {
           status: 'active',
-          scope: { tenantId: 'tenant-b', branchId: 'main' },
+          scope: { tenantId: 'tenant-b', path: [{ kind: 'branch', id: 'main' }] },
           roles: ['viewer'],
           permissions: ['invoices:read'],
           authorityVersion: 3,
@@ -106,7 +106,7 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
   it('rejects tampered requested branch-switcher hint with 403 AUTHZ_SCOPE_DENIED', async () => {
     const resolver = mockAuthorityResolver({
       status: 'active',
-      scope: { tenantId: 'tenant-a', branchId: 'branch-allowed' },
+      scope: { tenantId: 'tenant-a', path: [{ kind: 'branch', id: 'branch-allowed' }] },
       roles: ['member'],
       permissions: ['docs:read'],
     });
@@ -118,7 +118,10 @@ describe('resolveAuthority, tenant scope, and impersonation', () => {
     await expect(
       runMiddleware(
         resolveAuthority(resolver, {
-          extractRequestedScope: (c) => ({ branchId: c.get('x-branch-id') }),
+          extractRequestedScope: (c) => {
+            const branchId = c.get('x-branch-id');
+            return branchId !== undefined ? { tenantId: 'tenant-a', path: [{ kind: 'branch', id: branchId }] } : undefined;
+          },
         }),
         ctx,
         next

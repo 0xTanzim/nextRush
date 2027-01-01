@@ -100,8 +100,11 @@ export type {
   ShutdownOptions,
   StaticInjectableConstructor,
   Token,
+  TokenCarrier,
+  TokenInput,
   ValueProvider,
 } from './container';
+export type { DI_TOKEN } from './container';
 
 export type {
   AllowedMethodsResult,
@@ -222,6 +225,13 @@ export type {
   TelemetryCarrier,
   TelemetryObserver,
 } from './telemetry';
+
+export type {
+  ScopedGrant,
+  ScopeNode,
+  Tenant,
+  TenantScopePath,
+} from './tenancy';
 
 export type {
   AXFragment,

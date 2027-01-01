@@ -1,4 +1,4 @@
-import { DevError } from '../errors.js';
+import { describeThrown, DevError } from '../errors.js';
 import { existsSync, getCwd, joinPath, readFileSync, resolvePath } from '../runtime/index.js';
 
 const DEFAULT_ENTRIES = [
@@ -113,21 +113,29 @@ export async function loadConfig(): Promise<NextRushConfig> {
     try {
       const config = (await import(configPath)) as { default?: unknown } & Record<string, unknown>;
       return config.default ?? config;
-    } catch {
-      void 0;
+    } catch (err) {
+      throw new DevError(
+        'DEV_CONFIG_LOAD_FAILED',
+        `Failed to load ${configPath}: ${describeThrown(err)}`,
+        { cause: err }
+      );
     }
   }
 
-  try {
-    const pkgPath = joinPath(cwd, 'package.json');
-    if (existsSync(pkgPath)) {
+  const pkgPath = joinPath(cwd, 'package.json');
+  if (existsSync(pkgPath)) {
+    try {
       const pkg = JSON.parse(readFileSync(pkgPath)) as Record<string, unknown>;
       if (pkg.nextrush) {
         return pkg.nextrush;
       }
+    } catch (err) {
+      throw new DevError(
+        'DEV_CONFIG_PARSE_FAILED',
+        `Failed to parse ${pkgPath}: ${describeThrown(err)}`,
+        { cause: err }
+      );
     }
-  } catch {
-    void 0;
   }
 
   return {};

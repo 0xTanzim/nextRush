@@ -37,7 +37,7 @@ function report(valuesFor) {
     },
     results: {
       'raw-node': { framework: 'Raw Node.js', frameworkId: 'raw-node', scenarios: hello(9000) },
-      'nextrush-v4': { framework: 'NextRush v4', frameworkId: 'nextrush-v4', scenarios: hello(8000) },
+      'nextrush-node': { framework: 'NextRush v4', frameworkId: 'nextrush-node', scenarios: hello(8000) },
       fastify: { framework: 'Fastify', frameworkId: 'fastify', scenarios: hello(6000) },
     },
   };
@@ -73,7 +73,7 @@ test('a one-run report never claims a leader or an interval it cannot compute', 
 
 test('FA6: the report names a framework that beats its own raw baseline beyond its interval', () => {
   const faster = report((rps) => [rps * 0.99, rps, rps * 1.01]);
-  faster.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[64] = cell(12000, [11900, 12000, 12100]);
+  faster.results['nextrush-node'].scenarios['hello-world'].concurrencyResults[64] = cell(12000, [11900, 12000, 12100]);
 
   const md = generateMarkdownReport(faster);
 

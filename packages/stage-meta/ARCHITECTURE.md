@@ -21,3 +21,7 @@ graph TD
   stage --> meta
   stage --> errors
 ```
+
+## Tenant Binding
+
+`readAmbientTenantBinding()` reads only own properties of the `TENANT_CONTEXT_KEY` slot and returns `undefined` for an absent or invalid slot. `checkTenantAuthScopeBinding()` compares an ambient tenant with an auth scope using two-way path prefix compatibility and reports `tenant_mismatch`, `path_mismatch`, or `invalid_scope`.

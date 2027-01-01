@@ -1,0 +1,5786 @@
+{
+  "runId": "2026-12-12T03-07-20",
+  "timestamp": "2026-12-12T04:51:30.690Z",
+  "profile": "modern",
+  "publishable": true,
+  "tool": "wrk",
+  "primaryConnection": 256,
+  "connections": [
+    64,
+    256
+  ],
+  "frameworks": [
+    {
+      "id": "raw-node",
+      "name": "Raw Node.js"
+    },
+    {
+      "id": "nextrush-v4",
+      "name": "NextRush v4"
+    },
+    {
+      "id": "nextrush-v4-class",
+      "name": "NextRush v4 (class)"
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify"
+    },
+    {
+      "id": "hono",
+      "name": "Hono"
+    },
+    {
+      "id": "elysia-node",
+      "name": "Elysia (Node)"
+    },
+    {
+      "id": "nestjs-node",
+      "name": "NestJS 12 (Node)"
+    },
+    {
+      "id": "koa",
+      "name": "Koa"
+    },
+    {
+      "id": "express",
+      "name": "Express"
+    }
+  ],
+  "likeForLikeScenarioIds": [
+    "hello-world",
+    "json-serialize",
+    "route-params",
+    "query-string",
+    "post-json",
+    "realistic-api",
+    "high-params"
+  ],
+  "overall": {
+    "likeForLike": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 14,
+          "wins": 14,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 14,
+          "rank": 1
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "ratio": 0.9391172625659396,
+          "lo": 0.9356188384472833,
+          "hi": 0.9426283809292095,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 14,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "ratio": 0.8808218145557569,
+          "lo": 0.8783137814065296,
+          "hi": 0.8833801035789394,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 14,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "ratio": 0.8672521028598937,
+          "lo": 0.8644595411418853,
+          "hi": 0.8700541349935772,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.6,
+          "measurements": 14,
+          "rank": 4
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "ratio": 0.8023244089562163,
+          "lo": 0.7997746425716916,
+          "hi": 0.8051070876153075,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.6,
+          "measurements": 14,
+          "rank": 5
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.753610887625324,
+          "lo": 0.7498756116843399,
+          "hi": 0.7574199850022119,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.7,
+          "measurements": 14,
+          "rank": 6
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "ratio": 0.7219409010120635,
+          "lo": 0.7195891635575753,
+          "hi": 0.7242820018204585,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 6.9,
+          "measurements": 14,
+          "rank": 7
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "ratio": 0.6172614898121292,
+          "lo": 0.614893596078844,
+          "hi": 0.619478169177849,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.4,
+          "measurements": 14,
+          "rank": 8
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "ratio": 0.6060313034973456,
+          "lo": 0.6041084509813238,
+          "hi": 0.6080366784324663,
+          "resolved": true,
+          "cells": 14,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.3,
+          "measurements": 14,
+          "rank": 9
+        }
+      ],
+      "cellCount": 14,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "equalWork": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 10,
+          "wins": 10,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 10,
+          "rank": 1
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "ratio": 0.9505957699022428,
+          "lo": 0.9461430168966056,
+          "hi": 0.9549799621849392,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 10,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "ratio": 0.8878508253165889,
+          "lo": 0.8852150623641811,
+          "hi": 0.8905058750582758,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 10,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "ratio": 0.8717896735847951,
+          "lo": 0.8690147492165603,
+          "hi": 0.8744981291264813,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.7,
+          "measurements": 10,
+          "rank": 4
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "ratio": 0.7938221447672118,
+          "lo": 0.7906284104352839,
+          "hi": 0.7969926340018181,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.7,
+          "measurements": 10,
+          "rank": 5
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.7463689016474533,
+          "lo": 0.7417768708154291,
+          "hi": 0.7507894440864642,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.6,
+          "measurements": 10,
+          "rank": 6
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "ratio": 0.7111932473361681,
+          "lo": 0.7088230705438544,
+          "hi": 0.7135154120166879,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 7,
+          "measurements": 10,
+          "rank": 7
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "ratio": 0.6269387958857802,
+          "lo": 0.6242737910440217,
+          "hi": 0.6296426980074957,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.1,
+          "measurements": 10,
+          "rank": 8
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "ratio": 0.6013408037124808,
+          "lo": 0.5993144422871668,
+          "hi": 0.6034335689441297,
+          "resolved": true,
+          "cells": 10,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.4,
+          "measurements": 10,
+          "rank": 9
+        }
+      ],
+      "cellCount": 10,
+      "baselineMissing": false,
+      "scenarioCount": 5,
+      "declaredScenarioCount": 5,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    },
+    "all": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 16,
+          "wins": 16,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 16,
+          "rank": 1
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "ratio": 0.9387025593259404,
+          "lo": 0.9353551790088674,
+          "hi": 0.9421148980589875,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 16,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "ratio": 0.8831307065157168,
+          "lo": 0.8807354071527855,
+          "hi": 0.8854668499627657,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 16,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "ratio": 0.861579217945985,
+          "lo": 0.8591702241087864,
+          "hi": 0.8640274933423581,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.7,
+          "measurements": 16,
+          "rank": 4
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "ratio": 0.7731136568228869,
+          "lo": 0.7707245251088114,
+          "hi": 0.7755306827695181,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.2,
+          "measurements": 16,
+          "rank": 5
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.7373713697531681,
+          "lo": 0.7342613961215112,
+          "hi": 0.7404812558333822,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.9,
+          "measurements": 16,
+          "rank": 6
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "ratio": 0.7123804461328759,
+          "lo": 0.7102467681696324,
+          "hi": 0.7145463742499321,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 6.7,
+          "measurements": 16,
+          "rank": 7
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "ratio": 0.6202273407258074,
+          "lo": 0.6180840454800258,
+          "hi": 0.6223892510741735,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 7.9,
+          "measurements": 16,
+          "rank": 8
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "ratio": 0.6081747876917126,
+          "lo": 0.6063917624633989,
+          "hi": 0.6100131900245946,
+          "resolved": true,
+          "cells": 16,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.3,
+          "measurements": 16,
+          "rank": 9
+        }
+      ],
+      "cellCount": 16,
+      "baselineMissing": false,
+      "scenarioCount": 8,
+      "declaredScenarioCount": 8,
+      "unscoredScenarioIds": [],
+      "connectionCount": 2
+    }
+  },
+  "scoring": {
+    "metric": "geometric mean of per-cell mean-throughput ratio to the runtime baseline",
+    "interval": "95% percentile bootstrap over per-run throughput",
+    "resamples": 2000,
+    "tie": "intervals overlap, or fewer than two runs per cell"
+  },
+  "ratios": {
+    "hello-world": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8876261775342063,
+          "lo": 0.8799549533437278,
+          "hi": 0.8961882646130227,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8917806177843938,
+          "lo": 0.8782211616118449,
+          "hi": 0.8994851553256948,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9448259150808689,
+          "lo": 0.9385773326218282,
+          "hi": 0.9520179055805017,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8764893299455658,
+          "lo": 0.873885070674466,
+          "hi": 0.879676625481191,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7151175998727138,
+          "lo": 0.713160268845749,
+          "hi": 0.7166826555615564,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7622406041296115,
+          "lo": 0.7491143723457809,
+          "hi": 0.7827792486657535,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6039429695855677,
+          "lo": 0.5971624823554085,
+          "hi": 0.6128457198515211,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5878318476397184,
+          "lo": 0.5853507778590706,
+          "hi": 0.5906899595635018,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.9006910157409105,
+          "lo": 0.8962740514125442,
+          "hi": 0.9056769527360788,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.9050684977323395,
+          "lo": 0.9017885001662611,
+          "hi": 0.9083602198567309,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9725400560718828,
+          "lo": 0.9614776147707107,
+          "hi": 0.9818272318143413,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.9016027646121604,
+          "lo": 0.8855471918392888,
+          "hi": 0.9201969125010703,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7617471110744247,
+          "lo": 0.7535013051014767,
+          "hi": 0.7682451143139737,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7966607798274347,
+          "lo": 0.7798996576323822,
+          "hi": 0.8157937004628587,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6551165112522437,
+          "lo": 0.6440578594081757,
+          "hi": 0.6625835187777902,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6229141715974919,
+          "lo": 0.6178306575445576,
+          "hi": 0.6278782780245593,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "json-serialize": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8750793605933589,
+          "lo": 0.8692701627422355,
+          "hi": 0.8791099884736537,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8641336448064872,
+          "lo": 0.8569330355675939,
+          "hi": 0.871130824570816,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9495751460753519,
+          "lo": 0.9428264285190822,
+          "hi": 0.9563722628252469,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8529722572975114,
+          "lo": 0.8440231609644984,
+          "hi": 0.8623136534603587,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7218447676850113,
+          "lo": 0.7148029839617164,
+          "hi": 0.7296359373155991,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7618716860031756,
+          "lo": 0.7494921073291573,
+          "hi": 0.7743936063844705,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6140748849018148,
+          "lo": 0.6044891468261879,
+          "hi": 0.6215552930693921,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5899327508404456,
+          "lo": 0.5851735678242765,
+          "hi": 0.5949301013886451,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8922410327444472,
+          "lo": 0.8793516551929664,
+          "hi": 0.9052549496012142,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8949338770349063,
+          "lo": 0.8883395215646228,
+          "hi": 0.9015073064794991,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9675911491128086,
+          "lo": 0.9531531062607714,
+          "hi": 0.9802971624402347,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8757708713813178,
+          "lo": 0.869572271215829,
+          "hi": 0.881686526275456,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7479426274540549,
+          "lo": 0.7396272683340721,
+          "hi": 0.7559057256509858,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7878181360853119,
+          "lo": 0.7668365228718936,
+          "hi": 0.8120659699824394,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6552824155789055,
+          "lo": 0.6461771216655292,
+          "hi": 0.6628074911936883,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6199393163256796,
+          "lo": 0.6105431267670334,
+          "hi": 0.6278308083039059,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "route-params": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8580789901129612,
+          "lo": 0.851323204609849,
+          "hi": 0.8639148002794098,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8428701650815151,
+          "lo": 0.8349932598217231,
+          "hi": 0.8508118337444617,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9402551253668034,
+          "lo": 0.9309452301775233,
+          "hi": 0.9496415659093135,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8381031629410193,
+          "lo": 0.8315046501426067,
+          "hi": 0.8441803539112785,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7123964182488048,
+          "lo": 0.707383775509393,
+          "hi": 0.7161827248352581,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7453749201330138,
+          "lo": 0.7370669284124025,
+          "hi": 0.753421858074705,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6103837769163338,
+          "lo": 0.6004264109180041,
+          "hi": 0.6213712964940796,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.564593891245933,
+          "lo": 0.5601487582575088,
+          "hi": 0.5688056160984689,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8805909465801026,
+          "lo": 0.8690192399644959,
+          "hi": 0.8923246572078382,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8660175973895481,
+          "lo": 0.8565186174327529,
+          "hi": 0.8763569272897749,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9535193753491087,
+          "lo": 0.9421091791697067,
+          "hi": 0.9656746773840165,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8756542407683388,
+          "lo": 0.8664327978288308,
+          "hi": 0.8850047840042373,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7344943025882931,
+          "lo": 0.7265911039532416,
+          "hi": 0.7431146400566762,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7767931546315238,
+          "lo": 0.7642723341170323,
+          "hi": 0.789168748833507,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6509274487594545,
+          "lo": 0.6428567926542808,
+          "hi": 0.6592306790040123,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5922896538313469,
+          "lo": 0.5860575406622057,
+          "hi": 0.5986090166492201,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "query-string": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.9173400280877679,
+          "lo": 0.9078394647387215,
+          "hi": 0.9273098091951018,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.9014193176948109,
+          "lo": 0.8899939802319023,
+          "hi": 0.9129878600193564,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9566781099299166,
+          "lo": 0.9480061891854934,
+          "hi": 0.9669480948699074,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8955319189946067,
+          "lo": 0.8849558956493433,
+          "hi": 0.9062405019220044,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7733963575165838,
+          "lo": 0.7547184777761938,
+          "hi": 0.7888372284833636,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.8123465512458439,
+          "lo": 0.8003447581110028,
+          "hi": 0.8241188069375406,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6223208376436764,
+          "lo": 0.6133062377650849,
+          "hi": 0.6314484262661466,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6554430153280624,
+          "lo": 0.6475817968411754,
+          "hi": 0.6635792202778277,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.9153747790213842,
+          "lo": 0.9050193560726356,
+          "hi": 0.9253579523742448,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8992348177213296,
+          "lo": 0.8894964280793495,
+          "hi": 0.9113418069316086,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9609311940314899,
+          "lo": 0.9512342922338629,
+          "hi": 0.9706890850470757,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.8907972010204852,
+          "lo": 0.883664066208776,
+          "hi": 0.8977376558931561,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7767278361124543,
+          "lo": 0.7705559626176707,
+          "hi": 0.784172792024964,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.8144723701777048,
+          "lo": 0.8064310755895582,
+          "hi": 0.8230255912584238,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6357447630131983,
+          "lo": 0.6220147198204061,
+          "hi": 0.6452462877581561,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6696049241663249,
+          "lo": 0.6657014302842971,
+          "hi": 0.6735329692961783,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "post-json": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.811096292131502,
+          "lo": 0.8021235993747454,
+          "hi": 0.8234881868250294,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8022012196607187,
+          "lo": 0.7884327827438885,
+          "hi": 0.8162240299140379,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.8576318701717756,
+          "lo": 0.8459472484626841,
+          "hi": 0.8712693220117123,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.7474843935277649,
+          "lo": 0.7387621171639,
+          "hi": 0.758670165033683,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7171627986569986,
+          "lo": 0.7056925878567407,
+          "hi": 0.7288449228217961,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7188294102470181,
+          "lo": 0.7104415043202362,
+          "hi": 0.7299867392724402,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.5465007478788122,
+          "lo": 0.5384053500627273,
+          "hi": 0.5547457090305993,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5622815260668462,
+          "lo": 0.5507719538409912,
+          "hi": 0.5744870277915751,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.816264927390333,
+          "lo": 0.8051595621058997,
+          "hi": 0.8270928777119081,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8257233471530698,
+          "lo": 0.8114102465955925,
+          "hi": 0.8395543582792964,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.8736947335887265,
+          "lo": 0.8574640640787047,
+          "hi": 0.8887849302139764,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.7730470460486405,
+          "lo": 0.759651811514664,
+          "hi": 0.7880565142517103,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7325850815491638,
+          "lo": 0.7226181888657552,
+          "hi": 0.7424041281920477,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7469325867365586,
+          "lo": 0.735641830372859,
+          "hi": 0.756971059281472,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.5746841357397985,
+          "lo": 0.5658535702686515,
+          "hi": 0.583529022870342,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5907676072419626,
+          "lo": 0.5798665676237869,
+          "hi": 0.6008879896279449,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "realistic-api": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.9101680086038699,
+          "lo": 0.9067989036004592,
+          "hi": 0.9161301467844336,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.845968303387546,
+          "lo": 0.834369237088454,
+          "hi": 0.8522720164996753,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9623293062202267,
+          "lo": 0.9577938217381727,
+          "hi": 0.9688318902939954,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.6294810954323371,
+          "lo": 0.617000257330364,
+          "hi": 0.6407430637497357,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.6297906631671603,
+          "lo": 0.6217343744218202,
+          "hi": 0.6373840300291657,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6708043068677361,
+          "lo": 0.6606883938487744,
+          "hi": 0.6839180659346373,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6194083952465858,
+          "lo": 0.6095279942006318,
+          "hi": 0.6272083544222807,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6323452595059926,
+          "lo": 0.6284177108594755,
+          "hi": 0.639319926911579,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.9187279029764297,
+          "lo": 0.9127251388364721,
+          "hi": 0.9253734445334711,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8712066102330241,
+          "lo": 0.8657374107474951,
+          "hi": 0.8775084104878286,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9653857075966358,
+          "lo": 0.9569079498107834,
+          "hi": 0.9739308367630296,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.6679974608058188,
+          "lo": 0.6548904732703116,
+          "hi": 0.6789008899883179,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.6510583706073922,
+          "lo": 0.643930208955397,
+          "hi": 0.658422710916041,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6926573431513328,
+          "lo": 0.6815640254301248,
+          "hi": 0.7084497212152177,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6515049306008369,
+          "lo": 0.643030257446431,
+          "hi": 0.6621417658255903,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6555789214760074,
+          "lo": 0.6476249814191531,
+          "hi": 0.6661488712267615,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "middleware-stack": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8989733921937776,
+          "lo": 0.8921698434591737,
+          "hi": 0.9058337854513326,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8155628215328342,
+          "lo": 0.8100274511233166,
+          "hi": 0.8211444406726192,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9345404636634675,
+          "lo": 0.9162670430897495,
+          "hi": 0.9485870512382472,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.5790842620243704,
+          "lo": 0.5753644642330473,
+          "hi": 0.582659737333298,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.6343812193359664,
+          "lo": 0.6268176942051902,
+          "hi": 0.641097780745338,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6171906035582406,
+          "lo": 0.6095753232064485,
+          "hi": 0.6254269640775247,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6248216413432098,
+          "lo": 0.6155015958036333,
+          "hi": 0.6353329950165274,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6076136127994707,
+          "lo": 0.6004417742760729,
+          "hi": 0.613455614507966,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.899953485753766,
+          "lo": 0.8904297701988189,
+          "hi": 0.9056953983260231,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8302921959923601,
+          "lo": 0.820515429952689,
+          "hi": 0.8388003778426717,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9370707661578529,
+          "lo": 0.9207629708651042,
+          "hi": 0.9479664430120385,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.6141178067272148,
+          "lo": 0.6109486562056262,
+          "hi": 0.6164104577264623,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.6637712922073293,
+          "lo": 0.6605441797912774,
+          "hi": 0.6689785461569803,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.6493827268281325,
+          "lo": 0.643892913313653,
+          "hi": 0.6590185382230547,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.658400098879423,
+          "lo": 0.6543530615163347,
+          "hi": 0.6632875178440045,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.6395820923996153,
+          "lo": 0.6358504323367682,
+          "hi": 0.6438682726076337,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    },
+    "high-params": {
+      "64": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8702747811216482,
+          "lo": 0.8610693928199167,
+          "hi": 0.879556819280061,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.8556945087537978,
+          "lo": 0.8460096234836486,
+          "hi": 0.8657272780334753,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9118689774352531,
+          "lo": 0.890923813657452,
+          "hi": 0.9287729985973115,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.7181631850255484,
+          "lo": 0.7117169454487499,
+          "hi": 0.7246631000501934,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.7042521708844379,
+          "lo": 0.698099693710775,
+          "hi": 0.7104558774552907,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7216938393875826,
+          "lo": 0.7097538977215029,
+          "hi": 0.732363879461936,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.5866045387694488,
+          "lo": 0.5801110601495765,
+          "hi": 0.5927381776477546,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5620359855747991,
+          "lo": 0.5573980490653706,
+          "hi": 0.5667125404626264,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      },
+      "256": {
+        "raw-node": {
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "tie": true,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4": {
+          "ratio": 0.8867436877836823,
+          "lo": 0.8778600538578747,
+          "hi": 0.8960165985332682,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nextrush-v4-class": {
+          "ratio": 0.882519818914711,
+          "lo": 0.8735135302778482,
+          "hi": 0.8918561950294153,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "fastify": {
+          "ratio": 0.9396064817480546,
+          "lo": 0.9099275731363408,
+          "hi": 0.9623141680281695,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "hono": {
+          "ratio": 0.7595109727367604,
+          "lo": 0.7516623617305128,
+          "hi": 0.7675460105373115,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "elysia-node": {
+          "ratio": 0.744940121620922,
+          "lo": 0.7328549110117134,
+          "hi": 0.7568570335968117,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "nestjs-node": {
+          "ratio": 0.7580792049644959,
+          "lo": 0.7448939097796247,
+          "hi": 0.770487002503231,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "koa": {
+          "ratio": 0.6264859689925948,
+          "lo": 0.6201258739575546,
+          "hi": 0.6331137052901123,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        },
+        "express": {
+          "ratio": 0.5925977985105104,
+          "lo": 0.5845575182582701,
+          "hi": 0.6004923301677012,
+          "resolved": true,
+          "tie": false,
+          "baselineId": "raw-node"
+        }
+      }
+    }
+  },
+  "ratioPerConnection": {
+    "64": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 7,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "ratio": 0.9312456335555501,
+          "lo": 0.9271302581204224,
+          "hi": 0.9355207544258942,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "ratio": 0.8750371776064887,
+          "lo": 0.872080673106802,
+          "hi": 0.8780568901913277,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "ratio": 0.857173919379634,
+          "lo": 0.8530187348161222,
+          "hi": 0.8612602099290457,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.7,
+          "measurements": 7,
+          "rank": 4
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "ratio": 0.7885664443021876,
+          "lo": 0.7852012545949163,
+          "hi": 0.7920332572040141,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.9,
+          "measurements": 7,
+          "rank": 5
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.7407410057895336,
+          "lo": 0.7361496061681457,
+          "hi": 0.7452399534543626,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.7,
+          "measurements": 7,
+          "rank": 6
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "ratio": 0.7094581079923861,
+          "lo": 0.7059163778494528,
+          "hi": 0.7127229601512706,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 6.7,
+          "measurements": 7,
+          "rank": 7
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "ratio": 0.5999386435274261,
+          "lo": 0.5967478870773256,
+          "hi": 0.6031892233597351,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.4,
+          "measurements": 7,
+          "rank": 8
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "ratio": 0.592535171425471,
+          "lo": 0.5900054733612977,
+          "hi": 0.5950895636875354,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.3,
+          "measurements": 7,
+          "rank": 9
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    },
+    "256": {
+      "rows": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "ratio": 1,
+          "lo": 1,
+          "hi": 1,
+          "resolved": true,
+          "cells": 7,
+          "wins": 7,
+          "sharedLeads": 0,
+          "avgRank": 1,
+          "measurements": 7,
+          "rank": 1
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "ratio": 0.9470554288475328,
+          "lo": 0.9411236338526378,
+          "hi": 0.952496810346465,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 2,
+          "measurements": 7,
+          "rank": 2
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "ratio": 0.8866446921940965,
+          "lo": 0.8828709147671281,
+          "hi": 0.8904682306109967,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3,
+          "measurements": 7,
+          "rank": 3
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "ratio": 0.8774487801253297,
+          "lo": 0.8739413421037525,
+          "hi": 0.8809879063746813,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 3.6,
+          "measurements": 7,
+          "rank": 4
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "ratio": 0.8163224061310163,
+          "lo": 0.8120392290012373,
+          "hi": 0.8208030149168782,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 4.4,
+          "measurements": 7,
+          "rank": 5
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "ratio": 0.7667043750900355,
+          "lo": 0.7615021049826638,
+          "hi": 0.7721886347859194,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 5.7,
+          "measurements": 7,
+          "rank": 6
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "ratio": 0.7346433266214834,
+          "lo": 0.7311931937846614,
+          "hi": 0.7380289798911257,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 7.1,
+          "measurements": 7,
+          "rank": 7
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "ratio": 0.635084522251935,
+          "lo": 0.6316940467098557,
+          "hi": 0.6384199116245957,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.3,
+          "measurements": 7,
+          "rank": 8
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "ratio": 0.6198348360235482,
+          "lo": 0.616797760626108,
+          "hi": 0.6227553200483055,
+          "resolved": true,
+          "cells": 7,
+          "wins": 0,
+          "sharedLeads": 0,
+          "avgRank": 8.3,
+          "measurements": 7,
+          "rank": 9
+        }
+      ],
+      "cellCount": 7,
+      "baselineMissing": false,
+      "scenarioCount": 7,
+      "declaredScenarioCount": 7,
+      "unscoredScenarioIds": [],
+      "connectionCount": 1
+    }
+  },
+  "positions": {
+    "rows": [
+      {
+        "fwId": "raw-node",
+        "positions": [
+          0,
+          8,
+          7
+        ],
+        "meanPosition": 5
+      },
+      {
+        "fwId": "nextrush-v4",
+        "positions": [
+          1,
+          0,
+          8
+        ],
+        "meanPosition": 3
+      },
+      {
+        "fwId": "nextrush-v4-class",
+        "positions": [
+          2,
+          1,
+          0
+        ],
+        "meanPosition": 1
+      },
+      {
+        "fwId": "fastify",
+        "positions": [
+          3,
+          2,
+          1
+        ],
+        "meanPosition": 2
+      },
+      {
+        "fwId": "hono",
+        "positions": [
+          4,
+          3,
+          2
+        ],
+        "meanPosition": 3
+      },
+      {
+        "fwId": "elysia-node",
+        "positions": [
+          5,
+          4,
+          3
+        ],
+        "meanPosition": 4
+      },
+      {
+        "fwId": "nestjs-node",
+        "positions": [
+          6,
+          5,
+          4
+        ],
+        "meanPosition": 5
+      },
+      {
+        "fwId": "koa",
+        "positions": [
+          7,
+          6,
+          5
+        ],
+        "meanPosition": 6
+      },
+      {
+        "fwId": "express",
+        "positions": [
+          8,
+          7,
+          6
+        ],
+        "meanPosition": 7
+      }
+    ],
+    "spread": 6,
+    "balanced": false,
+    "frameworkCount": 9
+  },
+  "resolution": {
+    "count": 21,
+    "pairs": [
+      {
+        "scenarioId": "hello-world",
+        "connection": 64,
+        "a": "nextrush-v4-class",
+        "b": "nextrush-v4"
+      },
+      {
+        "scenarioId": "hello-world",
+        "connection": 256,
+        "a": "nextrush-v4-class",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "hello-world",
+        "connection": 256,
+        "a": "hono",
+        "b": "nextrush-v4"
+      },
+      {
+        "scenarioId": "json-serialize",
+        "connection": 256,
+        "a": "nextrush-v4-class",
+        "b": "nextrush-v4"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 64,
+        "a": "nextrush-v4-class",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "route-params",
+        "connection": 256,
+        "a": "nextrush-v4",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 64,
+        "a": "nextrush-v4-class",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "query-string",
+        "connection": 256,
+        "a": "nextrush-v4-class",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 64,
+        "a": "nextrush-v4",
+        "b": "nextrush-v4-class"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 64,
+        "a": "nestjs-node",
+        "b": "elysia-node"
+      },
+      {
+        "scenarioId": "post-json",
+        "connection": 256,
+        "a": "nextrush-v4-class",
+        "b": "nextrush-v4"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 64,
+        "a": "express",
+        "b": "elysia-node"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 64,
+        "a": "elysia-node",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 64,
+        "a": "hono",
+        "b": "koa"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 256,
+        "a": "hono",
+        "b": "express"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 256,
+        "a": "express",
+        "b": "koa"
+      },
+      {
+        "scenarioId": "realistic-api",
+        "connection": 256,
+        "a": "koa",
+        "b": "elysia-node"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 64,
+        "a": "nestjs-node",
+        "b": "hono"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 256,
+        "a": "nextrush-v4",
+        "b": "nextrush-v4-class"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 256,
+        "a": "hono",
+        "b": "nestjs-node"
+      },
+      {
+        "scenarioId": "high-params",
+        "connection": 256,
+        "a": "nestjs-node",
+        "b": "elysia-node"
+      }
+    ],
+    "tiedFrameworkPairs": [
+      {
+        "key": "nextrush-v4 ~ nextrush-v4-class",
+        "cells": 5
+      },
+      {
+        "key": "hono ~ nextrush-v4-class",
+        "cells": 4
+      },
+      {
+        "key": "hono ~ nextrush-v4",
+        "cells": 2
+      },
+      {
+        "key": "elysia-node ~ nestjs-node",
+        "cells": 2
+      },
+      {
+        "key": "hono ~ nestjs-node",
+        "cells": 2
+      },
+      {
+        "key": "elysia-node ~ express",
+        "cells": 1
+      },
+      {
+        "key": "elysia-node ~ hono",
+        "cells": 1
+      },
+      {
+        "key": "hono ~ koa",
+        "cells": 1
+      },
+      {
+        "key": "express ~ hono",
+        "cells": 1
+      },
+      {
+        "key": "express ~ koa",
+        "cells": 1
+      },
+      {
+        "key": "elysia-node ~ koa",
+        "cells": 1
+      }
+    ]
+  },
+  "winners": {
+    "hello-world": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 121389.42,
+      "connection": 256
+    },
+    "json-serialize": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 120144.34,
+      "connection": 256
+    },
+    "route-params": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 113753.99,
+      "connection": 256
+    },
+    "query-string": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 84385.99,
+      "connection": 256
+    },
+    "post-json": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 81771.94,
+      "connection": 256
+    },
+    "realistic-api": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 89655.74,
+      "connection": 256
+    },
+    "middleware-stack": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 102319.91,
+      "connection": 256
+    },
+    "high-params": {
+      "fwId": "raw-node",
+      "name": "Raw Node.js",
+      "rps": 112597.4,
+      "connection": 256
+    }
+  },
+  "rankings": {
+    "hello-world": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 132803.29,
+          "values": [
+            132751.48,
+            132728.56,
+            132929.83
+          ],
+          "stddev": 110.18,
+          "cv": 0.08,
+          "p50": "0.40ms",
+          "p75": "630.00us",
+          "p90": "743.00us",
+          "p95": "N/A",
+          "p99": "0.91ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 125475.99,
+          "values": [
+            124597.53,
+            126431.11,
+            125399.33
+          ],
+          "stddev": 919.19,
+          "cv": 0.73,
+          "p50": "0.42ms",
+          "p75": "602.00us",
+          "p90": "810.00us",
+          "p95": "N/A",
+          "p99": "0.96ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 118431.4,
+          "values": [
+            116623.95,
+            119208.79,
+            119461.46
+          ],
+          "stddev": 1570.39,
+          "cv": 1.33,
+          "p50": "0.45ms",
+          "p75": "631.00us",
+          "p90": "846.00us",
+          "p95": "N/A",
+          "p99": "1.05ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 117879.68,
+          "values": [
+            117768.09,
+            116854.19,
+            119016.75
+          ],
+          "stddev": 1085.59,
+          "cv": 0.92,
+          "p50": "0.46ms",
+          "p75": "618.00us",
+          "p90": "846.00us",
+          "p95": "N/A",
+          "p99": "1.07ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 116400.67,
+          "values": [
+            116823.95,
+            116375.19,
+            116002.86
+          ],
+          "stddev": 411.14,
+          "cv": 0.35,
+          "p50": "0.46ms",
+          "p75": "607.00us",
+          "p90": "0.86ms",
+          "p95": "N/A",
+          "p99": "1.05ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 101228.06,
+          "values": [
+            103961.64,
+            100243.41,
+            99479.13
+          ],
+          "stddev": 2397.99,
+          "cv": 2.37,
+          "p50": "0.54ms",
+          "p75": "618.00us",
+          "p90": "0.98ms",
+          "p95": "N/A",
+          "p99": "1.19ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 94969.97,
+          "values": [
+            94710.03,
+            95016.59,
+            95183.29
+          ],
+          "stddev": 240.05,
+          "cv": 0.25,
+          "p50": "0.57ms",
+          "p75": "672.00us",
+          "p90": "1.10ms",
+          "p95": "N/A",
+          "p99": "1.30ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 80205.61,
+          "values": [
+            79300.58,
+            81392.61,
+            79923.65
+          ],
+          "stddev": 1074.14,
+          "cv": 1.34,
+          "p50": "0.70ms",
+          "p75": "785.00us",
+          "p90": "1.33ms",
+          "p95": "N/A",
+          "p99": "1.55ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 78066,
+          "values": [
+            78445.57,
+            78050.73,
+            77701.71
+          ],
+          "stddev": 372.17,
+          "cv": 0.48,
+          "p50": "0.71ms",
+          "p75": "785.00us",
+          "p90": "1.35ms",
+          "p95": "N/A",
+          "p99": "1.57ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 121389.42,
+          "values": [
+            121622.95,
+            120973.24,
+            121572.07
+          ],
+          "stddev": 361.32,
+          "cv": 0.3,
+          "p50": "2.01ms",
+          "p75": "2.06ms",
+          "p90": "2.18ms",
+          "p95": "N/A",
+          "p99": "4.07ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 118056.07,
+          "values": [
+            116713.21,
+            119200.09,
+            118254.92
+          ],
+          "stddev": 1255.31,
+          "cv": 1.06,
+          "p50": "2.08ms",
+          "p75": "2.17ms",
+          "p90": "2.26ms",
+          "p95": "N/A",
+          "p99": "4.20ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 109865.74,
+          "values": [
+            110184.2,
+            109575.63,
+            109837.39
+          ],
+          "stddev": 305.27,
+          "cv": 0.28,
+          "p50": "2.24ms",
+          "p75": "2.30ms",
+          "p90": "2.43ms",
+          "p95": "N/A",
+          "p99": "4.49ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 109445.04,
+          "values": [
+            108953.2,
+            111885.85,
+            107496.06
+          ],
+          "stddev": 2235.84,
+          "cv": 2.04,
+          "p50": "2.26ms",
+          "p75": "2.33ms",
+          "p90": "2.47ms",
+          "p95": "N/A",
+          "p99": "4.51ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 109334.36,
+          "values": [
+            109939.6,
+            109150.08,
+            108913.4
+          ],
+          "stddev": 537.35,
+          "cv": 0.49,
+          "p50": "2.25ms",
+          "p75": "2.30ms",
+          "p90": "2.43ms",
+          "p95": "N/A",
+          "p99": "4.51ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 96706.19,
+          "values": [
+            99042.56,
+            96417.67,
+            94658.34
+          ],
+          "stddev": 2206.3,
+          "cv": 2.28,
+          "p50": "2.57ms",
+          "p75": "2.56ms",
+          "p90": "2.67ms",
+          "p95": "N/A",
+          "p99": "5.14ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 92468.04,
+          "values": [
+            91316.68,
+            93183.91,
+            92903.53
+          ],
+          "stddev": 1006.91,
+          "cv": 1.09,
+          "p50": "2.66ms",
+          "p75": "2.81ms",
+          "p90": "2.91ms",
+          "p95": "N/A",
+          "p99": "5.34ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 79524.21,
+          "values": [
+            78181.81,
+            80470.57,
+            79920.26
+          ],
+          "stddev": 1194.67,
+          "cv": 1.5,
+          "p50": "3.10ms",
+          "p75": "3.26ms",
+          "p90": "3.37ms",
+          "p95": "N/A",
+          "p99": "6.21ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 75615.19,
+          "values": [
+            76217.78,
+            74874.78,
+            75753.01
+          ],
+          "stddev": 682.02,
+          "cv": 0.9,
+          "p50": "3.27ms",
+          "p75": "3.31ms",
+          "p90": "3.43ms",
+          "p95": "N/A",
+          "p99": "6.55ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "json-serialize": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 130800.64,
+          "values": [
+            130283.7,
+            131685.75,
+            130432.48
+          ],
+          "stddev": 770.13,
+          "cv": 0.59,
+          "p50": "0.41ms",
+          "p75": "653.00us",
+          "p90": "761.00us",
+          "p95": "N/A",
+          "p99": "0.89ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 124205.04,
+          "values": [
+            123356.65,
+            124682.97,
+            124575.5
+          ],
+          "stddev": 736.69,
+          "cv": 0.59,
+          "p50": "0.42ms",
+          "p75": "609.00us",
+          "p90": "818.00us",
+          "p95": "N/A",
+          "p99": "0.95ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 114460.94,
+          "values": [
+            114558.2,
+            114237.78,
+            114586.85
+          ],
+          "stddev": 193.8,
+          "cv": 0.17,
+          "p50": "0.47ms",
+          "p75": "628.00us",
+          "p90": "0.88ms",
+          "p95": "N/A",
+          "p99": "1.08ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 113029.24,
+          "values": [
+            112277.2,
+            113901.27,
+            112909.24
+          ],
+          "stddev": 818.66,
+          "cv": 0.72,
+          "p50": "0.48ms",
+          "p75": "620.00us",
+          "p90": "0.90ms",
+          "p95": "N/A",
+          "p99": "1.09ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 111569.32,
+          "values": [
+            110473.6,
+            112801.88,
+            111432.48
+          ],
+          "stddev": 1170.16,
+          "cv": 1.05,
+          "p50": "0.48ms",
+          "p75": "571.00us",
+          "p90": "0.93ms",
+          "p95": "N/A",
+          "p99": "1.07ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 99653.31,
+          "values": [
+            101614.69,
+            99348.35,
+            97996.88
+          ],
+          "stddev": 1828.08,
+          "cv": 1.83,
+          "p50": "0.55ms",
+          "p75": "628.00us",
+          "p90": "1.01ms",
+          "p95": "N/A",
+          "p99": "1.20ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 94417.76,
+          "values": [
+            93675.83,
+            94140.6,
+            95436.85
+          ],
+          "stddev": 912.64,
+          "cv": 0.97,
+          "p50": "0.58ms",
+          "p75": "653.00us",
+          "p90": "1.11ms",
+          "p95": "N/A",
+          "p99": "1.28ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 80321.39,
+          "values": [
+            78940.49,
+            81096.84,
+            80926.84
+          ],
+          "stddev": 1198.91,
+          "cv": 1.49,
+          "p50": "0.69ms",
+          "p75": "776.00us",
+          "p90": "1.34ms",
+          "p95": "N/A",
+          "p99": "1.50ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 77163.58,
+          "values": [
+            77817.24,
+            76770.17,
+            76903.34
+          ],
+          "stddev": 569.99,
+          "cv": 0.74,
+          "p50": "0.73ms",
+          "p75": "778.00us",
+          "p90": "1.37ms",
+          "p95": "N/A",
+          "p99": "1.57ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 120144.34,
+          "values": [
+            121036.2,
+            119303.29,
+            120093.53
+          ],
+          "stddev": 867.57,
+          "cv": 0.72,
+          "p50": "2.04ms",
+          "p75": "2.08ms",
+          "p90": "2.17ms",
+          "p95": "N/A",
+          "p99": "4.11ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 116250.6,
+          "values": [
+            114405.73,
+            117059.44,
+            117286.63
+          ],
+          "stddev": 1601.74,
+          "cv": 1.38,
+          "p50": "2.10ms",
+          "p75": "2.21ms",
+          "p90": "2.31ms",
+          "p95": "N/A",
+          "p99": "4.23ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 107521.24,
+          "values": [
+            107321.59,
+            107217.54,
+            108024.59
+          ],
+          "stddev": 439.01,
+          "cv": 0.41,
+          "p50": "2.29ms",
+          "p75": "2.36ms",
+          "p90": "2.45ms",
+          "p95": "N/A",
+          "p99": "4.61ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 107197.71,
+          "values": [
+            106916.51,
+            108899.27,
+            105777.35
+          ],
+          "stddev": 1579.84,
+          "cv": 1.47,
+          "p50": "2.31ms",
+          "p75": "2.37ms",
+          "p90": "2.46ms",
+          "p95": "N/A",
+          "p99": "4.63ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 105218.91,
+          "values": [
+            105314.58,
+            105222.15,
+            105120.01
+          ],
+          "stddev": 97.33,
+          "cv": 0.09,
+          "p50": "2.34ms",
+          "p75": "2.40ms",
+          "p90": "2.51ms",
+          "p95": "N/A",
+          "p99": "4.70ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 94651.89,
+          "values": [
+            97565.13,
+            94500.43,
+            91890.11
+          ],
+          "stddev": 2840.54,
+          "cv": 3,
+          "p50": "2.62ms",
+          "p75": "2.59ms",
+          "p90": "2.70ms",
+          "p95": "N/A",
+          "p99": "5.24ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 89861.07,
+          "values": [
+            90182.04,
+            90539.15,
+            88862.03
+          ],
+          "stddev": 883.43,
+          "cv": 0.98,
+          "p50": "2.74ms",
+          "p75": "2.80ms",
+          "p90": "2.92ms",
+          "p95": "N/A",
+          "p99": "5.49ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 78728.47,
+          "values": [
+            77689.59,
+            79253.29,
+            79242.54
+          ],
+          "stddev": 899.72,
+          "cv": 1.14,
+          "p50": "3.13ms",
+          "p75": "3.27ms",
+          "p90": "3.38ms",
+          "p95": "N/A",
+          "p99": "6.25ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 74482.2,
+          "values": [
+            75065.5,
+            73312.36,
+            75068.74
+          ],
+          "stddev": 1013.11,
+          "cv": 1.36,
+          "p50": "3.30ms",
+          "p75": "3.37ms",
+          "p90": "3.48ms",
+          "p95": "N/A",
+          "p99": "6.60ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "route-params": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 123982.18,
+          "values": [
+            124966.06,
+            123537.23,
+            123443.26
+          ],
+          "stddev": 853.36,
+          "cv": 0.69,
+          "p50": "0.42ms",
+          "p75": "615.00us",
+          "p90": "812.00us",
+          "p95": "N/A",
+          "p99": "0.93ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 116574.88,
+          "values": [
+            115612.3,
+            117657.44,
+            116454.91
+          ],
+          "stddev": 1027.83,
+          "cv": 0.88,
+          "p50": "0.47ms",
+          "p75": "570.00us",
+          "p90": "0.88ms",
+          "p95": "N/A",
+          "p99": "1.00ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 106386.51,
+          "values": [
+            105864.82,
+            106719.86,
+            106574.84
+          ],
+          "stddev": 457.58,
+          "cv": 0.43,
+          "p50": "0.50ms",
+          "p75": "627.00us",
+          "p90": "0.96ms",
+          "p95": "N/A",
+          "p99": "1.15ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 104500.88,
+          "values": [
+            104553.21,
+            103645.59,
+            105303.85
+          ],
+          "stddev": 830.37,
+          "cv": 0.79,
+          "p50": "0.51ms",
+          "p75": "629.00us",
+          "p90": "0.97ms",
+          "p95": "N/A",
+          "p99": "1.17ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 103909.86,
+          "values": [
+            104479.37,
+            103425.17,
+            103825.04
+          ],
+          "stddev": 532.19,
+          "cv": 0.51,
+          "p50": "0.52ms",
+          "p75": "589.00us",
+          "p90": "0.99ms",
+          "p95": "N/A",
+          "p99": "1.12ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 92413.21,
+          "values": [
+            92418.73,
+            93333.31,
+            91487.59
+          ],
+          "stddev": 922.87,
+          "cv": 1,
+          "p50": "0.60ms",
+          "p75": "655.00us",
+          "p90": "1.13ms",
+          "p95": "N/A",
+          "p99": "1.27ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 88324.46,
+          "values": [
+            88137.33,
+            88475.23,
+            88360.83
+          ],
+          "stddev": 171.86,
+          "cv": 0.19,
+          "p50": "0.62ms",
+          "p75": "689.00us",
+          "p90": "1.19ms",
+          "p95": "N/A",
+          "p99": "1.34ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 75676.71,
+          "values": [
+            74423.37,
+            75567.8,
+            77038.97
+          ],
+          "stddev": 1311.2,
+          "cv": 1.73,
+          "p50": "0.75ms",
+          "p75": "824.00us",
+          "p90": "1.42ms",
+          "p95": "N/A",
+          "p99": "1.61ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 69999.58,
+          "values": [
+            69630.43,
+            70384.24,
+            69984.08
+          ],
+          "stddev": 377.14,
+          "cv": 0.54,
+          "p50": "0.80ms",
+          "p75": "0.87ms",
+          "p90": "1.53ms",
+          "p95": "N/A",
+          "p99": "1.72ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 113753.99,
+          "values": [
+            114899.39,
+            113835.43,
+            112527.16
+          ],
+          "stddev": 1188.21,
+          "cv": 1.04,
+          "p50": "2.16ms",
+          "p75": "2.19ms",
+          "p90": "2.26ms",
+          "p95": "N/A",
+          "p99": "4.35ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 108466.64,
+          "values": [
+            108247.77,
+            109504.74,
+            107647.4
+          ],
+          "stddev": 947.82,
+          "cv": 0.87,
+          "p50": "2.28ms",
+          "p75": "2.33ms",
+          "p90": "2.40ms",
+          "p95": "N/A",
+          "p99": "4.58ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 100170.74,
+          "values": [
+            100630.64,
+            100884.52,
+            98997.05
+          ],
+          "stddev": 1024.34,
+          "cv": 1.02,
+          "p50": "2.46ms",
+          "p75": "2.52ms",
+          "p90": "2.63ms",
+          "p95": "N/A",
+          "p99": "4.91ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 99609.17,
+          "values": [
+            100064.83,
+            98973.28,
+            99789.39
+          ],
+          "stddev": 567.65,
+          "cv": 0.57,
+          "p50": "2.47ms",
+          "p75": "2.53ms",
+          "p90": "2.62ms",
+          "p95": "N/A",
+          "p99": "4.97ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 98512.96,
+          "values": [
+            98228.78,
+            97930.3,
+            99379.8
+          ],
+          "stddev": 765.4,
+          "cv": 0.78,
+          "p50": "2.51ms",
+          "p75": "2.59ms",
+          "p90": "2.72ms",
+          "p95": "N/A",
+          "p99": "5.02ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 88363.32,
+          "values": [
+            89290.26,
+            88860.68,
+            86939.03
+          ],
+          "stddev": 1252.04,
+          "cv": 1.42,
+          "p50": "2.78ms",
+          "p75": "2.83ms",
+          "p90": "2.96ms",
+          "p95": "N/A",
+          "p99": "5.55ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 83551.66,
+          "values": [
+            83620.58,
+            83030.49,
+            84003.91
+          ],
+          "stddev": 490.36,
+          "cv": 0.59,
+          "p50": "2.97ms",
+          "p75": "3.02ms",
+          "p90": "3.12ms",
+          "p95": "N/A",
+          "p99": "5.94ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 74045.6,
+          "values": [
+            73440.61,
+            73985.84,
+            74710.34
+          ],
+          "stddev": 636.97,
+          "cv": 0.86,
+          "p50": "3.36ms",
+          "p75": "3.45ms",
+          "p90": "3.57ms",
+          "p95": "N/A",
+          "p99": "6.66ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 67375.31,
+          "values": [
+            67728.35,
+            67405.76,
+            66991.83
+          ],
+          "stddev": 369.2,
+          "cv": 0.55,
+          "p50": "3.69ms",
+          "p75": "3.74ms",
+          "p90": "3.86ms",
+          "p95": "N/A",
+          "p99": "7.37ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "query-string": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 87679.92,
+          "values": [
+            86692.33,
+            88330.53,
+            88016.91
+          ],
+          "stddev": 869.54,
+          "cv": 0.99,
+          "p50": "0.63ms",
+          "p75": "699.00us",
+          "p90": "1.22ms",
+          "p95": "N/A",
+          "p99": "1.36ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 83881.46,
+          "values": [
+            83703.12,
+            84401.59,
+            83539.68
+          ],
+          "stddev": 457.8,
+          "cv": 0.55,
+          "p50": "0.66ms",
+          "p75": "718.00us",
+          "p90": "1.27ms",
+          "p95": "N/A",
+          "p99": "1.41ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 80432.3,
+          "values": [
+            81103.46,
+            80000.13,
+            80193.32
+          ],
+          "stddev": 589.21,
+          "cv": 0.73,
+          "p50": "0.69ms",
+          "p75": "778.00us",
+          "p90": "1.29ms",
+          "p95": "N/A",
+          "p99": "1.53ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 79036.38,
+          "values": [
+            79072.38,
+            78244.71,
+            79792.04
+          ],
+          "stddev": 774.29,
+          "cv": 0.98,
+          "p50": "0.70ms",
+          "p75": "800.00us",
+          "p90": "1.32ms",
+          "p95": "N/A",
+          "p99": "1.56ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 78520.17,
+          "values": [
+            78817.81,
+            79037.44,
+            77705.26
+          ],
+          "stddev": 714.23,
+          "cv": 0.91,
+          "p50": "0.70ms",
+          "p75": "764.00us",
+          "p90": "1.35ms",
+          "p95": "N/A",
+          "p99": "1.52ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 71226.48,
+          "values": [
+            71859.21,
+            70112.71,
+            71707.53
+          ],
+          "stddev": 967.53,
+          "cv": 1.36,
+          "p50": "0.78ms",
+          "p75": "841.00us",
+          "p90": "1.49ms",
+          "p95": "N/A",
+          "p99": "1.66ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 67811.33,
+          "values": [
+            66094.76,
+            68864.05,
+            68475.19
+          ],
+          "stddev": 1499.26,
+          "cv": 2.21,
+          "p50": "0.82ms",
+          "p75": "0.92ms",
+          "p90": "1.62ms",
+          "p95": "N/A",
+          "p99": "1.74ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 57469.19,
+          "values": [
+            56850.22,
+            57903.29,
+            57654.07
+          ],
+          "stddev": 550.34,
+          "cv": 0.96,
+          "p50": "0.99ms",
+          "p75": "1.06ms",
+          "p90": "1.89ms",
+          "p95": "N/A",
+          "p99": "2.10ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 54565.04,
+          "values": [
+            53802.7,
+            55169.18,
+            54723.25
+          ],
+          "stddev": 696.84,
+          "cv": 1.28,
+          "p50": "1.05ms",
+          "p75": "1.14ms",
+          "p90": "1.96ms",
+          "p95": "N/A",
+          "p99": "2.22ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 84385.99,
+          "values": [
+            83908.47,
+            84702.1,
+            84547.41
+          ],
+          "stddev": 420.72,
+          "cv": 0.5,
+          "p50": "2.93ms",
+          "p75": "3.02ms",
+          "p90": "3.13ms",
+          "p95": "N/A",
+          "p99": "5.87ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 81089.13,
+          "values": [
+            80240.7,
+            81940.62,
+            81086.08
+          ],
+          "stddev": 849.96,
+          "cv": 1.05,
+          "p50": "3.05ms",
+          "p75": "3.15ms",
+          "p90": "3.25ms",
+          "p95": "N/A",
+          "p99": "6.11ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 77244.81,
+          "values": [
+            76323.94,
+            77323.24,
+            78087.25
+          ],
+          "stddev": 884.27,
+          "cv": 1.14,
+          "p50": "3.20ms",
+          "p75": "3.34ms",
+          "p90": "3.48ms",
+          "p95": "N/A",
+          "p99": "6.40ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 75882.82,
+          "values": [
+            76930.99,
+            75171.57,
+            75545.91
+          ],
+          "stddev": 926.83,
+          "cv": 1.22,
+          "p50": "3.28ms",
+          "p75": "3.31ms",
+          "p90": "3.43ms",
+          "p95": "N/A",
+          "p99": "6.55ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 75170.81,
+          "values": [
+            74568.87,
+            75613.43,
+            75330.12
+          ],
+          "stddev": 540.2,
+          "cv": 0.72,
+          "p50": "3.29ms",
+          "p75": "3.39ms",
+          "p90": "3.52ms",
+          "p95": "N/A",
+          "p99": "6.58ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 68730.06,
+          "values": [
+            68597.35,
+            68098.56,
+            69494.27
+          ],
+          "stddev": 707.26,
+          "cv": 1.03,
+          "p50": "3.62ms",
+          "p75": "3.72ms",
+          "p90": "3.86ms",
+          "p95": "N/A",
+          "p99": "7.19ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 65544.95,
+          "values": [
+            65103.08,
+            65358.57,
+            66173.2
+          ],
+          "stddev": 558.88,
+          "cv": 0.85,
+          "p50": "3.81ms",
+          "p75": "3.90ms",
+          "p90": "4.01ms",
+          "p95": "N/A",
+          "p99": "7.58ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 56505.28,
+          "values": [
+            56496.09,
+            56279.93,
+            56739.81
+          ],
+          "stddev": 230.08,
+          "cv": 0.41,
+          "p50": "4.42ms",
+          "p75": "4.49ms",
+          "p90": "4.61ms",
+          "p95": "N/A",
+          "p99": "8.79ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 53647.95,
+          "values": [
+            52489.33,
+            54382.63,
+            54071.9
+          ],
+          "stddev": 1015.35,
+          "cv": 1.89,
+          "p50": "4.59ms",
+          "p75": "4.88ms",
+          "p90": "5.01ms",
+          "p95": "N/A",
+          "p99": "9.17ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "post-json": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 85940.84,
+          "values": [
+            86271.35,
+            86955.51,
+            84595.66
+          ],
+          "stddev": 1214.15,
+          "cv": 1.41,
+          "p50": "0.63ms",
+          "p75": "696.00us",
+          "p90": "1.22ms",
+          "p95": "N/A",
+          "p99": "1.37ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 73705.6,
+          "values": [
+            74111.79,
+            73909.48,
+            73095.54
+          ],
+          "stddev": 537.93,
+          "cv": 0.73,
+          "p50": "0.75ms",
+          "p75": "818.00us",
+          "p90": "1.43ms",
+          "p95": "N/A",
+          "p99": "1.71ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 69706.3,
+          "values": [
+            69548.3,
+            69849.45,
+            69721.14
+          ],
+          "stddev": 151.12,
+          "cv": 0.22,
+          "p50": "0.80ms",
+          "p75": "0.90ms",
+          "p90": "1.50ms",
+          "p95": "N/A",
+          "p99": "1.78ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 68941.85,
+          "values": [
+            68864.35,
+            68135.98,
+            69825.21
+          ],
+          "stddev": 847.28,
+          "cv": 1.23,
+          "p50": "0.82ms",
+          "p75": "0.90ms",
+          "p90": "1.53ms",
+          "p95": "N/A",
+          "p99": "1.78ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 64239.44,
+          "values": [
+            64434.43,
+            64256.73,
+            64027.15
+          ],
+          "stddev": 204.19,
+          "cv": 0.32,
+          "p50": "0.89ms",
+          "p75": "0.94ms",
+          "p90": "1.66ms",
+          "p95": "N/A",
+          "p99": "1.88ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 61776.8,
+          "values": [
+            61524.93,
+            61868.1,
+            61937.38
+          ],
+          "stddev": 220.86,
+          "cv": 0.36,
+          "p50": "0.92ms",
+          "p75": "0.98ms",
+          "p90": "1.74ms",
+          "p95": "N/A",
+          "p99": "1.96ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 61633.57,
+          "values": [
+            61124.36,
+            61360.05,
+            62416.31
+          ],
+          "stddev": 688.04,
+          "cv": 1.12,
+          "p50": "0.92ms",
+          "p75": "0.99ms",
+          "p90": "1.75ms",
+          "p95": "N/A",
+          "p99": "1.96ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 48322.95,
+          "values": [
+            48146.01,
+            47515.84,
+            49306.99
+          ],
+          "stddev": 908.59,
+          "cv": 1.88,
+          "p50": "1.19ms",
+          "p75": "1.25ms",
+          "p90": "2.20ms",
+          "p95": "N/A",
+          "p99": "2.52ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 46966.73,
+          "values": [
+            47317.81,
+            47081.2,
+            46501.19
+          ],
+          "stddev": 420.17,
+          "cv": 0.89,
+          "p50": "1.22ms",
+          "p75": "1.28ms",
+          "p90": "2.22ms",
+          "p95": "N/A",
+          "p99": "2.58ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 81771.94,
+          "values": [
+            81230.97,
+            82899.8,
+            81185.05
+          ],
+          "stddev": 977.03,
+          "cv": 1.19,
+          "p50": "3.04ms",
+          "p75": "3.11ms",
+          "p90": "3.26ms",
+          "p95": "N/A",
+          "p99": "6.06ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 71443.71,
+          "values": [
+            70116.5,
+            72294.32,
+            71920.32
+          ],
+          "stddev": 1164.51,
+          "cv": 1.63,
+          "p50": "3.43ms",
+          "p75": "3.62ms",
+          "p90": "3.84ms",
+          "p95": "N/A",
+          "p99": "6.86ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 67521,
+          "values": [
+            68303.93,
+            66350.59,
+            67908.48
+          ],
+          "stddev": 1032.71,
+          "cv": 1.53,
+          "p50": "3.64ms",
+          "p75": "3.70ms",
+          "p90": "3.96ms",
+          "p95": "N/A",
+          "p99": "7.22ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 66747.57,
+          "values": [
+            67451.28,
+            66213.27,
+            66578.15
+          ],
+          "stddev": 636.16,
+          "cv": 0.95,
+          "p50": "3.71ms",
+          "p75": "3.76ms",
+          "p90": "4.02ms",
+          "p95": "N/A",
+          "p99": "7.36ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 63213.56,
+          "values": [
+            62742.3,
+            64440.91,
+            62457.46
+          ],
+          "stddev": 1072.42,
+          "cv": 1.7,
+          "p50": "3.95ms",
+          "p75": "4.03ms",
+          "p90": "4.29ms",
+          "p95": "N/A",
+          "p99": "7.87ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 61078.13,
+          "values": [
+            60941.64,
+            61728.66,
+            60564.08
+          ],
+          "stddev": 594.17,
+          "cv": 0.97,
+          "p50": "4.07ms",
+          "p75": "4.14ms",
+          "p90": "4.37ms",
+          "p95": "N/A",
+          "p99": "8.11ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 59904.9,
+          "values": [
+            59659.54,
+            60595.45,
+            59459.72
+          ],
+          "stddev": 606.32,
+          "cv": 1.01,
+          "p50": "4.17ms",
+          "p75": "4.24ms",
+          "p90": "4.48ms",
+          "p95": "N/A",
+          "p99": "8.28ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 48308.21,
+          "values": [
+            47425.69,
+            48593.35,
+            48905.6
+          ],
+          "stddev": 780.07,
+          "cv": 1.61,
+          "p50": "5.11ms",
+          "p75": "5.34ms",
+          "p90": "5.68ms",
+          "p95": "N/A",
+          "p99": "10.16ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 46993.04,
+          "values": [
+            46279.16,
+            47475.14,
+            47224.81
+          ],
+          "stddev": 630.78,
+          "cv": 1.34,
+          "p50": "5.24ms",
+          "p75": "5.52ms",
+          "p90": "5.85ms",
+          "p95": "N/A",
+          "p99": "10.45ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "realistic-api": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 94335.84,
+          "values": [
+            94315.39,
+            94401.74,
+            94290.4
+          ],
+          "stddev": 58.42,
+          "cv": 0.06,
+          "p50": "0.58ms",
+          "p75": "644.00us",
+          "p90": "1.11ms",
+          "p95": "N/A",
+          "p99": "1.25ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 90782.15,
+          "values": [
+            90577.61,
+            91431.53,
+            90337.3
+          ],
+          "stddev": 575.08,
+          "cv": 0.63,
+          "p50": "0.60ms",
+          "p75": "678.00us",
+          "p90": "1.16ms",
+          "p95": "N/A",
+          "p99": "1.31ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 85861.47,
+          "values": [
+            85548.73,
+            85611.76,
+            86423.91
+          ],
+          "stddev": 488.11,
+          "cv": 0.57,
+          "p50": "0.64ms",
+          "p75": "745.00us",
+          "p90": "1.21ms",
+          "p95": "N/A",
+          "p99": "1.44ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 79805.13,
+          "values": [
+            80328.84,
+            78693.86,
+            80392.7
+          ],
+          "stddev": 962.92,
+          "cv": 1.21,
+          "p50": "0.69ms",
+          "p75": "784.00us",
+          "p90": "1.30ms",
+          "p95": "N/A",
+          "p99": "1.53ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 63280.89,
+          "values": [
+            64543.37,
+            62307.58,
+            62991.72
+          ],
+          "stddev": 1145.6,
+          "cv": 1.81,
+          "p50": "0.90ms",
+          "p75": "0.94ms",
+          "p90": "1.66ms",
+          "p95": "N/A",
+          "p99": "1.93ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 59652.82,
+          "values": [
+            59277.08,
+            59365.28,
+            60316.11
+          ],
+          "stddev": 576.11,
+          "cv": 0.97,
+          "p50": "0.96ms",
+          "p75": "1.03ms",
+          "p90": "1.81ms",
+          "p95": "N/A",
+          "p99": "2.04ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 59411.83,
+          "values": [
+            59468.22,
+            60128.16,
+            58639.12
+          ],
+          "stddev": 746.12,
+          "cv": 1.26,
+          "p50": "0.96ms",
+          "p75": "1.03ms",
+          "p90": "1.80ms",
+          "p95": "N/A",
+          "p99": "2.04ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 59382.63,
+          "values": [
+            58200.1,
+            59484.31,
+            60463.48
+          ],
+          "stddev": 1135.11,
+          "cv": 1.91,
+          "p50": "0.96ms",
+          "p75": "1.05ms",
+          "p90": "1.84ms",
+          "p95": "N/A",
+          "p99": "2.04ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 58432.41,
+          "values": [
+            57495.26,
+            58592.42,
+            59209.56
+          ],
+          "stddev": 868.28,
+          "cv": 1.49,
+          "p50": "0.97ms",
+          "p75": "1.06ms",
+          "p90": "1.86ms",
+          "p95": "N/A",
+          "p99": "2.06ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 89655.74,
+          "values": [
+            89878.97,
+            89011.88,
+            90076.37
+          ],
+          "stddev": 566.27,
+          "cv": 0.63,
+          "p50": "2.75ms",
+          "p75": "2.82ms",
+          "p90": "2.92ms",
+          "p95": "N/A",
+          "p99": "5.51ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 86552.37,
+          "values": [
+            86446.99,
+            87235.87,
+            85974.25
+          ],
+          "stddev": 637.38,
+          "cv": 0.74,
+          "p50": "2.86ms",
+          "p75": "2.91ms",
+          "p90": "3.05ms",
+          "p95": "N/A",
+          "p99": "5.71ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 82369.23,
+          "values": [
+            82498.45,
+            81983.14,
+            82626.1
+          ],
+          "stddev": 340.4,
+          "cv": 0.41,
+          "p50": "3.00ms",
+          "p75": "3.07ms",
+          "p90": "3.20ms",
+          "p95": "N/A",
+          "p99": "5.98ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 78108.67,
+          "values": [
+            78050.75,
+            77845.95,
+            78429.32
+          ],
+          "stddev": 295.97,
+          "cv": 0.38,
+          "p50": "3.17ms",
+          "p75": "3.25ms",
+          "p90": "3.41ms",
+          "p95": "N/A",
+          "p99": "6.32ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 62100.71,
+          "values": [
+            63563.2,
+            61299.4,
+            61439.52
+          ],
+          "stddev": 1268.49,
+          "cv": 2.04,
+          "p50": "4.04ms",
+          "p75": "4.00ms",
+          "p90": "4.13ms",
+          "p95": "N/A",
+          "p99": "8.06ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 59889.81,
+          "values": [
+            58714.69,
+            60132.04,
+            60822.69
+          ],
+          "stddev": 1074.67,
+          "cv": 1.79,
+          "p50": "4.15ms",
+          "p75": "4.33ms",
+          "p90": "4.46ms",
+          "p95": "N/A",
+          "p99": "8.25ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 58776.41,
+          "values": [
+            58458.9,
+            58146.27,
+            59724.07
+          ],
+          "stddev": 835.45,
+          "cv": 1.42,
+          "p50": "4.26ms",
+          "p75": "4.34ms",
+          "p90": "4.47ms",
+          "p95": "N/A",
+          "p99": "8.47ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 6,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 58411.16,
+          "values": [
+            57769.9,
+            58098.76,
+            59364.81
+          ],
+          "stddev": 842.1,
+          "cv": 1.44,
+          "p50": "4.30ms",
+          "p75": "4.41ms",
+          "p90": "4.54ms",
+          "p95": "N/A",
+          "p99": "8.54ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 58371.12,
+          "values": [
+            57774.41,
+            59023.96,
+            58314.99
+          ],
+          "stddev": 626.66,
+          "cv": 1.07,
+          "p50": "4.27ms",
+          "p75": "4.41ms",
+          "p90": "4.57ms",
+          "p95": "N/A",
+          "p99": "8.52ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "middleware-stack": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 109115.35,
+          "values": [
+            108458.97,
+            109066.28,
+            109820.79
+          ],
+          "stddev": 682.23,
+          "cv": 0.63,
+          "p50": "0.49ms",
+          "p75": "601.00us",
+          "p90": "0.94ms",
+          "p95": "N/A",
+          "p99": "1.05ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 101972.71,
+          "values": [
+            103099.6,
+            103025.21,
+            99793.31
+          ],
+          "stddev": 1887.78,
+          "cv": 1.85,
+          "p50": "0.53ms",
+          "p75": "609.00us",
+          "p90": "1.00ms",
+          "p95": "N/A",
+          "p99": "1.12ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 98091.79,
+          "values": [
+            98492.81,
+            97480.67,
+            98301.9
+          ],
+          "stddev": 537.79,
+          "cv": 0.55,
+          "p50": "0.55ms",
+          "p75": "667.00us",
+          "p90": "1.04ms",
+          "p95": "N/A",
+          "p99": "1.25ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 88990.42,
+          "values": [
+            89392.1,
+            88683.23,
+            88895.93
+          ],
+          "stddev": 363.76,
+          "cv": 0.41,
+          "p50": "0.62ms",
+          "p75": "711.00us",
+          "p90": "1.16ms",
+          "p95": "N/A",
+          "p99": "1.38ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 69220.73,
+          "values": [
+            68395.43,
+            69545.74,
+            69721.01
+          ],
+          "stddev": 720.08,
+          "cv": 1.04,
+          "p50": "0.81ms",
+          "p75": "0.88ms",
+          "p90": "1.57ms",
+          "p95": "N/A",
+          "p99": "1.73ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 68177.63,
+          "values": [
+            67160.67,
+            69324.58,
+            68047.64
+          ],
+          "stddev": 1087.8,
+          "cv": 1.6,
+          "p50": "0.83ms",
+          "p75": "0.90ms",
+          "p90": "1.60ms",
+          "p95": "N/A",
+          "p99": "1.77ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 67344.97,
+          "values": [
+            68243.68,
+            67210.24,
+            66580.98
+          ],
+          "stddev": 839.5,
+          "cv": 1.25,
+          "p50": "0.85ms",
+          "p75": "0.89ms",
+          "p90": "1.57ms",
+          "p95": "N/A",
+          "p99": "1.82ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 66299.97,
+          "values": [
+            65545.07,
+            66622.01,
+            66732.83
+          ],
+          "stddev": 656.11,
+          "cv": 0.99,
+          "p50": "0.85ms",
+          "p75": "0.92ms",
+          "p90": "1.64ms",
+          "p95": "N/A",
+          "p99": "1.80ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 63186.98,
+          "values": [
+            63028.1,
+            63127.8,
+            63405.04
+          ],
+          "stddev": 195.31,
+          "cv": 0.31,
+          "p50": "0.90ms",
+          "p75": "0.97ms",
+          "p90": "1.70ms",
+          "p95": "N/A",
+          "p99": "1.93ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 102319.91,
+          "values": [
+            102207.79,
+            102467.96,
+            102283.97
+          ],
+          "stddev": 133.76,
+          "cv": 0.13,
+          "p50": "2.41ms",
+          "p75": "2.47ms",
+          "p90": "2.55ms",
+          "p95": "N/A",
+          "p99": "4.84ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 95880.99,
+          "values": [
+            97019.91,
+            96434.07,
+            94189
+          ],
+          "stddev": 1494.3,
+          "cv": 1.56,
+          "p50": "2.56ms",
+          "p75": "2.60ms",
+          "p90": "2.69ms",
+          "p95": "N/A",
+          "p99": "5.14ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 92083.16,
+          "values": [
+            91086.08,
+            92515.72,
+            92647.67
+          ],
+          "stddev": 866.01,
+          "cv": 0.94,
+          "p50": "2.66ms",
+          "p75": "2.80ms",
+          "p90": "2.93ms",
+          "p95": "N/A",
+          "p99": "5.32ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 84955.42,
+          "values": [
+            83904.74,
+            85084.1,
+            85877.42
+          ],
+          "stddev": 992.62,
+          "cv": 1.17,
+          "p50": "2.90ms",
+          "p75": "3.03ms",
+          "p90": "3.19ms",
+          "p95": "N/A",
+          "p99": "5.80ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 67917.02,
+          "values": [
+            67656.91,
+            68466.81,
+            67627.33
+          ],
+          "stddev": 476.36,
+          "cv": 0.7,
+          "p50": "3.68ms",
+          "p75": "3.76ms",
+          "p90": "3.88ms",
+          "p95": "N/A",
+          "p99": "7.27ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 67367.44,
+          "values": [
+            66932.72,
+            67884.36,
+            67285.23
+          ],
+          "stddev": 481.12,
+          "cv": 0.71,
+          "p50": "3.69ms",
+          "p75": "3.81ms",
+          "p90": "3.93ms",
+          "p95": "N/A",
+          "p99": "7.35ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 66444.78,
+          "values": [
+            67447.45,
+            65957.07,
+            65929.82
+          ],
+          "stddev": 868.44,
+          "cv": 1.31,
+          "p50": "3.77ms",
+          "p75": "3.76ms",
+          "p90": "3.90ms",
+          "p95": "N/A",
+          "p99": "7.52ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 65441.98,
+          "values": [
+            65348.93,
+            65056.98,
+            65920.03
+          ],
+          "stddev": 438.98,
+          "cv": 0.67,
+          "p50": "3.82ms",
+          "p75": "3.87ms",
+          "p90": "3.98ms",
+          "p95": "N/A",
+          "p99": "7.61ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 62836.48,
+          "values": [
+            62474.74,
+            63018.12,
+            63016.57
+          ],
+          "stddev": 313.27,
+          "cv": 0.5,
+          "p50": "3.96ms",
+          "p75": "4.09ms",
+          "p90": "4.21ms",
+          "p95": "N/A",
+          "p99": "7.86ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    },
+    "high-params": {
+      "64": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 123470.03,
+          "values": [
+            124148.11,
+            123649.61,
+            122612.37
+          ],
+          "stddev": 783.46,
+          "cv": 0.63,
+          "p50": "0.42ms",
+          "p75": "666.00us",
+          "p90": "812.00us",
+          "p95": "N/A",
+          "p99": "0.93ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 112588.49,
+          "values": [
+            113087.45,
+            114675.63,
+            110002.39
+          ],
+          "stddev": 2376.24,
+          "cv": 2.11,
+          "p50": "0.48ms",
+          "p75": "558.00us",
+          "p90": "0.90ms",
+          "p95": "N/A",
+          "p99": "1.03ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 107452.85,
+          "values": [
+            106325.39,
+            108412.78,
+            107620.39
+          ],
+          "stddev": 1053.73,
+          "cv": 0.98,
+          "p50": "0.49ms",
+          "p75": "628.00us",
+          "p90": "0.96ms",
+          "p95": "N/A",
+          "p99": "1.14ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 105652.63,
+          "values": [
+            105430.19,
+            104608.76,
+            106918.93
+          ],
+          "stddev": 1171.04,
+          "cv": 1.11,
+          "p50": "0.51ms",
+          "p75": "625.00us",
+          "p90": "0.97ms",
+          "p95": "N/A",
+          "p99": "1.16ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 4,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 89107.56,
+          "values": [
+            90215.51,
+            89719.23,
+            87387.94
+          ],
+          "stddev": 1509.77,
+          "cv": 1.69,
+          "p50": "0.62ms",
+          "p75": "676.00us",
+          "p90": "1.16ms",
+          "p95": "N/A",
+          "p99": "1.32ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 88671.63,
+          "values": [
+            89425.11,
+            88459.41,
+            88130.37
+          ],
+          "stddev": 672.95,
+          "cv": 0.76,
+          "p50": "0.62ms",
+          "p75": "681.00us",
+          "p90": "1.18ms",
+          "p95": "N/A",
+          "p99": "1.33ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 86954.04,
+          "values": [
+            86477.43,
+            86700.41,
+            87684.27
+          ],
+          "stddev": 642.15,
+          "cv": 0.74,
+          "p50": "0.64ms",
+          "p75": "705.00us",
+          "p90": "1.22ms",
+          "p95": "N/A",
+          "p99": "1.37ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 72428.08,
+          "values": [
+            71626.33,
+            72988,
+            72669.91
+          ],
+          "stddev": 712.32,
+          "cv": 0.98,
+          "p50": "0.77ms",
+          "p75": "844.00us",
+          "p90": "1.49ms",
+          "p95": "N/A",
+          "p99": "1.64ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 69394.6,
+          "values": [
+            68886.67,
+            69748.59,
+            69548.54
+          ],
+          "stddev": 451.11,
+          "cv": 0.65,
+          "p50": "0.81ms",
+          "p75": "0.87ms",
+          "p90": "1.56ms",
+          "p95": "N/A",
+          "p99": "1.72ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ],
+      "256": [
+        {
+          "fwId": "raw-node",
+          "name": "Raw Node.js",
+          "rps": 112597.4,
+          "values": [
+            111418.68,
+            113472.78,
+            112900.75
+          ],
+          "stddev": 1060.12,
+          "cv": 0.94,
+          "p50": "2.18ms",
+          "p75": "2.26ms",
+          "p90": "2.33ms",
+          "p95": "N/A",
+          "p99": "4.37ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 1,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "fastify",
+          "name": "Fastify",
+          "rps": 105797.25,
+          "values": [
+            107134,
+            107975.77,
+            102281.98
+          ],
+          "stddev": 3073.27,
+          "cv": 2.9,
+          "p50": "2.31ms",
+          "p75": "2.37ms",
+          "p90": "2.46ms",
+          "p95": "N/A",
+          "p99": "4.64ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 2,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "nextrush-v4",
+          "name": "NextRush v4",
+          "rps": 99845.04,
+          "values": [
+            99058.68,
+            100256.29,
+            100220.14
+          ],
+          "stddev": 681.24,
+          "cv": 0.68,
+          "p50": "2.46ms",
+          "p75": "2.56ms",
+          "p90": "2.68ms",
+          "p95": "N/A",
+          "p99": "4.91ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nextrush-v4-class",
+          "name": "NextRush v4 (class)",
+          "rps": 99369.44,
+          "values": [
+            99681.35,
+            98589.5,
+            99837.47
+          ],
+          "stddev": 679.94,
+          "cv": 0.68,
+          "p50": "2.48ms",
+          "p75": "2.54ms",
+          "p90": "2.66ms",
+          "p95": "N/A",
+          "p99": "4.94ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 3,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "hono",
+          "name": "Hono",
+          "rps": 85518.96,
+          "values": [
+            84998.27,
+            86105.48,
+            85453.14
+          ],
+          "stddev": 556.53,
+          "cv": 0.65,
+          "p50": "2.90ms",
+          "p75": "2.98ms",
+          "p90": "3.10ms",
+          "p95": "N/A",
+          "p99": "5.79ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "nestjs-node",
+          "name": "NestJS 12 (Node)",
+          "rps": 85357.75,
+          "values": [
+            86481.72,
+            85718.41,
+            83873.12
+          ],
+          "stddev": 1341.18,
+          "cv": 1.57,
+          "p50": "2.89ms",
+          "p75": "2.93ms",
+          "p90": "3.06ms",
+          "p95": "N/A",
+          "p99": "5.78ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 5,
+          "tiedWithNext": true
+        },
+        {
+          "fwId": "elysia-node",
+          "name": "Elysia (Node)",
+          "rps": 83878.32,
+          "values": [
+            82517.56,
+            84129.07,
+            84988.34
+          ],
+          "stddev": 1254.33,
+          "cv": 1.5,
+          "p50": "2.95ms",
+          "p75": "3.07ms",
+          "p90": "3.17ms",
+          "p95": "N/A",
+          "p99": "5.89ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 7,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "koa",
+          "name": "Koa",
+          "rps": 70540.69,
+          "values": [
+            70035.22,
+            70909.81,
+            70677.05
+          ],
+          "stddev": 452.96,
+          "cv": 0.64,
+          "p50": "3.51ms",
+          "p75": "3.62ms",
+          "p90": "3.76ms",
+          "p95": "N/A",
+          "p99": "7.01ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 8,
+          "tiedWithNext": false
+        },
+        {
+          "fwId": "express",
+          "name": "Express",
+          "rps": 66724.97,
+          "values": [
+            67286.86,
+            65853.62,
+            67034.44
+          ],
+          "stddev": 765.1,
+          "cv": 1.15,
+          "p50": "3.72ms",
+          "p75": "3.75ms",
+          "p90": "3.86ms",
+          "p95": "N/A",
+          "p99": "7.40ms",
+          "p999": "N/A",
+          "nonOk": 0,
+          "validRuns": 3,
+          "invalid": false,
+          "resources": null,
+          "rank": 9,
+          "tiedWithNext": false
+        }
+      ]
+    }
+  },
+  "system": {
+    "platform": "linux",
+    "arch": "x64",
+    "nodeVersion": "v26.12.1",
+    "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+    "cpuCores": 4,
+    "totalMemory": "7.59 GB",
+    "freeMemory": "6.88 GB",
+    "kernelVersion": "7.0.0-1021-aws",
+    "uptime": "0h",
+    "timestamp": "2026-12-12T03:07:23.829Z",
+    "toolVersion": "wrk 4.2.0",
+    "cpuPinning": "cores 1,3"
+  }
+}

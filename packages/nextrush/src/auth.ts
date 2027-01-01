@@ -47,6 +47,7 @@ export const createAuth = authPkg.createAuth;
 export const forbidImpersonation = authPkg.forbidImpersonation;
 export const freezeStringList = authPkg.freezeStringList;
 export const getAuth = authPkg.getAuth;
+export const grantedScopes = authPkg.grantedScopes;
 export const isAuthError = authPkg.isAuthError;
 export const isAuthenticated = authPkg.isAuthenticated;
 export const normalizeAuthContext = authPkg.normalizeAuthContext;
@@ -103,6 +104,8 @@ export type {
   ScopeConstraint,
   ScopeConstraintOp,
   ScopeConstraintValidationOptions,
+  ScopeNode,
+  ScopedGrant,
   SetAuthOptions,
   StateCarrier,
   TenantScope,

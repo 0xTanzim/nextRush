@@ -327,76 +327,29 @@ export function ProjectExplorer({
         </div>
 
         <div className="flex min-w-0 flex-col">
-          <div className="space-y-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex min-w-0 items-center gap-2">
-                <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
-                  TS
-                </span>
-                <span className="truncate font-mono text-xs font-bold text-[var(--ds-fg)]">
-                  {activeFile.path}
-                </span>
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                TS
               </span>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-                  {activeFile.role}
-                </span>
-                <button
-                  type="button"
-                  onClick={copyCode}
-                  aria-label={`Copy ${activeFile.path}`}
-                  className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 font-mono text-[10.5px] text-[var(--ds-fg-muted)] transition-colors hover:text-[var(--ds-fg)]"
-                >
-                  {copied ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
-                  {copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            </div>
-            <p className="text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
-              {activeFile.ownership}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                  Imports from:
-                </span>
-                {activeFile.importsFrom.length > 0 ? (
-                  activeFile.importsFrom.map((dep) => (
-                    <button
-                      key={dep}
-                      type="button"
-                      onClick={() => setSelectedPath(dep)}
-                      className="ds-focus inline-flex min-h-6 cursor-pointer items-center gap-1 rounded border border-[var(--ds-line)] bg-[var(--ds-page)] px-1.5 font-mono text-[11px] text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
-                    >
-                      <span>{dep}</span>
-                      <ArrowRight className="size-2.5" aria-hidden="true" />
-                    </button>
-                  ))
-                ) : (
-                  <span className="font-mono text-[var(--ds-fg-subtle)]">leaf module</span>
-                )}
-              </div>
-
-              {activeFile.importedBy.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                    Imported by:
-                  </span>
-                  {activeFile.importedBy.map((parent) => (
-                    <button
-                      key={parent}
-                      type="button"
-                      onClick={() => setSelectedPath(parent)}
-                      className="ds-focus inline-flex min-h-6 cursor-pointer items-center gap-1 rounded border border-[var(--ds-line)] bg-[var(--ds-page)] px-1.5 font-mono text-[11px] text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
-                    >
-                      <span>{parent}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+              <span className="truncate font-mono text-xs font-semibold text-[var(--ds-fg)]">
+                {activeFile.path}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={copyCode}
+              aria-label={`Copy ${activeFile.path}`}
+              className="ds-focus inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 font-mono text-[10.5px] text-[var(--ds-fg-muted)] transition-colors hover:text-[var(--ds-fg)]"
+            >
+              {copied ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
+
+          <p className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-4 py-2 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
+            {activeFile.ownership}
+          </p>
 
           <div className="ds-thin-scroll flex-1 overflow-x-auto bg-[var(--ds-card)] py-3 font-mono text-[12px] leading-[1.7]">
             {activeFile.snippet.map((line, idx) => (
@@ -410,6 +363,47 @@ export function ProjectExplorer({
               </div>
             ))}
           </div>
+
+          {activeFile.importsFrom.length > 0 || activeFile.importedBy.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-4 py-2 text-[11px]">
+              {activeFile.importsFrom.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                    Uses
+                  </span>
+                  {activeFile.importsFrom.map((dep) => (
+                    <button
+                      key={dep}
+                      type="button"
+                      onClick={() => setSelectedPath(dep)}
+                      className="ds-focus inline-flex min-h-6 cursor-pointer items-center gap-1 rounded px-1.5 font-mono text-[11px] text-[var(--ds-fg-secondary)] transition-colors hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                    >
+                      <span>{dep}</span>
+                      <ArrowRight className="size-2.5 text-[var(--ds-fg-subtle)]" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {activeFile.importedBy.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                    Used by
+                  </span>
+                  {activeFile.importedBy.map((parent) => (
+                    <button
+                      key={parent}
+                      type="button"
+                      onClick={() => setSelectedPath(parent)}
+                      className="ds-focus inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-mono text-[11px] text-[var(--ds-fg-secondary)] transition-colors hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                    >
+                      {parent}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

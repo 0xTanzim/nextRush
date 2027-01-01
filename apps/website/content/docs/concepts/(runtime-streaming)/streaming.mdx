@@ -112,7 +112,8 @@ app.get('/api/events', (ctx) => {
   </TrackPanel>
   <TrackPanel track="cls">
 ```ts
-import { Controller, Ctx, Get, createApp, registerControllers } from 'nextrush/class';
+import { createApp } from 'nextrush';
+import { Controller, Ctx, Get, registerControllers } from 'nextrush/class';
 import type { Context } from 'nextrush';
 
 @Controller('/api')

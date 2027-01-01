@@ -18,12 +18,16 @@ const EMITTED_SCHEMAS = [
   'nextrush.trace.v1',
   'nextrush.batch.v1',
   'nextrush.doctor.v1',
+  'nextrush.doctor.v2',
   'nextrush.diff.v1',
+  'nextrush.model-diff.v1',
+  'nextrush.matrix.v1',
   'nextrush.receipt.v1',
   'nextrush.benchmark.v1',
   'nextrush.benchmark-diff.v1',
   'nextrush.benchmark-matrix.v1',
   'nextrush.compiler-report.v1',
+  'nextrush.agent-report.v2',
 ] as const;
 
 interface Capability {
@@ -304,30 +308,66 @@ export async function runSearch(args: AxArgs, cwd: string): Promise<AxOutcome> {
   const defaultEntry = resolveDefaultEntry(cwd);
   const explicit = args.entry !== undefined;
   const searchRoutes = explicit || existsSync(resolve(cwd, defaultEntry));
+  const warnings: string[] = [];
+  let routesSearched = false;
   if (searchRoutes) {
     const target = await loadAxTarget(args.entry ?? defaultEntry, cwd);
-    if (isCliError(target)) return fail('search', target);
-    try {
-      for (const route of routesOf(target.ax.tree(target.app))) {
-        if (`${route.method} ${route.path}`.toLowerCase().includes(needle)) {
-          matches.push({ kind: 'route', method: route.method, path: route.path });
+    if (isCliError(target)) {
+      if (explicit) return fail('search', target);
+      warnings.push(`Skipped route search for default entry "${defaultEntry}": ${target.message}`);
+    } else {
+      routesSearched = true;
+      try {
+        for (const route of routesOf(target.ax.tree(target.app))) {
+          if (`${route.method} ${route.path}`.toLowerCase().includes(needle)) {
+            matches.push({ kind: 'route', method: route.method, path: route.path });
+          }
         }
+      } finally {
+        await target.dispose();
       }
-    } finally {
-      await target.dispose();
     }
   }
 
-  return succeed('search', { query, routesSearched: searchRoutes, matches });
+  return succeed('search', {
+    query,
+    routesSearched,
+    matches,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  });
 }
 
 export function runAgentInit(args: AxArgs, cwd: string): AxOutcome {
+  const entry = args.entry ?? resolveDefaultEntry(cwd);
+  if (args.entry !== undefined) {
+    if (args.entry.includes('\0') || args.entry.trim().length === 0) {
+      return fail(
+        'agent-init',
+        cliError('CLI_USAGE', 'Invalid --entry path', {
+          status: 400,
+          fix: 'Pass a relative path inside the project directory (for example, --entry src/app.ts).',
+        }),
+      );
+    }
+    const resolvedCwd = resolve(cwd);
+    const resolvedEntry = resolve(resolvedCwd, args.entry);
+    const rel = resolvedEntry === resolvedCwd ? '' : resolvedEntry.startsWith(`${resolvedCwd}/`) || resolvedEntry.startsWith(`${resolvedCwd}\\`) ? resolvedEntry.slice(resolvedCwd.length + 1) : undefined;
+    if (rel === undefined || rel.length === 0) {
+      return fail(
+        'agent-init',
+        cliError('CLI_USAGE', `Entry path escapes project directory: ${args.entry}`, {
+          status: 400,
+          fix: 'Pass a relative path inside the project directory (for example, --entry src/app.ts).',
+        }),
+      );
+    }
+  }
   return succeed('agent-init', {
-    entry: args.entry ?? resolveDefaultEntry(cwd),
+    entry,
     commands: [...AX_COMMANDS],
     workflow: [
       'nextrush tree',
-      'nextrush request /path --trace',
+      'nextrush request /path',
       'nextrush batch steps.json',
       'nextrush check --base HEAD',
     ],

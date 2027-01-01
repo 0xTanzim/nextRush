@@ -27,15 +27,21 @@ import {
   ClassPipelineVisualizer,
   CodeWorkbench,
   ContractStrip,
+  CopyCheckButton,
   DecisionCard,
   DecisionCards,
   ErrorShieldVisualizer,
+  Grid12,
   HighlightedBlock,
+  HighlightedLine,
   MotionStage,
   PatternCompare,
   ProjectExplorer,
   ProseSpecimen,
+  ScrollReveal,
   SearchPreview,
+  SegmentedTabs,
+  StepTraceLab,
   TerminalPreview,
   TerminalRun,
   TradeoffCard,
@@ -280,6 +286,39 @@ const SIDEBAR_SECTIONS = [
   },
 ] as const;
 
+const TUTORIAL_PREVIEW_CHAPTERS = [
+  {
+    id: 'hello',
+    num: '01',
+    title: 'Hello NextRush',
+    summary: 'Create an app, mount a router, and return your first typed JSON response.',
+    duration: '4 min',
+    track: 'ƒ Functional',
+    status: 'Completed',
+    checks: '2 / 2 checks',
+  },
+  {
+    id: 'routing',
+    num: '02',
+    title: 'Routing & typed params',
+    summary: 'Validate :id<int> in the Segment Trie and inspect 404 explain reports.',
+    duration: '6 min',
+    track: 'ƒ Functional',
+    status: 'In progress',
+    checks: '1 / 3 checks',
+  },
+  {
+    id: 'onion',
+    num: '03',
+    title: 'Middleware onion flow',
+    summary: 'Trace enter, handler, unwind, and 401 short-circuit order live in the browser.',
+    duration: '7 min',
+    track: '@ Dual-track',
+    status: 'Up next',
+    checks: '0 / 3 checks',
+  },
+] as const;
+
 export function DesignSystemPreview() {
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useIsMounted();
@@ -287,6 +326,12 @@ export function DesignSystemPreview() {
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeIaId, setActiveIaId] = useState<(typeof SIDEBAR_SECTIONS)[number]['id']>('getting-started');
+  const [activeChapterId, setActiveChapterId] = useState<(typeof TUTORIAL_PREVIEW_CHAPTERS)[number]['id']>('routing');
+  const [microTab, setMicroTab] = useState<'response' | 'trace' | 'error' | 'explain'>('trace');
+  const [checkpointPassKey, setCheckpointPassKey] = useState(0);
+
+  const activeChapter =
+    TUTORIAL_PREVIEW_CHAPTERS.find((c) => c.id === activeChapterId) ?? TUTORIAL_PREVIEW_CHAPTERS[0];
 
   const activeIa = SIDEBAR_SECTIONS.find((s) => s.id === activeIaId) ?? SIDEBAR_SECTIONS[0];
 
@@ -302,6 +347,7 @@ export function DesignSystemPreview() {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[var(--ds-page)] text-[var(--ds-fg)]">
+      <div className="ds-scroll-progress" aria-hidden="true" />
       <header
         className="sticky top-0 z-40 h-14 border-b backdrop-blur-md"
         style={{
@@ -319,13 +365,14 @@ export function DesignSystemPreview() {
               <span>NextRush</span>
             </Link>
             <span className="hidden rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--ds-fg-muted)] sm:inline-flex">
-              Design System v7.0
+              Design System v7.1
             </span>
           </div>
 
           <nav aria-label="Preview sections" className="hidden items-center gap-1 lg:flex">
             {[
               ['#tokens', 'Tokens'],
+              ['#layout-motion', 'Grid & Motion'],
               ['#motion', 'Pipeline'],
               ['#simulations', 'Visualizers'],
               ['#tracks', 'Tracks'],
@@ -372,12 +419,12 @@ export function DesignSystemPreview() {
                 Bun -&gt; Node &gt;= 24 -&gt; Edge -&gt; Lambda -&gt; Deno
               </span>
               <span className="rounded-full border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 py-1 font-mono text-xs text-[var(--ds-fg-muted)]">
-                v7.0 specification · 7 sections
+                v7.1 specification · 8 sections
               </span>
             </div>
 
             <h1 className="max-w-3xl text-3xl font-semibold tracking-[-0.03em] text-[var(--ds-fg)] sm:text-5xl lg:leading-[1.08]">
-              NextRush docs design system v7.0
+              NextRush docs design system v7.1
             </h1>
 
             <p className="mt-4 max-w-[64ch] text-sm leading-relaxed text-[var(--ds-fg-secondary)] sm:text-base">
@@ -652,6 +699,267 @@ export function DesignSystemPreview() {
           </div>
         </section>
 
+        <section id="layout-motion" className="ds-section-seam bg-[var(--ds-page)] py-12 sm:py-14">
+          <div className="mx-auto max-w-[var(--ds-grid-max)] space-y-10 px-4 sm:px-6">
+            <div className="max-w-2xl">
+              <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-fn-text)]">
+                01b · v7.1 Tutorial hub layout, typography &amp; motion
+              </p>
+              <h2 className="ds-type-h2 font-semibold text-[var(--ds-fg)]">
+                Responsive 12-column tutorial grid &amp; interactive trace
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                The <code className="ds-api">/tutorial</code> hub adapts cleanly across mobile (4 cols),
+                tablet (8 cols), and desktop (12 cols). Clicking a chapter below previews the real
+                hierarchy that connects into the <code className="ds-api">/tutorial/[slug]</code> workspace.
+              </p>
+            </div>
+
+            <Grid12 flush>
+              <div className="ds-col-hero flex flex-col justify-between rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-6" style={{ boxShadow: 'var(--ds-shadow-l3)' }}>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="ds-tabular font-mono font-semibold text-[var(--ds-fn-text)]">
+                      Chapter {activeChapter.num}
+                    </span>
+                    <span className="text-[var(--ds-fg-subtle)]">·</span>
+                    <span className="font-mono text-[var(--ds-fg-muted)]">{activeChapter.duration}</span>
+                    <span className="rounded-full border border-[var(--ds-line)] bg-[var(--ds-page)] px-2 py-0.5 font-mono text-[11px] text-[var(--ds-fg-secondary)]">
+                      {activeChapter.track}
+                    </span>
+                  </div>
+                  <h3 className="mt-3 ds-type-h2 font-semibold text-[var(--ds-fg)]">
+                    {activeChapter.title}
+                  </h3>
+                  <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                    {activeChapter.summary}
+                  </p>
+                </div>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ds-line-subtle)] pt-4">
+                  <span className="ds-tabular font-mono text-xs text-[var(--ds-fg-muted)]">
+                    {activeChapter.checks}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-brand-solid)] px-3.5 py-2 text-xs font-semibold text-[var(--ds-on-brand)]">
+                    Continue lesson
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+              </div>
+
+              <div className="ds-col-aside flex flex-col justify-between rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-sidebar)] p-6">
+                <div>
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--ds-fg-muted)]">
+                    Course progress
+                  </p>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="ds-tabular text-3xl font-semibold tracking-tight text-[var(--ds-fg)]">
+                      3 / 8
+                    </span>
+                    <span className="text-xs text-[var(--ds-fg-muted)]">checkpoints passed</span>
+                  </div>
+                  <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[var(--ds-code)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--ds-brand-solid)] transition-all duration-300"
+                      style={{ width: activeChapter.id === 'hello' ? '100%' : activeChapter.id === 'routing' ? '38%' : '12%' }}
+                    />
+                  </div>
+                </div>
+                <p className="mt-5 text-xs leading-relaxed text-[var(--ds-fg-muted)]">
+                  Runs real NextRush L1 inside an isolated Web Worker with zero server setup.
+                </p>
+              </div>
+
+              {TUTORIAL_PREVIEW_CHAPTERS.map((chapter, index) => {
+                const selected = chapter.id === activeChapterId;
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    onClick={() => setActiveChapterId(chapter.id)}
+                    aria-pressed={selected}
+                    className={`ds-col-third ds-focus ds-btn-press flex cursor-pointer flex-col rounded-xl border p-4 text-left transition-colors ${
+                      selected
+                        ? 'border-[var(--ds-fn)] bg-[var(--ds-fn-wash)]'
+                        : 'border-[var(--ds-line)] bg-[var(--ds-card)] hover:border-[var(--ds-line-strong)]'
+                    }`}
+                    style={{ '--step-index': index } as React.CSSProperties}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="ds-tabular font-mono text-xs font-semibold text-[var(--ds-fn-text)]">
+                        {chapter.num}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                        {chapter.status}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-sm font-semibold text-[var(--ds-fg)]">{chapter.title}</div>
+                    <p className="mt-1 flex-1 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
+                      {chapter.summary}
+                    </p>
+                    <div className="mt-3 ds-tabular font-mono text-[11px] text-[var(--ds-fg-subtle)]">
+                      {chapter.duration} · {chapter.checks}
+                    </div>
+                  </button>
+                );
+              })}
+            </Grid12>
+
+            <StepTraceLab />
+
+            <div className="overflow-hidden rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-sidebar)] px-5 py-3">
+                <h3 className="text-sm font-semibold text-[var(--ds-fg)]">Fluid type scale</h3>
+                <span className="font-mono text-[11px] text-[var(--ds-fg-muted)]">clamp() · tabular-nums</span>
+              </div>
+              <div className="divide-y divide-[var(--ds-line-subtle)]">
+                {[
+                  { token: '--ds-text-display', spec: 'clamp(2.35rem, 5vw, 3.75rem)', cls: 'ds-type-display font-semibold', sample: 'Build explicit APIs' },
+                  { token: '--ds-text-h1', spec: 'clamp(1.95rem, 3.4vw, 2.65rem)', cls: 'ds-type-h1 font-semibold', sample: 'Middleware Onion Model' },
+                  { token: '--ds-text-h2', spec: 'clamp(1.45rem, 2.4vw, 1.9rem)', cls: 'ds-type-h2 font-semibold', sample: 'Step-by-step execution trace' },
+                  { token: '--ds-text-h3', spec: '19px', cls: 'ds-type-h3 font-semibold', sample: 'Checkpoint assertions' },
+                  { token: '--ds-text-ui', spec: '14px', cls: 'ds-type-ui text-[var(--ds-fg-secondary)]', sample: 'Toolbar actions, inspector labels, and request bar controls' },
+                  { token: '--ds-text-code-studio', spec: '14px min mobile', cls: 'ds-type-code-studio ds-tabular text-[var(--ds-fg)]', sample: 'GET /api/users/42 -> 200 OK · 0.42 ms · 12.8 ms' },
+                ].map((row) => (
+                  <div key={row.token} className="grid items-baseline gap-1.5 px-5 py-3.5 sm:grid-cols-[15rem_minmax(0,1fr)] sm:gap-4">
+                    <div className="min-w-0 font-mono">
+                      <div className="text-xs font-medium text-[var(--ds-fg-secondary)]">{row.token}</div>
+                      <div className="mt-0.5 ds-tabular text-[11px] text-[var(--ds-fg-subtle)]">{row.spec}</div>
+                    </div>
+                    <div className={`min-w-0 break-words ${row.cls}`}>{row.sample}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <Grid12 flush>
+              <ScrollReveal index={0} className="ds-col-half flex flex-col justify-between rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--ds-fg)]">Inspector tabs</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--ds-fg-muted)]">
+                    Keyboard arrow support (<kbd className="ds-kbd">←</kbd> <kbd className="ds-kbd">→</kbd>) with sliding active indicator and syntax-highlighted output wells.
+                  </p>
+                  <div className="mt-4 overflow-x-auto pb-1">
+                    <SegmentedTabs
+                      ariaLabel="Inspector tab demo"
+                      value={microTab}
+                      onChange={setMicroTab}
+                      items={[
+                        { id: 'response', label: 'Response', badge: '200' },
+                        { id: 'trace', label: 'Trace', badge: '5' },
+                        { id: 'error', label: 'Error' },
+                        { id: 'explain', label: 'Explain' },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-3 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]">
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-1.5 font-mono text-[10px] text-[var(--ds-fg-muted)]">
+                    <span className="uppercase tracking-wider">
+                      {microTab === 'response' && 'application/json'}
+                      {microTab === 'trace' && 'TelemetryObserver'}
+                      {microTab === 'error' && 'nextrush.error.v1'}
+                      {microTab === 'explain' && 'nextrush.explain.v1'}
+                    </span>
+                    <span
+                      className={`ds-tabular rounded border px-1.5 py-0.5 font-semibold ${
+                        microTab === 'error'
+                          ? 'border-[var(--ds-err-border)] bg-[var(--ds-err-wash)] text-[var(--ds-err-text)]'
+                          : microTab === 'trace'
+                            ? 'border-[var(--ds-fn-border)] bg-[var(--ds-fn-wash)] text-[var(--ds-fn-text)]'
+                            : 'border-[var(--ds-ok-border)] bg-[var(--ds-ok-wash)] text-[var(--ds-ok-text)]'
+                      }`}
+                    >
+                      {microTab === 'response' && '200 OK'}
+                      {microTab === 'trace' && '0.58 ms'}
+                      {microTab === 'error' && '401'}
+                      {microTab === 'explain' && 'MATCH'}
+                    </span>
+                  </div>
+                  <pre className="ds-thin-scroll m-0 overflow-x-auto px-3.5 py-3 font-mono text-xs leading-relaxed">
+                    <code>
+                      {microTab === 'response' && (
+                        <HighlightedBlock
+                          mode="json"
+                          code={'{\n  "user": "ada",\n  "track": "functional"\n}'}
+                        />
+                      )}
+                      {microTab === 'trace' && (
+                        <HighlightedBlock
+                          mode="ts"
+                          code={
+                            "enter  timingMiddleware()  // 0.04 ms\nenter  authGuard()         // 0.18 ms\nhandle GET /api/profile    // 0.42 ms\nunwind timingMiddleware()  // 0.58 ms"
+                          }
+                        />
+                      )}
+                      {microTab === 'error' && (
+                        <HighlightedBlock
+                          mode="json"
+                          code={
+                            '{\n  "code": "UNAUTHORIZED",\n  "fix": "Send Authorization: Bearer <token>"\n}'
+                          }
+                        />
+                      )}
+                      {microTab === 'explain' && (
+                        <HighlightedBlock
+                          mode="json"
+                          code={
+                            '{\n  "match": "/api/profile",\n  "kind": "static",\n  "depth": 2\n}'
+                          }
+                        />
+                      )}
+                    </code>
+                  </pre>
+                </div>
+              </ScrollReveal>
+
+              <ScrollReveal index={1} className="ds-col-half flex flex-col justify-between rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--ds-fg)]">Action feedback</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--ds-fg-muted)]">
+                    Syntax-highlighted CLI copy confirmation and checkpoint assertion pass pulse.
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ds-term-line)] bg-[var(--ds-term-bg)] px-3.5 py-2.5">
+                    <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
+                      <span style={{ color: 'var(--ds-term-prompt)' }}>$ </span>
+                      <span style={{ color: 'var(--ds-term-cmd)' }}>bun</span>{' '}
+                      <span style={{ color: 'var(--ds-term-fg)' }}>create</span>{' '}
+                      <span style={{ color: 'var(--ds-term-url)' }}>nextrush</span>{' '}
+                      <span style={{ color: 'var(--ds-term-str)' }}>my-api</span>
+                    </code>
+                    <CopyCheckButton value="bun create nextrush my-api" label="Copy" className="min-h-8 shrink-0 px-2.5" />
+                  </div>
+
+                  <div
+                    key={checkpointPassKey}
+                    className={`mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
+                      checkpointPassKey > 0
+                        ? 'ds-checkpoint-pulse border-[var(--ds-ok-border)] bg-[var(--ds-ok-wash)]'
+                        : 'border-[var(--ds-line-subtle)] bg-[var(--ds-code)]'
+                    }`}
+                  >
+                    <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
+                      <HighlightedLine text="expect(res.status).toBe(200)" mode="ts" />
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => setCheckpointPassKey((k) => k + 1)}
+                      className="ds-focus ds-btn-press inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--ds-ok-border)] bg-[var(--ds-ok-wash)] px-2.5 text-xs font-semibold text-[var(--ds-ok-text)] hover:brightness-95"
+                    >
+                      <Check className="size-3.5" aria-hidden="true" />
+                      {checkpointPassKey > 0 ? 'Passed' : 'Run check'}
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-4 text-xs text-[var(--ds-fg-subtle)]">
+                  All transitions respect <code className="ds-api">prefers-reduced-motion: reduce</code>.
+                </p>
+              </ScrollReveal>
+            </Grid12>
+          </div>
+        </section>
+
         <section id="motion" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">
           <div className="mx-auto max-w-6xl space-y-8 px-4 sm:px-6">
             <div className="max-w-2xl">
@@ -848,14 +1156,14 @@ export function DesignSystemPreview() {
         <section id="code" className="ds-section-seam mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
           <div className="mb-7 max-w-2xl">
             <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
-              05 · CodeWorkbench, AnatomyCanvas, ErrorShield, PatternCompare, and ContractStrip
+              05 · Code &amp; Diagnostics
             </p>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              Single canonical code, anatomy, redaction, and contract tools
+              Interactive code, errors, and contracts
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-              Duplicate runtime editors and inline error copies are removed. Each pattern has one
-              canonical component exported to MDX.
+              One consistent set of blocks for reading code, spotting safe vs unsafe patterns,
+              and inspecting API contracts.
             </p>
           </div>
 
@@ -905,7 +1213,6 @@ export function DesignSystemPreview() {
 
             <TerminalRun
               command="bun server.ts"
-              note="Real obsidian CLI frame with ANSI shell tokens and collapsible JSON output."
               defaultOpen
               outputs={[
                 {
@@ -1130,7 +1437,7 @@ export function DesignSystemPreview() {
       <footer className="border-t border-[var(--ds-line-subtle)] bg-[var(--ds-sidebar)] py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-[var(--ds-fg-muted)] sm:px-6">
           <span>
-            NextRush Design System v7.0 preview at <code className="ds-api">/design-system</code>
+            NextRush Design System v7.1 preview at <code className="ds-api">/design-system</code>
           </span>
           <Link href="/" className="ds-focus font-medium text-[var(--ds-link)] hover:underline">
             Return to home

@@ -1,6 +1,6 @@
 # @nextrush/openapi
 
-> Zero-config OpenAPI 3.1 document generation for NextRush -- reads route metadata your app already produces (validate() schemas, endpoint() docs) and serves it as JSON plus a Swagger UI page.
+> Zero-config OpenAPI 3.1 and 3.2 document generation for NextRush -- reads route metadata your app already produces (`validate()` schemas, `endpoint()` / `@Endpoint()` docs, `authPolicy`) and serves it as JSON (with ETag, `304`, and `HEAD`) plus Swagger UI or Scalar docs.
 
 [![npm version](https://img.shields.io/npm/v/@nextrush/openapi.svg)](https://www.npmjs.com/package/@nextrush/openapi)
 [![downloads](https://img.shields.io/npm/dm/@nextrush/openapi.svg)](https://www.npmjs.com/package/@nextrush/openapi)
@@ -11,27 +11,31 @@
 
 |  |  |
 | --- | --- |
-| **Purpose** | Generate an OpenAPI 3.1 document from a router's already-registered routes, cache it, and serve it plus a Swagger UI page |
-| **Package type** | Middleware |
-| **Status** | Stable |
+| **Purpose** | Generate an OpenAPI 3.1 / 3.2 document from a NextRush app or router, coalesce and cache it, and serve it plus Swagger UI or Scalar docs |
+| **Package type** | Middleware / route-metadata renderer |
+| **Status** | Beta (`2.0.0-beta.3`) |
 | **Included in `nextrush`?** | No -- standalone install. Not re-exported from `nextrush` or `nextrush/class`. |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable surface) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
-| **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports; reads route metadata already collected by the router and serves JSON/HTML) |
+| **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports) |
 | **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
 
-- Zero third-party runtime dependencies -- the only listed dependency is `@nextrush/types` (workspace, types only, erased at build)
+- Zero third-party runtime dependencies (uses only internal `@nextrush/*` workspace packages: `@nextrush/errors`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/types`)
 - ESM-only, tree-shakable, side-effect-free (`sideEffects: false`)
 - Fully typed, strict TypeScript, zero `any`
-- Generates the document once, lazily, on the first request to the spec route, then serves a cached copy -- route dispatch never touches the generator
+- Direction-aware Standard Schema conversion: `input` for request body/query/params/headers, `output` for responses and response headers
+- Automatic hoisting of recursive `"$ref": "#"` and nested `#/$defs/*` into `components.schemas`
+- OpenAPI `3.1.0` by default, auto-upgrading to `3.2.0` when active `QUERY` routes exist
+- Coalesced lazy generation with weak `ETag`, `304 Not Modified`, and `HEAD` support
+- Swagger UI, Scalar, `'none'`, or custom HTML renderer with CSP `nonce` and self-hosted `assetsBaseUrl` support
 
 <details>
 <summary><strong>Table of contents</strong></summary>
 
-[The problem](#the-problem) . [When to use](#when-to-use) . [Installation](#installation) . [Quick start](#quick-start) . [Capabilities](#capabilities) . [Mental model](#mental-model) . [Common tasks](#common-tasks) . [API overview](#api-overview) . [Options](#options) . [Compatibility](#compatibility) . [Troubleshooting](#troubleshooting) . [FAQ](#faq) . [Package relationships](#package-relationships) . [Architecture](#architecture) . [Resources](#resources)
+[The problem](#the-problem) . [When to use](#when-to-use) . [Installation](#installation) . [Quick start](#quick-start) . [Capabilities](#capabilities) . [Mental model](#mental-model) . [Common tasks](#common-tasks) . [API overview](#api-overview) . [Options](#options) . [Compatibility](#compatibility) . [Schema conversion](#schema-conversion) . [Troubleshooting](#troubleshooting) . [FAQ](#faq) . [Package relationships](#package-relationships) . [Architecture](#architecture) . [Resources](#resources)
 
 </details>
 
@@ -39,35 +43,22 @@
 
 ## The problem
 
-Most OpenAPI tooling makes you describe your data twice: once for runtime request validation, once for the docs (a hand-written JSON Schema, a stack of `@ApiProperty()` decorators, a separately maintained YAML file). The two copies drift the moment someone updates one and forgets the other, and nothing catches the mismatch until a consumer's generated client breaks.
+Most OpenAPI tooling makes you describe your data twice: once for runtime request validation, once for the docs (a hand-written JSON Schema, a stack of `@ApiProperty()` decorators, or a separately maintained YAML file). The two copies drift the moment someone updates one and forgets the other.
 
-```ts
-// TODAY, without this package -- looks fine, has a real gap:
-router.post('/users', async (ctx) => {
-  const body = CreateUserSchema.parse(ctx.body); // validated here
-  // ...
-});
-// Separately, by hand, in an OpenAPI YAML file or a decorator:
-//   requestBody: { schema: { type: 'object', properties: { name: ..., email: ... } } }
-// Add a field to CreateUserSchema next sprint and this second copy silently
-// goes stale -- nothing fails a build, nothing warns a reviewer.
-```
-
-NextRush's router already collects a `CompiledRouteIR` for every registered route -- the request/response schemas passed to `validate()`, the summary/description/tags passed to `endpoint()`. `@nextrush/openapi` reads that existing metadata instead of asking you to restate it.
+NextRush's router and compiler already collect a `CompiledRouteIR` for every registered route -- request/response schemas passed to `validate()` / `@Validate()`, summary/description/tags/security/media-types passed to `endpoint()` / `@Endpoint()`, and `authPolicy` metadata. `@nextrush/openapi` reads that existing metadata directly.
 
 ## When to use
 
 **Use `@nextrush/openapi` if:**
 
-- You already use `@nextrush/validation`'s `validate()` for request schemas and want an OpenAPI document derived from them, not hand-written separately
-- You want a `/docs` Swagger UI page and a `/openapi.json` spec with zero additional annotation beyond what `validate()`/`endpoint()` already capture
-- You're using a schema library that implements Standard Schema and has a JSON Schema converter (Zod v4, Valibot) -- or you're willing to supply your own converter for another library
+- You use `@nextrush/validation`'s `validate()` / `@Validate()` and want an OpenAPI 3.1/3.2 document derived from those exact schemas
+- You want `/openapi.json` plus Swagger UI or Scalar docs with zero duplicate schema declarations
+- You use a Standard Schema library with native `jsonSchema` support, Zod v4, Valibot (`@valibot/to-json-schema`), ArkType, or a custom `toJsonSchema` converter
 
 **Reach for something else if:**
 
-- You want request/response validation itself -- that's [`@nextrush/validation`](../validation); this package only *reads* the schemas validation already captured, it does not validate anything
-- You need the generated document to include a live `servers` URL for "try it out" tooling -- `generateDocument()` does not add one; supply that in your own tooling if needed
-- You're on Zod 3.x and need typed (non-`{}`) request/response schemas in the spec -- see [Schema conversion](#schema-conversion-what-actually-runs) below
+- You want runtime request/response validation itself -- that is [`@nextrush/validation`](../validation)
+- You are on Zod 3.x and need typed (non-`{}`) schemas without supplying your own `toJsonSchema` converter -- see [Schema conversion](#schema-conversion) below
 
 ---
 
@@ -80,16 +71,17 @@ pnpm add @nextrush/openapi
 
 > [!NOTE]
 > `@nextrush/openapi` is not re-exported by the `nextrush` meta package -- install and import it
-> directly, as shown above. `endpoint()`, used in the quick start below, *is* re-exported from
-> `nextrush` (it comes from `@nextrush/router`, not from this package).
+> directly. `endpoint()` is re-exported from `nextrush` (`@nextrush/router`).
 
 ## Quick start
+
+### Recommended: `mountOpenApi(app, options)`
 
 ```ts
 import { createApp, createRouter, endpoint } from 'nextrush';
 import { listen } from 'nextrush/serve';
 import { validate } from '@nextrush/validation';
-import { openapi } from '@nextrush/openapi';
+import { mountOpenApi } from '@nextrush/openapi';
 import { z } from 'zod';
 
 const User = z.object({ name: z.string().min(1), email: z.string() });
@@ -108,16 +100,30 @@ router.post(
 );
 
 app.route('/', router);
-app.use(openapi({ router }));
+mountOpenApi(app, {
+  info: { title: 'Users API', version: '1.0.0' },
+  ui: 'scalar',
+  defaultErrorResponses: true,
+});
 
 listen(app, 8080);
 ```
 
-`GET /openapi.json` now returns an OpenAPI 3.1 document with `/users`'s `post` operation carrying the `User` schema as its request body and its `201` response -- generated from the exact same schema `validate()` enforces at runtime. `GET /docs` serves a Swagger UI page pointed at that spec.
+`mountOpenApi()` registers the spec and docs routes directly on `app` with `{ visibility: 'internal' }` (so the docs routes never appear in their own spec) and reads both baked and unbaked mounts.
 
-### With `nextrush/class` (`@Validate` + `@Returns` + `@HttpCode` + `@Tags`)
+### As middleware: `openapi({ app })` or `openapi({ router })`
 
-`@nextrush/class` projects the exact same router metadata automatically:
+```ts
+import { openapi } from '@nextrush/openapi';
+
+app.use(openapi({ app, info: { title: 'Users API', version: '1.0.0' } }));
+// or, for a single router:
+app.use(openapi({ router }));
+```
+
+### With `nextrush/class`
+
+`@nextrush/class` projects the exact same route metadata automatically, including `operationId`, `security`, `requestMediaType`, `responseMediaType`, `responseHeaders`, and `statusCode`:
 
 ```ts
 @Tags('Users')
@@ -133,85 +139,94 @@ class UsersController {
 }
 ```
 
-`app.use(openapi({ router: app.router }))` picks up `@Validate({ body, query, params, headers })`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`, `@Summary()`, `@Deprecated()`, and `@Endpoint()` with zero duplicate schema definitions.
-
 ## Capabilities
 
 **Document generation**
-- Reads `router.compileRoutes()` -- the router's own projection of every registered route's `CompiledRouteIR` -- and builds one OpenAPI path item per route, one operation per HTTP method
-- A route with no `validate()`/`endpoint()` metadata still appears in the spec as an untyped operation with a default `{ description: 'Response' }` -- nothing silently vanishes for lack of annotation
-- A route registered with `router.all()` / `@All()` (an "any-method" row, flagged `isAnyMethod: true` on its `CompiledRouteIR`) is expanded into one operation for each of `get, post, put, delete, patch, head, options` (plus `query` when the document is generated as OpenAPI `3.2.0`, for example with `openapiVersion: '3.2.0'`), rather than emitting only the single method its `CompiledRouteIR.method` field happens to carry
-- `:param` path segments become OpenAPI `{param}` segments (`/users/:id` -> `/users/{id}`), and are emitted as required `in: 'path'` parameters
-- A `validate()` query schema is decomposed into individual `in: 'query'` parameters, one per top-level object property, with `required` following the schema's own `required` array
-- A route with `endpoint({ visibility: 'internal' })` is omitted from the document entirely; so is any route whose path starts with a configured `exclude` prefix
+- Reads either `app` (via `app.compile()` and `INSPECT_PROVIDER`, covering both baked and unbaked mounts, including `:param<constraint>` prefixes on unbaked mounts) or `router.compileRoutes()`
+- Emits OpenAPI `'3.1.0'` by default; auto-upgrades to `'3.2.0'` when any active `QUERY` route exists (or fails fast with `OpenApiConfigError` if `openapiVersion: '3.1.0'` is forced with active `QUERY` routes)
+- Uses direction-aware schema conversion: `input` for `request.body`, `request.query`, `request.params`, and `request.headers`; `output` for `responses` and `responseHeaders`
+- Caches `(schema, io)` separately so schemas whose input and output differ (`.default()`, `.transform()`, `z.coerce`) get distinct components, while identical shapes share a single `$ref`
+- Hoists recursive `"$ref": "#"` self-references and nested `#/$defs/*` definitions into `components.schemas` with collision-safe names
+- Decomposes flat and `allOf`-composed `query` and `headers` object schemas into individual parameters
+- Filters forbidden OpenAPI header parameter names (`Accept`, `Content-Type`, `Authorization`, case-insensitive)
+- Expands `router.all()` / `@All()` (`isAnyMethod: true`) across `get, post, put, delete, patch, head, options` (plus `query` under `3.2.0`), without emitting `requestBody` on `get`, `head`, or `options`
+- Merges sibling constrained routes on the same OpenAPI path (e.g. `POST /users/:id<int>` and `POST /users/:id<uuid>`) without dropping `requestBody`, `responses`, or `security`
+- Respects `authPolicy`: when global `security` is configured, `authPolicy: 'public'` routes emit `security: []`; when `defaultErrorResponses: true`, `authenticated` routes emit `401` and `authorized` routes emit `401` + `403` with `NextRushErrorEnvelope`
+- Omits routes with `visibility: 'internal'` and routes matching segment-safe `exclude` prefixes (`/admin` excludes `/admin` and `/admin/*`, not `/admin-public`)
 
-**Caching and timing**
-- The document is built exactly once per process, on the first `GET` request to the spec path -- not at middleware-registration time, not on every request -- so route/plugin registration order never affects what's captured
-- Every subsequent request to the spec path returns the same cached object; the generator function is never re-invoked
+**Caching, HTTP, and concurrency**
+- Generates lazily once per process on the first `GET`/`HEAD` request to the spec path
+- Coalesces concurrent cold-start requests through a single in-flight promise (`pendingSpec`), and clears it on rejection so a subsequent request can retry
+- Serves serialized JSON with a weak `ETag`, `Cache-Control: public, max-age=0, must-revalidate`, `304 Not Modified`, and `HEAD` support
 
-**Docs UI**
-- `GET /docs` (or your configured `docs` path) serves a minimal Swagger UI HTML page loaded from the `unpkg` CDN, pointed at the spec path
+**Docs UI and CSP**
+- Supports `ui: 'swagger'` (default), `ui: 'scalar'`, `ui: 'none'`, or a custom `{ html: (specUrl, ctx) => string }` renderer
+- Supports self-hosted `assetsBaseUrl` (disables external CDN links); default pinned CDN assets include SHA-384 Subresource Integrity (`integrity` + `crossorigin="anonymous"`)
+- Reads CSP nonce from `getNonce(ctx)` or `ctx.state.cspNonce`, validates it before rendering, attaches `nonce` to both external and inline `<script>` tags, and auto-emits a default `Content-Security-Policy` header when none is already set (including the origin of a cross-origin `assetsBaseUrl`)
 
 ## Mental model
 
-`openapi({ router })` returns middleware that intercepts exactly two paths and passes every other request through untouched. The document itself is built once, lazily, from whatever routes are registered on the router by the time the first spec request arrives.
-
 ```text
-GET /openapi.json  --> middleware --> cached? --> yes: return cached document
-                                            \--> no: generateDocument(router.compileRoutes()) --> cache --> return
+GET/HEAD /openapi.json  --> cached? --> yes: send JSON + weak ETag (or 304 / HEAD)
+                                   \--> no: coalesce via pendingSpec
+                                            --> generateDocument(routes, options)
+                                            --> cache { json, etag } --> send
 
-GET /docs          --> middleware --> Swagger UI HTML page (pointed at the spec path)
+GET/HEAD /docs          --> renderDocsHtml(specPath, title, { ui, assetsBaseUrl, nonce })
+                        --> optional default CSP header when nonce is active
+                        --> send HTML
 
-any other path     --> middleware --> next()  (never touched)
+any other path          --> middleware calls next() (never touched)
 ```
 
-**Rule:** `generateDocument()` never runs on the request hot path for any route except the spec route itself, and even there it runs only once per process -- documenting your API costs nothing on every other request.
-
 > [!TIP]
-> The full route-metadata-to-document generation sequence, and exactly how each schema is
-> converted, is in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+> For the internal module layout, sequence diagrams, and design trade-offs, see
+> [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ---
 
 ## Common tasks
 
-### Serve the spec and docs UI with defaults
+### Serve with Scalar and security schemes
 
 ```ts
-import { openapi } from '@nextrush/openapi';
-
-app.use(openapi({ router })); // GET /openapi.json + GET /docs
+mountOpenApi(app, {
+  info: { title: 'My API', version: '2.1.0' },
+  ui: 'scalar',
+  servers: [{ url: 'https://api.example.com', description: 'Production' }],
+  securitySchemes: {
+    bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+  },
+  security: [{ bearerAuth: [] }],
+  defaultErrorResponses: true,
+});
 ```
 
-### Customize info, paths, and exclusions
+### Use self-hosted UI assets with a CSP nonce
 
 ```ts
-app.use(
-  openapi({
-    router,
-    info: { title: 'My API', version: '2.1.0' },
-    path: '/spec.json',
-    docs: '/reference',
-    exclude: ['/internal'],
-  })
-);
+mountOpenApi(app, {
+  assetsBaseUrl: '/static/openapi',
+  getNonce: (ctx) => ctx.state.cspNonce as string | undefined,
+});
 ```
 
-### Disable the docs UI but keep the JSON spec
+### Customize paths, exclusions, or disable docs UI
 
 ```ts
-app.use(openapi({ router, docs: false }));
+mountOpenApi(app, {
+  path: '/spec.json',
+  docs: false, // or '/reference'
+  exclude: ['/internal', '/admin'],
+});
 ```
 
 ### Gate exposure in production
 
 ```ts
-app.use(
-  openapi({
-    router,
-    enabled: process.env.NODE_ENV !== 'production',
-  })
-);
+mountOpenApi(app, {
+  enabled: process.env.NODE_ENV !== 'production',
+});
 ```
 
 ### Keep an internal route out of the spec
@@ -224,15 +239,15 @@ router.get(
 );
 ```
 
-### Supply your own schema converter
+### Supply a custom schema converter
 
 ```ts
-app.use(
-  openapi({
-    router,
-    toJsonSchema: (schema) => myConverter(schema),
-  })
-);
+mountOpenApi(app, {
+  toJsonSchema: (schema) => myConverter(schema),
+  onSchemaError: (err, { route, target }) => {
+    console.warn('Schema conversion failed', { route, target, err });
+  },
+});
 ```
 
 ## API overview
@@ -241,146 +256,112 @@ The sealed public surface (ADR-0005).
 
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
-| `openapi` | `(options: OpenApiOptions) => Middleware` | 1.0.0 | Stable | Creates the middleware. Serves the spec path and docs path, lazily generating and caching the document on first request. |
-| `generateDocument` | `(routes: readonly CompiledRouteIR[], options: Pick<OpenApiOptions, 'info' \| 'exclude' \| 'toJsonSchema' \| 'openapiVersion'>) => Promise<OpenApiDocument>` | 1.0.0 | Stable | The pure generator. Takes a route list directly -- no router coupling, no I/O. |
-| `toOpenApiPath` | `(path: string) => string` | 1.0.0 | Stable | Converts a `:param` path pattern to OpenAPI's `{param}` form. |
+| `openapi` | `(options: OpenApiOptions) => Middleware` | 1.0.0 | Stable | Middleware serving the spec and docs paths with lazy coalesced caching. |
+| `mountOpenApi` | `(app: OpenApiMountableApp, options?: OpenApiMountOptions) => void` | 2.0.0 | Stable | Registers spec and docs routes directly on `app` with `visibility: 'internal'`. |
+| `generateDocument` | `(routes: readonly CompiledRouteIR[], options?: OpenApiGeneratorOptions) => Promise<OpenApiDocument>` | 1.0.0 | Stable | Pure generator: transforms route IR directly with no router coupling or I/O. |
+| `toOpenApiPath` | `(path: string) => string` | 1.0.0 | Stable | Converts a `:param` / `:param<constraint>` path pattern to OpenAPI `{param}` form. |
 | `extractPathParams` | `(path: string) => string[]` | 1.0.0 | Stable | Extracts path parameter names from a `:param` pattern. |
-| `type OpenApiOptions` | `{ router, info?, path?, docs?, exclude?, enabled?, toJsonSchema?, openapiVersion? }` | 1.0.0 | Stable | Options for `openapi()`. Auto-upgrades `openapi` to `'3.2.0'` when active `QUERY` routes exist (otherwise `'3.1.0'`). |
-| `type OpenApiInfo` | `{ title?, version?, description? }` | 1.0.0 | Stable | The document's `info` block. |
-| `type OpenApiDocument` | `Record<string, unknown>` | 1.0.0 | Stable | A JSON-serializable OpenAPI document -- kept loose; validate with a real OpenAPI validator if you need strict conformance. |
-| `type SchemaConverter` | `(schema: StandardSchemaV1) => unknown` | 1.0.0 | Stable | The shape of a custom `toJsonSchema` converter. May return a Promise. |
+
+**Exported types:** `OpenApiAppInspectionMount`, `OpenApiAppSource`, `OpenApiDocsUiPreset`, `OpenApiDocument`, `OpenApiGeneratorOptions`, `OpenApiInfo`, `OpenApiMiddlewareOptions`, `OpenApiMountOptions`, `OpenApiMountableApp`, `OpenApiOptions`, `OpenApiSecurityScheme`, `OpenApiServer`, `OpenApiTag`, `SchemaConverter`.
 
 ## Options
 
-Every default below is read directly from `src/middleware.ts` and `src/types.ts`.
+Defaults are read directly from `src/middleware.ts` and `src/types.ts`.
 
-| Option | Type | Required | Default | Security-sensitive | Description |
-| ------ | ---- | -------- | ------- | ------------------- | ----------- |
-| `router` | `Pick<Router, 'compileRoutes'>` | Yes | -- | No | The router whose routes to document -- the same router passed to `registerControllers`/`app.route()`. Only `compileRoutes()` is read, and only lazily on the first spec request, never per request. |
-| `info` | `OpenApiInfo` | No | `{ title: 'API', version: '1.0.0' }` | No | The document's `info` block. `description` is only included if provided. |
-| `path` | `string` | No | `'/openapi.json'` | No | The exact-match path serving the generated JSON document. |
-| `docs` | `string \| false` | No | `'/docs'` | No | The exact-match path serving the Swagger UI page, or `false` to disable it entirely. |
-| `exclude` | `readonly string[]` | No | `undefined` | Yes | Path prefixes to omit from the document (prefix match via `String.startsWith`). |
-| `enabled` | `boolean` | No | `true` | Yes | When `false`, the middleware calls `next()` unconditionally for every request -- neither the spec nor the docs UI is ever served. |
-| `openapiVersion` | `'3.1.0' \| '3.2.0'` | No | Auto (`'3.1.0'`, or `'3.2.0'` when active `QUERY` routes exist) | No | Pin the OpenAPI specification version. Forcing `'3.1.0'` throws when active `QUERY` routes exist, because `paths[path].query` requires OpenAPI 3.2.0. |
-| `toJsonSchema` | `SchemaConverter` | No | vendor-dispatch (see [Schema conversion](#schema-conversion-what-actually-runs)) | No | Overrides how a Standard Schema is converted to JSON Schema. |
+| Option | Type | Default | Description |
+| ------ | ---- | ------- | ----------- |
+| `router` | `Pick<Router, 'compileRoutes'>` | -- | Router to document (mutually exclusive with `app`). |
+| `app` | `OpenApiAppSource` | -- | App to document, covering both baked and unbaked mounts (default in `mountOpenApi`). |
+| `info` | `OpenApiInfo` | `{ title: 'API', version: '1.0.0' }` | Document `info` block (`title`, `version`, `summary`, `description`, `termsOfService`, `contact`, `license`). |
+| `path` | `string` | `'/openapi.json'` | Exact-match path serving the JSON spec. |
+| `docs` | `string \| false` | `'/docs'` | Exact-match path serving the docs UI, or `false` to disable. |
+| `ui` | `OpenApiDocsUiPreset` | `'swagger'` | `'swagger'`, `'scalar'`, `'none'`, or `{ html: (specUrl, ctx?) => string }`. |
+| `assetsBaseUrl` | `string` | `undefined` | Base URL for self-hosted Swagger/Scalar assets (disables CDN URLs). |
+| `getNonce` | `(ctx: Context) => string \| undefined` | `ctx.state.cspNonce` | Resolves a base64/URL-safe CSP nonce for docs UI scripts. |
+| `exclude` | `readonly string[]` | `undefined` | Segment-safe path prefixes to omit (e.g. `['/admin']` omits `/admin` and `/admin/*`, not `/admin-public`). |
+| `enabled` | `boolean` | `true` | When `false`, serves nothing (middleware calls `next()`; `mountOpenApi()` is a no-op). |
+| `openapiVersion` | `'3.1.0' \| '3.2.0'` | Auto (`'3.1.0'`, or `'3.2.0'` if any active `QUERY` route exists) | Pin the OpenAPI spec version. Forcing `'3.1.0'` with active `QUERY` routes throws `OpenApiConfigError`. |
+| `servers` | `readonly OpenApiServer[]` | `undefined` | Top-level `servers` array. |
+| `tags` | `readonly OpenApiTag[]` | `undefined` | Top-level `tags` descriptions. |
+| `externalDocs` | `{ url: string; description?: string }` | `undefined` | Top-level `externalDocs` object. |
+| `securitySchemes` | `Readonly<Record<string, OpenApiSecurityScheme>>` | `undefined` | Reusable `components.securitySchemes`. |
+| `security` | `readonly Readonly<Record<string, readonly string[]>>[]` | `undefined` | Global security requirements (overridden to `[]` on `authPolicy: 'public'` routes). |
+| `defaultErrorResponses` | `boolean` | `false` | Emit `NextRushErrorEnvelope` (`nextrush.error.v1`) and standard error responses (incl. `401`/`403` for protected routes). |
+| `authPolicy` | `RouteAuthPolicy` | `'public'` | (`mountOpenApi` only) `authPolicy` metadata attached to the mounted spec/docs routes. |
+| `toJsonSchema` | `SchemaConverter` | `defaultConvert` | Custom Standard Schema -> JSON Schema converter. |
+| `onSchemaError` | `(err: unknown, context: { route: string; target: string }) => void` | `undefined` | Invoked when schema conversion throws instead of silently returning `{}`. |
 
 ## Compatibility
 
-**Requirements**
+**Requirements:** NextRush 3.x . Node.js >=24 . TypeScript >=7.x . ESM-only.
 
-| Requirement | Version |
-| ----------- | ------- |
-| NextRush | 3.x |
-| Node.js | >=24 |
-| TypeScript | >=7.x |
+**Runtimes:** Node.js >=24, Bun, Deno, and Edge runtimes -- zero `node:` imports.
 
-**Runtimes**
-
-| Runtime | Supported | Notes |
-| ------- | --------- | ----- |
-| Node.js >=24 | Yes | ESM-only |
-| Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports -- the middleware only reads `router.compileRoutes()` and serializes JSON/HTML; a dynamic `import()` of an optional schema-converter package (see below) is the only runtime-conditional code path, and it degrades safely everywhere it isn't resolvable |
-
-**Integration**
-- **Peer dependencies:** none required. Optional, dynamically imported at generation time if present: `zod` (`z.toJSONSchema`) and `@valibot/to-json-schema` -- neither is bundled or statically imported, so their absence never breaks generation.
-- **Works with:** [`@nextrush/validation`](../validation)'s `validate()` (contributes `request` schemas) and `endpoint()` from `@nextrush/router`/`nextrush` (contributes `responses`/docs metadata) -- both write to the same `CompiledRouteIR` this package reads.
-- **Incompatible with:** none.
-
-> [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
-> can `require()` this ESM package natively. See the
-> [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
+**Optional dynamic converters:** `zod` (v4 `toJSONSchema`) and `@valibot/to-json-schema` are loaded lazily via dynamic `import()` only if installed in the consuming app.
 
 ---
 
-## Schema conversion -- what actually runs
+## Schema conversion
 
-There is no universal Standard Schema -> JSON Schema converter today, so the default converter (`defaultConvert`) dispatches on the schema's `~standard.vendor` field:
+When `toJsonSchema` is not supplied, `defaultConvert(schema, io)` runs in this order:
 
-| Vendor | Converter used | How it's loaded |
-| ------ | --------------- | ---------------- |
-| `zod` | `zod`'s own `toJSONSchema` free function | `await import('zod')`, then `mod.toJSONSchema(schema)` |
-| `valibot` | `@valibot/to-json-schema`'s `toJsonSchema` free function | `await import('@valibot/to-json-schema')`, then `mod.toJsonSchema(schema)` |
-| `arktype` | The schema's own `.toJsonSchema()` method | Called directly on the schema object -- no import |
-| anything else, or the converter package isn't installed | Falls back to `{}` (untyped) | The `import()`/method call is wrapped in a `try`/`catch`; a missing package or a vendor not in the dispatch table never throws, it just yields an untyped schema |
-| `toJsonSchema` was supplied in options | That function, always -- the vendor dispatch above never runs | -- |
+1. **Native Standard Schema `jsonSchema`** -- calls `schema['~standard'].jsonSchema[io]({ target: 'draft-2020-12' })`, falling back to the opposite direction if only one is present.
+2. **ArkType** -- calls `schema.toJsonSchema()` directly on the schema object.
+3. **Free-function dynamic imports** -- `zod` (`mod.toJSONSchema(schema, { io: 'input' })` for request targets, `mod.toJSONSchema(schema)` for responses) and `@valibot/to-json-schema` (`mod.toJsonSchema(schema)`).
+4. **Fallback** -- returns `{}` without throwing when the vendor is unknown or the converter package is not installed.
 
-Both `zod` and `@valibot/to-json-schema` are loaded via a *variable* dynamic-import specifier specifically so neither is statically bundled into this package and neither package's absence is a hard failure -- generation degrades to an untyped schema for that route instead of throwing.
+All converted schemas pass through `stripNestedDollarSchema()`, which strips nested `$schema` keys and blocks prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
 
 > [!IMPORTANT]
-> **Zod note:** typed JSON Schema output requires **Zod v4**'s `z.toJSONSchema`. Zod 3.x
-> implements Standard Schema (so `validate()` itself works against it), but has no
-> `toJSONSchema` export -- its schemas render as `{}` (untyped) in the generated document unless
-> you pass your own `toJsonSchema` converter.
+> **Zod note:** typed JSON Schema output requires **Zod v4**'s `toJSONSchema`. Zod 3.x renders as `{}` unless you supply a custom `toJsonSchema` converter.
 
 ---
 
 ## Troubleshooting
 
 <details>
-<summary><strong>A schema renders as `{}` (empty object) in the generated document</strong></summary>
+<summary><strong>A schema renders as `{}` (empty object)</strong></summary>
 
-**Cause:** either the schema's vendor isn't one of `zod`/`valibot`/`arktype`, or it is one of those but the matching converter package (`zod` v4+, `@valibot/to-json-schema`) isn't installed -- `defaultConvert` falls back to `{}` in both cases rather than failing generation. **Fix:** install the matching converter package, upgrade to Zod v4 if you're still on Zod 3.x, or pass your own `toJsonSchema` function in `openapi()`'s options.
-
-</details>
-
-<details>
-<summary><strong>A route I registered doesn't appear in `/openapi.json`</strong></summary>
-
-**Cause:** most commonly, the route's metadata has `visibility: 'internal'` (set via `endpoint({ visibility: 'internal' })`), or its path starts with a configured `exclude` prefix. **Fix:** remove the `visibility: 'internal'` marker if the route should be public, or check your `exclude` list for an overly broad prefix.
+Either the schema lacks native `jsonSchema` and is not a supported vendor (`zod` v4+, `valibot`, `arktype`), the converter package is not installed, or conversion threw. Supply `onSchemaError` to inspect thrown errors, install the converter package, or pass a custom `toJsonSchema`.
 
 </details>
 
 <details>
-<summary><strong>Adding a route after the app has already served `/openapi.json` once doesn't show up</strong></summary>
+<summary><strong>A route does not appear in `/openapi.json`</strong></summary>
 
-**Cause:** the document is generated once, on the *first* request to the spec path, and cached in memory for the process's lifetime -- registering a route afterward does not invalidate that cache. **Fix:** register every route before the first request the spec path could plausibly receive (normal for a typical startup sequence); if you need the spec to reflect routes registered dynamically at runtime, restart the process, since there is no cache-invalidation API in this package.
+Check whether the route has `visibility: 'internal'` or matches an `exclude` prefix. Also make sure every route is registered before the first request to the spec path (the document is cached after first generation).
 
 </details>
 
 <details>
-<summary><strong>An any-method route (`router.all()` / `@All()`) shows up with 7 (or 8) operations I didn't explicitly define</strong></summary>
+<summary><strong>`Invalid CSP nonce` error on `/docs`</strong></summary>
 
-**Cause:** this is intended -- a `CompiledRouteIR` with `isAnyMethod: true` represents one handler answering every standard HTTP method, so `generateDocument()` expands it into an operation for each of `get, post, put, delete, patch, head, options` (and `query` under OpenAPI `3.2.0`) rather than emitting only the single placeholder method the row's `.method` field carries. **Fix:** nothing to fix; if you want fewer methods documented, register the route with explicit per-method calls instead of `.all()`.
+CSP nonces must contain only base64/URL-safe characters (`/^[A-Za-z0-9+/=_-]+$/`). Validation runs before HTML rendering.
 
 </details>
 
 ## FAQ
 
 **Does this validate requests or responses?**
-No. `@nextrush/openapi` only reads schemas that `@nextrush/validation`'s `validate()` already attached to a route's metadata; the actual runtime validation is `validate()`'s job, not this package's.
+No. It only reads schemas attached by `validate()` / `@Validate()` and `endpoint()` / `@Endpoint()`.
 
-**Can I use this without `@nextrush/validation`?**
-Yes -- `endpoint({ responses, summary, ... })` alone (from `@nextrush/router`/`nextrush`) is enough to document a route's responses and metadata, even with no request-body schema. A route with neither `validate()` nor `endpoint()` still appears in the spec, just untyped.
+**Does it work with `nextrush/class`?**
+Yes. `@Validate()`, `@Returns()`, `@HttpCode()`, `@Tags()`, `@Summary()`, `@Deprecated()`, `@Public()`, `@AuthPolicy()`, and `@Endpoint()` all project to the same `CompiledRouteIR` metadata.
 
 **Why ESM-only?**
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
-
-**Does it work on Bun / Deno / Edge?**
-Yes -- the package has zero `node:` imports; it only reads `router.compileRoutes()` and serializes the result. The optional `zod`/`@valibot/to-json-schema` dynamic imports work the same way everywhere `import()` is supported.
 
 ---
 
 ## Package relationships
 
-```text
-                   depends on            @nextrush/types  (Router / CompiledRouteIR / StandardSchemaV1 contracts, types only)
-@nextrush/openapi -------------------->
-                   reads metadata from   @nextrush/router  (CompiledRouteIR, via router.compileRoutes())
-                   often used with       @nextrush/validation  (validate() contributes the request schemas this package reads)
-```
-
-- **Depends on:** [`@nextrush/types`](../../types) -- `Router`/`CompiledRouteIR`/`StandardSchemaV1` contracts, types only, erased at build.
-- **Reads metadata from:** [`@nextrush/router`](../../router) -- `router.compileRoutes()` is this package's only I/O with the rest of the framework; `endpoint()` (re-exported from `nextrush`) also lives in `@nextrush/router`.
-- **Often used with:** [`@nextrush/validation`](../validation) -- `validate()` is what actually populates the `request`/`responses` schemas this package renders.
-- **Alternative:** none within NextRush for OpenAPI generation.
+- **Depends on:** `@nextrush/errors`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/types`.
+- **Reads metadata from:** `@nextrush/router` (`compileRoutes()`) or a NextRush app (`compile()` + `INSPECT_PROVIDER`).
+- **Often used with:** `@nextrush/validation` (`validate()` / `@Validate()`).
 
 ## Architecture
 
-Maintaining or contributing to this package? The internal design -- the route-metadata-to-document
-generation sequence, exactly how schema conversion is dispatched, and the decisions and
-trade-offs behind them (with diagrams) -- is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**.
+See **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** for internal module structure, sequence diagrams, invariants, and design decisions.
 
 ## Resources
 

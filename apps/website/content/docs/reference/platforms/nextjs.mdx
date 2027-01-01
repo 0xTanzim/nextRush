@@ -91,17 +91,17 @@ export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);
   ]}
 />
 
-For async boot with class-based modules, pass a factory function to `handle()`:
+For async boot with class-based modules, pass an async factory to `handle()` using `registerModuleAsync()`:
 
 ```ts title="app/api/[[...route]]/route.ts"
 import { createApp } from 'nextrush';
-import { registerModule } from 'nextrush/class';
+import { registerModuleAsync } from 'nextrush/class';
 import { handle } from 'nextrush/nextjs';
 import { AppModule } from '@/server/app.module';
 
 export const { GET, POST } = handle(async () => {
   const app = createApp();
-  await registerModule(app, AppModule, { prefix: '/api' });
+  await registerModuleAsync(app, AppModule, { prefix: '/api' });
   return app;
 });
 ```

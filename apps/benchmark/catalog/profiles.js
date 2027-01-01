@@ -62,6 +62,20 @@ export const PROFILES = {
     description: `Modern publishable benchmark (${PUBLISHABLE_RUNS} runs, 64+256 connections, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
+  release: {
+    duration: PUBLISHABLE_DURATION,
+    connections: [64, 256],
+    threads: Math.min(cpuThreads, 4),
+    runs: 8,
+    warmupDuration: PUBLISHABLE_WARMUP,
+    scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
+    cooldownMs: 500,
+    pauseBetweenTestsMs: 200,
+    comparison: true,
+    publishable: true,
+    description: `Release publishable benchmark (8 balanced runs, 64+256 connections, ${PUBLISHABLE_DURATION}/cell)`,
+  },
+
   stress: {
     duration: '20s',
     connections: [256, 512, 1024],

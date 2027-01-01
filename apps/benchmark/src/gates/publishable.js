@@ -499,7 +499,13 @@ export function derivePublishable(config, results, options = {}) {
   const loadBlocker = checkHostLoad({
     hostLoadAvg: config.hostLoadAvgAtStart,
     hostLoadAvgEnd: config.environmentEnd?.hostLoadAvg ?? config.hostLoadAvgAtEnd ?? null,
-    logicalCpus: config.logicalCpus ?? config.environmentStart?.logicalCpus ?? null,
+    logicalCpus:
+      config.logicalCpus ??
+      config.environmentStart?.logicalCpus ??
+      config.environmentEnd?.logicalCpus ??
+      config.system?.logicalCpus ??
+      config.system?.cpuCores ??
+      null,
   });
   if (loadBlocker) return fail(loadBlocker.message);
 
@@ -575,6 +581,7 @@ export function withRecomputedPublishable(report) {
     ...report.configuration,
     profile: report.configuration.profile ?? report.profile,
     tool: report.configuration.tool ?? report.tool,
+    ...(report.configuration.system === undefined && report.system !== undefined ? { system: report.system } : {}),
   };
   const outcome = derivePublishable(configuration, report.results);
   return {

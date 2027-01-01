@@ -1,5 +1,26 @@
 import { registerCompiler } from '@nextrush/core/compiler';
+import { toOperatorErrorRecord } from '@nextrush/errors';
 import { CAUGHT_ERROR_KEY } from '@nextrush/errors/structured';
+
+function attachOperatorErrorAttributes(
+  attrs: Record<string, string | number | boolean>,
+  error: unknown,
+  context: { readonly routePattern?: string; readonly method?: string; readonly traceId?: string; readonly stage?: string },
+): void {
+  const op = toOperatorErrorRecord(error, context);
+  const raw = typeof error === 'object' && error !== null
+    ? (error as { code?: unknown; fix?: unknown; docs?: unknown; retryable?: unknown })
+    : undefined;
+  attrs['nextrush.error.operator_fingerprint'] = op.fingerprint;
+  attrs['nextrush.error.code'] =
+    typeof raw?.code === 'string' && raw.code.length > 0 ? raw.code : op.code;
+  const fix = op.fix ?? (typeof raw?.fix === 'string' ? raw.fix : undefined);
+  const docs = op.docs ?? (typeof raw?.docs === 'string' ? raw.docs : undefined);
+  const retryable = op.retryable ?? (typeof raw?.retryable === 'boolean' ? raw.retryable : undefined);
+  if (fix !== undefined) attrs['nextrush.error.fix'] = fix;
+  if (docs !== undefined) attrs['nextrush.error.docs'] = docs;
+  if (retryable !== undefined) attrs['nextrush.error.retryable'] = retryable;
+}
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { monotonicNowMs } from '@nextrush/http-codec/time';
@@ -459,6 +480,16 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         const now = Date.now();
         const described = describeThrownRecord(error);
         const fp = computeErrorFingerprint(error, token.routePattern);
+        const errAttrs: Record<string, string | number | boolean> = {
+          'error.type': described.name,
+          'error.handled': false,
+          'nextrush.error.fingerprint': fp,
+          'exception.message': described.message,
+        };
+        attachOperatorErrorAttributes(errAttrs, error, {
+          routePattern: token.routePattern,
+          traceId: token.traceCtx.traceId,
+        });
         const span = buildSpanRecord({
           traceId: token.traceCtx.traceId,
           spanId: generateSpanId(),
@@ -470,12 +501,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           durationMs: 0,
           statusCode: statusCode >= 400 ? statusCode : 499,
           error: true,
-          attributes: {
-            'error.type': described.name,
-            'error.handled': false,
-            'nextrush.error.fingerprint': fp,
-            'exception.message': described.message,
-          },
+          attributes: errAttrs,
           events: buildExceptionEvents(error, now),
           maxAttributesPerSpan,
           maxEventsPerSpan,
@@ -616,13 +642,10 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         attrs['error.handled'] = false;
         attrs['nextrush.error.fingerprint'] = fp;
         attrs['exception.message'] = described.message;
-        if (typeof error === 'object' && error !== null) {
-          const e = error as { code?: unknown; fix?: unknown; docs?: unknown; retryable?: unknown };
-          if (typeof e.code === 'string') attrs['nextrush.error.code'] = e.code;
-          if (typeof e.fix === 'string') attrs['nextrush.error.fix'] = e.fix;
-          if (typeof e.docs === 'string') attrs['nextrush.error.docs'] = e.docs;
-          if (typeof e.retryable === 'boolean') attrs['nextrush.error.retryable'] = e.retryable;
-        }
+        attachOperatorErrorAttributes(attrs, error, {
+          routePattern: token.routePattern,
+          traceId: token.traceCtx.traceId,
+        });
         if (typeof described.stack === 'string') {
           const srcAttrs = safeSourceContext(described.stack);
           if (srcAttrs !== undefined) {
@@ -1357,6 +1380,17 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         typeof described.stack === 'string' && safeTags === undefined
           ? safeSourceContext(described.stack)
           : undefined;
+      const captureAttrs: Record<string, string | number | boolean> = {
+        ...(safeTags ?? {}),
+        ...(srcExtra ?? {}),
+        'error.type': described.name,
+        'error.handled': true,
+        'nextrush.error.fingerprint': fp,
+        'exception.message': described.message,
+      };
+      attachOperatorErrorAttributes(captureAttrs, error, {
+        ...(tok !== undefined ? { routePattern: tok.routePattern, traceId: tok.traceCtx.traceId } : {}),
+      });
       const span = buildSpanRecord({
         traceId: active?.traceId ?? generateTraceId(),
         spanId: generateSpanId(),
@@ -1370,14 +1404,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         durationMs: 0,
         statusCode: 500,
         error: true,
-        attributes: {
-          ...(safeTags ?? {}),
-          ...(srcExtra ?? {}),
-          'error.type': described.name,
-          'error.handled': true,
-          'nextrush.error.fingerprint': fp,
-          'exception.message': described.message,
-        },
+        attributes: captureAttrs,
         maxAttributesPerSpan,
         maxEventsPerSpan,
         events: buildExceptionEvents(error, now),

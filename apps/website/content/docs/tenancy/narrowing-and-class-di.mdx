@@ -1,0 +1,127 @@
+---
+title: Narrowing and Class DI
+description: Extend tenant.path monotonically per route for hierarchical ERPs, wire DI-injected resolvers on nextrush/class, and bridge to AsyncLocalStorage when needed.
+keywords: [tenancy, narrow, defineClassTenancy, CurrentTenant, cls, ROUTE_CONTEXT, ERP, ScopeNode, nextrush/class]
+---
+
+<DocHero eyebrow="Tenant">
+
+Global middleware does not see route parameters such as `:companyId` or `:branchId`. `@nextrush/tenancy` solves this in two stages: resolve the root tenant once globally, then extend `tenant.path` monotonically per route with `narrow()` or `@erp.Narrow()`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Monotonic narrow()</DocHeroPill>
+  <DocHeroPill>Zero-ALS ROUTE_CONTEXT</DocHeroPill>
+  <DocHeroPill>Compile-time guard order</DocHeroPill>
+  <DocHeroPill>Optional /cls bridge</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Two-stage hierarchical narrowing
+
+Call `erp.narrow(kind, paramName)` on sub-routers after global `erp.middleware()`. Each narrowing step:
+
+- Extends `tenant.path` monotonically up to depth 16 (`MAX_SCOPE_DEPTH`). Shrinking or unrelated paths fail closed.
+- Reuses the exact root `tenant.data` object reference (`===`) without re-running the root resolver or re-freezing JSON.
+- Stores resolved scope edges in a separate bounded scope LRU (`maxScopeEntries`, default `2_000`).
+- Triggers the `@nextrush/stage-meta` auth rebind hook when `@nextrush/auth` already stored an identity, so `ScopedGrant` roles project onto the narrower scope immediately.
+
+<TrackCodeTabs title="Hierarchical narrowing by track" defaultTrack="fn">
+  <TrackPanel track="fn">
+
+```typescript title="src/erp.ts"
+import { createApp, errorHandler } from 'nextrush';
+import { defineTenancy, header, okTenant, tenantNotFound } from '@nextrush/tenancy';
+
+export const erp = defineTenancy('erp')
+  .from(header('x-tenant-id'))
+  .scopes('company', 'branch')
+  .resolve(async ({ value }) => {
+    const row = await db.findTenant(value);
+    return row ? okTenant(row.id, { plan: row.plan }) : tenantNotFound();
+  })
+  .resolveScope(async ({ tenant, kind, value }) => {
+    return db.findScopePath(tenant.tenantId, tenant.path, kind, value);
+  })
+  .cache({ ttlMs: 30_000 })
+  .build();
+
+const app = createApp();
+app.use(errorHandler());
+app.use(erp.middleware());
+
+app.get(
+  '/companies/:companyId/branches/:branchId/runs',
+  erp.narrow('company', 'companyId'),
+  erp.narrow('branch', 'branchId'),
+  (ctx) => {
+    const tenant = erp.require(ctx);
+    ctx.json({ tenantId: tenant.tenantId, path: tenant.path });
+  },
+);
+```
+
+  </TrackPanel>
+  <TrackPanel track="cls">
+
+```typescript title="src/payroll.controller.ts"
+import { Controller, Get, Module, UseGuard } from 'nextrush/class';
+import { header } from '@nextrush/tenancy';
+import { defineClassTenancy } from '@nextrush/tenancy/class';
+
+export const erp = defineClassTenancy('erp')
+  .from(header('x-tenant-id'))
+  .scopes('company', 'branch')
+  .inject(DbService)
+  .resolve((db) => ({ value, signal }) => db.findTenant(value, { signal }))
+  .resolveScope((db) => ({ tenant, kind, value }) => db.resolveScope(tenant, kind, value))
+  .build();
+
+@Module({ imports: [DatabaseModule, erp.module({ imports: [DatabaseModule] })] })
+export class AppModule {}
+
+@Controller('/companies/:companyId')
+@UseGuard(erp.Guard)
+@erp.Narrow('company', 'companyId')
+export class PayrollController {
+  @Get('/branches/:branchId/runs')
+  @erp.Narrow('branch', 'branchId')
+  list(@erp.CurrentTenant() tenant: ReturnType<typeof erp.require>) {
+    return { tenantId: tenant.tenantId, path: tenant.path };
+  }
+
+  @Get('/health')
+  @erp.Skip()
+  health() {
+    return { ok: true };
+  }
+}
+```
+
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Class DI guarantees (`@nextrush/tenancy/class`)
+
+- `erp.TENANT` is request-scoped via `ROUTE_CONTEXT` with zero `AsyncLocalStorage`, so it stays portable across runtimes without ALS support.
+- `TenancyScopeValidator` fails at boot if a singleton service tries to inject `erp.TENANT`.
+- `@nextrush/class` checks guard stage metadata at route compile time and throws `TENANT_CONFIG_INVALID` if an auth guard is placed before a `TENANCY_STAGE_KEY` guard.
+- `@erp.Skip()` bypasses tenancy resolution on a route. `@erp.Optional()` lets requests without a tenant identifier proceed with `undefined`.
+
+## Optional AsyncLocalStorage bridge (`@nextrush/tenancy/cls`)
+
+Use `@nextrush/tenancy/cls` only when deep repository functions or singleton services on Node, Bun, or Deno must read the current tenant implicitly without parameter passing.
+
+```typescript title="src/cls.ts"
+import { createTenantClsStore, tenantClsMiddleware } from '@nextrush/tenancy/cls';
+
+export const tenantCls = createTenantClsStore<{ plan: string }>();
+
+app.use(tenancy.middleware());
+app.use(tenantClsMiddleware(tenantCls));
+```
+
+<Cards>
+  <Card title="Caching and invalidation" description="How L1, L2, and fenced invalidation protect tenant data." href="/docs/tenancy/caching-and-invalidation" />
+  <Card title="Multi-tenant authorization" description="One-way containment rules between Tenant.path and @nextrush/auth grants." href="/docs/auth/multi-tenant-authorization" />
+</Cards>

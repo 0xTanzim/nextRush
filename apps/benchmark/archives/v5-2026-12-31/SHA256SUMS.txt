@@ -1,0 +1,12 @@
+# Raw archive bundle (upload to GitHub Releases / Google Drive):
+2e6082e5c8f62fb0bcbd25f9610def24de6cb03ad63ddfc10b2045fa9a21b0d9  nextrush-v5-all-benchmarks-2026-12-31.tar.gz
+
+# Per-run results.json checksums inside the bundle (under v5-raw-bundle/):
+683a17bdd5aad16bfd8a6c3a17fc48663a42c3f5141537063fcadea0b3c47647  nextrush-suite/01-node-fn/results.json
+9be21d3426d56439d66f48f7747990756e3479a71865af079e338b223f310acb  nextrush-suite/02-node-class/results.json
+38dad31650aaa1fadf8c9cf99f36ceeb7f3e7a81f77aeb2392ec0b004fc0d52d  nextrush-suite/03-bun-fn/results.json
+45373cc64193663df726f63b18e664700077e8724d1a558419c117185df455cf  nextrush-suite/04-bun-class/results.json
+b5e423c0484cc9c8bfb3c470aee03092c4998585eac2d01a63002a795bc9132b  nextrush-suite/05-node-stress/results.json
+b03223fb5c789f2169b401b087d61a19eb1f1ebc43b22c3be7c64b1a575e63c6  nextrush-suite/06-bun-stress/results.json
+f69748b9cc2fb867e19cc6571aac097dce3dbdb75cd9bdecb556c73cfd9af7fb  baseline-v4.4.0/node/results.json
+eedd81b11aaa759e1cb21ef82a537c063b57330bb15b8f516a2f1739f75ca77e  baseline-v4.4.0/bun/results.json

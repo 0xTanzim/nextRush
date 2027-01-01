@@ -1,6 +1,7 @@
 import type { RouteScopedResolver, Scope, Token } from '@nextrush/di';
 import type { Middleware as CoreMiddleware, SecurityCapability } from '@nextrush/types';
 import {
+  StageEffects,
   classifySecurityCapabilities,
   classifyStageEffects,
   registerClassLoweredPreStages,
@@ -141,9 +142,16 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   )[route.handlerName];
 
   if (typeof protoMethod !== 'function') {
+    const shadowed =
+      singletonController !== undefined &&
+      typeof Object.getOwnPropertyDescriptor(ctrlCtor.prototype, route.handlerName)?.value ===
+        'function';
     throw new ClassError(
-      `Controller ${ctrlCtor.name} is missing route method "${String(route.handlerName)}".`,
-      'CLASS_MISSING_ROUTE_METHOD',
+      shadowed
+        ? `Controller ${ctrlCtor.name}: "${String(route.handlerName)}" shadowed by instance property.`
+        : `Controller ${ctrlCtor.name} is missing route method "${String(route.handlerName)}".`,
+      shadowed ? 'CLASS_METHOD_SHADOWED' : 'CLASS_MISSING_ROUTE_METHOD',
+      shadowed ? { fix: 'Rename the injected property or route method.' } : undefined,
     );
   }
 
@@ -181,6 +189,21 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const shortCircuitErrors = !hasFilters && mwLen === 0;
 
   const compiledGuards = compileGuards(rawGuards, compiled, plan);
+  const fullRoutePath = normalizePath(normalizePath(globalPrefix, controllerMeta.prefix), route.path);
+  let firstAuthGuardName: string | undefined;
+  for (const guard of compiledGuards) {
+    const isAuth =
+      (guard.effects & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) !== 0;
+    if (guard.isTenancy && firstAuthGuardName !== undefined) {
+      throw new ClassError(
+        `Route ${route.method} ${fullRoutePath} registers auth guard "${firstAuthGuardName}" before tenancy guard "${guard.name}". Place tenancy guards before auth guards.`,
+        'TENANT_CONFIG_INVALID',
+      );
+    }
+    if (isAuth && firstAuthGuardName === undefined) {
+      firstAuthGuardName = guard.name;
+    }
+  }
   const compiledValidators: CompiledValidatorFn[] = route.validations.map((v) =>
     compileValidator(v.spec, v.options, shortCircuitErrors),
   );

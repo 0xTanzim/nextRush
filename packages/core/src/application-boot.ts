@@ -198,8 +198,8 @@ function runSecurityAudits(
 
 interface ExtensionLifecycleState {
   readonly pending: Set<Extension<unknown>>;
-  readonly live: Set<Extension<unknown>>;
   readonly destroyed: Set<Extension<unknown>>;
+  served?: Promise<void>;
 }
 
 const extensionLifecycleStates = new WeakMap<object, ExtensionLifecycleState>();
@@ -207,10 +207,42 @@ const extensionLifecycleStates = new WeakMap<object, ExtensionLifecycleState>();
 function extensionLifecycleOf(target: object): ExtensionLifecycleState {
   let state = extensionLifecycleStates.get(target);
   if (state === undefined) {
-    state = { pending: new Set(), live: new Set(), destroyed: new Set() };
+    state = { pending: new Set(), destroyed: new Set() };
     extensionLifecycleStates.set(target, state);
   }
   return state;
+}
+
+export function appNotReadyError(
+  method: string,
+  detail = 'router unmounted — call await app.ready(), listen(), serve(), or createHandler().'
+): NextRushError {
+  return new NextRushError(`${method}() called before ready(); ${detail}`, {
+    code: 'APP_NOT_READY',
+  });
+}
+
+export function closedDuringBootError(name: string): NextRushError {
+  return new NextRushError(`Application was closed while extension "${name}" was booting`, {
+    code: 'APP_CLOSED_DURING_BOOT',
+  });
+}
+
+export async function runExtensionServeHooks(target: ApplicationBootTarget): Promise<void> {
+  if ((target._flags & (FLAG_DRAINING | FLAG_CLOSED)) !== 0) return;
+  if ((target._flags & FLAG_READY) === 0) {
+    throw appNotReadyError('notifyServed', 'call await app.ready() first.');
+  }
+  const state = extensionLifecycleOf(target);
+  const epoch = target._lifecycleEpoch;
+  // Defer so the shared promise is stored before a hook can re-enter notifyServed().
+  state.served ??= Promise.resolve().then(async () => {
+    for (const extension of target.extensions) {
+      if (target._lifecycleEpoch !== epoch) return;
+      if (typeof extension.onServe === 'function') await extension.onServe();
+    }
+  });
+  return state.served;
 }
 
 export async function runExtensionTeardown(
@@ -227,7 +259,6 @@ export async function runExtensionTeardown(
     if (ownedCloseHooks !== undefined) ownedCloseHooks.length = 0;
     return;
   }
-  state.live.delete(extension);
   state.destroyed.add(extension);
 
   const errors: unknown[] = [];
@@ -716,12 +747,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         name: extension.name,
         decorate: (name: string, value: unknown): void => {
           if (target._lifecycleEpoch !== epoch) {
-            throw new NextRushError(
-              `Application was closed while extension "${extension.name}" was booting`,
-              {
-                code: 'APP_CLOSED_DURING_BOOT',
-              }
-            );
+            throw closedDuringBootError(extension.name);
           }
           applyApplicationDecoration(target, name, value);
           addedDecorations.push(name);
@@ -755,16 +781,10 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         }
       }
       lifecycle.pending.delete(extension);
-      lifecycle.live.add(extension);
       lifecycle.destroyed.delete(extension);
       booted.push(extension);
       if (target._lifecycleEpoch !== epoch) {
-        throw new NextRushError(
-          `Application was closed while extension "${extension.name}" was booting`,
-          {
-            code: 'APP_CLOSED_DURING_BOOT',
-          }
-        );
+        throw closedDuringBootError(extension.name);
       }
       setupDone.add(extension.name);
     }

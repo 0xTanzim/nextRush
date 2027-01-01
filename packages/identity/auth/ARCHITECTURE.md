@@ -227,3 +227,4 @@ flowchart LR
 | `INV-08` | `./webhook` isolates non-user context and checks HMAC before `replayStore.claim()` | `verifyWebhook()` + `WEBHOOK_CONTEXT_KEY` | `src/__tests__/webhook.test.ts` |
 | `INV-09` | Functional and Class tracks share identical context, status codes, error `.code`, and AX metadata | `wrapMiddlewareAsGuard()` + `GUARD_DENY_STATUS_KEY` | `src/__tests__/class-track-parity.test.ts` |
 | `INV-10` | Concurrent requests cannot leak auth context across CLS scopes | Slotted `AsyncLocalStorage` in `cls.ts` | `src/__tests__/cls-concurrency-isolation.test.ts` |
+| `INV-11` | A scoped auth context agrees with the ambient tenant; scope grants cover only equal or descendant paths | `findAmbientTenantFailure()` + `grantCoversScopePath()` | `src/__tests__/tenant-context-auto-read.test.ts` |

@@ -222,17 +222,17 @@ usersRouter.get('/:id', async (ctx) => {
 });
 ```
 
-For class-based apps that need async boot via `registerModule()`, pass an async factory to `handle()`.
+For class-based apps that need async boot via `registerModuleAsync()`, pass an async factory to `handle()`. For synchronous module graphs, call `registerModule()` without `await`.
 
 ```ts title="app/api/[[...route]]/route.ts (class-based factory)"
 import { createApp } from 'nextrush';
-import { registerModule } from 'nextrush/class';
+import { registerModuleAsync } from 'nextrush/class';
 import { handle } from 'nextrush/nextjs';
 import { AppModule } from '@/server/app.module';
 
 export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(async () => {
   const app = createApp();
-  await registerModule(app, AppModule, { prefix: '/api' });
+  await registerModuleAsync(app, AppModule, { prefix: '/api' });
   return app;
 });
 ```
@@ -241,15 +241,17 @@ export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(async () 
 
 ## Test `src/server/app.ts` directly
 
-Because `src/server/app.ts` is an ordinary NextRush app, unit and integration tests can call `app.inject()` without booting Next.js.
+Because `src/server/app.ts` is an ordinary NextRush app, unit and integration tests can call `toFetchHandler(app)` from `nextrush/fetch` without booting Next.js.
 
 ```ts title="src/server/__tests__/app.test.ts"
+import { toFetchHandler } from 'nextrush/fetch';
 import { app } from '../app';
 
 test('GET /api/hello returns greeting', async () => {
-  const res = await app.inject({ method: 'GET', path: '/api/hello' });
+  const fetchHandler = toFetchHandler(app);
+  const res = await fetchHandler(new Request('http://localhost/api/hello'));
   expect(res.status).toBe(200);
-  expect(res.json()).toEqual({ message: 'Hello Next.js!' });
+  expect(await res.json()).toEqual({ message: 'Hello Next.js!' });
 });
 ```
 

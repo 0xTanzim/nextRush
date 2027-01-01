@@ -57,6 +57,6 @@ export function multiFrameworkResults(timeoutCount = 0, runCount = 8) {
   });
   return {
     'raw-node': { scenarios: { 'hello-world': makeCell() } },
-    'nextrush-v4': { scenarios: { 'hello-world': makeCell() } },
+    'nextrush-node': { scenarios: { 'hello-world': makeCell() } },
   };
 }

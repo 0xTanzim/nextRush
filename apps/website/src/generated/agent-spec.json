@@ -160,6 +160,18 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/compression"
     },
     {
+      "name": "@nextrush/config",
+      "version": "0.1.0-beta.1",
+      "responsibility": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
+      "entrypoints": [
+        ".",
+        "./class",
+        "./files",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/config"
+    },
+    {
       "name": "@nextrush/cookies",
       "version": "1.0.3-beta.3",
       "responsibility": "Cookie parsing and serialization middleware for NextRush",
@@ -315,6 +327,7 @@
         "./json",
         "./metadata",
         "./net",
+        "./redact",
         "./symbols",
         "./text",
         "./thenable",
@@ -415,6 +428,16 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
     {
+      "name": "@nextrush/schedule",
+      "version": "1.0.0-beta.0",
+      "responsibility": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
+      "entrypoints": [
+        ".",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/schedule"
+    },
+    {
       "name": "@nextrush/schema",
       "version": "1.0.0-beta.3",
       "responsibility": "Portable Standard Schema v1 runtime validation helpers for NextRush",
@@ -494,6 +517,19 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/template"
     },
     {
+      "name": "@nextrush/tenancy",
+      "version": "0.1.0-beta.1",
+      "responsibility": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
+      "entrypoints": [
+        ".",
+        "./class",
+        "./cls",
+        "./propagation",
+        "./testing"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/identity/tenancy"
+    },
+    {
       "name": "@nextrush/testing",
       "version": "2.0.0-beta.5",
       "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
@@ -546,17 +582,19 @@
     {
       "name": "nextrush",
       "version": "5.0.0-beta.3",
-      "responsibility": "Minimal, modular, blazing fast Node.js framework",
+      "responsibility": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
       "entrypoints": [
         ".",
         "./auth",
         "./ax",
         "./class",
         "./cls",
+        "./config",
         "./fetch",
         "./nextjs",
         "./node",
-        "./serve"
+        "./serve",
+        "./tenancy"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
     }

@@ -1,6 +1,6 @@
 ---
 title: Release Handbook
-description: How NextRush versions and ships 48 packages — the full lifecycle, CLI vs CI, and every real mistake we've already made so you don't repeat them.
+description: How NextRush versions and ships 51 packages — the full lifecycle, CLI vs CI, and every real mistake we've already made so you don't repeat them.
 keywords: [architecture, handbook, nextrush, release]
 ---
 
@@ -28,7 +28,7 @@ length from something that actually went wrong, not from padding a "best practic
 
 ## What you're actually managing
 
-NextRush isn't one package. It's 48 publishable packages — nextrush, @nextrush/core,
+NextRush isn't one package. It's 51 publishable packages — nextrush, @nextrush/core,
 @nextrush/router, and 45 more — published independently but versioned as a coordinated whole
 where it matters. Eight of them — the framework's essential runtime — move together, always at
 the same number, because splitting a core release from a router release would make "which
@@ -40,7 +40,7 @@ That split is the first thing to internalize. It decides where a package lives i
 outside that package to care.
 
 <div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-  <p className="text-sm font-semibold leading-relaxed text-[var(--text-primary)]">48 publishable packages — 48 independent across Layers 1–5.</p>
+  <p className="text-sm font-semibold leading-relaxed text-[var(--text-primary)]">51 publishable packages — 51 independent across Layers 1–5.</p>
 </div>
 
 ## Part 1 — The Changesets concept and version computation
@@ -49,7 +49,7 @@ outside that package to care.
 
 Two people are pushing to the same monorepo. One fixes a typo in `@nextrush/cors`. The other
 removes a public export from `@nextrush/core`. Both changes need a changelog entry and a version
-bump — but not the same severity, and not the same number. Do this by hand across 48
+bump — but not the same severity, and not the same number. Do this by hand across 51
 packages for long enough and you'll either forget an entry or ship a patch that was secretly a
 breaking change.
 
@@ -509,7 +509,7 @@ Changesets publishes packages to npm and pushes a `@<package>@<version>` git tag
 That package-level provenance stays. What changed in the v4 era is the **GitHub Releases page**:
 the release workflow runs changesets/action with `createGithubReleases: false`, then creates
 exactly **one** canonical release per cycle — **NextRush vX.Y.Z** — via
-scripts/create-github-release.ts (run as `pnpm release:github`). npm keeps its 48 publishable
+scripts/create-github-release.ts (run as `pnpm release:github`). npm keeps its 51 publishable
 package versions; GitHub Releases become a product timeline.
 
 Three rules keep that page meaningful:

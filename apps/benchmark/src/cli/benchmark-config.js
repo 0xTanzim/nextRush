@@ -86,6 +86,11 @@ export function estimateRuntime({
   runs,
   rotated = false,
   parity = false,
+  rateSweep = false,
+  sweepRatesCount = 0,
+  rateSweepStepSec = 15,
+  gcPass = false,
+  gcPassSec = 20,
 }) {
   const durSec = parseDuration(effectiveProfile.duration);
   const fwWarmSec = parseDuration(effectiveProfile.warmupDuration || '0s');
@@ -104,6 +109,16 @@ export function estimateRuntime({
     passes * ESTIMATE_OVERHEAD_SEC.perServerPass +
     cellMeasurements * ESTIMATE_OVERHEAD_SEC.perCell +
     (parity ? frameworkCount * ESTIMATE_OVERHEAD_SEC.perParityFramework : 0);
+  const rateSweepSec =
+    rateSweep && sweepRatesCount > 0
+      ? frameworkCount *
+        (scenarios.length * sweepRatesCount * (rateSweepStepSec + ESTIMATE_OVERHEAD_SEC.perCell) +
+          fwWarmSec +
+          ESTIMATE_OVERHEAD_SEC.perServerPass)
+      : 0;
+  const gcPassTotalSec = gcPass
+    ? frameworkCount * (gcPassSec + fwWarmSec + ESTIMATE_OVERHEAD_SEC.perServerPass)
+    : 0;
 
   return {
     passes,
@@ -112,7 +127,9 @@ export function estimateRuntime({
     warmupSec,
     idleSec,
     overheadSec,
-    totalSec: measureSec + warmupSec + idleSec + overheadSec,
+    rateSweepSec,
+    gcPassSec: gcPassTotalSec,
+    totalSec: measureSec + warmupSec + idleSec + overheadSec + rateSweepSec + gcPassTotalSec,
   };
 }
 
@@ -128,6 +145,8 @@ export function describeEstimate(estimate) {
     warmupMinutes: minutes(estimate.warmupSec),
     pauseAndCooldownMinutes: minutes(estimate.idleSec),
     harnessOverheadMinutes: minutes(estimate.overheadSec),
+    ...(estimate.rateSweepSec > 0 ? { rateSweepMinutes: minutes(estimate.rateSweepSec) } : {}),
+    ...(estimate.gcPassSec > 0 ? { gcPassMinutes: minutes(estimate.gcPassSec) } : {}),
     serverPasses: estimate.passes,
     cellMeasurements: estimate.cellMeasurements,
   };
