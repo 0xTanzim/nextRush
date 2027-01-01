@@ -2,6 +2,12 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_remaining:
+        description: 'Publish remaining unpublished packages sequentially (bypass changeset batch retry bug)'
+        required: false
+        type: boolean
+        default: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -42,6 +48,7 @@ jobs:
 
       - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: changesets
+        if: ${{ inputs.publish_remaining != true }}
         with:
           publish-script: pnpm release:publish
           version-script: pnpm run version
@@ -53,6 +60,66 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: 'true'
+
+      - name: Publish remaining unpublished packages sequentially
+        if: ${{ inputs.publish_remaining == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: 'true'
+        run: |
+          node -e '
+            const { execFileSync, spawnSync } = require("node:child_process");
+            const { readdirSync, readFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const SKIP = new Set(["node_modules","dist",".next","out","coverage",".turbo"]);
+            function walk(dir, out = []) {
+              for (const e of readdirSync(dir, { withFileTypes: true })) {
+                if (SKIP.has(e.name)) continue;
+                const full = join(dir, e.name);
+                if (e.isDirectory()) walk(full, out);
+                else if (e.name === "package.json") {
+                  const pkg = JSON.parse(readFileSync(full, "utf8"));
+                  if (!pkg.private && pkg.name && pkg.version) out.push(pkg);
+                }
+              }
+              return out;
+            }
+            const pkgs = walk("packages");
+            const byName = new Map(pkgs.map(p => [p.name, p]));
+            const vis = new Set(), ing = new Set(), ord = [];
+            function visit(p) {
+              if (vis.has(p.name) || ing.has(p.name)) return;
+              ing.add(p.name);
+              for (const d of Object.keys({ ...p.dependencies, ...p.peerDependencies })) {
+                if (byName.has(d)) visit(byName.get(d));
+              }
+              ing.delete(p.name); vis.add(p.name); ord.push(p);
+            }
+            pkgs.forEach(visit);
+            const isPub = (n, v) => {
+              const r = spawnSync("npm", ["view", `${n}@${v}`, "version"], { encoding: "utf8" });
+              return r.status === 0 && r.stdout.trim() === v;
+            };
+            const missing = ord.filter(p => !isPub(p.name, p.version));
+            console.log(`Total: ${ord.length}, missing: ${missing.length}`);
+            const pub = [], fail = [];
+            for (const p of missing) {
+              console.log(`\nPublishing ${p.name}@${p.version}...`);
+              const r = spawnSync("pnpm", ["--filter", p.name, "publish", "--access", "public", "--no-git-checks"], { stdio: "inherit", env: process.env });
+              if (r.status === 0) pub.push({ name: p.name, version: p.version });
+              else fail.push({ name: p.name, version: p.version });
+            }
+            console.log(`\nSummary: ${pub.length} published, ${fail.length} failed.`);
+            if (fail.length) console.log("Failed:", fail.map(f => `${f.name}@${f.version}`).join(", "));
+            if (pub.some(p => p.name === "nextrush") || isPub("nextrush", "5.0.0")) {
+              const payload = JSON.stringify(ord.filter(p => p.name === "nextrush" || pub.some(x => x.name === p.name)).map(p => ({ name: p.name, version: p.version })));
+              execFileSync("bun", ["scripts/create-github-release.ts"], { stdio: "inherit", env: { ...process.env, PUBLISHED_PACKAGES: payload } });
+            }
+            if (fail.length) process.exitCode = 1;
+          '
 
       - name: Create canonical GitHub release
         if: steps.changesets.outputs.published == 'true'
