@@ -101,7 +101,10 @@ jobs:
             pkgs.forEach(visit);
             const isPub = (n, v) => {
               const r = spawnSync("npm", ["view", `${n}@${v}`, "version"], { encoding: "utf8" });
-              return r.status === 0 && r.stdout.trim() === v;
+              if (r.status === 0 && r.stdout.trim() === v) return true;
+              const err = `${r.stderr || ""}\n${r.stdout || ""}`;
+              if (/E404|404 Not Found|No match found/i.test(err)) return false;
+              throw new Error(`Indeterminate npm view result for ${n}@${v}: ${err.trim()}`);
             };
             const missing = ord.filter(p => !isPub(p.name, p.version));
             console.log(`Total: ${ord.length}, missing: ${missing.length}`);
@@ -114,8 +117,8 @@ jobs:
             }
             console.log(`\nSummary: ${pub.length} published, ${fail.length} failed.`);
             if (fail.length) console.log("Failed:", fail.map(f => `${f.name}@${f.version}`).join(", "));
-            if (pub.some(p => p.name === "nextrush") || isPub("nextrush", "5.0.0")) {
-              const payload = JSON.stringify(ord.filter(p => p.name === "nextrush" || pub.some(x => x.name === p.name)).map(p => ({ name: p.name, version: p.version })));
+            if (fail.length === 0 && (pub.some(p => p.name === "nextrush") || isPub("nextrush", "5.0.0"))) {
+              const payload = JSON.stringify(ord.map(p => ({ name: p.name, version: p.version })));
               execFileSync("bun", ["scripts/create-github-release.ts"], { stdio: "inherit", env: { ...process.env, PUBLISHED_PACKAGES: payload } });
             }
             if (fail.length) process.exitCode = 1;
