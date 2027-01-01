@@ -1,7 +1,10 @@
 'use client';
 
 import { CopyButton } from '@/components/copy-button';
-import { ChevronDown, FileCode, Play, RotateCcw, Terminal } from 'lucide-react';
+import { encodeShareHash } from '@/lib/sandbox/share';
+import type { SandboxHttpMethod } from '@/lib/sandbox/contracts';
+import { ArrowUpRight, ChevronDown, FileCode, Play, RotateCcw, Terminal } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -305,6 +308,7 @@ interface RunState {
 const INITIAL_RUN: RunState = { phase: 'idle', typed: '' };
 
 export function HeroCodeExample() {
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState(examples[0].id);
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
@@ -756,9 +760,37 @@ export function HeroCodeExample() {
                 </p>
               ) : null}
             </div>
-            <p className="mt-2.5 font-sans text-xs leading-none text-fd-muted-foreground">
-              Simulated in your browser
-            </p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-sans text-xs leading-none text-fd-muted-foreground">
+              <span>Preview on home · Real runtime in Playground</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const portableCode = example.source
+                    .replace(/import\s+\{\s*listen\s*\}\s+from\s+["']nextrush\/serve["'];?\n?/g, '')
+                    .replace(/await\s+listen\(\s*app\s*,\s*\d+\s*\);?/g, 'export default app;');
+                  try {
+                    const hash = await encodeShareHash({
+                      version: 1,
+                      track: 'functional',
+                      entry: example.filename,
+                      files: { [example.filename]: portableCode },
+                      request: {
+                        method: example.request.method as SandboxHttpMethod,
+                        path: example.request.path,
+                        headers: {},
+                      },
+                    });
+                    router.push(`/playground${hash}`);
+                  } catch {
+                    router.push('/playground');
+                  }
+                }}
+                className="ds-focus inline-flex cursor-pointer items-center gap-1 font-medium text-[var(--brand-link)] hover:underline"
+              >
+                Open in Playground
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <span className="sr-only" aria-live="polite">
             {done

@@ -23,6 +23,7 @@ const config: NextConfig = {
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   env: {
     NEXT_PUBLIC_APP_VERSION: nextrushPkg.version,
+    NEXT_PUBLIC_BASE_PATH: normalizedBasePath,
   },
   typescript: {
     ignoreBuildErrors: false,

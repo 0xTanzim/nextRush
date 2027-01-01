@@ -3,7 +3,8 @@
   "version": "0.0.2",
   "private": true,
   "scripts": {
-    "prebuild": "bun scripts/generate-openapi.ts && bun scripts/generate-api-catalog.ts",
+    "build:sandbox": "bun scripts/build-sandbox.ts",
+    "prebuild": "bun scripts/build-sandbox.ts && bun scripts/generate-openapi.ts && bun scripts/generate-api-catalog.ts",
     "build": "next build && bun ../../scripts/docs/postbuild.ts",
     "dev": "next dev -p 3020",
     "start": "serve out",
@@ -15,9 +16,16 @@
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
+    "@codemirror/commands": "catalog:",
+    "@codemirror/lang-javascript": "catalog:",
+    "@codemirror/language": "catalog:",
+    "@codemirror/state": "catalog:",
+    "@codemirror/view": "catalog:",
+    "@lezer/highlight": "catalog:",
     "@orama/orama": "^3.1.18",
     "@radix-ui/react-popover": "catalog:",
     "class-variance-authority": "^0.7.1",
+    "esbuild-wasm": "catalog:",
     "fumadocs-core": "catalog:",
     "fumadocs-mdx": "catalog:",
     "fumadocs-ui": "catalog:",

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "generatedAt": "2027-01-01T13:16:22.312Z",
+  "modules": [
+    {
+      "specifier": "nextrush",
+      "file": "nextrush.mjs",
+      "sizeBytes": 158324
+    },
+    {
+      "specifier": "nextrush/fetch",
+      "file": "nextrush-fetch.mjs",
+      "sizeBytes": 74845
+    },
+    {
+      "specifier": "@nextrush/core/compiler",
+      "file": "nextrush-compiler.mjs",
+      "sizeBytes": 81801
+    },
+    {
+      "specifier": "nextrush/ax",
+      "file": "nextrush-ax.mjs",
+      "sizeBytes": 231103
+    },
+    {
+      "specifier": "nextrush/class",
+      "file": "nextrush-class.mjs",
+      "sizeBytes": 153457
+    },
+    {
+      "specifier": "@nextrush/errors",
+      "file": "nextrush-errors.mjs",
+      "sizeBytes": 23690
+    },
+    {
+      "specifier": "@nextrush/cors",
+      "file": "nextrush-cors.mjs",
+      "sizeBytes": 20501
+    },
+    {
+      "specifier": "@nextrush/helmet",
+      "file": "nextrush-helmet.mjs",
+      "sizeBytes": 17898
+    },
+    {
+      "specifier": "@nextrush/rate-limit",
+      "file": "nextrush-rate-limit.mjs",
+      "sizeBytes": 36000
+    },
+    {
+      "specifier": "@nextrush/request-id",
+      "file": "nextrush-request-id.mjs",
+      "sizeBytes": 3798
+    },
+    {
+      "specifier": "@nextrush/validation",
+      "file": "nextrush-validation.mjs",
+      "sizeBytes": 17619
+    },
+    {
+      "specifier": "@nextrush/health",
+      "file": "nextrush-health.mjs",
+      "sizeBytes": 1864
+    }
+  ],
+  "portableSourceCount": 36
+}
