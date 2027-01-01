@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/events",
-  "version": "1.0.3-beta.3",
+  "version": "1.0.3",
   "description": "Type-safe event emitter for NextRush - simple, fast, and async-ready",
   "source": "packages/extensions/events",
   "entrypoints": [

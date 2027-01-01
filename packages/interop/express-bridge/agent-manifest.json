@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/express-bridge",
-  "version": "0.1.3-beta.3",
+  "version": "0.1.3",
   "description": "Opt-in Express/Connect middleware compatibility bridge for NextRush (Node-shaped raw HTTP only)",
   "source": "packages/interop/express-bridge",
   "entrypoints": [
