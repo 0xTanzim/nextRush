@@ -139,3 +139,50 @@ Global `tenancy.middleware()` SHALL resolve and cache the root tenant once. Rout
 - **GIVEN** `createTenantResourcePool(erp, { key: (t) => `${t.region}:${t.data.dbShard}:${t.version}`, maxEntries: 2, create, dispose })`
 - **WHEN** (a) 20 concurrent requests arrive for cold `eu:shard-1:1`, (b) Request 1 holds an active `use()` lease on `eu:shard-1:1` while Requests 2 and 3 open `eu:shard-2:1` and `eu:shard-3:1` (evicting `eu:shard-1:1`), (c) a failing shard throws in `create()`, and (d) `pool.close()` is called while Request 2 is still in flight
 - **THEN** in (a) `create()` runs exactly once for `eu:shard-1:1`; in (b) `dispose()` is NOT called while Request 1 is active and runs immediately once Request 1 exits `use()`; in (c) the failed shard is not cached and a retry calls `create()` again; and in (d) new `use()` calls reject fail-closed while Request 2 completes cleanly before its resource is disposed
+
+### Requirement: Pre-computed secret-free tenancy introspection via describe()
+`Tenancy` and `ClassTenancyHandle` SHALL expose `describe(): TenancyDescription` returning a pre-computed, deep-frozen pure-JSON snapshot (`schema: 'nextrush.tenancy.v1'`) built once in `.build()`. The snapshot MUST report `name`, ordered `selectors`, `scopes`, `hasSchema`, optional `regions`/`cells`, `hasResolveScope`, `hasAdmit`, `denyMode`, `skipPatterns`, `skipPredicateCount`, normalized `cache`/`cacheStore`, `limits`, and `errorCodes`, omitting closures, store instances, and secrets.
+
+#### Scenario: Deep-frozen JSON description omits secrets and closures and allocates zero per call
+- **GIVEN** a tenancy built with `header('x-tenant-id')`, `subdomain({ rootDomain: 'app.example.com' })`, `scopes('org', 'branch')`, a Standard Schema validator, `regions('us-east', 'eu-west')`, `resolve`, `admit`, `cache({ ttlMs: 30_000, maxEntries: 500 })`, `cacheStore(secretRedisStore, { ttlMs: 60_000 })`, `skip('/health', (req) => req.path.startsWith('/public'))`, and `denyMode('404')`
+- **WHEN** `tenancy.describe()` is called twice, serialized with `JSON.stringify()`, and callers attempt to mutate returned objects or arrays
+- **THEN** both calls SHALL return the exact same deeply frozen object reference (`Object.isFrozen`), `JSON.stringify()` SHALL succeed deterministically with `schema: 'nextrush.tenancy.v1'`, `skipPatterns: ['/health']`, `skipPredicateCount: 1`, `hasSchema: true`, `hasAdmit: true`, `denyMode: '404'`, and zero function bodies, store references, or credentials SHALL appear in the output
+
+#### Scenario: ClassTenancyHandle forwards describe() identically to Tenancy
+- **GIVEN** a `ClassTenancyHandle` created with `defineClassTenancy(...)`
+- **WHEN** `handle.describe()` is invoked (after DI boot when `.inject(...)` is configured)
+- **THEN** it SHALL return the exact frozen `TenancyDescription` (`schema: 'nextrush.tenancy.v1'`) describing the underlying tenancy configuration
+
+### Requirement: Tenancy stage marker survives middleware wrapping and Class compilation
+L1 `@nextrush/stage-meta` `forwardStageMeta(source, target)` SHALL forward `TENANCY_STAGE_KEY === true` (non-enumerable, configurable) when unset on `target`, and SHALL export `isTenancyStage(fn)` checking direct tagging and wrapped origins. `@nextrush/class` SHALL stamp `TENANCY_STAGE_KEY: true` on both lowered `StageKind.GUARD` wrappers for tenancy guards and non-lowered fused route handlers carrying a tenancy guard or tenancy middleware.
+
+#### Scenario: forwardStageMeta preserves TENANCY_STAGE_KEY and isTenancyStage detects wrapped stages
+- **GIVEN** a tenancy middleware `tenancy.middleware()` wrapped once or twice in custom adapter wrappers using `forwardStageMeta(source, wrapper)`
+- **WHEN** `isTenancyStage(wrapper)` and `@nextrush/class` guard metadata extraction inspect the wrapper
+- **THEN** `wrapper[TENANCY_STAGE_KEY]` SHALL equal `true`, `isTenancyStage(wrapper)` SHALL return `true`, and `isTenancyStage()` SHALL return `false` for non-tenancy middleware and non-functions
+
+#### Scenario: Class lowered guard stages and fused route handlers preserve TENANCY_STAGE_KEY
+- **GIVEN** two Class controllers using `@UseGuard(tenancy.Guard)`: one plain route lowered to `StageKind.GUARD` stages (`lowerToStageIr: true`) and one route with request-scoped DI or an exception filter compiled as a fused handler (`lowerToStageIr: false`)
+- **WHEN** `app.compile()` builds the `CompiledAppIR`
+- **THEN** the lowered route's `StageKind.GUARD` stage function AND the fused route's `StageKind.HANDLER` stage function SHALL both satisfy `isTenancyStage(stage.fn) === true`
+
+### Requirement: Ambient tenant binding optionally exposes validated placement metadata
+`readAmbientTenantBinding(state)` in `@nextrush/stage-meta` SHALL optionally include own-property `region` and `cell` on `AmbientTenantBinding` when each passes strict identifier validation (non-empty, `<= 128` characters, trimmed, well-formed Unicode, zero control characters, non-prototype key). Absent, inherited, or invalid `region`/`cell` values MUST be omitted without breaking `{ tenantId, path }` reading or existing deep-equality contracts.
+
+#### Scenario: Valid own-property region and cell are surfaced while absent keys stay omitted
+- **GIVEN** one `state` carrying `{ tenantId: 'acme', path: [], region: 'eu-west', cell: 'cell-2' }` under `TENANT_CONTEXT_KEY` and a second `state` carrying only `{ tenantId: 'acme' }`
+- **WHEN** `readAmbientTenantBinding(state)` reads both states
+- **THEN** the first SHALL return frozen `{ tenantId: 'acme', path: [], region: 'eu-west', cell: 'cell-2' }`, and the second SHALL return frozen `{ tenantId: 'acme', path: [] }` with neither `'region'` nor `'cell'` present as own keys
+
+#### Scenario: Inherited, control-character, or oversized region and cell values are ignored without failing tenantId binding
+- **GIVEN** a `state` whose `TENANT_CONTEXT_KEY` object has valid `tenantId: 'acme'` alongside prototype-inherited `region: 'proto-eu'`, CRLF `cell: 'c1\r\nx'`, or `region` exceeding `128` characters
+- **WHEN** `readAmbientTenantBinding(state)` reads the state
+- **THEN** it SHALL still return `{ tenantId: 'acme', path: [] }` and MUST omit the inherited or invalid `region`/`cell` fields
+
+### Requirement: Consumer documentation covers multi-tenant integration recipes and boundary caveats
+`apps/website/content/docs/tenancy/`, `packages/identity/tenancy/README.md`, and `docs/RFC/framework-composition/064-multi-tenant-architecture.md` (`v1.3`) SHALL document copy-paste recipes for per-tenant `@nextrush/rate-limit`, cardinality-safe `@nextrush/telemetry`, and placement-driven `createTenantResourcePool`, alongside explicit boundary caveats for data-plane vs RLS scope, `load()`/`resolve()` bypassing `admit()`, HMAC selector assumptions, and `workerd` `coalesce: false`.
+
+#### Scenario: Documentation and RFC-064 specify rate-limit, telemetry, placement pool, and threat-model boundaries
+- **GIVEN** a developer or agent reading `apps/website/content/docs/tenancy/`, `packages/identity/tenancy/README.md`, or RFC-064 `v1.3`
+- **WHEN** they look up rate limiting, telemetry correlation, multi-DB placement pools, `describe()`, or operational caveats
+- **THEN** every referenced symbol and option SHALL match the verified public exports of `@nextrush/tenancy`, `@nextrush/telemetry`, `@nextrush/rate-limit`, and `@nextrush/ax`, and the caveats SHALL explicitly state that `load()`/`resolve()` skip `admit()`, ambient tenant IDs never become Prometheus labels, and `workerd` should disable `coalesce`

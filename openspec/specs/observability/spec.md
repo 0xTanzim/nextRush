@@ -242,3 +242,26 @@ The deprecation and release documentation for NextRush v5 SHALL record that `@ne
 - **GIVEN** a consumer migrating from `@nextrush/timer@1.0.2` (pinned to `@nextrush/types@^4.1.0`) to NextRush v5
 - **WHEN** they consult the migration docs or `nextrush/errors.json` migrations metadata
 - **THEN** the documentation SHALL state `@nextrush/timer` was removed in v5 and name `responseTime()` and `serverTiming()` from `@nextrush/telemetry` (or `@nextrush/observe`) as the replacement
+
+### Requirement: Opt-in cardinality-safe ambient tenant correlation on sampled spans and wide events
+`TelemetryOptions` in `@nextrush/telemetry` SHALL support an optional `readAmbientTenant?: boolean` flag (default `false`). When `true`, `finalizeRequest()` SHALL read `readAmbientTenantBinding(token.ctx.state)` via L1 `@nextrush/stage-meta` only for sampled spans or wide events when `token.userContext?.tenantId === undefined`, attaching `nextrush.tenant.id` (plus validated `region`/`cell`) as redactable attributes and NEVER as Prometheus metric labels.
+
+#### Scenario: Sampled spans and wide events inherit ambient tenant id, region, and cell when readAmbientTenant is enabled
+- **GIVEN** a telemetry instance configured with `readAmbientTenant: true`, `sampling: { ratio: 1 }`, and a sink recording spans and wide events, paired with middleware that binds `TENANT_CONTEXT_KEY` with `{ tenantId: 'acme', path: [], region: 'eu-west', cell: 'c2' }` during request execution
+- **WHEN** a request completes
+- **THEN** both the emitted SERVER span and `nextrush.event.v1` wide event SHALL include `nextrush.tenant.id: 'acme'`, `nextrush.tenant.region: 'eu-west'`, and `nextrush.tenant.cell: 'c2'` even though tenant resolution ran after `onRequestStart`
+
+#### Scenario: Explicit setUserContext tenantId takes precedence without mixing ambient region or cell
+- **GIVEN** a telemetry instance with `readAmbientTenant: true` where middleware binds ambient tenant `{ tenantId: 'tenant-a', path: [], region: 'eu-west', cell: 'c1' }` and the handler explicitly calls `getTelemetryInternal(telemetry)?.setUserContext({ tenantId: 'tenant-b' })`
+- **WHEN** the request completes
+- **THEN** the emitted span and wide event SHALL record `nextrush.tenant.id: 'tenant-b'` and SHALL NOT attach `nextrush.tenant.region` or `nextrush.tenant.cell` from `'tenant-a'`
+
+#### Scenario: Ambient tenant IDs never enter Prometheus metric labels and respect custom redaction hooks
+- **GIVEN** a telemetry instance with `readAmbientTenant: true`, `cardinality: { allowedTenantTiers: ['pro'] }`, and a `redaction.redactAttribute` hook masking `nextrush.tenant.id`
+- **WHEN** 500 requests execute with 500 distinct ambient `tenantId` values
+- **THEN** `formatPrometheusText()` SHALL contain zero ambient `tenantId`, `region`, or `cell` label values (metric series count stays bounded by routes, status classes, and `allowedTenantTiers`), and every sampled span SHALL pass `nextrush.tenant.id` through `redaction.redactAttribute`
+
+#### Scenario: Default readAmbientTenant false preserves zero ambient state reads
+- **GIVEN** a telemetry instance with default options (`readAmbientTenant` omitted or `false`) and middleware binding `TENANT_CONTEXT_KEY` with `{ tenantId: 'acme', path: [] }`
+- **WHEN** a sampled request completes without calling `setUserContext()`
+- **THEN** the emitted span and wide event SHALL NOT include `nextrush.tenant.id`, `nextrush.tenant.region`, or `nextrush.tenant.cell`
