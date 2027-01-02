@@ -223,6 +223,45 @@ function validateCritHeader(
   }
 }
 
+function readFiniteClock(clock: () => number): number {
+  const nowMs = clock();
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
+    throw authInvalidCredentialsError('Invalid verifier clock timestamp');
+  }
+  return nowMs;
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw authInvalidCredentialsError('JWT verification aborted', { cause: signal.reason });
+  }
+}
+
+async function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise;
+  throwIfAborted(signal);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(authInvalidCredentialsError('JWT verification aborted', { cause: signal.reason }));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(
+          err instanceof Error
+            ? err
+            : authInvalidCredentialsError('JWT verification failed', { cause: err })
+        );
+      }
+    );
+  });
+}
+
 function assertClaimsValid(
   payload: Record<string, unknown>,
   options: {
@@ -235,6 +274,9 @@ function assertClaimsValid(
     readonly nowMs: number;
   }
 ): void {
+  if (typeof options.nowMs !== 'number' || !Number.isFinite(options.nowMs)) {
+    throw authInvalidCredentialsError('Invalid verifier clock timestamp');
+  }
   const nowSec = options.nowMs / 1000;
   const skew = options.clockSkewSeconds;
 
@@ -363,6 +405,8 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
 
   const keyCache = new Map<string, CachedKeyEntry>();
   let snapshotKeys: JwksKey[] = [];
+  let hasLoadedSnapshot = false;
+  let cacheGeneration = 0;
   let cacheExpiresAt = 0;
   let lastRefreshAttemptAt = -Infinity;
   let inFlight: Promise<void> | undefined;
@@ -388,7 +432,7 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
     return hit;
   };
 
-  const fetchJwks = async (): Promise<void> => {
+  const fetchJwks = async (fetchGen: number): Promise<void> => {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
@@ -436,8 +480,12 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
         activeFingerprints.add(fingerprintJwk(jwk));
       }
     }
-    const now = clock();
+    const now = readFiniteClock(clock);
+    if (fetchGen !== cacheGeneration) {
+      return;
+    }
     snapshotKeys = nextKeys;
+    hasLoadedSnapshot = true;
     for (const [cacheKey, entry] of keyCache) {
       if (!activeFingerprints.has(entry.fingerprint)) {
         keyCache.delete(cacheKey);
@@ -447,23 +495,26 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
   };
 
   const ensureLoaded = async (forceRefresh: boolean): Promise<void> => {
-    const now = clock();
-    if (!forceRefresh && snapshotKeys.length > 0 && now < cacheExpiresAt) {
+    const now = readFiniteClock(clock);
+    if (!forceRefresh && hasLoadedSnapshot && now < cacheExpiresAt) {
       return;
     }
     if (inFlight !== undefined) {
       await inFlight;
       return;
     }
-    if (forceRefresh && snapshotKeys.length > 0 && now - lastRefreshAttemptAt < minRefreshIntervalMs) {
+    if (forceRefresh && hasLoadedSnapshot && now - lastRefreshAttemptAt < minRefreshIntervalMs) {
       return;
     }
-    // Record attempt time before awaiting so failed refreshes still respect cooldown.
     lastRefreshAttemptAt = now;
-    inFlight = fetchJwks().finally(() => {
-      inFlight = undefined;
+    const fetchGen = cacheGeneration;
+    const currentFetch = fetchJwks(fetchGen).finally(() => {
+      if (inFlight === currentFetch) {
+        inFlight = undefined;
+      }
     });
-    await inFlight;
+    inFlight = currentFetch;
+    await currentFetch;
   };
 
   const importAndCache = async (
@@ -490,9 +541,11 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
 
   const resolveCandidates = async (
     kid: string | undefined,
-    alg: JwksAlgorithm
+    alg: JwksAlgorithm,
+    signal: AbortSignal | undefined
   ): Promise<{ readonly key: CryptoKey; readonly jwk: JwksKey }[]> => {
-    await ensureLoaded(false);
+    await awaitWithAbort(ensureLoaded(false), signal);
+    throwIfAborted(signal);
 
     const pick = (): JwksKey[] => {
       if (kid !== undefined) {
@@ -503,7 +556,8 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
 
     let candidates = pick();
     if (candidates.length === 0 && kid !== undefined) {
-      await ensureLoaded(true);
+      await awaitWithAbort(ensureLoaded(true), signal);
+      throwIfAborted(signal);
       candidates = pick();
     }
 
@@ -534,16 +588,17 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
 
   return {
     clearCache(): void {
+      cacheGeneration++;
       keyCache.clear();
       snapshotKeys = [];
+      hasLoadedSnapshot = false;
       cacheExpiresAt = 0;
       lastRefreshAttemptAt = -Infinity;
+      inFlight = undefined;
     },
 
     async verify(token: string, signal?: AbortSignal): Promise<JwksVerifyResult> {
-      if (signal?.aborted) {
-        throw authInvalidCredentialsError('JWT verification aborted', { cause: signal.reason });
-      }
+      throwIfAborted(signal);
       if (typeof token !== 'string' || token.length === 0) {
         throw authInvalidCredentialsError('Missing JWT token');
       }
@@ -575,25 +630,31 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
         throw authInvalidCredentialsError(`Invalid ${typedAlg} signature length`);
       }
 
-      const candidates = await resolveCandidates(kid, typedAlg);
+      const candidates = await resolveCandidates(kid, typedAlg, signal);
+      throwIfAborted(signal);
       const signingInput = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
       const verifyParams = verifyAlgorithm(typedAlg);
 
       let verified = false;
       for (const candidate of candidates) {
+        throwIfAborted(signal);
         try {
           if (
-            await crypto.subtle.verify(
-              verifyParams,
-              candidate.key,
-              signatureBytes as BufferSource,
-              signingInput
+            await awaitWithAbort(
+              crypto.subtle.verify(
+                verifyParams,
+                candidate.key,
+                signatureBytes as BufferSource,
+                signingInput
+              ),
+              signal
             )
           ) {
             verified = true;
             break;
           }
         } catch {
+          throwIfAborted(signal);
           verified = false;
         }
       }
@@ -609,7 +670,7 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
         requireExp,
         clockSkewSeconds,
         maxTokenAgeMs,
-        nowMs: clock(),
+        nowMs: readFiniteClock(clock),
       });
 
       const frozenHeader = sanitizeClaims(rawHeader) as JwtHeader;

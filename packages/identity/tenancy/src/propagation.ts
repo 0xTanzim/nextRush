@@ -160,7 +160,11 @@ export function createTenantSigner(options: TenantSignerOptions): TenantSigner {
       if (!isId(signOptions.audience)) throw configError('sign() requires a valid audience.');
       const key = await getKey(options.activeKeyId, 'sign');
       if (key === undefined) throw configError('Active signing key could not be loaded.');
-      const iat = Math.floor(clock() / 1000);
+      const nowMs = clock();
+      if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
+        throw configError('createTenantSigner() clock must return a finite timestamp.');
+      }
+      const iat = Math.floor(nowMs / 1000);
       const exp = iat + Math.ceil(options.ttlMs / 1000);
       const claims: Record<string, unknown> = {
         iss: options.issuer,
@@ -196,9 +200,21 @@ export function createTenantVerifier(options: TenantVerifierOptions): TenantVeri
   }
   const issuers = new Set(options.allowedIssuers);
   const allowedRegions = options.allowedRegions === undefined ? undefined : new Set(options.allowedRegions);
-  const clockSkewSec = (options.clockSkewMs ?? DEFAULT_CLOCK_SKEW_MS) / 1000;
-  const maxTokenBytes = options.maxTokenBytes ?? DEFAULT_MAX_TOKEN_BYTES;
-  const maxPathDepth = Math.min(options.maxPathDepth ?? MAX_SCOPE_DEPTH, MAX_SCOPE_DEPTH);
+  const rawClockSkewMs = options.clockSkewMs ?? DEFAULT_CLOCK_SKEW_MS;
+  if (typeof rawClockSkewMs !== 'number' || !Number.isFinite(rawClockSkewMs) || rawClockSkewMs < 0) {
+    throw configError('createTenantVerifier() clockSkewMs must be a finite number >= 0.');
+  }
+  const rawMaxTokenBytes = options.maxTokenBytes ?? DEFAULT_MAX_TOKEN_BYTES;
+  if (typeof rawMaxTokenBytes !== 'number' || !Number.isSafeInteger(rawMaxTokenBytes) || rawMaxTokenBytes <= 0) {
+    throw configError('createTenantVerifier() maxTokenBytes must be a positive safe integer.');
+  }
+  const rawMaxPathDepth = options.maxPathDepth ?? MAX_SCOPE_DEPTH;
+  if (typeof rawMaxPathDepth !== 'number' || !Number.isSafeInteger(rawMaxPathDepth) || rawMaxPathDepth < 0) {
+    throw configError('createTenantVerifier() maxPathDepth must be a non-negative safe integer.');
+  }
+  const clockSkewSec = rawClockSkewMs / 1000;
+  const maxTokenBytes = rawMaxTokenBytes;
+  const maxPathDepth = Math.min(rawMaxPathDepth, MAX_SCOPE_DEPTH);
   const clock = options.clock ?? Date.now;
   const getKey = createKeyCache(options.keys);
 
@@ -247,9 +263,16 @@ export function createTenantVerifier(options: TenantVerifierOptions): TenantVeri
       if (aud !== options.audience) {
         throw tokenInvalidError('Token audience mismatch');
       }
-      const nowSec = clock() / 1000;
+      const nowMs = clock();
+      if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
+        throw tokenInvalidError('Invalid verifier clock timestamp');
+      }
+      const nowSec = nowMs / 1000;
       if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isFinite(iat) || !Number.isFinite(exp)) {
         throw tokenInvalidError('Invalid token timestamps');
+      }
+      if (exp <= iat) {
+        throw tokenInvalidError('Token expiration must be after issuance');
       }
       if (iat > nowSec + clockSkewSec || exp <= nowSec - clockSkewSec) {
         throw tokenInvalidError('Token expired or not yet valid');

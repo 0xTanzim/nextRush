@@ -39,11 +39,22 @@ interface PoolEntry<TResource> {
   readonly key: string;
   state: EntryState;
   activeLeases: number;
+  waitingCount: number;
+  readonly initController: AbortController;
   resource: TResource | undefined;
   resourceReady: boolean;
   readonly ready: Promise<TResource>;
   drainPromise: Promise<void> | undefined;
   resolveDrain: (() => void) | undefined;
+}
+
+function toRejectionError(reason: unknown, fallbackMessage: string): Error {
+  if (reason instanceof Error) return reason;
+  return new DOMException(typeof reason === 'string' ? reason : fallbackMessage, 'AbortError');
+}
+
+function abortReasonOf(signal: AbortSignal): Error {
+  return toRejectionError(signal.reason, 'The operation was aborted.');
 }
 
 export function createTenantResourcePool<
@@ -73,20 +84,23 @@ export function createTenantResourcePool<
   const disposeEntry = (entry: PoolEntry<TResource>): void => {
     if (entry.state === 'disposed') return;
     entry.state = 'disposed';
-    draining.delete(entry);
     if (!entry.resourceReady) {
+      draining.delete(entry);
       entry.resolveDrain?.();
       return;
     }
+    draining.add(entry);
     const resource = entry.resource as TResource;
     entry.resource = undefined;
     Promise.resolve()
       .then(() => options.dispose(resource, entry.key))
       .then(
         () => {
+          draining.delete(entry);
           entry.resolveDrain?.();
         },
         () => {
+          draining.delete(entry);
           entry.resolveDrain?.();
         }
       );
@@ -124,18 +138,21 @@ export function createTenantResourcePool<
     }
   };
 
-  const createEntry = (poolKey: string, tenant: Tenant<TData, K>, signal: AbortSignal | undefined): PoolEntry<TResource> => {
+  const createEntry = (poolKey: string, tenant: Tenant<TData, K>): PoolEntry<TResource> => {
     let resolveReady: (res: TResource) => void = () => undefined;
     let rejectReady: (err: unknown) => void = () => undefined;
     const ready = new Promise<TResource>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     });
+    const initController = new AbortController();
 
     const entry: PoolEntry<TResource> = {
       key: poolKey,
       state: 'initializing',
       activeLeases: 0,
+      waitingCount: 0,
+      initController,
       resource: undefined,
       resourceReady: false,
       ready,
@@ -146,7 +163,7 @@ export function createTenantResourcePool<
     entries.set(poolKey, entry);
 
     Promise.resolve()
-      .then(() => options.create(tenant, signal === undefined ? {} : { signal }))
+      .then(() => options.create(tenant, { signal: initController.signal }))
       .then(
         (resource) => {
           entry.resource = resource;
@@ -176,6 +193,53 @@ export function createTenantResourcePool<
     return entry;
   };
 
+  const awaitEntryReady = (entry: PoolEntry<TResource>, signal: AbortSignal | undefined): Promise<TResource> => {
+    if (signal === undefined) {
+      entry.waitingCount++;
+      return entry.ready.finally(() => {
+        entry.waitingCount--;
+      });
+    }
+    entry.waitingCount++;
+    return new Promise<TResource>((resolve, reject) => {
+      let settled = false;
+      const cleanup = (): void => {
+        if (settled) return;
+        settled = true;
+        entry.waitingCount--;
+        signal.removeEventListener('abort', onAbort);
+      };
+      const onAbort = (): void => {
+        const reason = abortReasonOf(signal);
+        cleanup();
+        if (entry.waitingCount === 0 && entry.state === 'initializing') {
+          if (entries.get(entry.key) === entry) {
+            entries.delete(entry.key);
+          }
+          entry.initController.abort(reason);
+        }
+        reject(reason);
+      };
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+      entry.ready.then(
+        (resource) => {
+          if (settled) return;
+          cleanup();
+          resolve(resource);
+        },
+        (err: unknown) => {
+          if (settled) return;
+          cleanup();
+          reject(toRejectionError(err, 'Pool resource initialization failed.'));
+        }
+      );
+    });
+  };
+
   return Object.freeze({
     async use<R>(
       tenant: Tenant<TData, K>,
@@ -183,18 +247,20 @@ export function createTenantResourcePool<
       opts?: { readonly signal?: AbortSignal }
     ): Promise<R> {
       if (closed) throw poolClosedError();
+      const signal = opts?.signal;
+      if (signal?.aborted) throw abortReasonOf(signal);
       const poolKey = options.key(tenant);
       let entry = entries.get(poolKey);
       if (entry !== undefined) {
         entries.delete(poolKey);
         entries.set(poolKey, entry);
       } else {
-        entry = createEntry(poolKey, tenant, opts?.signal);
+        entry = createEntry(poolKey, tenant);
       }
       entry.activeLeases++;
       let resource: TResource;
       try {
-        resource = await entry.ready;
+        resource = await awaitEntryReady(entry, signal);
       } catch (err) {
         releaseLease(entry);
         throw err;

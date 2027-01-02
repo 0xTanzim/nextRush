@@ -207,6 +207,12 @@ export function verifyWebhook(options: VerifyWebhookOptions): Middleware {
     }
     const timestamp = Number.parseInt(rawTs.trim(), 10);
     const nowMs = clock();
+    if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
+      throw new UnauthorizedError('Invalid webhook verifier clock timestamp', {
+        code: 'AUTH_WEBHOOK_TIMESTAMP_INVALID',
+        fix: 'Ensure verifyWebhook({ clock }) returns a finite Unix epoch millisecond value.',
+      });
+    }
     const nowSec = Math.floor(nowMs / 1000);
     if (!Number.isSafeInteger(timestamp) || Math.abs(nowSec - timestamp) > toleranceSeconds) {
       throw new UnauthorizedError('Webhook timestamp is outside the allowed tolerance window', {

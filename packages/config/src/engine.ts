@@ -1,6 +1,6 @@
 import type { TokenCarrier } from '@nextrush/types';
 import { ConfigError, ConfigSourceError, ConfigValidationError } from './errors';
-import { isForbiddenKey, stripForbiddenKeysDeep } from './env-parser';
+import { assertTimeoutMs, isForbiddenKey, stripForbiddenKeysDeep } from './env-parser';
 import {
   finalizeConfigObject,
   isPlainObject,
@@ -537,7 +537,7 @@ async function collectSourcesAsync(
   options: LoadConfigOptions<Record<string, unknown>> | undefined
 ): Promise<MergedInputs> {
   const emptyAsUndefined = options?.emptyAsUndefined !== false;
-  const defaultTimeout = options?.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
+  const defaultTimeout = assertTimeoutMs(options?.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS, 'timeoutMs');
   const mergedAll = Object.create(null) as Record<string, unknown>;
   const rawSourceByEnvVar = new Map<string, string>();
   const secretEnvKeys = new Set<string>();
@@ -545,7 +545,7 @@ async function collectSourcesAsync(
 
   for (const source of sources) {
     const kind: ConfigSourceKind = source.kind ?? 'override';
-    const timeoutMs = source.timeoutMs ?? defaultTimeout;
+    const timeoutMs = assertTimeoutMs(source.timeoutMs ?? defaultTimeout, 'timeoutMs', source.name);
     const secretValues = collectKnownSecretValues(mergedAll, secretEnvKeys, undefined, schema, options);
     let loaded: unknown;
     try {
@@ -721,7 +721,7 @@ export async function loadConfig<TSchema extends ConfigSchemaInput>(
 > {
   const sources = normalizeSources(options?.from);
   const merged = await collectSourcesAsync(schema, sources, options);
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS;
+  const timeoutMs = assertTimeoutMs(options?.timeoutMs ?? DEFAULT_SOURCE_TIMEOUT_MS, 'timeoutMs');
   const outcome = await runWithTimeoutAndAbort(
     'validator',
     () =>

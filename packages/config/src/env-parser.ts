@@ -70,13 +70,45 @@ function unescapeDoubleQuoted(raw: string): string {
   return out;
 }
 
+export function assertPositiveSafeInt(
+  value: number,
+  name: string,
+  sourceName = 'config'
+): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new ConfigSourceError(
+      sourceName,
+      `${name} must be a positive safe integer.`,
+      'CONFIG_FILE_PARSE_FAILED',
+      { fix: `Pass a positive integer for ${name} (e.g. 1048576).` }
+    );
+  }
+  return value;
+}
+
+export function assertTimeoutMs(
+  value: number,
+  name: string,
+  sourceName = 'config'
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new ConfigSourceError(
+      sourceName,
+      `${name} must be a finite positive number.`,
+      'CONFIG_SOURCE_FAILED',
+      { fix: `Pass a positive number of milliseconds for ${name} (e.g. 10000).` }
+    );
+  }
+  return value;
+}
+
 export function parseEnvText(
   text: string,
   options: ParseEnvTextOptions = {}
 ): Record<string, string> {
   const sourceName = options.sourceName ?? 'env-text';
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
+  const maxBytes = assertPositiveSafeInt(options.maxBytes ?? DEFAULT_MAX_BYTES, 'maxBytes', sourceName);
+  const maxKeys = assertPositiveSafeInt(options.maxKeys ?? DEFAULT_MAX_KEYS, 'maxKeys', sourceName);
 
   if (text.length * 3 > maxBytes && new TextEncoder().encode(text).byteLength > maxBytes) {
     throw new ConfigSourceError(
