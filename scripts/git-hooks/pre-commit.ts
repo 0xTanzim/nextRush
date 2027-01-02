@@ -6,6 +6,10 @@ const RELEASE_RELEVANT = /(^|\/)package\.json$|(^|\/)\.changeset\//;
 const LOCKFILE_RELEVANT = /(^|\/)package\.json$|(^|\/)pnpm-workspace\.yaml$|(^|\/)pnpm-lock\.yaml$/;
 const LINTABLE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 
+export function oxlintArgsForStagedFiles(files: readonly string[]): string[] {
+  return ['--no-error-on-unmatched-pattern', ...files];
+}
+
 function runStreaming(command: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], { stdio: 'inherit' });
@@ -38,7 +42,7 @@ async function main(): Promise<void> {
   if (lintFiles.length > 0) {
     console.log(`ℹ pre-commit: linting ${String(lintFiles.length)} staged file(s) with oxlint...`);
     try {
-      await runStreaming('pnpm', ['exec', 'oxlint', ...lintFiles]);
+      await runStreaming('pnpm', ['exec', 'oxlint', ...oxlintArgsForStagedFiles(lintFiles)]);
     } catch {
       console.error('❌ pre-commit blocked: oxlint failed on staged files (see output above).');
       throw new Error('oxlint failed');
@@ -73,6 +77,8 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(() => {
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch(() => {
+    process.exitCode = 1;
+  });
+}
