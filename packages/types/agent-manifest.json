@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/types",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Shared TypeScript types for NextRush framework",
   "source": "packages/types",
   "entrypoints": [

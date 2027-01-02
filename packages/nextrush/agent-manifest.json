@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "nextrush",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
   "source": "packages/nextrush",
   "entrypoints": [

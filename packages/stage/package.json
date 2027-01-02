@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/stage",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
   "type": "module",
   "main": "./dist/index.js",
