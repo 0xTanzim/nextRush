@@ -445,7 +445,7 @@ export function createTenantResourcePool<
       const liveCount = (): number => {
         let count = entries.size + draining.size;
         for (const pending of unsettled) {
-          if (!draining.has(pending) && !entries.has(pending.key)) count++;
+          if (!draining.has(pending) && entries.get(pending.key) !== pending) count++;
         }
         return count;
       };

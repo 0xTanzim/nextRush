@@ -288,6 +288,90 @@ describe('tenant resource pool hardening', () => {
     await dispPool.close();
   });
 
+  it('keeps a timed-out create counted against maxLiveEntries after the same key is replaced', async () => {
+    const tenancy = makeTenancy('pool-timeout-create-replace-cap');
+    const stuckCreate = createDeferred<{ id: string }>();
+    let firstCreate = true;
+    const pool = createTenantResourcePool(tenancy, {
+      maxEntries: 2,
+      maxLiveEntries: 2,
+      createTimeoutMs: 25,
+      key: (t) => t.tenantId,
+      create: (t) => {
+        if (t.tenantId === 'ta' && firstCreate) {
+          firstCreate = false;
+          return stuckCreate.promise;
+        }
+        return { id: t.tenantId };
+      },
+      dispose: () => undefined,
+    });
+    const ta = createTestTenant({ tenantId: 'ta', data: { shard: 'shard-1' } });
+    const tb = createTestTenant({ tenantId: 'tb', data: { shard: 'shard-1' } });
+
+    await expect(pool.use(ta, (r) => r.id)).rejects.toMatchObject({
+      status: 503,
+      code: 'TENANT_POOL_TIMEOUT',
+    });
+
+    const holdA = createDeferred();
+    const usingA = pool.use(ta, async (r) => {
+      await holdA.promise;
+      return r.id;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+
+    await expect(pool.use(tb, (r) => r.id)).rejects.toMatchObject({
+      status: 503,
+      code: 'TENANT_POOL_OVERLOADED',
+    });
+
+    holdA.resolve(undefined);
+    expect(await usingA).toBe('ta');
+    stuckCreate.resolve({ id: 'late-ta' });
+    await new Promise((r) => setTimeout(r, 10));
+    await pool.close();
+  });
+
+  it('keeps a timed-out dispose counted against maxLiveEntries after the same key is replaced', async () => {
+    const tenancy = makeTenancy('pool-timeout-dispose-replace-cap');
+    const stuckDispose = createDeferred();
+    const pool = createTenantResourcePool(tenancy, {
+      maxEntries: 2,
+      maxLiveEntries: 2,
+      disposeTimeoutMs: 25,
+      key: (t) => t.tenantId,
+      create: (t) => ({ id: t.tenantId }),
+      dispose: async (_res, key) => {
+        if (key === 'ta') await stuckDispose.promise;
+      },
+    });
+    const ta = createTestTenant({ tenantId: 'ta', data: { shard: 'shard-1' } });
+    const tb = createTestTenant({ tenantId: 'tb', data: { shard: 'shard-1' } });
+
+    await pool.use(ta, (r) => r.id);
+    pool.invalidate('ta');
+    await new Promise((r) => setTimeout(r, 40));
+
+    const holdA = createDeferred();
+    const usingA = pool.use(ta, async (r) => {
+      await holdA.promise;
+      return r.id;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+
+    await expect(pool.use(tb, (r) => r.id)).rejects.toMatchObject({
+      status: 503,
+      code: 'TENANT_POOL_OVERLOADED',
+    });
+
+    holdA.resolve(undefined);
+    expect(await usingA).toBe('ta');
+    stuckDispose.resolve(undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    await pool.close();
+  });
+
   it('evicts entries after idleTtlMs, cancels timer on re-acquire, and clears timers on close()', async () => {
     vi.useFakeTimers();
     try {
