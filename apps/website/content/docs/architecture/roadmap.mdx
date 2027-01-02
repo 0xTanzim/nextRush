@@ -38,7 +38,7 @@ Small, focused fixes tracked as open issues:
     Default `405 Method Not Allowed` with `Allow` and `Accept-Query` shipped in v5.0.0. Next step: make router `404`, validation, body-parser, and `500` responses emit the exact same `nextrush.error.v1` envelope with `schema` and `code`.
   </ConceptCard>
   <ConceptCard title="Cloudflare proxy hardening (issue 110)" tone="ok" badge="Fixed">
-    Under numeric `trust` with `cloudflare: true`, `resolveClientIp()` now walks `x-forwarded-for` hop counts before consulting `cf-connecting-ip`, while keeping `cf-connecting-ip` precedence for explicit CIDR peer allowlists and `x-forwarded-for`-absent edge requests.
+    Under numeric `trust` with `cloudflare: true` and a non-empty `directIp`, `resolveClientIp()` now walks `x-forwarded-for` hop counts before consulting `cf-connecting-ip`. Explicit CIDR peer allowlists and socketless edge runtimes (`directIp === ''`) still give `cf-connecting-ip` precedence.
   </ConceptCard>
 </ConceptCards>
 
