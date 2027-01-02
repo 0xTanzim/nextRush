@@ -394,42 +394,15 @@ function cloneAndInstrumentPlain(
   }
 
   if (value instanceof Map) {
-    const map = new Map<unknown, unknown>();
+    const map = new Map<unknown, unknown>(value);
     seen.set(value, map);
-    for (const [k, v] of value.entries()) {
-      const kStr = String(k);
-      const nestedPath = keyPath.length > 0 ? `${keyPath}.${kStr}` : kStr;
-      const entryUnderSecret =
-        underSecret ||
-        isSecretKeyName(kStr, explicitSecrets, extraPatterns) ||
-        isSecretKeyName(nestedPath, explicitSecrets, extraPatterns);
-      map.set(
-        cloneAndInstrumentPlain(k, nestedPath, entryUnderSecret, explicitSecrets, extraPatterns, secretValues, seen),
-        cloneAndInstrumentPlain(v, nestedPath, entryUnderSecret, explicitSecrets, extraPatterns, secretValues, seen)
-      );
-    }
     attachRedactionHooks(map, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
     return map;
   }
 
   if (value instanceof Set) {
-    const set = new Set<unknown>();
+    const set = new Set<unknown>(value);
     seen.set(value, set);
-    let idx = 0;
-    for (const item of value.values()) {
-      set.add(
-        cloneAndInstrumentPlain(
-          item,
-          `${keyPath}[${String(idx)}]`,
-          underSecret,
-          explicitSecrets,
-          extraPatterns,
-          secretValues,
-          seen
-        )
-      );
-      idx++;
-    }
     attachRedactionHooks(set, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
     return set;
   }

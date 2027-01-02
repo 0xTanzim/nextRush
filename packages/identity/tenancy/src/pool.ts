@@ -145,6 +145,7 @@ export function createTenantResourcePool<
       resolveReady = resolve;
       rejectReady = reject;
     });
+    ready.catch(() => undefined);
     const initController = new AbortController();
 
     const entry: PoolEntry<TResource> = {
@@ -213,9 +214,7 @@ export function createTenantResourcePool<
         const reason = abortReasonOf(signal);
         cleanup();
         if (entry.waitingCount === 0 && entry.state === 'initializing') {
-          if (entries.get(entry.key) === entry) {
-            entries.delete(entry.key);
-          }
+          void drainEntry(entry);
           entry.initController.abort(reason);
         }
         reject(reason);
