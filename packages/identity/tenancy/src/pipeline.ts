@@ -77,6 +77,7 @@ import type {
   NarrowOptions,
   StateCarrier,
   Tenancy,
+  TenancyDescription,
   TenancyMiddlewareOptions,
   TenantAdmission,
   TenantEvent,
@@ -171,6 +172,7 @@ export function tagTenancyStage(fn: object, owner: TenantOwner): void {
 
 export interface PipelineConfig<TData, TKind extends string> {
   readonly owner: TenantOwner;
+  readonly description: TenancyDescription;
   readonly select: (req: TenantRequest) => TenantRef | undefined;
   readonly signedHooks?: ReadonlyMap<string, SignedTrustHook>;
   readonly resolve: (input: TenantLookupInput<string, TKind>) => unknown;
@@ -871,6 +873,8 @@ export function createTenancyInstance<TData, TKind extends string>(
       coordinator.clearInFlightKey(key);
       cfg.memory?.invalidateKey(key);
     },
+
+    describe: () => cfg.description,
   });
 
   OWNERS.set(tenancy, owner);

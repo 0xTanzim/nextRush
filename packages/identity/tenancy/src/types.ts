@@ -199,6 +199,78 @@ export interface TenantLoadOptions<K extends string = string> {
   readonly signal?: AbortSignal;
 }
 
+export type TenantErrorCode =
+  | 'TENANT_ADMISSION_FAILED'
+  | 'TENANT_AUTH_MISMATCH'
+  | 'TENANT_CACHE_FAILED'
+  | 'TENANT_CLS_NOT_ACTIVE'
+  | 'TENANT_CONFIG_INVALID'
+  | 'TENANT_ERROR'
+  | 'TENANT_IMMUTABLE'
+  | 'TENANT_INVALID_IDENTIFIER'
+  | 'TENANT_INVALID_RECORD'
+  | 'TENANT_NOT_FOUND'
+  | 'TENANT_NOT_MOUNTED'
+  | 'TENANT_POOL_CLOSED'
+  | 'TENANT_POOL_OVERLOADED'
+  | 'TENANT_POOL_TIMEOUT'
+  | 'TENANT_REQUEST_ABORTED'
+  | 'TENANT_RESOLVER_FAILED'
+  | 'TENANT_RESOLVER_OVERLOADED'
+  | 'TENANT_RESOLVER_STALE_ABANDONED'
+  | 'TENANT_RESOLVER_TIMEOUT'
+  | 'TENANT_SCOPE_MOVED'
+  | 'TENANT_STALE'
+  | 'TENANT_STATE_CONFLICT'
+  | 'TENANT_TOKEN_INVALID'
+  | 'TENANT_WRONG_CELL'
+  | 'TENANT_WRONG_REGION';
+
+export interface TenancySelectorDescription {
+  readonly name: string;
+  readonly kind: string;
+}
+
+export interface TenancyCacheDescription {
+  readonly ttlMs: number;
+  readonly negativeTtlMs?: number;
+  readonly maxEntries: number;
+  readonly maxScopeEntries: number;
+}
+
+export interface TenancyCacheStoreDescription {
+  readonly namespace: string;
+  readonly keyPrefix: string;
+  readonly ttlMs: number;
+  readonly maxRecordBytes: number;
+  readonly onStoreError: StoreErrorPolicy;
+}
+
+export interface TenancyLimitsDescription {
+  readonly timeoutMs: number;
+  readonly maxInFlight: number;
+  readonly coalesce: boolean;
+}
+
+export interface TenancyDescription {
+  readonly schema: 'nextrush.tenancy.v1';
+  readonly name: string;
+  readonly selectors: readonly TenancySelectorDescription[];
+  readonly scopes: readonly string[];
+  readonly hasSchema: boolean;
+  readonly regions?: readonly string[];
+  readonly cells?: readonly string[];
+  readonly hasResolveScope: boolean;
+  readonly hasAdmit: boolean;
+  readonly denyMode: '403' | '404';
+  readonly skipPatterns: readonly string[];
+  readonly skipPredicateCount: number;
+  readonly cache: false | TenancyCacheDescription;
+  readonly cacheStore: false | TenancyCacheStoreDescription;
+  readonly limits: TenancyLimitsDescription;
+  readonly errorCodes: readonly TenantErrorCode[];
+}
+
 export interface Tenancy<TData = Record<string, unknown>, TKind extends string = string> {
   middleware(options?: TenancyMiddlewareOptions): Middleware;
   narrow(
@@ -214,6 +286,7 @@ export interface Tenancy<TData = Record<string, unknown>, TKind extends string =
   invalidateLocal(tenantId?: string): void;
   invalidateLookup(ref: TenantRef): void | Promise<void>;
   invalidateLookupLocal(ref: TenantRef): void;
+  describe(): TenancyDescription;
 }
 
 export type InferTenant<T> = T extends Tenancy<infer TData, infer TKind>

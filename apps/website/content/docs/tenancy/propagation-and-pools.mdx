@@ -33,13 +33,13 @@ import { createTenantSigner, createTenantVerifier, trustSigned } from '@nextrush
 
 export const signer = createTenantSigner({
   issuer: 'api-gateway',
-  audience: 'billing-svc',
-  activeKid: 'k2',
+  activeKeyId: 'k2',
+  ttlMs: 60_000,
   keys: { k2: process.env.TENANT_KEY_K2! },
 });
 
 export const verifier = createTenantVerifier({
-  issuer: 'api-gateway',
+  allowedIssuers: ['api-gateway'],
   audience: 'billing-svc',
   keys: { k2: process.env.TENANT_KEY_K2!, k1: process.env.TENANT_KEY_K1! },
   replayStore: redisReplayStore,
@@ -65,17 +65,61 @@ Never store live DB clients, WebSockets, or SDK instances inside `Tenant.data`. 
 - `close()` rejects new `use()` calls and waits for active leases to release before disposing every entry.
 
 ```typescript title="src/pools.ts"
-import { createTenantResourcePool } from '@nextrush/tenancy';
+import { createTenantResourcePool, tenantKey } from '@nextrush/tenancy';
+
+interface PlacementData {
+  readonly shardUrl: string;
+}
 
 export const dbPool = createTenantResourcePool(billingTenancy, {
   maxEntries: 64,
-  key: (tenant) => `${tenant.tenantId}:${tenant.region ?? 'default'}:v${tenant.version ?? 0}`,
-  create: async (tenant, signal) => openTenantClient(tenant.tenantId, { signal }),
+  maxLiveEntries: 64,
+  createTimeoutMs: 5_000,
+  disposeTimeoutMs: 5_000,
+  key: (tenant) =>
+    `${tenant.region ?? 'default'}:${tenant.cell ?? 'default'}:${(tenant.data as PlacementData).shardUrl}:v${String(tenant.version ?? 0)}`,
+  create: async (tenant, { signal }) =>
+    openTenantClient((tenant.data as PlacementData).shardUrl, { signal }),
   dispose: async (client) => client.end(),
 });
 
 const rows = await dbPool.use(tenant, (client) => client.query('SELECT * FROM invoices'));
+const cacheKey = tenantKey(tenant, 'invoices', 'latest');
 ```
+
+## Per-tenant rate limiting and telemetry
+
+Keep rate limiting and observability keyed without exploding metric cardinality:
+
+```typescript title="src/observability.ts"
+import { rateLimit } from '@nextrush/rate-limit';
+import { createTelemetry } from '@nextrush/telemetry';
+import { getTenant } from '@nextrush/tenancy';
+
+export const telemetry = createTelemetry({
+  serviceName: 'billing-api',
+  readAmbientTenant: true,
+  sampling: { ratio: 0.1 },
+  wideEvents: 'sampled',
+});
+
+export const tenantRateLimit = rateLimit({
+  max: 120,
+  window: '1m',
+  keyGenerator: (ctx) => getTenant(ctx)?.tenantId ?? ctx.ip ?? 'unknown',
+});
+```
+
+- Mount `tenancy.middleware()` before `tenantRateLimit` so authenticated tenant traffic is keyed by `tenant.tenantId`, while unauthenticated or skipped routes fall back safely to `ctx.ip`.
+- `readAmbientTenant: true` attaches `nextrush.tenant.id`, `nextrush.tenant.region`, and `nextrush.tenant.cell` only to sampled spans and `nextrush.event.v1` wide events inside `finalizeRequest()`. Ambient tenant IDs never enter Prometheus metric labels.
+- Explicit `getTelemetryInternal(telemetry)?.setUserContext({ tenantId })` takes precedence over ambient state without mixing `region` or `cell` from another tenant.
+
+## Operational boundary caveats
+
+- `@nextrush/tenancy` owns the request-time data plane only. Enforce storage isolation with database-level RLS (`FORCE ROW LEVEL SECURITY` and `NOBYPASSRLS`) and run provisioning and migrations in your control plane.
+- `tenancy.load()` and `tenancy.resolve()` skip `admit()`. Run suspension, maintenance, and billing checks explicitly in queue workers and internal callers.
+- Propagation uses shared-secret HMAC-SHA256. Any service holding a signing key can mint tokens for that key ID until rotated.
+- On Cloudflare Workers (`workerd`), set `limits: { coalesce: false }` because requests must not share promises or I/O across isolates.
 
 <Cards>
   <Card title="Tenant API reference" description="Complete exports, error codes, and runtime matrix." href="/docs/tenancy/reference" />

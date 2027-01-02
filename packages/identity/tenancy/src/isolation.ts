@@ -23,6 +23,7 @@ export interface SignedTrustHook {
 }
 
 const SIGNED_HOOKS = new WeakMap<object, SignedTrustHook>();
+const SELECTOR_KINDS = new WeakMap<object, string>();
 
 export function registerSignedTrustHook(selector: object, hook: SignedTrustHook): void {
   SIGNED_HOOKS.set(selector, hook);
@@ -30,6 +31,14 @@ export function registerSignedTrustHook(selector: object, hook: SignedTrustHook)
 
 export function getSignedTrustHook(selector: object): SignedTrustHook | undefined {
   return SIGNED_HOOKS.get(selector);
+}
+
+export function registerSelectorKind(selector: object, kind: string): void {
+  SELECTOR_KINDS.set(selector, kind);
+}
+
+export function getSelectorKind(selector: object): string | undefined {
+  return SELECTOR_KINDS.get(selector);
 }
 const ID_RE = /^[A-Za-z0-9._:@-]+$/;
 const SOURCE_RE = /^[A-Za-z0-9._:@/-]+$/;

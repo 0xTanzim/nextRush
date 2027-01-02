@@ -6,6 +6,7 @@ import {
   TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
+  isTenancyStage,
 } from '@nextrush/stage-meta';
 import type {
   Middleware as CoreMiddleware,
@@ -120,7 +121,12 @@ function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMet
     }
     const rawDeny = (source as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY];
     if (rawDeny === 401 || rawDeny === 403 || rawDeny === 404) explicitDenyStatus = rawDeny;
-    if ((source as Record<symbol, unknown>)[TENANCY_STAGE_KEY] === true) isTenancy = true;
+    if (
+      isTenancyStage(source) ||
+      (typeof source === 'object' && (source as Record<symbol, unknown>)[TENANCY_STAGE_KEY] === true)
+    ) {
+      isTenancy = true;
+    }
   }
   const denyStatus: GuardDenyStatus =
     explicitDenyStatus ??

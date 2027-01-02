@@ -7,9 +7,12 @@ import {
   GUARD_DENY_STATUS_KEY,
   ROUTE_METADATA,
   StageEffects,
+  StageKind,
   TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
+  forwardStageMeta,
+  isTenancyStage,
   tagSecurityCapabilities,
   tagStageEffects,
 } from '@nextrush/stage-meta';
@@ -934,6 +937,66 @@ describe('@nextrush/class guard and AX parity', () => {
       const res = await toFetchHandler(app)(new Request('http://localhost/core-mw/ping'));
       expect(res.status).toBe(200);
       expect(res.headers.get('x-core-mw')).toBe('applied');
+    });
+
+    it('propagates TENANCY_STAGE_KEY onto lowered guard stages and fused route handlers', async () => {
+      const baseTenancyMw: Middleware = (_ctx, next) => next();
+      Object.defineProperty(baseTenancyMw, TENANCY_STAGE_KEY, {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
+      const wrappedTenancyMw = forwardStageMeta(baseTenancyMw, (_ctx, next) => next());
+
+      class TenancyGuard implements CanActivate {
+        canActivate() {
+          return true;
+        }
+      }
+      (TenancyGuard as unknown as Record<symbol, boolean>)[TENANCY_STAGE_KEY] = true;
+
+      class WrappedFilter implements ExceptionFilter {
+        catch() {}
+      }
+
+      @Controller('/tenancy-lowered')
+      class LoweredTenancyController {
+        @Get('/items')
+        @UseGuard(TenancyGuard)
+        items() {
+          return { ok: true };
+        }
+      }
+
+      @Controller('/tenancy-fused')
+      class FusedTenancyController {
+        @Get('/items')
+        @UseGuard(TenancyGuard)
+        @UseFilter(WrappedFilter)
+        items() {
+          return { ok: true };
+        }
+
+        @Get('/mw')
+        @UseMiddleware(wrappedTenancyMw)
+        @UseFilter(WrappedFilter)
+        mwItems() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp();
+      registerControllers(app, [LoweredTenancyController, FusedTenancyController]);
+      await app.ready();
+      const ir = app.compile().ir;
+
+      const loweredRoute = ir.routes.find((r) => r.pattern === '/tenancy-lowered/items');
+      const fusedGuardRoute = ir.routes.find((r) => r.pattern === '/tenancy-fused/items');
+      const fusedMwRoute = ir.routes.find((r) => r.pattern === '/tenancy-fused/mw');
+
+      expect(loweredRoute?.stages.some((s) => s.kind === StageKind.GUARD && isTenancyStage(s.fn))).toBe(true);
+      expect(fusedGuardRoute?.stages.some((s) => s.kind === StageKind.HANDLER && isTenancyStage(s.fn))).toBe(true);
+      expect(fusedMwRoute?.stages.some((s) => s.kind === StageKind.HANDLER && isTenancyStage(s.fn))).toBe(true);
     });
   });
 });

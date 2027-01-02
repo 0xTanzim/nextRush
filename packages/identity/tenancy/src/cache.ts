@@ -150,6 +150,9 @@ function setIndexedLru<T>(
 
 export interface MemoryCache<TData, K extends string = string> {
   readonly ttlMs: number;
+  readonly negativeTtlMs?: number;
+  readonly maxEntries: number;
+  readonly maxScopeEntries: number;
   getSync(key: string): Outcome<TData, K> | undefined;
   set(key: string, outcome: Outcome<TData, K>): void;
   invalidateLocal(tenantId: string | undefined): void;
@@ -206,6 +209,9 @@ export function createMemoryCache<TData, K extends string = string>(
 
   return {
     ttlMs,
+    ...(negativeTtlMs === undefined ? {} : { negativeTtlMs }),
+    maxEntries,
+    maxScopeEntries,
     onInvalidate: config.onInvalidate,
     getSync(key) {
       return read(positive, byTenantId, key) ?? read(negative, undefined, key);
@@ -343,6 +349,10 @@ export function parseRawEnvelope(raw: string): RawEnvelope | undefined {
 }
 
 export interface L2StoreCoordinator<TData, K extends string = string> {
+  readonly namespace: string;
+  readonly keyPrefix: string;
+  readonly ttlMs: number;
+  readonly maxRecordBytes: number;
   readonly onStoreError: StoreErrorPolicy;
   readonly onInvalidate: TenantCacheStoreOptions['onInvalidate'];
   get(
@@ -381,6 +391,10 @@ export function createL2Coordinator<TData, K extends string = string>(
   }
 
   return {
+    namespace: store.namespace,
+    keyPrefix: prefix,
+    ttlMs,
+    maxRecordBytes,
     onStoreError,
     onInvalidate: options?.onInvalidate,
     async get(key, owner, validateData, onError, signal) {

@@ -405,6 +405,7 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
     invalidateLookupLocal: (ref) => {
       ensureTenancy().invalidateLookupLocal(ref);
     },
+    describe: () => ensureTenancy().describe(),
   };
 
   return Object.freeze(handle);

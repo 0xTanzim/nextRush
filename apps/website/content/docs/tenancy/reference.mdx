@@ -23,7 +23,10 @@ keywords: [tenancy, reference, exports, errors, TenantError, testing, nextrush/t
   title="@nextrush/tenancy entrypoints"
   track="shared"
   rows={[
-    { name: '@nextrush/tenancy', type: 'Root', behavior: 'defineTenancy, subdomain, customDomain, header, pathParam, pathSegment, customSource, okTenant, tenantNotFound, tenantDenied, getTenant, requireTenant, tenantKey, createTenantResourcePool, TenantError, isTenantError, TENANT_CONTEXT_KEY.' },
+    { name: '@nextrush/tenancy', type: 'Root', behavior: 'defineTenancy, subdomain, customDomain, header, pathParam, pathSegment, customSource, okTenant, tenantNotFound, tenantDenied, getTenant, requireTenant, tenantKey, createTenantResourcePool, TenantError, isTenantError, TENANT_CONTEXT_KEY; types TenancyDescription, TenancySelectorDescription, TenantErrorCode. Instance method: tenancy.describe() (inject-backed Class handles require DI boot first).' },
+    { name: '@nextrush/stage-meta', type: 'L1 interop', behavior: 'isTenancyStage, forwardStageMeta (preserves TENANCY_STAGE_KEY), readAmbientTenantBinding (optional validated region and cell).' },
+    { name: '@nextrush/ax', type: 'AX diagnostics', behavior: 'matrix().summary.tenantScoped, matrix().rows[].tenantScoped, ApplicationModel route tenantScoped and securityHash entry, doctor() NR_SEC_AUTH_BEFORE_TENANCY.' },
+    { name: '@nextrush/telemetry', type: 'Observability', behavior: 'TelemetryOptions.readAmbientTenant (default false) enriches sampled spans and wide events with nextrush.tenant.{id,region,cell} and zero Prometheus metric labels.' },
     { name: '@nextrush/tenancy/class', type: 'Class DI', behavior: 'defineClassTenancy, createTenantGuard, CurrentTenant.' },
     { name: '@nextrush/tenancy/cls', type: 'ALS Bridge', behavior: 'createTenantClsStore, tenantClsMiddleware.' },
     { name: '@nextrush/tenancy/propagation', type: 'Web Crypto', behavior: 'createTenantSigner, createTenantVerifier, trustSigned, packTenantEnvelope, unpackTenantEnvelope.' },
@@ -52,6 +55,14 @@ Branch on `error.code`, not `error.message`.
     { name: 'TENANT_STALE', type: '503', behavior: 'Origin reload still returned a version below load({ minVersion }).' },
   ]}
 />
+
+## Boundary caveats
+
+- Data-plane scoping only: combine with database-level RLS (`FORCE ROW LEVEL SECURITY`, `NOBYPASSRLS`) and your own control plane.
+- `load()` and `resolve()` skip `admit()`; enforce suspension and maintenance gates explicitly in background jobs.
+- Ambient tenant IDs are never exported as Prometheus metric labels.
+- HMAC-SHA256 propagation tokens rely on symmetric shared secrets; rotate keys via `kid`.
+- Set `limits: { coalesce: false }` on Cloudflare Workers (`workerd`).
 
 ## Runtime verification status
 

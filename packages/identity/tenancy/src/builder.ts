@@ -9,8 +9,8 @@ import {
 import type { Tenant } from '@nextrush/types';
 import { createL2Coordinator, createMemoryCache } from './cache.js';
 import type { TenantOwner } from './context.js';
-import { configError, invalidRecordError } from './errors.js';
-import { isId, isRecord, isSource, readCount, readFlag, readList } from './isolation.js';
+import { TENANT_ERROR_CODES, configError, invalidRecordError } from './errors.js';
+import { getSelectorKind, isId, isRecord, isSource, readCount, readFlag, readList } from './isolation.js';
 import { compileSkip, createTenancyInstance } from './pipeline.js';
 import { compileSelectors } from './selectors.js';
 import type {
@@ -19,6 +19,7 @@ import type {
   NamedSelector,
   StateCarrier,
   Tenancy,
+  TenancyDescription,
   TenantAdmission,
   TenantCacheConfig,
   TenantCacheStoreOptions,
@@ -236,8 +237,61 @@ function makeBuilder(state: BuilderState): TenancyBuilder {
         timeoutMs
       );
       const snapshot = state.schema;
+      const skipPatterns: string[] = [];
+      let skipPredicateCount = 0;
+      for (const rule of state.skipRules) {
+        if (typeof rule === 'string') skipPatterns.push(rule);
+        else skipPredicateCount++;
+      }
+      const description: TenancyDescription = Object.freeze({
+        schema: 'nextrush.tenancy.v1',
+        name: state.name,
+        selectors: Object.freeze(
+          state.selectors.map((selector) =>
+            Object.freeze({
+              name: selector.name,
+              kind: getSelectorKind(selector) ?? 'custom',
+            })
+          )
+        ),
+        scopes: Object.freeze([...state.scopes]),
+        hasSchema: snapshot !== undefined,
+        ...(state.regions === undefined ? {} : { regions: Object.freeze([...state.regions]) }),
+        ...(state.cells === undefined ? {} : { cells: Object.freeze([...state.cells]) }),
+        hasResolveScope: state.resolveScope !== undefined,
+        hasAdmit: state.admit !== undefined,
+        denyMode: state.denyMode,
+        skipPatterns: Object.freeze(skipPatterns),
+        skipPredicateCount,
+        cache:
+          memory === undefined
+            ? false
+            : Object.freeze({
+                ttlMs: memory.ttlMs,
+                ...(memory.negativeTtlMs === undefined ? {} : { negativeTtlMs: memory.negativeTtlMs }),
+                maxEntries: memory.maxEntries,
+                maxScopeEntries: memory.maxScopeEntries,
+              }),
+        cacheStore:
+          l2 === undefined
+            ? false
+            : Object.freeze({
+                namespace: l2.namespace,
+                keyPrefix: l2.keyPrefix,
+                ttlMs: l2.ttlMs,
+                maxRecordBytes: l2.maxRecordBytes,
+                onStoreError: l2.onStoreError,
+              }),
+        limits: Object.freeze({
+          timeoutMs,
+          maxInFlight,
+          coalesce,
+        }),
+        errorCodes: TENANT_ERROR_CODES,
+      });
       return createTenancyInstance<Record<string, unknown>, string>({
         owner,
+        description,
         select,
         signedHooks,
         resolve: state.resolve,

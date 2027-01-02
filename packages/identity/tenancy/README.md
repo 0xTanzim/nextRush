@@ -180,6 +180,21 @@ await pools.use(tenant, (pool) => pool.query('SELECT 1'));
 
 Evicted or invalidated entries enter `draining` and delay `dispose()` until `activeLeases === 0`. At `maxLiveEntries`, the pool drains an idle LRU victim before creating a new entry, or rejects active saturation with retryable `503 TENANT_POOL_OVERLOADED`. `tenancy.invalidate(tenantId)` automatically drains exclusively-owned entries while preserving shared multi-tenant shard pools (override with `invalidateMatch`). Failed `create()` calls are never cached. `close()` rejects new `use()` calls, aborts in-flight initializers, detaches from tenancy invalidation, and drains active leases before disposing all entries.
 
+## Introspection (`describe()`), Rate Limiting, and Telemetry
+
+- `tenancy.describe()` (and `handle.describe()` on `defineClassTenancy()`) returns a pre-computed, deeply frozen, secret-free JSON snapshot (`schema: 'nextrush.tenancy.v1'`) with selectors (`name` and `kind`), scopes, placement allowlists, skip pattern/predicate counts, normalized cache/L2 settings, limits, and `errorCodes`. Calling it twice returns the exact same reference with zero store credentials or closures. Handles created with `.inject(...)` require DI boot first (`TENANT_CONFIG_INVALID` if called before `handle.module()` initializes).
+- `@nextrush/ax` reads `isTenancyStage()` from `@nextrush/stage-meta` (preserved across `forwardStageMeta()` and both lowered and fused `@nextrush/class` routes) to expose `tenantScoped` in `matrix()` / `ApplicationModel` / `securityHash` and flag `NR_SEC_AUTH_BEFORE_TENANCY` in `doctor()`.
+- Per-tenant rate limiting: mount `tenancy.middleware()` before `rateLimit({ max: 120, window: '1m', keyGenerator: (ctx) => getTenant(ctx)?.tenantId ?? ctx.ip ?? 'unknown' })`.
+- Cardinality-safe telemetry: pass `readAmbientTenant: true` to `createTelemetry()` to attach `nextrush.tenant.id`, `nextrush.tenant.region`, and `nextrush.tenant.cell` to sampled spans and `nextrush.event.v1` wide events inside `finalizeRequest()` without adding tenant labels to Prometheus metrics. Explicit `getTelemetryInternal(telemetry)?.setUserContext({ tenantId })` takes precedence without mixing ambient `region`/`cell`.
+
+## Operational Boundary Caveats
+
+- Data-plane only: pair with database-level RLS (`FORCE ROW LEVEL SECURITY`, `NOBYPASSRLS`) and your own control plane for provisioning and migrations.
+- `load()` and `resolve()` skip `admit()`: enforce suspension/maintenance checks explicitly in queue workers and internal callers.
+- Never export raw ambient tenant IDs as Prometheus metric labels.
+- `@nextrush/tenancy/propagation` uses symmetric HMAC-SHA256 keys; rotate keys via `kid`.
+- On Cloudflare Workers (`workerd`), set `limits: { coalesce: false }`.
+
 ## Auth Binding and Scoped Keys
 
 - `@nextrush/auth` (`0.3.0-beta.0+`) enforces strictly one-way `ScopedGrant` containment against the active tenant path. Unscoped authenticated principals fail closed unless `allowCrossTenantAmbient: true`.
@@ -187,7 +202,7 @@ Evicted or invalidated entries enter `draining` and delay `dispose()` until `act
 
 ## Entrypoints
 
-- `@nextrush/tenancy`: `defineTenancy`, selectors (`subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`), `okTenant`, `tenantNotFound`, `tenantDenied`, `createTenantResourcePool`, `tenantKey`, `getTenant`, `requireTenant`, `TenantError`, `isTenantError`, `TENANT_CONTEXT_KEY`
+- `@nextrush/tenancy`: `defineTenancy`, selectors (`subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`), `okTenant`, `tenantNotFound`, `tenantDenied`, `createTenantResourcePool`, `tenantKey`, `getTenant`, `requireTenant`, `TenantError`, `isTenantError`, `TENANT_CONTEXT_KEY`, types `TenancyDescription` / `TenancySelectorDescription` / `TenantErrorCode` (`tenancy.describe()` instance method)
 - `@nextrush/tenancy/class`: `defineClassTenancy`, `createTenantGuard`, `CurrentTenant`
 - `@nextrush/tenancy/propagation`: `createTenantSigner`, `createTenantVerifier`, `trustSigned`, `packTenantEnvelope`, `unpackTenantEnvelope`
 - `@nextrush/tenancy/cls`: `createTenantClsStore`, `tenantClsMiddleware`

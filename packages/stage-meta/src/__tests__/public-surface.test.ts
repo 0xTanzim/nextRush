@@ -94,6 +94,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'isAuthPolicyPreserved',
       'isRouteAuthPolicy',
       'isSecurityCapability',
+      'isTenancyStage',
       'isValidExecutionTier',
       'isValidRouteCapsMask',
       'isValidStageEffectsMask',

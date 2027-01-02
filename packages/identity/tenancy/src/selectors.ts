@@ -15,6 +15,7 @@ import {
   readFlag,
   readList,
   readOptions,
+  registerSelectorKind,
   type SignedTrustHook,
 } from './isolation.js';
 import type {
@@ -38,9 +39,12 @@ const IP_LITERAL = Symbol('ip-literal');
 
 function defineSelector<TSource extends string>(
   name: TSource,
+  kind: string,
   select: (req: TenantRequest) => TenantRef<TSource> | undefined
 ): NamedSelector<TSource> {
-  return Object.freeze({ name, select });
+  const selector = Object.freeze({ name, select });
+  registerSelectorKind(selector, kind);
+  return selector;
 }
 
 function readName<TSource extends string>(value: unknown, fallback: TSource): TSource {
@@ -165,7 +169,7 @@ export function subdomain<const TSource extends string = 'subdomain'>(
   }
   const suffix = `.${root}`;
 
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'subdomain', (req) => {
     const host = readHost(req, trustProxy);
     if (host?.endsWith(suffix) !== true) return undefined;
     const prefix = host.slice(0, -suffix.length);
@@ -186,7 +190,7 @@ export function customDomain<const TSource extends string = 'custom-domain'>(
   const ignored = readList(opts.ignoreDomains, 'ignoreDomains').map((d) =>
     readConfigDomain(d, 'customDomain() ignoreDomains entry')
   );
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'custom-domain', (req) => {
     const host = readHost(req, trustProxy);
     if (host?.includes('.') !== true) return undefined;
     if (ignored.some((domain) => isWithin(host, domain))) return undefined;
@@ -210,7 +214,7 @@ export function header<
   const name = readName<TSource>(opts.name, `header:${lower}` as TSource);
   if (!isSource(name)) throw configError('header() needs an explicit options.name for this header.');
   const maxLength = readCount(opts.maxLength, 'maxLength', MAX_ID_LENGTH, MAX_ID_LENGTH);
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'header', (req) => {
     const value = readHeader(req, lower);
     if (value === undefined) return undefined;
     if (!isId(value, maxLength)) throw invalidIdError();
@@ -257,7 +261,7 @@ export function pathParam<
   const opts = readOptions(options, 'pathParam()');
   const maxLength = readCount(opts.maxLength, 'maxLength', MAX_ID_LENGTH, MAX_ID_LENGTH);
   const name = readName<TSource>(opts.name, `path:${param}` as TSource);
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'path-param', (req) => {
     const params: unknown = req.params;
     if (!isRecord(params) || !Object.hasOwn(params, param)) return undefined;
     const value = params[param];
@@ -283,7 +287,7 @@ export function pathSegment<const TSource extends string = string>(
   const name = readName<TSource>(opts.name, fallback);
   if (!isSource(name)) throw configError('pathSegment() needs an explicit options.name for this prefix.');
 
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'path-segment', (req) => {
     const segments = readSegments(req);
     for (let i = 0; i < prefix.length; i++) {
       const segment = segments[i];
@@ -315,7 +319,7 @@ export function customSource<const TSource extends string>(
 ): NamedSelector<TSource> {
   if (!isSource(name)) throw configError('customSource() needs a valid non-empty source name.');
   if (typeof selectFn !== 'function') throw configError('customSource() requires a selector function.');
-  return defineSelector(name, (req) => {
+  return defineSelector(name, 'custom', (req) => {
     const result = selectFn(req);
     if (result === undefined) return undefined;
     if (typeof result === 'string') {

@@ -10,6 +10,7 @@ import {
   isVersion,
   makeRef,
   readPath,
+  registerSelectorKind,
   registerSignedTrustHook,
 } from './isolation.js';
 import type { NamedSelector, TenantRequest } from './types.js';
@@ -369,6 +370,7 @@ export function trustSigned<const TSource extends string = 'signed'>(
       return makeRef(name, token);
     },
   });
+  registerSelectorKind(selector, 'signed');
   registerSignedTrustHook(selector, {
     source: name,
     mode,

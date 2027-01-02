@@ -69,6 +69,7 @@ export interface ApplicationModel {
     readonly effects?: number;
     readonly effectNames?: readonly string[];
     readonly securityCapabilities?: readonly SecurityCapability[];
+    readonly tenantScoped?: boolean;
     readonly params?: readonly ParamDescriptorIR[];
     readonly routeSemanticHash?: string;
   }[];
