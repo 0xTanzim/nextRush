@@ -53,6 +53,7 @@ import {
   wrongRegionError,
 } from './errors.js';
 import {
+  framePath,
   frameRef,
   frameScopeKey,
   isId,
@@ -681,7 +682,13 @@ export function createTenancyInstance<TData, TKind extends string>(
       const signal = loadOpts?.signal;
       throwIfAborted(signal);
       const ref: TenantRef = { source: 'load', value: tenantId };
-      const key = frameRef(ref);
+      const requestedPath = loadOpts?.path !== undefined && loadOpts.path.length > 0
+        ? readPath<TKind>(loadOpts.path)
+        : undefined;
+      if (loadOpts?.path !== undefined && loadOpts.path.length > 0 && requestedPath === undefined) {
+        throw invalidIdError('Invalid path for load()');
+      }
+      const key = requestedPath === undefined ? frameRef(ref) : `${frameRef(ref)}${framePath(requestedPath)}`;
       const minVersion = loadOpts?.minVersion;
       const startedAt = onEvent === undefined ? undefined : nowMs();
 

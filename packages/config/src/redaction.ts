@@ -216,7 +216,10 @@ function sanitizeForView(
     return value.toString();
   }
   if (typeof value !== 'object' || value === null) return value;
-  if (value instanceof Date || value instanceof RegExp) return value;
+  if (value instanceof Date) return value;
+  if (value instanceof RegExp) {
+    return scrubStringValue(value.source, secretValues) === value.source ? value : REDACTED_VALUE;
+  }
   if (value instanceof URL) {
     return scrubStringValue(value.href, secretValues);
   }
@@ -435,6 +438,47 @@ function cloneAndInstrumentPlain(
     }
     attachRedactionHooks(clone, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
     return clone;
+  }
+
+  if (value instanceof URL) {
+    const clonedUrl = new URL(value.href);
+    seen.set(value, clonedUrl);
+    attachRedactionHooks(clonedUrl, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
+    return clonedUrl;
+  }
+
+  if (value instanceof RegExp) {
+    const clonedRegex = new RegExp(value.source, value.flags);
+    seen.set(value, clonedRegex);
+    attachRedactionHooks(clonedRegex, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
+    return clonedRegex;
+  }
+
+  if (value instanceof Date) {
+    if (!underSecret) return value;
+    const clonedDate = new Date(value.getTime());
+    seen.set(value, clonedDate);
+    attachRedactionHooks(clonedDate, keyPath, true, explicitSecrets, extraPatterns, secretValues);
+    return clonedDate;
+  }
+
+  if (ArrayBuffer.isView(value)) {
+    const maybeSliceable = value as { slice?: () => ArrayBufferView };
+    const clonedView: object =
+      typeof maybeSliceable.slice === 'function'
+        ? maybeSliceable.slice()
+        : new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+    seen.set(value, clonedView);
+    attachRedactionHooks(clonedView, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
+    return clonedView;
+  }
+
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (typeof proto === 'object' && proto !== null) {
+    const clonedObj = Object.create(proto, Object.getOwnPropertyDescriptors(value)) as object;
+    seen.set(value, clonedObj);
+    attachRedactionHooks(clonedObj, keyPath, underSecret, explicitSecrets, extraPatterns, secretValues);
+    return clonedObj;
   }
 
   return value;

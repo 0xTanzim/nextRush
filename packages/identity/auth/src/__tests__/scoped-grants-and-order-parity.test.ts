@@ -243,7 +243,6 @@ describe('auth 0.3 scoped grants, one-way containment, and mount-order symmetry'
     const router = createRouter();
     router.get(
       '/companies/comp-a/hr',
-      ambientMiddleware('acme', []),
       auth.protect(),
       narrowAmbient('acme', [companyA]),
       auth.protect(requireRole('HR_ADMIN')),
@@ -251,7 +250,6 @@ describe('auth 0.3 scoped grants, one-way containment, and mount-order symmetry'
     );
     router.get(
       '/companies/comp-b/hr',
-      ambientMiddleware('acme', []),
       auth.protect(),
       narrowAmbient('acme', [companyB]),
       auth.protect(requireRole('HR_ADMIN')),

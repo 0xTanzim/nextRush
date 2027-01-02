@@ -106,7 +106,52 @@ const RESERVED_JOSE_PARAMS = new Set<string>([
   'cty',
 ]);
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
+const DEFAULT_MAX_JWKS_RESPONSE_BYTES = 256 * 1024;
+const DEFAULT_MAX_JWKS_KEYS = 64;
 const decoder = new TextDecoder('utf-8', { fatal: true });
+
+async function readBoundedResponseJson(response: Response, maxBytes: number): Promise<unknown> {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null) {
+    const parsedLength = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      throw authProviderFailedError('JWKS response exceeds maximum allowed size', { status: 503 });
+    }
+  }
+  const reader = response.body?.getReader();
+  let text: string;
+  if (reader !== undefined) {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) break;
+        total += step.value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          throw authProviderFailedError('JWKS response exceeds maximum allowed size', { status: 503 });
+        }
+        chunks.push(step.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    text = decoder.decode(combined);
+  } else {
+    text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw authProviderFailedError('JWKS response exceeds maximum allowed size', { status: 503 });
+    }
+  }
+  return JSON.parse(text) as unknown;
+}
 
 interface CachedKeyEntry {
   readonly key: CryptoKey;
@@ -457,8 +502,11 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       }
 
       try {
-        doc = await response.json();
+        doc = await readBoundedResponseJson(response, DEFAULT_MAX_JWKS_RESPONSE_BYTES);
       } catch (cause) {
+        if (cause instanceof Error && 'status' in cause && (cause as { status?: unknown }).status === 503) {
+          throw cause;
+        }
         throw authProviderFailedError('Failed to parse JWKS JSON response', { status: 503, cause });
       }
     } finally {
@@ -468,6 +516,13 @@ export function createJwksVerifier(options: JwksVerifierOptions): JwksVerifier {
       throw authProviderFailedError('JWKS response must be an object with a keys array', {
         status: 503,
       });
+    }
+    const maxSnapshotKeys = Math.max(maxKeys, DEFAULT_MAX_JWKS_KEYS);
+    if (doc.keys.length > maxSnapshotKeys) {
+      throw authProviderFailedError(
+        `JWKS response contains ${String(doc.keys.length)} keys, exceeding maximum snapshot size (${String(maxSnapshotKeys)})`,
+        { status: 503 }
+      );
     }
 
     const nextKeys: JwksKey[] = [];

@@ -3,6 +3,7 @@ import {
   AUTH_CONTEXT_KEY,
   AUTH_REBIND_HOOK_KEY,
   TENANT_CONTEXT_KEY,
+  bindingCoversPath,
   checkTenantAuthScopeBinding,
   readAmbientTenantBinding,
 } from '@nextrush/stage-meta';
@@ -234,6 +235,22 @@ export function findAuthMismatch(ctx: StateCarrier, tenant: Tenant<unknown>): st
       const grants = auth.grants as readonly unknown[];
       const matchesTenant = grants.some((g) => isRecord(g) && g.tenantId === tenant.tenantId);
       if (!matchesTenant) return 'tenant_mismatch';
+      const matchesPath = grants.some(
+        (g) =>
+          isRecord(g) &&
+          typeof g.tenantId === 'string' &&
+          Array.isArray(g.path) &&
+          bindingCoversPath(
+            {
+              tenantId: g.tenantId,
+              path: g.path as readonly ScopeNode[],
+              ...(typeof g.inherit === 'boolean' ? { inherit: g.inherit } : {}),
+            },
+            tenant.tenantId,
+            tenant.path
+          )
+      );
+      if (!matchesPath) return 'path_mismatch';
     }
     if (scope === undefined || scope === null) {
       return hasGrants ? undefined : 'unscoped_auth_on_ambient_tenant';

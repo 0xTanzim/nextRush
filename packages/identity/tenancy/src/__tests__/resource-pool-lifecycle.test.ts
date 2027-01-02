@@ -60,11 +60,13 @@ describe('createTenantResourcePool()', () => {
 
     const second = await pool.use(t2, (r) => r.name);
     expect(second).toBe('t2');
-    expect(disposed).toEqual([]);
+    expect(disposed).toEqual(['t2']);
 
     leaseGate.resolve(undefined);
     expect(await holding).toBe('t1');
-    expect(disposed).toEqual(['t1']);
+    expect(disposed).toEqual(['t2']);
+    await pool.close();
+    expect(disposed).toEqual(['t2', 't1']);
   });
 
   it('never caches failed create() and allows subsequent retry', async () => {

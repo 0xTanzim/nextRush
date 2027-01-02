@@ -126,14 +126,16 @@ export function createTenantResourcePool<
     entry.activeLeases--;
     if (entry.state === 'draining' && entry.activeLeases === 0 && entry.resourceReady) {
       disposeEntry(entry);
+    } else if (entry.activeLeases === 0) {
+      evictIfNeeded();
     }
   };
 
   const evictIfNeeded = (): void => {
-    while (entries.size > maxEntries) {
-      const oldest = entries.entries().next();
-      if (oldest.done === true) break;
-      const [, victim] = oldest.value;
+    if (entries.size <= maxEntries) return;
+    for (const victim of [...entries.values()]) {
+      if (entries.size <= maxEntries) break;
+      if (victim.activeLeases > 0 || victim.waitingCount > 0) continue;
       void drainEntry(victim);
     }
   };

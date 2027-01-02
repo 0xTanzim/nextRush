@@ -44,7 +44,7 @@ function readBoundedFileText(
 ): string | undefined {
   let fd: number;
   try {
-    fd = openSync(absPath, constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(absPath, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'ENOENT') {
@@ -54,6 +54,14 @@ function readBoundedFileText(
         `Required config file not found at "${absPath}".`,
         'CONFIG_FILE_NOT_FOUND',
         { fix: `Create "${label}" or pass { optional: true }.`, cause: err }
+      );
+    }
+    if (code === 'ELOOP') {
+      throw new ConfigSourceError(
+        label,
+        `Refusing to follow symlink at "${absPath}".`,
+        'CONFIG_FILE_PARSE_FAILED',
+        { fix: `Point "${label}" to a regular file, not a symlink.`, cause: err }
       );
     }
     throw new ConfigSourceError(
