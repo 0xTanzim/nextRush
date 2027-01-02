@@ -455,7 +455,7 @@ describe('Public API surface (AX model and compiler diagnostics)', () => {
       readonly useClass: Constructor<object>;
     }>();
     expectTypeOf<FactoryProvider<object>>().toEqualTypeOf<{
-      readonly useFactory: (...deps: unknown[]) => object | Promise<object>;
+      readonly useFactory: (...deps: never[]) => object | Promise<object>;
       readonly inject?: readonly DependencySpec[];
     }>();
     type ExtraDiSurface = [
