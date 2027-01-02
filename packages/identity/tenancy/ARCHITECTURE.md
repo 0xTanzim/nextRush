@@ -2,21 +2,21 @@
 
 ## Layer Placement and Boundaries
 
-- **Layer:** L3 (`packages/identity/tenancy`), governed by [`RFC-064` v1.1](../../../docs/RFC/framework-composition/064-multi-tenant-architecture.md).
+- **Layer:** L3 (`packages/identity/tenancy`), governed by [`RFC-064` v1.3](../../../docs/RFC/framework-composition/064-multi-tenant-architecture.md).
 - **Runtime dependencies:** `@nextrush/errors`, `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage-meta`, `@nextrush/types`. Zero `node:*` imports.
 - **Optional peers:** `@nextrush/class` (`./class`) and `@nextrush/cls` (`./cls`).
 - **Auth coupling:** zero runtime edge. Both packages communicate solely via L1 symbols and `bindingCoversPath()` / `checkTenantAuthScopeBinding()` in `@nextrush/stage-meta`.
 
 | Module | Responsibility |
 |---|---|
-| `builder.ts` | Immutable two-stage `defineTenancy()` builder with zero-annotation TS inference |
+| `builder.ts` | Immutable two-stage `defineTenancy()` builder with zero-annotation TS inference and one-time `TenancyDescription` snapshot |
 | `selectors.ts` | Standalone `subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource` |
 | `json-freeze.ts` | Single-pass strict JSON validator and bottom-up deep freezer |
 | `cache.ts` | O(1) `byTenantId`-indexed L1 LRU, separate negative & scope LRUs, raw-envelope L2 `TenantStore` coordinator |
 | `lookup.ts` | Single-`generation` ref-counted coalesced lookup coordinator with honest `maxInFlight` slot lifetime |
 | `pipeline.ts` | Sync L1 fast path (`enter`), async continuation, region/cell `421`, `narrow()`, `load()`, auth rebind |
 | `context.ts` | Frozen `Tenant` construction, ownership, `DI_SEALED_KEY`, auth rebind & mismatch enforcement |
-| `isolation.ts` | Shared identifier rules, length framing, `tenantKey()`, `SignedTrustHook` registry |
+| `isolation.ts` | Shared identifier rules, length framing, `tenantKey()`, `SignedTrustHook` and selector `kind` `WeakMap` registries |
 | `class.ts` | `defineClassTenancy()` (`ROUTE_CONTEXT` DI, `Guard`, per-kind `@Narrow`, `@Skip`, `@Optional`, CLS bridge), `createTenantGuard`, `CurrentTenant` |
 | `propagation.ts` | Web Crypto HMAC-SHA256 `createTenantSigner`, `createTenantVerifier`, `trustSigned`, queue envelopes |
 | `pool.ts` | `createTenantResourcePool()` with single-flight init and active-lease eviction protection |
@@ -53,3 +53,4 @@ flowchart LR
 7. **Active-Lease Pool (`pool.ts`):** Evicted or invalidated entries enter `draining` and delay `dispose()` until `activeLeases === 0`.
 8. **Zero-Fallback Propagation (`propagation.ts`):** Per-instance Web Crypto `CryptoKey` cache (safe for `workerd`). Invalid/expired/wrong-aud/replayed/oversized tokens always fail `401 TENANT_TOKEN_INVALID` with zero fallback.
 9. **Portability:** Zero `node:*`, `process`, `Buffer`, `Deno`, or `Bun` in `.`, `/class`, `/propagation`, or `/testing`.
+10. **Pre-computed Introspection (`builder.ts`, `pipeline.ts`, `class.ts`):** `describe()` returns a single deeply frozen, secret-free `nextrush.tenancy.v1` snapshot built once in `.build()` (zero closures, credentials, or per-call allocation). Inject-backed `ClassTenancyHandle.describe()` fails closed (`TENANT_CONFIG_INVALID`) before DI boot.

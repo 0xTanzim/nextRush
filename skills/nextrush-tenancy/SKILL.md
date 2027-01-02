@@ -1,6 +1,6 @@
 ---
 name: nextrush-tenancy
-description: Pre-auth multi-tenancy for NextRush (@nextrush/tenancy and nextrush/tenancy). Covers defineTenancy(), standalone selectors, strict JSON freezing, sync L1 cache hits, raw-envelope L2 TenantStore, fenced invalidate(), two-stage narrow(), defineClassTenancy() with zero-ALS ROUTE_CONTEXT, @nextrush/tenancy/cls, Web Crypto HMAC propagation (./propagation), createTenantResourcePool(), and one-way @nextrush/auth binding.
+description: Pre-auth multi-tenancy for NextRush (@nextrush/tenancy and nextrush/tenancy). Covers defineTenancy(), standalone selectors, describe() introspection, strict JSON freezing, sync L1 cache hits, raw-envelope L2 TenantStore, fenced invalidate(), two-stage narrow(), defineClassTenancy() with zero-ALS ROUTE_CONTEXT, @nextrush/tenancy/cls, Web Crypto HMAC propagation (./propagation), createTenantResourcePool(), AX diagnostics, opt-in ambient telemetry, and one-way @nextrush/auth binding.
 ---
 
 # NextRush Tenancy Skill
@@ -111,9 +111,13 @@ export class PayrollController {
 - **Sync L1 fast path:** L1 hit with absent/sync `admit()` returns `undefined` directly (zero `Promise`).
 - **Fenced `invalidate(tenantId?)`:** bumps `generation`, clears `inFlight`, evicts only `tenantId` from L1 via O(1) `byTenantId` (preserving negative LRU entries), drains matching in-flight pre-invalidation L2 `set()` writes (`writeGen < cutoff`), calls `store.invalidate()`, then calls `onInvalidate(tenantId)`. Sibling pods call `tenancy.invalidateLocal(tenantId)`.
 - **Sensitive routes:** pass `middleware({ bypassCache: true })` or call `load(tenantId, { minVersion })` (`503 TENANT_STALE` if unmet).
+- **Introspection (`describe()`):** `tenancy.describe()` (and `handle.describe()` on `defineClassTenancy()`) returns a pre-computed, deeply frozen, secret-free JSON snapshot (`schema: 'nextrush.tenancy.v1'`) built once in `.build()`. Handles created with `.inject(...)` require DI boot first (`TENANT_CONFIG_INVALID` if called before `handle.module()` initializes).
+- **AX diagnostics (`@nextrush/ax`):** `isTenancyStage()` from `@nextrush/stage-meta` (preserved across `forwardStageMeta()` and both lowered `StageKind.GUARD` and fused `StageKind.HANDLER` Class routes) drives `matrix().summary.tenantScoped`, `matrix().rows[].tenantScoped`, `securityHash`, and `doctor()` rule `NR_SEC_AUTH_BEFORE_TENANCY` (warning default, error under `strict: true`).
+- **Rate limiting & telemetry:** mount `tenancy.middleware()` before `rateLimit({ max: 120, window: '1m', keyGenerator: (ctx) => getTenant(ctx)?.tenantId ?? ctx.ip ?? 'unknown' })`. Pass `readAmbientTenant: true` to `createTelemetry()` to attach `nextrush.tenant.{id,region,cell}` to sampled spans and `nextrush.event.v1` wide events inside `finalizeRequest()` with zero Prometheus metric labels; explicit `getTelemetryInternal(telemetry)?.setUserContext({ tenantId })` takes precedence without mixing ambient `region`/`cell`.
 - **Propagation (`@nextrush/tenancy/propagation`):** `createTenantSigner`, `createTenantVerifier`, `trustSigned` (defaults to `mode: 'load'`; opt-in `mode: 'claims'` requires `data`), `packTenantEnvelope`, `unpackTenantEnvelope`. `sign()` emits UUID `jti` by default; `verify()` requires `jti` when `replayStore` is set. Region/cell mismatch returns `421` (or `404` under `denyMode: '404'`).
 - **Resource pools:** `createTenantResourcePool(tenancy, { key, create, dispose, maxEntries? })` coalesces cold `create()` calls and delays `dispose()` until `activeLeases === 0`.
 - **Testing (`@nextrush/tenancy/testing`):** `createTestTenant`, `seedTestTenant`, `createMemoryTenantStore`.
+- **Operational caveats:** data-plane only (pair with database RLS + control plane); `load()`/`resolve()` skip `admit()`; HMAC keys are symmetric shared secrets (rotate via `kid`); set `limits: { coalesce: false }` on `workerd`.
 
 ## Key Error Codes
 

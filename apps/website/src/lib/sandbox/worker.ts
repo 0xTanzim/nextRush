@@ -54,7 +54,7 @@ const REWRITE_SPEC_RE =
   /((?:import|export)\s+(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*)(['"])([^'"]+)\2/g;
 
 const workerScope = globalThis as unknown as {
-  location: { href: string };
+  location: { href: string; origin?: string };
   fetch: typeof globalThis.fetch;
   onmessage: ((event: MessageEvent<WorkerRequestMessage>) => void) | null;
   postMessage: (message: WorkerResponseMessage) => void;
@@ -156,6 +156,9 @@ function makeFailureResult(compileError: string): SandboxRunResult {
 }
 
 workerScope.onmessage = async (event: MessageEvent<WorkerRequestMessage>) => {
+  if (event.origin !== '' && event.origin !== workerScope.location.origin) {
+    return;
+  }
   const msg = event.data;
   if (msg.type === 'reset') {
     workerScope.postMessage({ type: 'reset-ok' });

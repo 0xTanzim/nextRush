@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | **Package** | `@nextrush/telemetry` |
-| **Version / maturity** | `1.0.0` (New) |
+| **Version / maturity** | `2.0.0` (Stable) |
 | **Architectural layer / boundary** | L1 portable core (`.`); L2 optional subpaths (`./cls`, `./diagnostics`) |
 | **Repository path** | `packages/telemetry` |
 | **Direct internal dependencies** | `@nextrush/types` (optional peer: `@nextrush/cls`) |
@@ -76,6 +76,7 @@ sequenceDiagram
 - **Cardinality bound:** `CardinalityGuard` caps custom metric series at `maxSeries` (default `1000`) and rejects prototype-pollution keys (`__proto__`, `constructor`, `prototype`, `toString`).
 - **Error-storm bound:** `createSampler()` bounds `alwaysSampleErrors` via a token bucket (`errorSampleCapPerSec: 100` default) and records throttled events in `selfTelemetry.errorStormThrottled`.
 - **Dual queue budget:** Span queues enforce both `maxQueueSize` (`2048`) and `maxQueueBytes` (`4 MiB`).
+- **Opt-in ambient tenant correlation:** `TelemetryOptions.readAmbientTenant` (default `false`) reads `readAmbientTenantBinding(token.ctx.state)` inside `finalizeRequest()` strictly for sampled spans and `nextrush.event.v1` wide events when `token.userContext?.tenantId === undefined`, never adding tenant IDs to Tier-1 Prometheus labels. `nextrush.tenant.{id,region,cell}` are listed in `OPAQUE_ALLOWED_KEYS` in `redactor.ts` to prevent opaque-shape false positives on hyphenated identifiers while keeping known-secret scrubbing and custom `redactAttribute` hooks active.
 
 ## 5. Related
 
