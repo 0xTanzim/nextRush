@@ -24,6 +24,7 @@ import {
   STAGE_EFFECTS,
   STAGE_KIND,
   STAGE_SECURITY_CAPABILITIES,
+  TENANCY_STAGE_KEY,
   WRAPPED_STAGE_ORIGINS_KEY,
 } from './symbols.js';
 
@@ -239,7 +240,30 @@ export function forwardStageMeta<T extends Middleware>(source: Middleware, targe
       configurable: true,
     });
   }
+  if (src[TENANCY_STAGE_KEY] === true && dst[TENANCY_STAGE_KEY] === undefined) {
+    Object.defineProperty(target, TENANCY_STAGE_KEY, {
+      value: true,
+      enumerable: false,
+      configurable: true,
+    });
+  }
   return recordWrappedStageOrigins(target, [source]);
+}
+
+export function isTenancyStage(
+  stageFn: unknown,
+  visited = new Set<unknown>()
+): boolean {
+  if (typeof stageFn !== 'function' || visited.has(stageFn)) return false;
+  visited.add(stageFn);
+  const slot = stageFn as unknown as Record<symbol, unknown>;
+  if (slot[TENANCY_STAGE_KEY] === true) return true;
+  const origins = slot[WRAPPED_STAGE_ORIGINS_KEY];
+  if (!Array.isArray(origins)) return false;
+  for (const origin of origins) {
+    if (isTenancyStage(origin, visited)) return true;
+  }
+  return false;
 }
 
 export function stageWrapsOrigin(

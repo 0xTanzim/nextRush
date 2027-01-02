@@ -3,6 +3,7 @@ import { deviationsFor } from '../../catalog/deviations.js';
 import { IDIOMATIC_SCENARIOS, STATIC_ACCESS, WORK_MANIFEST } from '../../catalog/work-manifest.js';
 import { getScenario } from '../../catalog/scenarios.js';
 import { fairnessTag, table } from './format.js';
+import { formatIsolationLabel } from './readme-tables.js';
 
 const NOT_RECORDED = 'not recorded in this run';
 const BACKLOG_NOT_VERIFIED = 'not verified for this run';
@@ -146,7 +147,7 @@ export function loadConfigurationSection(scoreboard) {
         ['Per-scenario warmup', orNotRecorded(config.scenarioWarmupDuration)],
         ['Cooldown between frameworks', config.cooldownMs === undefined ? NOT_RECORDED : seconds(config.cooldownMs)],
         ['Pause between tests', config.pauseBetweenTestsMs === undefined ? NOT_RECORDED : seconds(config.pauseBetweenTestsMs)],
-        ['CPU pinning', config.pinCores ? `server cores ${config.pinCores}` : scoreboard.system.cpuPinning || 'off'],
+        ['CPU pinning', formatIsolationLabel(config, scoreboard.system)],
         ['Client pinning', config.clientPinCores ? `client cores ${config.clientPinCores}` : 'off'],
         ['Framework order', orNotRecorded(config.positionControl ?? config.order)],
         ['GC tracing', config.traceGc === undefined ? NOT_RECORDED : config.traceGc ? 'on' : 'off'],

@@ -20,6 +20,7 @@ export interface SecurityMatrixRow {
   readonly validatesInput: boolean;
   readonly rateLimited: boolean;
   readonly readsBody: boolean;
+  readonly tenantScoped: boolean;
   readonly effects: number;
   readonly effectNames: readonly string[];
   readonly securityCapabilities: readonly string[];
@@ -32,6 +33,7 @@ export interface SecurityMatrixSummary {
   readonly authorized: number;
   readonly webhookHmac: number;
   readonly validated: number;
+  readonly tenantScoped: number;
   readonly unauthenticatedMutations: number;
 }
 
@@ -96,6 +98,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
       const rateLimited =
         (effects & StageEffects.RATE_LIMITS) !== 0 || caps.includes('rate-limit');
       const readsBody = (effects & StageEffects.READS_BODY) !== 0;
+      const tenantScoped = r.tenantScoped === true;
       return {
         method: r.method,
         path: r.path,
@@ -106,6 +109,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
         validatesInput,
         rateLimited,
         readsBody,
+        tenantScoped,
         effects,
         effectNames,
         securityCapabilities: caps,
@@ -118,6 +122,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
   let authorizedCount = 0;
   let webhookHmacCount = 0;
   let validatedCount = 0;
+  let tenantScopedCount = 0;
   let unauthenticatedMutations = 0;
 
   for (const r of rows) {
@@ -126,6 +131,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
     if (r.authenticated) authenticatedCount++;
     if (r.authorized) authorizedCount++;
     if (r.validatesInput) validatedCount++;
+    if (r.tenantScoped) tenantScopedCount++;
     if (
       MUTATING_METHODS.has(r.method) &&
       !r.authenticated &&
@@ -145,6 +151,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
       authorized: authorizedCount,
       webhookHmac: webhookHmacCount,
       validated: validatedCount,
+      tenantScoped: tenantScopedCount,
       unauthenticatedMutations,
     },
     rows,

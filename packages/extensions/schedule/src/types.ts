@@ -1,5 +1,5 @@
 import type { DOCTOR_PROVIDER, INSPECT_PROVIDER } from '@nextrush/stage-meta';
-import type { DoctorCheck, Extension, ExtensionContext, TeardownContext } from '@nextrush/types';
+import type { DoctorCheck, Extension, ExtensionContext, ScopeNode, TeardownContext } from '@nextrush/types';
 import type { DayMatch, ScheduleKind } from './cron.js';
 import type { EveryMs, Instant } from './engine.js';
 import type { Occurrence } from './occurrence.js';
@@ -22,6 +22,10 @@ export type DispatchFn = (occurrence: Occurrence, signal: AbortSignal) => MaybeP
 
 export interface ScheduleTenant {
   readonly tenantId: string;
+  readonly path?: readonly ScopeNode[];
+  readonly version?: number;
+  readonly region?: string;
+  readonly cell?: string;
 }
 
 export interface TenantBinding<T extends ScheduleTenant = ScheduleTenant> {

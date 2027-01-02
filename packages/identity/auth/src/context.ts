@@ -373,13 +373,13 @@ export function findAmbientTenantFailure(
     const ambient = readEnforcedAmbientTenant(ctx.state);
     if (ambient === undefined) return undefined;
     if (auth.grants !== undefined) {
-      const hasMatchingTenant = auth.grants.some((grant) =>
-        bindingCoversPath({ tenantId: grant.tenantId, path: [] }, ambient.tenantId, ambient.path)
+      const hasMatchingGrant = auth.grants.some((grant) =>
+        bindingCoversPath(grant, ambient.tenantId, ambient.path)
       );
-      if (!hasMatchingTenant) {
+      if (!hasMatchingGrant) {
         return authScopeDeniedError(
-          'Authenticated grants do not cover the active ambient tenant',
-          { details: { field: 'tenantId' } }
+          'Authenticated grants do not cover the active ambient tenant path',
+          { details: { field: 'path' } }
         );
       }
       if (auth.scope === undefined) return undefined;

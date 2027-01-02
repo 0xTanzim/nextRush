@@ -1,6 +1,6 @@
 import type { ScopeNode, Tenant } from '@nextrush/types';
 import { buildTenant, type TenantOwner } from './context.js';
-import { cacheFailedError, configError } from './errors.js';
+import { abortedError, cacheFailedError, configError } from './errors.js';
 import { isId, isRecord, isRegionOrCell, isSource, isVersion, readCount, readPath } from './isolation.js';
 import { assertStrictJson } from './json-freeze.js';
 import type { StoreErrorPolicy, TenantCacheConfig, TenantCacheStoreOptions, TenantStore } from './types.js';
@@ -29,6 +29,71 @@ export type Outcome<TData, K extends string = string> =
 const DEFAULT_MAX_ENTRIES = 1_000;
 const DEFAULT_MAX_SCOPE_ENTRIES = 2_000;
 const DEFAULT_STORE_TTL_MS = 60_000;
+const DEFAULT_STORE_TIMEOUT_MS = 2_000;
+const DEFAULT_MAX_RECORD_BYTES = 65_536;
+const ENCODER = new TextEncoder();
+
+function ignore(): undefined {
+  return undefined;
+}
+
+function finiteNow(clock: () => number): number | undefined {
+  const ts = clock();
+  return typeof ts === 'number' && Number.isFinite(ts) ? ts : undefined;
+}
+
+function exceedsByteLimit(value: string, maxBytes: number): boolean {
+  if (value.length > maxBytes) return true;
+  if (value.length * 3 <= maxBytes) return false;
+  return ENCODER.encode(value).byteLength > maxBytes;
+}
+
+function raceDeadline<T>(
+  workPromise: PromiseLike<T>,
+  timeoutMs: number,
+  signal: AbortSignal | undefined
+): Promise<T> {
+  const work = Promise.resolve(workPromise);
+  work.catch(ignore);
+  if (signal?.aborted === true) {
+    return Promise.reject(abortedError(signal.reason));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      fn();
+    };
+    const onAbort = (): void => {
+      finish(() => {
+        reject(abortedError(signal?.reason));
+      });
+    };
+    const timer = setTimeout(() => {
+      finish(() => {
+        reject(cacheFailedError(`Tenant cache store timed out after ${String(timeoutMs)}ms`));
+      });
+    }, timeoutMs);
+    const handle = timer as { unref?: () => void };
+    if (typeof handle.unref === 'function') handle.unref();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (val) => {
+        finish(() => {
+          resolve(val);
+        });
+      },
+      (err: unknown) => {
+        finish(() => {
+          reject(err instanceof Error ? err : cacheFailedError(err));
+        });
+      }
+    );
+  });
+}
 
 interface Entry<T> {
   readonly value: T;
@@ -62,7 +127,7 @@ function removeTenantIndex(index: Map<string, Set<string>>, tenantId: string | u
 
 function setIndexedLru<T>(
   map: Map<string, Entry<T>>,
-  index: Map<string, Set<string>>,
+  index: Map<string, Set<string>> | undefined,
   key: string,
   entry: Entry<T>,
   maxEntries: number
@@ -70,24 +135,28 @@ function setIndexedLru<T>(
   const existing = map.get(key);
   if (existing !== undefined) {
     map.delete(key);
-    removeTenantIndex(index, existing.tenantId, key);
+    if (index !== undefined) removeTenantIndex(index, existing.tenantId, key);
   }
   map.set(key, entry);
-  if (entry.tenantId !== undefined) addTenantIndex(index, entry.tenantId, key);
+  if (index !== undefined && entry.tenantId !== undefined) addTenantIndex(index, entry.tenantId, key);
   while (map.size > maxEntries) {
     const oldest = map.entries().next();
     if (oldest.done === true) break;
     const [oldKey, oldEntry] = oldest.value;
     map.delete(oldKey);
-    removeTenantIndex(index, oldEntry.tenantId, oldKey);
+    if (index !== undefined) removeTenantIndex(index, oldEntry.tenantId, oldKey);
   }
 }
 
 export interface MemoryCache<TData, K extends string = string> {
   readonly ttlMs: number;
+  readonly negativeTtlMs?: number;
+  readonly maxEntries: number;
+  readonly maxScopeEntries: number;
   getSync(key: string): Outcome<TData, K> | undefined;
   set(key: string, outcome: Outcome<TData, K>): void;
   invalidateLocal(tenantId: string | undefined): void;
+  invalidateKey(key: string): void;
   getScopeSync(key: string): readonly ScopeNode<K>[] | undefined;
   setScope(key: string, tenantId: string, path: readonly ScopeNode<K>[]): void;
   onInvalidate: TenantCacheConfig['onInvalidate'];
@@ -127,7 +196,8 @@ export function createMemoryCache<TData, K extends string = string>(
   ): Outcome<TData, K> | undefined => {
     const entry = map.get(key);
     if (entry === undefined) return undefined;
-    if (now() >= entry.expiresAt) {
+    const ts = finiteNow(now);
+    if (ts === undefined || ts >= entry.expiresAt) {
       map.delete(key);
       if (index !== undefined) removeTenantIndex(index, entry.tenantId, key);
       return undefined;
@@ -139,18 +209,23 @@ export function createMemoryCache<TData, K extends string = string>(
 
   return {
     ttlMs,
+    ...(negativeTtlMs === undefined ? {} : { negativeTtlMs }),
+    maxEntries,
+    maxScopeEntries,
     onInvalidate: config.onInvalidate,
     getSync(key) {
       return read(positive, byTenantId, key) ?? read(negative, undefined, key);
     },
     set(key, outcome) {
+      const ts = finiteNow(now);
+      if (ts === undefined) return;
       if (outcome.status === 'ok') {
         negative.delete(key);
         setIndexedLru(
           positive,
           byTenantId,
           key,
-          { value: outcome, tenantId: outcome.tenant.tenantId, expiresAt: now() + ttlMs },
+          { value: outcome, tenantId: outcome.tenant.tenantId, expiresAt: ts + ttlMs },
           maxEntries
         );
       } else if (negativeTtlMs !== undefined) {
@@ -161,9 +236,9 @@ export function createMemoryCache<TData, K extends string = string>(
         }
         setIndexedLru(
           negative,
-          new Map(),
+          undefined,
           key,
-          { value: outcome, tenantId: undefined, expiresAt: now() + negativeTtlMs },
+          { value: outcome, tenantId: undefined, expiresAt: ts + negativeTtlMs },
           maxEntries
         );
       }
@@ -171,7 +246,8 @@ export function createMemoryCache<TData, K extends string = string>(
     getScopeSync(key) {
       const entry = scopes.get(key);
       if (entry === undefined) return undefined;
-      if (now() >= entry.expiresAt) {
+      const ts = finiteNow(now);
+      if (ts === undefined || ts >= entry.expiresAt) {
         scopes.delete(key);
         removeTenantIndex(scopesByTenantId, entry.tenantId, key);
         return undefined;
@@ -181,13 +257,23 @@ export function createMemoryCache<TData, K extends string = string>(
       return entry.value;
     },
     setScope(key, tenantId, path) {
+      const ts = finiteNow(now);
+      if (ts === undefined) return;
       setIndexedLru(
         scopes,
         scopesByTenantId,
         key,
-        { value: path, tenantId, expiresAt: now() + ttlMs },
+        { value: path, tenantId, expiresAt: ts + ttlMs },
         maxScopeEntries
       );
+    },
+    invalidateKey(key) {
+      const prev = positive.get(key);
+      if (prev !== undefined) {
+        positive.delete(key);
+        removeTenantIndex(byTenantId, prev.tenantId, key);
+      }
+      negative.delete(key);
     },
     invalidateLocal(tenantId) {
       if (tenantId === undefined) {
@@ -263,13 +349,18 @@ export function parseRawEnvelope(raw: string): RawEnvelope | undefined {
 }
 
 export interface L2StoreCoordinator<TData, K extends string = string> {
+  readonly namespace: string;
+  readonly keyPrefix: string;
+  readonly ttlMs: number;
+  readonly maxRecordBytes: number;
   readonly onStoreError: StoreErrorPolicy;
   readonly onInvalidate: TenantCacheStoreOptions['onInvalidate'];
   get(
     key: string,
     owner: TenantOwner,
     validateData: ((data: unknown) => Promise<unknown>) | undefined,
-    onError: (err: unknown) => void
+    onError: (err: unknown) => void,
+    signal?: AbortSignal
   ): Promise<Outcome<TData, K> | undefined>;
   set(key: string, tenantId: string, envelope: RawEnvelope, onError: (err: unknown) => void): Promise<void>;
   invalidate(tenantId: string | undefined): Promise<void>;
@@ -278,7 +369,8 @@ export interface L2StoreCoordinator<TData, K extends string = string> {
 export function createL2Coordinator<TData, K extends string = string>(
   store: TenantStore | undefined,
   options: TenantCacheStoreOptions | undefined,
-  defaultTtlMs: number | undefined
+  defaultTtlMs: number | undefined,
+  timeoutMs: number = DEFAULT_STORE_TIMEOUT_MS
 ): L2StoreCoordinator<TData, K> | undefined {
   if (store === undefined) return undefined;
   if (!isRecord(store)) throw configError('cacheStore() requires a TenantStore object.');
@@ -293,24 +385,38 @@ export function createL2Coordinator<TData, K extends string = string>(
   }
   const ttlMs =
     options?.ttlMs === undefined ? (defaultTtlMs ?? DEFAULT_STORE_TTL_MS) : readTtl(options.ttlMs, 'cacheStore.ttlMs');
+  const maxRecordBytes = readCount(options?.maxRecordBytes, 'cacheStore.maxRecordBytes', DEFAULT_MAX_RECORD_BYTES);
   if (options?.onInvalidate !== undefined && typeof options.onInvalidate !== 'function') {
     throw configError('cacheStore.onInvalidate must be a function.');
   }
 
   return {
+    namespace: store.namespace,
+    keyPrefix: prefix,
+    ttlMs,
+    maxRecordBytes,
     onStoreError,
     onInvalidate: options?.onInvalidate,
-    async get(key, owner, validateData, onError) {
+    async get(key, owner, validateData, onError, signal) {
       let serialized: string | undefined;
       try {
-        serialized = await store.get(prefix + key);
+        serialized = await raceDeadline(store.get(prefix + key), timeoutMs, signal);
       } catch (cause) {
+        if (signal?.aborted === true) throw abortedError(signal.reason);
         const err = cacheFailedError(cause);
         onError(err);
         if (onStoreError === 'fail-closed') throw err;
         return undefined;
       }
       if (typeof serialized !== 'string') return undefined;
+      if (exceedsByteLimit(serialized, maxRecordBytes)) {
+        const err = cacheFailedError(
+          new Error(`Tenant cache record exceeds maxRecordBytes (${String(maxRecordBytes)})`)
+        );
+        onError(err);
+        if (onStoreError === 'fail-closed') throw err;
+        return undefined;
+      }
       const envelope = parseRawEnvelope(serialized);
       if (envelope === undefined) return undefined;
       try {
@@ -332,8 +438,16 @@ export function createL2Coordinator<TData, K extends string = string>(
       } catch {
         return;
       }
+      if (exceedsByteLimit(payload, maxRecordBytes)) {
+        const err = cacheFailedError(
+          new Error(`Tenant cache record exceeds maxRecordBytes (${String(maxRecordBytes)})`)
+        );
+        onError(err);
+        if (onStoreError === 'fail-closed') throw err;
+        return;
+      }
       try {
-        await store.set(prefix + key, payload, { ttlMs, tenantId });
+        await raceDeadline(store.set(prefix + key, payload, { ttlMs, tenantId }), timeoutMs, undefined);
       } catch (cause) {
         const err = cacheFailedError(cause);
         onError(err);

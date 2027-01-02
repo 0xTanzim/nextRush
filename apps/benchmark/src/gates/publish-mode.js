@@ -67,7 +67,14 @@ export function assertPublishInvocation(args, context) {
   if (first) throw new UsageError(first.message, { code: first.code, fix: first.fix });
 }
 
-export function publishBlockers({ toolName, buildFreshness, environmentStart }) {
+export function publishBlockers({
+  toolName,
+  buildFreshness,
+  environmentStart,
+  topology = 'single-machine',
+  clientPinCores = null,
+  sampleAllClientCpus = false,
+}) {
   const blockers = [];
 
   const toolBlocker = checkPublishTool({
@@ -85,6 +92,15 @@ export function publishBlockers({ toolName, buildFreshness, environmentStart }) 
     logicalCpus: environmentStart?.logicalCpus ?? null,
   });
   if (loadBlocker) blockers.push(loadBlocker);
+
+  if (topology === 'two-machine' && !clientPinCores && sampleAllClientCpus !== true) {
+    blockers.push({
+      code: 'E_PUBLISH_CLIENT_CPU_UNMONITORED',
+      message: 'two-machine publish run has no client CPU monitoring enabled — saturation cannot be ruled out',
+      fix: 'Set REMOTE_AGENT_URL (enables whole-host client CPU sampling) or pass --client-pin <cores>.',
+      exitCode: EXIT.USAGE,
+    });
+  }
 
   return blockers;
 }

@@ -8,6 +8,7 @@ import {
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   IR_COMPILER_VERSION,
+  isTenancyStage,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   SECURITY_OBSERVED_EFFECTS_MASK,
@@ -15,6 +16,7 @@ import {
   STAGE_EFFECTS_ALL_MASK,
   StageKind,
 } from '@nextrush/stage-meta';
+import { filterEffectiveStages } from '@nextrush/stage/exec';
 import type {
   CompiledApp,
   CompiledRouteIR,
@@ -891,6 +893,18 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
     if (compiledAuthPolicy !== undefined) {
       routeSecurityEntries.push(`rpol:${route.method}:${route.path}:${compiledAuthPolicy}`);
     }
+    const effectiveStages = filterEffectiveStages(compiledRoute.stages, compiledRoute.method);
+    let tenantScoped = false;
+    for (const stage of effectiveStages) {
+      if (isTenancyStage(stage.fn)) {
+        tenantScoped = true;
+        break;
+      }
+      if (stage.kind === StageKind.HANDLER) break;
+    }
+    if (tenantScoped) {
+      routeSecurityEntries.push(`rsec:${route.method}:${route.path}:tenant-scoped`);
+    }
     return {
       ...route,
       executionTier: compiledRoute.executionTier,
@@ -898,6 +912,7 @@ function buildApplicationModelUncached(app: Application): ApplicationModelBuildR
       effects: combinedEffects,
       effectNames: effectBitNames(combinedEffects),
       ...(routeCapabilities.length > 0 ? { securityCapabilities: routeCapabilities } : {}),
+      ...(tenantScoped ? { tenantScoped: true } : {}),
       params: compiledRoute.params,
       routeSemanticHash: computeRouteSemanticHash(projected),
     };

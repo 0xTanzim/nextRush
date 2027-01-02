@@ -98,6 +98,20 @@ interface PendingWrite {
   readonly done: Promise<void>;
 }
 
+export type ScopeOutcome<K extends string = string> =
+  | { readonly status: 'ok'; readonly path: readonly ScopeNode<K>[] }
+  | { readonly status: 'not_found' }
+  | ({ readonly status: 'denied' } & Denial);
+
+interface ScopeEntry<K extends string> {
+  readonly promise: Promise<{ readonly outcome: ScopeOutcome<K>; readonly stale: boolean }>;
+  readonly controller: AbortController;
+  waiters: number;
+  settled: boolean;
+  abandoned: boolean;
+  readonly abortNow: (err: TenantError) => void;
+}
+
 export interface LookupCoordinatorOptions<TData, K extends string> {
   readonly owner: TenantOwner;
   readonly resolve: (input: TenantLookupInput<string, K>) => unknown;
@@ -114,6 +128,7 @@ export interface LookupCoordinator<TData, K extends string> {
   readonly generation: () => number;
   bumpGeneration(): void;
   clearInFlight(): void;
+  clearInFlightKey(key: string): void;
   drainWrites(tenantId: string | undefined, beforeGeneration: number): Promise<void> | undefined;
   lookup(
     ref: TenantRef,
@@ -121,17 +136,25 @@ export interface LookupCoordinator<TData, K extends string> {
     signal: AbortSignal | undefined,
     opts?: {
       readonly bypassCache?: boolean;
+      readonly writeL2?: boolean;
       readonly path?: readonly ScopeNode<K>[];
       readonly minVersion?: number;
       readonly actorId?: string;
     }
   ): Promise<{ readonly outcome: Outcome<TData, K>; readonly cacheTier: 'l1' | 'l2' | 'origin' }>;
+  lookupScope(
+    scopeKey: string,
+    fn: (signal: AbortSignal) => Promise<ScopeOutcome<K>>,
+    signal: AbortSignal | undefined,
+    bypassCache: boolean
+  ): Promise<{ readonly outcome: ScopeOutcome<K>; readonly stale: boolean }>;
 }
 
 export function createLookupCoordinator<TData, K extends string>(
   opts: LookupCoordinatorOptions<TData, K>
 ): LookupCoordinator<TData, K> {
   const inFlight = new Map<string, LookupEntry<TData, K>>();
+  const scopeInFlight = new Map<string, ScopeEntry<K>>();
   const pendingWrites = new Set<PendingWrite>();
   let active = 0;
   let generation = 0;
@@ -204,6 +227,7 @@ export function createLookupCoordinator<TData, K extends string>(
     key: string,
     ref: TenantRef,
     bypassCache: boolean,
+    writeL2: boolean,
     extra: {
       readonly path?: readonly ScopeNode<K>[];
       readonly minVersion?: number;
@@ -274,7 +298,7 @@ export function createLookupCoordinator<TData, K extends string>(
           continue;
         }
         opts.memory?.set(key, outcome);
-        if (opts.l2 !== undefined && outcome.status === 'ok' && outcome.envelope !== undefined && !bypassCache) {
+        if (opts.l2 !== undefined && outcome.status === 'ok' && outcome.envelope !== undefined && writeL2) {
           const writePromise = opts.l2.set(key, outcome.tenant.tenantId, outcome.envelope, (err) => {
             emitStoreError(ref.source, err);
           });
@@ -328,6 +352,10 @@ export function createLookupCoordinator<TData, K extends string>(
     },
     clearInFlight() {
       inFlight.clear();
+      scopeInFlight.clear();
+    },
+    clearInFlightKey(key) {
+      inFlight.delete(key);
     },
     drainWrites(tenantId, beforeGeneration) {
       let waiting: Promise<void>[] | undefined;
@@ -342,6 +370,7 @@ export function createLookupCoordinator<TData, K extends string>(
     },
     async lookup(ref, key, signal, extra = {}) {
       const bypassCache = extra.bypassCache === true;
+      const writeL2 = extra.writeL2 ?? !bypassCache;
       throwIfAborted(signal);
 
       if (!bypassCache && opts.memory !== undefined) {
@@ -353,9 +382,15 @@ export function createLookupCoordinator<TData, K extends string>(
 
       if (!bypassCache && opts.l2 !== undefined) {
         const before = generation;
-        const l2Hit = await opts.l2.get(key, opts.owner, opts.validateData, (err) => {
-          emitStoreError(ref.source, err);
-        });
+        const l2Hit = await opts.l2.get(
+          key,
+          opts.owner,
+          opts.validateData,
+          (err) => {
+            emitStoreError(ref.source, err);
+          },
+          signal
+        );
         if (before === generation && l2Hit !== undefined) {
           opts.memory?.set(key, l2Hit);
           return { outcome: l2Hit, cacheTier: 'l2' };
@@ -364,7 +399,7 @@ export function createLookupCoordinator<TData, K extends string>(
 
       throwIfAborted(signal);
       const canCoalesce = opts.coalesce && !bypassCache;
-      const entry = (canCoalesce ? inFlight.get(key) : undefined) ?? start(key, ref, bypassCache, extra);
+      const entry = (canCoalesce ? inFlight.get(key) : undefined) ?? start(key, ref, bypassCache, writeL2, extra);
       entry.waiters++;
       let left = false;
       const hasLeft = (): boolean => left;
@@ -379,6 +414,98 @@ export function createLookupCoordinator<TData, K extends string>(
       try {
         const outcome = await waitFor(entry.promise, signal, onLeave);
         return { outcome, cacheTier: 'origin' };
+      } finally {
+        if (!hasLeft()) {
+          left = true;
+          entry.waiters--;
+        }
+      }
+    },
+    async lookupScope(scopeKey, fn, signal, bypassCache) {
+      throwIfAborted(signal);
+      const canCoalesce = opts.coalesce && !bypassCache;
+      let entry = canCoalesce ? scopeInFlight.get(scopeKey) : undefined;
+      if (entry === undefined) {
+        if (active >= opts.maxInFlight) throw overloadedError(opts.maxInFlight);
+        active++;
+        const started = generation;
+        const controller = new AbortController();
+        let rejectEntry: (err: TenantError) => void = ignore;
+        let resolveEntry: (value: { readonly outcome: ScopeOutcome<K>; readonly stale: boolean }) => void = ignore;
+
+        const cleanup = (): void => {
+          clearTimeout(timer);
+          if (scopeInFlight.get(scopeKey) === current) scopeInFlight.delete(scopeKey);
+        };
+
+        const promise = new Promise<{ readonly outcome: ScopeOutcome<K>; readonly stale: boolean }>(
+          (resolve, reject) => {
+            resolveEntry = resolve;
+            rejectEntry = reject;
+          }
+        );
+
+        const current: ScopeEntry<K> = {
+          promise,
+          controller,
+          waiters: 0,
+          settled: false,
+          abandoned: false,
+          abortNow(err: TenantError) {
+            if (current.abandoned || current.settled) return;
+            current.abandoned = true;
+            cleanup();
+            rejectEntry(err);
+            controller.abort(err);
+            emitStaleAbandoned('narrow');
+          },
+        };
+
+        const timer = setTimeout(() => {
+          current.abortNow(resolverTimeoutError(opts.timeoutMs));
+        }, opts.timeoutMs);
+
+        promise.catch(ignore);
+        if (canCoalesce) scopeInFlight.set(scopeKey, current);
+
+        Promise.resolve()
+          .then(() => fn(controller.signal))
+          .then(
+            (outcome) => {
+              if (!current.abandoned) {
+                current.settled = true;
+                cleanup();
+                resolveEntry({ outcome, stale: started !== generation });
+              }
+            },
+            (err: unknown) => {
+              if (!current.abandoned) {
+                current.settled = true;
+                cleanup();
+                rejectEntry(isTenantError(err) ? err : resolverFailedError(err));
+              }
+            }
+          )
+          .finally(() => {
+            active--;
+          });
+
+        entry = current;
+      }
+
+      entry.waiters++;
+      let left = false;
+      const hasLeft = (): boolean => left;
+      const onLeave = (err: TenantError): void => {
+        if (left) return;
+        left = true;
+        entry.waiters--;
+        if (entry.waiters <= 0 && !entry.settled && !entry.abandoned) {
+          entry.abortNow(err);
+        }
+      };
+      try {
+        return await waitFor(entry.promise, signal, onLeave);
       } finally {
         if (!hasLeft()) {
           left = true;

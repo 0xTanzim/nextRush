@@ -7,6 +7,7 @@ import { filterEffectiveStages, verifyRouteSecurityPolicy } from '@nextrush/stag
 import {
   classifySecurityCapabilities,
   classifyStageEffects,
+  isTenancyStage,
   readCanonicalAuthPolicy,
   SECURITY_PARITY_EFFECTS_MASK,
   StageEffects,
@@ -267,6 +268,9 @@ export function analyzeSecurityPolicy(
     let lastGateIdx = -1;
     let firstRateLimitIdx = -1;
     let lastRateLimitIdx = -1;
+    let firstAuthIdx = -1;
+    let firstAuthName: string | undefined;
+    let firstMisorderedTenancyName: string | undefined;
     const untaggedGuards: { readonly index: number; readonly stage: StageIR }[] = [];
     const untaggedCustom: { readonly index: number; readonly stage: StageIR }[] = [];
     const schemaInfo = readRequestSchemas(route);
@@ -276,6 +280,10 @@ export function analyzeSecurityPolicy(
       const stage = stages[i]!;
       const eff = effectsOf(stage);
       const caps = capabilitiesOf(stage);
+      const isTenancy = isTenancyStage(stage.fn);
+      if (isTenancy && firstAuthIdx !== -1 && i > firstAuthIdx && firstMisorderedTenancyName === undefined) {
+        firstMisorderedTenancyName = stage.name;
+      }
       if (stage.kind === StageKind.HANDLER) {
         combinedEffects |= eff;
         for (const cap of caps) combinedCaps.add(cap);
@@ -290,6 +298,15 @@ export function analyzeSecurityPolicy(
           lastGateIdx = i;
         }
         break;
+      }
+      if (
+        firstAuthIdx === -1 &&
+        ((eff & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) !== 0 ||
+          caps.includes('authn') ||
+          caps.includes('authz'))
+      ) {
+        firstAuthIdx = i;
+        firstAuthName = stage.name;
       }
       combinedEffects |= eff;
       for (const cap of caps) combinedCaps.add(cap);
@@ -322,6 +339,20 @@ export function analyzeSecurityPolicy(
         if (firstRateLimitIdx === -1) firstRateLimitIdx = i;
         lastRateLimitIdx = i;
       }
+    }
+
+    if (firstMisorderedTenancyName !== undefined && firstAuthName !== undefined) {
+      push({
+        id: `sec-auth-before-tenancy-${route.method}-${route.pattern}`,
+        code: 'NR_SEC_AUTH_BEFORE_TENANCY',
+        severity: policySeverity,
+        confidence: 'high',
+        target,
+        message: `Route "${target}" runs auth stage "${firstAuthName}" before tenancy stage "${firstMisorderedTenancyName}".`,
+        fix: 'Mount tenancy resolution before authentication (e.g. app.use(tenancy.middleware()) before auth.protect(), or @UseGuard(tenancy.Guard, AuthGuard)) so auth binds against the resolved ambient tenant.',
+        retryable: false,
+        state: 'inferred',
+      });
     }
 
     const hasAuthN = combinedCaps.has('authn');

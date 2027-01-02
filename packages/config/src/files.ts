@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { extname, isAbsolute, resolve } from 'node:path';
 import { readRuntimeEnvironment } from './engine';
-import { parseEnvText, stripForbiddenKeysDeep } from './env-parser';
+import { assertPositiveSafeInt, parseEnvText, stripForbiddenKeysDeep } from './env-parser';
 import { ConfigError, ConfigSourceError } from './errors';
 import type { ConfigSource } from './types';
 
@@ -44,7 +44,7 @@ function readBoundedFileText(
 ): string | undefined {
   let fd: number;
   try {
-    fd = openSync(absPath, constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(absPath, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'ENOENT') {
@@ -54,6 +54,14 @@ function readBoundedFileText(
         `Required config file not found at "${absPath}".`,
         'CONFIG_FILE_NOT_FOUND',
         { fix: `Create "${label}" or pass { optional: true }.`, cause: err }
+      );
+    }
+    if (code === 'ELOOP') {
+      throw new ConfigSourceError(
+        label,
+        `Refusing to follow symlink at "${absPath}".`,
+        'CONFIG_FILE_PARSE_FAILED',
+        { fix: `Point "${label}" to a regular file, not a symlink.`, cause: err }
       );
     }
     throw new ConfigSourceError(
@@ -106,7 +114,9 @@ function readBoundedFileText(
 
 export function dotenvFile(filePath: string, options: DotenvFileOptions = {}): ConfigSource {
   const absPath = resolveFilePath(filePath, options.cwd);
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxBytes = assertPositiveSafeInt(options.maxBytes ?? DEFAULT_MAX_FILE_BYTES, 'maxBytes', filePath);
+  const maxKeys =
+    options.maxKeys === undefined ? undefined : assertPositiveSafeInt(options.maxKeys, 'maxKeys', filePath);
   const optional = options.optional === true;
   return {
     name: filePath,
@@ -118,7 +128,7 @@ export function dotenvFile(filePath: string, options: DotenvFileOptions = {}): C
       if (text === undefined) return Object.create(null) as Record<string, unknown>;
       return parseEnvText(text, {
         maxBytes,
-        maxKeys: options.maxKeys,
+        maxKeys,
         sourceName: filePath,
       });
     },
@@ -127,7 +137,7 @@ export function dotenvFile(filePath: string, options: DotenvFileOptions = {}): C
 
 export function jsonFile(filePath: string, options: JsonFileOptions = {}): ConfigSource {
   const absPath = resolveFilePath(filePath, options.cwd);
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxBytes = assertPositiveSafeInt(options.maxBytes ?? DEFAULT_MAX_FILE_BYTES, 'maxBytes', filePath);
   const optional = options.optional === true;
   return {
     name: filePath,

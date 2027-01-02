@@ -11,7 +11,7 @@ import { readBoottimeMs } from '../src/exec/host-telemetry.js';
 import { runtimeOf } from '../src/exec/runtimes.js';
 import { installSignalReaper } from '../src/exec/process-supervisor.js';
 import { startServer, stopServer } from '../src/exec/server.js';
-import { readBootId } from '../src/exec/system.js';
+import { getSystemInfo, readBootId } from '../src/exec/system.js';
 import { finalizeSessionMetrics } from '../src/measure/bench-exec.js';
 import { parseProcStatProcess, startMetricsSampling } from '../src/measure/metrics.js';
 import { readListenBacklog } from '../src/measure/parity.js';
@@ -134,6 +134,7 @@ const server = http.createServer(async (req, res) => {
         bootId: readBootId(),
         runtimeLock: RUNTIME_LOCK,
         activeFramework: active?.frameworkId ?? null,
+        system: getSystemInfo(),
         clock: { wallMs: Date.now(), monoMs: performance.now(), bootMs: readBoottimeMs() },
       });
     }

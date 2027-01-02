@@ -13,8 +13,8 @@ Standalone Agent Experience (AX) engine extracted from `@nextrush/core` so core 
 | `model-hash.ts` | SHA-256 hashing over semantic and plan projections. |
 | `explain-pattern.ts` | `matchExplainPattern()` and segment-safe `matchesPathPrefix()`. |
 | `queries.ts` | `tree`, `inspect`, `middleware`, `context`, `doctor` (grouped/ratchet), `explain`. |
-| `security-analyzer.ts` | Static compile-time policy checks (`state: 'inferred'`). |
-| `matrix.ts` | Route security posture matrix (`nextrush.matrix.v1`), segment-safe scope filter, wildcard mutation tracking, escaped Markdown output. |
+| `security-analyzer.ts` | Static compile-time policy checks (`state: 'inferred'`), including `NR_SEC_AUTH_BEFORE_TENANCY` via L1 `isTenancyStage()`. |
+| `matrix.ts` | Route security posture matrix (`nextrush.matrix.v1`), additive `tenantScoped` flag/count, segment-safe scope filter, wildcard mutation tracking, escaped Markdown output. |
 | `compiled-ir.ts` | Compiler IR diagnostics (`nextrush.compiler-report.v1`) using verified projected effects. |
 | `diff.ts` | Structural model diff (`nextrush.model-diff.v1`). |
 | `runtime.ts` | `trace`, `batch`, `snapshot`, `createReceipt`, `withOverrides` with default JSON body redaction via `@nextrush/http-codec/redact` and explicit `traceMode`. |

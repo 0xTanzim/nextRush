@@ -13,7 +13,7 @@ export function finishGuardPlainAsync(
   ctx: RouteContext,
   slots: unknown[] | undefined,
   runDirect: (ctx: RouteContext, slots?: unknown[]) => unknown,
-  denyStatus: 401 | 403 = 403,
+  denyStatus: 401 | 403 | 404 = 403,
 ): unknown {
   if (isThenable(allowed)) {
     return (allowed as PromiseLike<boolean>).then((ok) => {

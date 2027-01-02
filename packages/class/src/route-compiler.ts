@@ -2,8 +2,10 @@ import type { RouteScopedResolver, Scope, Token } from '@nextrush/di';
 import type { Middleware as CoreMiddleware, SecurityCapability } from '@nextrush/types';
 import {
   StageEffects,
+  TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
+  isTenancyStage,
   registerClassLoweredPreStages,
   tagSecurityCapabilities,
   tagStageEffects,
@@ -22,6 +24,7 @@ import {
 } from './param-invoker.js';
 import {
   GuardForbiddenError,
+  GuardNotFoundError,
   GuardUnauthorizedError,
   compileFilters,
   compileGuards,
@@ -58,6 +61,7 @@ import { compileValidator, type CompiledValidatorFn } from './validation.js';
 
 export {
   GuardForbiddenError,
+  GuardNotFoundError,
   GuardUnauthorizedError,
   isFilterClass,
   isGuardClass,
@@ -321,13 +325,16 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
 
   if (!lowerToStageIr && (guardLen > 0 || mwLen > 0)) {
     let combinedEffects = 0;
+    let hasTenancy = false;
     const combinedCaps = new Set<SecurityCapability>();
     for (const guard of compiledGuards) {
       combinedEffects |= guard.effects;
+      if (guard.isTenancy === true) hasTenancy = true;
       for (const cap of guard.securityCapabilities) combinedCaps.add(cap);
     }
     for (const mw of compiledMiddlewares) {
       combinedEffects |= classifyStageEffects(mw as unknown as CoreMiddleware);
+      if (isTenancyStage(mw)) hasTenancy = true;
       for (const cap of classifySecurityCapabilities(mw as unknown as CoreMiddleware)) {
         combinedCaps.add(cap);
       }
@@ -337,6 +344,13 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     }
     if (combinedCaps.size > 0) {
       tagSecurityCapabilities(handler as unknown as CoreMiddleware, Array.from(combinedCaps));
+    }
+    if (hasTenancy) {
+      Object.defineProperty(handler, TENANCY_STAGE_KEY, {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
     }
   }
 

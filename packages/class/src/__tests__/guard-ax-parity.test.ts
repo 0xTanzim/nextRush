@@ -7,9 +7,12 @@ import {
   GUARD_DENY_STATUS_KEY,
   ROUTE_METADATA,
   StageEffects,
+  StageKind,
   TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
+  forwardStageMeta,
+  isTenancyStage,
   tagSecurityCapabilities,
   tagStageEffects,
 } from '@nextrush/stage-meta';
@@ -816,6 +819,74 @@ describe('@nextrush/class guard and AX parity', () => {
       expect(res.status).toBe(403);
     });
 
+    it('emits 404 nextrush.error.v1 NOT_FOUND for GUARD_DENY_STATUS_KEY=404 across direct, async, composed, and telemetry-observed paths', async () => {
+      class SyncMaskedGuard implements CanActivate {
+        canActivate() {
+          return false;
+        }
+      }
+      (SyncMaskedGuard as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
+
+      class AsyncMaskedGuard implements CanActivate {
+        async canActivate() {
+          await Promise.resolve();
+          return false;
+        }
+      }
+      (AsyncMaskedGuard as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
+
+      class PassInterceptor {
+        intercept(_ctx: unknown, next: () => Promise<unknown>) {
+          return next();
+        }
+      }
+
+      @Controller('/masked-404')
+      class Masked404Controller {
+        @Get('/direct')
+        @UseGuard(SyncMaskedGuard)
+        direct() {
+          return { ok: true };
+        }
+
+        @Get('/async')
+        @UseGuard(AsyncMaskedGuard)
+        asyncRoute() {
+          return { ok: true };
+        }
+
+        @Get('/composed')
+        @UseInterceptor(PassInterceptor)
+        @UseGuard(SyncMaskedGuard)
+        composed() {
+          return { ok: true };
+        }
+      }
+
+      for (const observed of [false, true]) {
+        const app = makeApp();
+        if (observed) {
+          app.setTelemetryObserver({
+            onRequestStart: () => ({}),
+            onRequestEnd: () => undefined,
+            isSampled: () => false,
+            startStage: () => undefined,
+            endStage: () => undefined,
+          } as unknown as Parameters<typeof app.setTelemetryObserver>[0]);
+        }
+        registerControllers(app, [Masked404Controller]);
+        const fetch = toFetchHandler(app);
+        for (const path of ['/masked-404/direct', '/masked-404/async', '/masked-404/composed']) {
+          const res = await fetch(new Request(`http://localhost${path}`));
+          expect(res.status, `observed=${String(observed)} path=${path}`).toBe(404);
+          const body = (await res.json()) as { schema?: string; code?: string; status?: number };
+          expect(body.schema).toBe('nextrush.error.v1');
+          expect(body.code).toBe('NOT_FOUND');
+          expect(body.status).toBe(404);
+        }
+      }
+    });
+
     it('rejects auth guard registered ahead of a tenancy guard at route compilation with TENANT_CONFIG_INVALID', () => {
       class AuthGuard implements CanActivate {
         canActivate() {
@@ -866,6 +937,66 @@ describe('@nextrush/class guard and AX parity', () => {
       const res = await toFetchHandler(app)(new Request('http://localhost/core-mw/ping'));
       expect(res.status).toBe(200);
       expect(res.headers.get('x-core-mw')).toBe('applied');
+    });
+
+    it('propagates TENANCY_STAGE_KEY onto lowered guard stages and fused route handlers', async () => {
+      const baseTenancyMw: Middleware = (_ctx, next) => next();
+      Object.defineProperty(baseTenancyMw, TENANCY_STAGE_KEY, {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
+      const wrappedTenancyMw = forwardStageMeta(baseTenancyMw, (_ctx, next) => next());
+
+      class TenancyGuard implements CanActivate {
+        canActivate() {
+          return true;
+        }
+      }
+      (TenancyGuard as unknown as Record<symbol, boolean>)[TENANCY_STAGE_KEY] = true;
+
+      class WrappedFilter implements ExceptionFilter {
+        catch() {}
+      }
+
+      @Controller('/tenancy-lowered')
+      class LoweredTenancyController {
+        @Get('/items')
+        @UseGuard(TenancyGuard)
+        items() {
+          return { ok: true };
+        }
+      }
+
+      @Controller('/tenancy-fused')
+      class FusedTenancyController {
+        @Get('/items')
+        @UseGuard(TenancyGuard)
+        @UseFilter(WrappedFilter)
+        items() {
+          return { ok: true };
+        }
+
+        @Get('/mw')
+        @UseMiddleware(wrappedTenancyMw)
+        @UseFilter(WrappedFilter)
+        mwItems() {
+          return { ok: true };
+        }
+      }
+
+      const app = makeApp();
+      registerControllers(app, [LoweredTenancyController, FusedTenancyController]);
+      await app.ready();
+      const ir = app.compile().ir;
+
+      const loweredRoute = ir.routes.find((r) => r.pattern === '/tenancy-lowered/items');
+      const fusedGuardRoute = ir.routes.find((r) => r.pattern === '/tenancy-fused/items');
+      const fusedMwRoute = ir.routes.find((r) => r.pattern === '/tenancy-fused/mw');
+
+      expect(loweredRoute?.stages.some((s) => s.kind === StageKind.GUARD && isTenancyStage(s.fn))).toBe(true);
+      expect(fusedGuardRoute?.stages.some((s) => s.kind === StageKind.HANDLER && isTenancyStage(s.fn))).toBe(true);
+      expect(fusedMwRoute?.stages.some((s) => s.kind === StageKind.HANDLER && isTenancyStage(s.fn))).toBe(true);
     });
   });
 });

@@ -6,12 +6,16 @@ import {
   AUTH_REBIND_HOOK_KEY,
   bindingCoversPath,
   checkTenantAuthScopeBinding,
+  forwardStageMeta,
+  isTenancyStage,
   MAX_SCOPE_DEPTH,
   MAX_TENANT_ID_LENGTH,
   readAmbientTenantBinding,
+  recordWrappedStageOrigins,
   TENANCY_STAGE_KEY,
   TENANT_CONTEXT_KEY,
 } from '../index.js';
+import type { Middleware } from '@nextrush/types';
 
 describe('stage-meta tenancy binding and shared symbols', () => {
   const companyA = { kind: 'company', id: 'comp-a' } as const;
@@ -117,6 +121,94 @@ describe('stage-meta tenancy binding and shared symbols', () => {
     const state = { [TENANT_CONTEXT_KEY]: { tenantId: 'acme', path: [companyA] } };
     expect(readAmbientTenantBinding(state)).toEqual({ tenantId: 'acme', path: [companyA] });
     expect(readAmbientTenantBinding(Object.create(state) as Record<string | symbol, unknown>)).toBeUndefined();
+  });
+
+  it('forwards TENANCY_STAGE_KEY through forwardStageMeta and recognizes wrapped stages via isTenancyStage', () => {
+    const base: Middleware = (_ctx, next) => next();
+    Object.defineProperty(base, TENANCY_STAGE_KEY, {
+      value: true,
+      enumerable: false,
+      configurable: true,
+    });
+    const once = forwardStageMeta(base, (_ctx, next) => next());
+    const twice = forwardStageMeta(once, (_ctx, next) => next());
+    const originOnly = recordWrappedStageOrigins((_ctx, next) => next(), [base]);
+    const plain: Middleware = (_ctx, next) => next();
+
+    expect((once as unknown as Record<symbol, unknown>)[TENANCY_STAGE_KEY]).toBe(true);
+    expect((twice as unknown as Record<symbol, unknown>)[TENANCY_STAGE_KEY]).toBe(true);
+    expect(isTenancyStage(base)).toBe(true);
+    expect(isTenancyStage(once)).toBe(true);
+    expect(isTenancyStage(twice)).toBe(true);
+    expect(isTenancyStage(originOnly)).toBe(true);
+    expect(isTenancyStage(plain)).toBe(false);
+    expect(isTenancyStage(null)).toBe(false);
+    expect(isTenancyStage('tenancy')).toBe(false);
+  });
+
+  it('surfaces validated own-property region and cell on readAmbientTenantBinding while omitting absent or unsafe values', () => {
+    const valid = readAmbientTenantBinding({
+      [TENANT_CONTEXT_KEY]: { tenantId: 'acme', path: [], region: 'eu-west', cell: 'cell-2' },
+    });
+    expect(valid).toEqual({ tenantId: 'acme', path: [], region: 'eu-west', cell: 'cell-2' });
+    expect(Object.isFrozen(valid)).toBe(true);
+
+    const absent = readAmbientTenantBinding({ [TENANT_CONTEXT_KEY]: { tenantId: 'acme' } });
+    expect(absent).toEqual({ tenantId: 'acme', path: [] });
+    expect(absent !== undefined && Object.hasOwn(absent, 'region')).toBe(false);
+    expect(absent !== undefined && Object.hasOwn(absent, 'cell')).toBe(false);
+
+    const inherited = Object.assign(Object.create({ region: 'proto-eu', cell: 'proto-c1' }) as object, {
+      tenantId: 'acme',
+      path: [],
+    });
+    const fromInherited = readAmbientTenantBinding({ [TENANT_CONTEXT_KEY]: inherited });
+    expect(fromInherited).toEqual({ tenantId: 'acme', path: [] });
+    expect(fromInherited !== undefined && Object.hasOwn(fromInherited, 'region')).toBe(false);
+    expect(fromInherited !== undefined && Object.hasOwn(fromInherited, 'cell')).toBe(false);
+
+    const badValues = ['c1\r\nx', 'r'.repeat(129), ' eu', '__proto__', 123, null];
+    for (const bad of badValues) {
+      const result = readAmbientTenantBinding({
+        [TENANT_CONTEXT_KEY]: { tenantId: 'acme', path: [], region: bad, cell: bad },
+      });
+      expect(result).toEqual({ tenantId: 'acme', path: [] });
+    }
+  });
+
+  it('property: region and cell are surfaced if and only if they are valid own-property identifiers', async () => {
+    const valArb = fc.oneof(
+      fc.constantFrom('eu-west', 'us-east-1', 'cell-2', 'a'.repeat(128)),
+      fc.constantFrom('', ' bad', 'a\nb', 'a\r\nb', 'a'.repeat(129), '__proto__', 'constructor')
+    );
+    const isValid = (v: string): boolean => {
+      if (
+        v.length === 0 ||
+        v.length > 128 ||
+        v.trim() !== v ||
+        v === '__proto__' ||
+        v === 'constructor' ||
+        v === 'prototype'
+      ) {
+        return false;
+      }
+      for (let i = 0; i < v.length; i++) {
+        const c = v.charCodeAt(i);
+        if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return false;
+      }
+      return true;
+    };
+    await fc.assert(
+      fc.property(valArb, valArb, (region, cell) => {
+        const res = readAmbientTenantBinding({
+          [TENANT_CONTEXT_KEY]: { tenantId: 'acme', path: [], region, cell },
+        });
+        expect(res?.tenantId).toBe('acme');
+        expect(res?.region).toBe(isValid(region) ? region : undefined);
+        expect(res?.cell).toBe(isValid(cell) ? cell : undefined);
+      }),
+      { seed: 20270102, numRuns: 100 }
+    );
   });
 
   it('property: one-way containment matches prefix relation strictly', () => {

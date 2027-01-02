@@ -487,7 +487,7 @@ export function authorize<
         requiredAction: action,
       });
     }
-    if (auth.grants === undefined && allowCrossTenantAmbient !== true) {
+    if (allowCrossTenantAmbient !== true) {
       const failure = findAmbientTenantFailure(ctx, auth);
       if (
         failure !== undefined &&

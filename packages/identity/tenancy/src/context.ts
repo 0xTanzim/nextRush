@@ -3,6 +3,7 @@ import {
   AUTH_CONTEXT_KEY,
   AUTH_REBIND_HOOK_KEY,
   TENANT_CONTEXT_KEY,
+  bindingCoversPath,
   checkTenantAuthScopeBinding,
   readAmbientTenantBinding,
 } from '@nextrush/stage-meta';
@@ -29,6 +30,37 @@ const MOUNTED = Symbol('nextrush.tenancy.mounted');
 const SELECTED = Symbol('nextrush.tenancy.selected');
 export const DI_SEALED_KEY = Symbol('nextrush.tenancy.diSealed');
 const UNOWNED: TenantOwner = Object.freeze({ name: 'tenancy', masked: false });
+
+export type TenancyInvalidateListener = (tenantId: string | undefined) => void;
+const INVALIDATE_LISTENERS = new WeakMap<object, Set<TenancyInvalidateListener>>();
+
+export function subscribeTenancyInvalidate(
+  tenancy: object,
+  listener: TenancyInvalidateListener
+): () => void {
+  let set = INVALIDATE_LISTENERS.get(tenancy);
+  if (set === undefined) {
+    set = new Set<TenancyInvalidateListener>();
+    INVALIDATE_LISTENERS.set(tenancy, set);
+  }
+  set.add(listener);
+  const target = set;
+  return () => {
+    target.delete(listener);
+  };
+}
+
+export function notifyTenancyInvalidate(tenancy: object, tenantId: string | undefined): void {
+  const set = INVALIDATE_LISTENERS.get(tenancy);
+  if (set === undefined || set.size === 0) return;
+  for (const listener of [...set]) {
+    try {
+      listener(tenantId);
+    } catch {
+      continue;
+    }
+  }
+}
 
 export function buildTenant<TData, K extends string = string>(
   tenantId: unknown,
@@ -234,6 +266,22 @@ export function findAuthMismatch(ctx: StateCarrier, tenant: Tenant<unknown>): st
       const grants = auth.grants as readonly unknown[];
       const matchesTenant = grants.some((g) => isRecord(g) && g.tenantId === tenant.tenantId);
       if (!matchesTenant) return 'tenant_mismatch';
+      const matchesPath = grants.some(
+        (g) =>
+          isRecord(g) &&
+          typeof g.tenantId === 'string' &&
+          Array.isArray(g.path) &&
+          bindingCoversPath(
+            {
+              tenantId: g.tenantId,
+              path: g.path as readonly ScopeNode[],
+              ...(typeof g.inherit === 'boolean' ? { inherit: g.inherit } : {}),
+            },
+            tenant.tenantId,
+            tenant.path
+          )
+      );
+      if (!matchesPath) return 'path_mismatch';
     }
     if (scope === undefined || scope === null) {
       return hasGrants ? undefined : 'unscoped_auth_on_ambient_tenant';

@@ -24,7 +24,7 @@ function attachOperatorErrorAttributes(
 import { HOST_INSPECTION_PORT } from '@nextrush/http-codec/symbols';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { monotonicNowMs } from '@nextrush/http-codec/time';
-import { ROUTE_PREFIX_KEY, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import { ROUTE_PREFIX_KEY, TELEMETRY_CARRIER_KEY, readAmbientTenantBinding } from '@nextrush/stage-meta';
 import type { Context, HostInspectionPort, Middleware, RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
@@ -308,6 +308,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const maxAttributesPerSpan = Math.max(1, Math.floor(options.limits?.maxAttributesPerSpan ?? 64));
   const wideEventsMode = options.wideEvents ?? 'sampled';
   const hashUserId = options.redaction?.hashUserId ?? isProd;
+  const readAmbientTenant = options.readAmbientTenant === true;
   const trustParentSampling = options.sampling?.trustParentSampling ?? !isProd;
   const childStageSpansMode = options.childStageSpans ?? 'middleware-and-async';
   const serviceTimingMetric = sanitizeTimingMetricName(options.serviceName) || 'total';
@@ -629,6 +630,19 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           hasUntrustedAttrs = true;
           for (const [k, v] of Object.entries(token.userContext.attributes)) {
             attrs[k] = v;
+          }
+        }
+      }
+      if (readAmbientTenant && token.userContext?.tenantId === undefined) {
+        const ambient = readAmbientTenantBinding(token.ctx.state);
+        if (ambient !== undefined) {
+          hasUntrustedAttrs = true;
+          attrs['nextrush.tenant.id'] = ambient.tenantId;
+          if (ambient.region !== undefined) {
+            attrs['nextrush.tenant.region'] = ambient.region;
+          }
+          if (ambient.cell !== undefined) {
+            attrs['nextrush.tenant.cell'] = ambient.cell;
           }
         }
       }

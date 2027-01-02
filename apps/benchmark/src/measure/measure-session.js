@@ -168,6 +168,7 @@ export async function measureRun(tool, scenario, conn, session) {
       duration,
       scenario,
       clientPinCores,
+      sampleAllClientCpus: Boolean(process.env.REMOTE_AGENT_URL?.trim()),
       runId,
       rate,
     });

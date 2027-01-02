@@ -23,6 +23,8 @@
 | --- | --- | --- |
 | `1.0` | `2026-12-31` | Initial Architecture Freeze RFC replacing the uncommitted pre-release draft in `RFC-063 §17`. Locks L1 strict-JSON `Tenant`, stutter-free tree-shakeable `defineTenancy()` & `defineClassTenancy()`, two-stage `narrow()`, P0 `ScopedGrant` + one-way auth binding, distributed cache consistency contract, separate `createTenantResourcePool()`, HMAC signer/verifier propagation, and separate `region`/`cell`/`version` fields. |
 | `1.1` | `2026-12-31` | Adopted Option B pre-`1.0` clean-break for `@nextrush/auth` (`0.2.0-beta.2 -> 0.3.0-beta.0`): deleted legacy `orgId`/`branchId`/`workspaceId` fields, `isLegacyCompatible()`, two-way `isPrefixCompatible()`, and multi-tenant flat-`roles` duality. Made `grants: readonly ScopedGrant[]` the sole multi-tenant authorization model while keeping unscoped `roles`/`permissions` strictly for single-tenant (non-tenancy) apps — failing closed if an ambient tenant is present without `allowCrossTenantAmbient: true`. |
+| `1.2` | `2027-01-02` | Phase 1 hardening (`openspec/changes/tenancy-phase-one-hardening`): hard `maxLiveEntries` admission cap (`503 TENANT_POOL_OVERLOADED`), `createTimeoutMs`/`disposeTimeoutMs`/`idleTtlMs`/`onError`/`invalidateMatch`, `close()` initializer abort, exclusive-owner auto-drain on `Tenancy` invalidation; bounded L2 `TenantStore` I/O (`timeoutMs`, `maxRecordBytes: 65_536` pre-`JSON.parse()`), `load({ minVersion })` L2 write-back through `pendingWrites` fence, `invalidateLookup(ref)` / `invalidateLookupLocal(ref)`, finite `cache.clock()` fail-closed guard; coalesced & backpressured `narrow()` with sync L1 zero-Promise fast path; cross-package fixes (`@nextrush/class` `GUARD_DENY_STATUS_KEY = 404`, `@nextrush/auth/testing` `grants`, `@nextrush/testing` `imports`, `TenantClsStore<TData, K>`, `ScheduleTenant` optional metadata). |
+| `1.3` | `2027-01-02` | Phase 2 AX & observability (`openspec/changes/tenancy-phase-two-ax-observability`): L1 `forwardStageMeta()` forwards `TENANCY_STAGE_KEY`, new `isTenancyStage()` helper, and validated optional `region`/`cell` on `AmbientTenantBinding`; `@nextrush/class` propagates `TENANCY_STAGE_KEY` onto lowered `StageKind.GUARD` and fused `StageKind.HANDLER` stages; pre-computed deeply frozen secret-free `tenancy.describe()` (`schema: 'nextrush.tenancy.v1'`) on `Tenancy` and `ClassTenancyHandle`; `@nextrush/ax` projects `tenantScoped` in `ApplicationModel`, `securityHash`, and `nextrush.matrix.v1` JSON plus `NR_SEC_AUTH_BEFORE_TENANCY` with strict `i > firstAuthIdx`; `@nextrush/telemetry` adds opt-in `TelemetryOptions.readAmbientTenant` inside `finalizeRequest()` (sampled spans & wide events only, zero Prometheus labels) and allowlists `nextrush.tenant.{id,region,cell}` from opaque-credential false positives in `redactor.ts` while preserving secret scrubbing and custom `redactAttribute` hooks. |
 
 ---
 
@@ -427,7 +429,8 @@ export function createTenantResourcePool<TData, K extends string, TResource>(
 - `use(tenant, fn, opts?)`: acquires lease (`activeLeases++`), executes `fn(resource)`, releases in `finally` (`activeLeases--`; triggers `dispose()` if entry is `draining` and `activeLeases === 0`).
 - Failed `create()` removes the entry immediately (never caches broken pools).
 - `invalidate(key?)` marks entries `draining` (disposes immediately if `activeLeases === 0`, otherwise on last lease release).
-- `close()` rejects new `use()` calls, waits for all active leases to drain, and disposes every entry.
+- Hard admission cap (`maxLiveEntries`, default `maxEntries`) counts `entries`, `draining`, and unsettled timed-out drivers; idle LRU victims drain before rejecting active saturation with retryable `503 TENANT_POOL_OVERLOADED`. Optional `createTimeoutMs`, `disposeTimeoutMs`, `idleTtlMs`, `onError`, and `invalidateMatch` bound lifecycle hangs and sync exclusive-owner auto-drain on `Tenancy` invalidation.
+- `close()` rejects new `use()` calls, aborts in-flight initializers, detaches invalidation listeners, waits for active leases to drain, and disposes every entry (including late-resolving resources).
 - **Contract note:** Shared connection pool does **not** grant shared tenant authority — application repositories must still scope queries by `tenant.tenantId` / Postgres RLS.
 
 ---
@@ -526,7 +529,56 @@ export function createTenantResourcePool<TData, K extends string, TResource>(
 
 ---
 
-## 17. Future Work
+## 17. Phase 2 AX & Observability (v1.3)
+
+All interop between L3 `@nextrush/tenancy`, L2 `@nextrush/ax`/`@nextrush/class`, and L1 `@nextrush/telemetry` flows strictly through L1 `@nextrush/stage-meta` (zero L1→L3 or L2→L3 dependencies):
+
+- **L1 `@nextrush/stage-meta`:** `forwardStageMeta()` forwards non-enumerable `TENANCY_STAGE_KEY: true`; `isTenancyStage()` detects direct and wrapped tenancy stages (function-only, cycle-safe); `readAmbientTenantBinding(state)` optionally surfaces validated own-property `region` and `cell` without breaking `{ tenantId, path }` equality.
+- **L2 `@nextrush/class`:** Both lowered `StageKind.GUARD` wrappers (`direct-handler-compiler.ts`) and fused `StageKind.HANDLER` functions (`route-compiler.ts`) preserve `TENANCY_STAGE_KEY: true`; `extractGuardSecurityMeta()` uses `isTenancyStage()` (plus object-instance guards).
+- **L3 `@nextrush/tenancy`:** `tenancy.describe()` and `handle.describe()` return the exact pre-computed, deeply frozen, secret-free `TenancyDescription` (`schema: 'nextrush.tenancy.v1'`) built once inside `.build()`. Selector `kind` tags (`subdomain`, `custom-domain`, `header`, `path-param`, `path-segment`, `custom`, `signed`) are tracked via a `WeakMap`.
+- **L2 `@nextrush/ax`:** `ApplicationModel['routes'][number]` projects `tenantScoped?: boolean` and contributes `rsec:<method>:<path>:tenant-scoped` to `hashes.securityHash`. `nextrush.matrix.v1` adds `tenantScoped: boolean` on `SecurityMatrixRow` and `tenantScoped: number` on `SecurityMatrixSummary` while keeping markdown columns stable. `analyzeSecurityPolicy()` (`doctor(app)`) emits `NR_SEC_AUTH_BEFORE_TENANCY` when any pre-handler auth stage runs at a strictly earlier index than an effective `isTenancyStage()` stage (`firstAuthIdx !== -1 && i > firstAuthIdx`, preventing false positives on valid fused Class `@UseGuard(tenancy.Guard, AuthGuard)` routes).
+- **L1 `@nextrush/telemetry`:** Opt-in `TelemetryOptions.readAmbientTenant` (default `false`) enriches sampled SERVER spans and `nextrush.event.v1` wide events from `readAmbientTenantBinding(token.ctx.state)` inside `finalizeRequest()` when `token.userContext?.tenantId === undefined`. Ambient tenant IDs never enter Prometheus metric labels. `nextrush.tenant.{id,region,cell}` are added to `OPAQUE_ALLOWED_KEYS` in `redactor.ts` so hyphenated identifiers (such as `us-east-1`) are not mangled by the opaque-credential heuristic while known secret scrubbing and custom `redactAttribute` hooks remain active.
+
+### Consumer Integration Recipes
+
+```ts
+import { rateLimit } from '@nextrush/rate-limit';
+import { createTelemetry } from '@nextrush/telemetry';
+import { createTenantResourcePool, getTenant } from '@nextrush/tenancy';
+
+export const telemetry = createTelemetry({
+  serviceName: 'billing-api',
+  readAmbientTenant: true,
+  sampling: { ratio: 0.1 },
+  wideEvents: 'sampled',
+});
+
+export const tenantRateLimit = rateLimit({
+  max: 120,
+  window: '1m',
+  keyGenerator: (ctx) => getTenant(ctx)?.tenantId ?? ctx.ip ?? 'unknown',
+});
+
+export const dbPool = createTenantResourcePool(billingTenancy, {
+  maxEntries: 64,
+  maxLiveEntries: 64,
+  key: (tenant) => `${tenant.region ?? 'default'}:${tenant.cell ?? 'default'}:${tenant.data.shardUrl}:v${String(tenant.version ?? 0)}`,
+  create: (tenant, { signal }) => openTenantClient(tenant.data.shardUrl, { signal }),
+  dispose: (client) => client.end(),
+});
+```
+
+Note: `ClassTenancyHandle.describe()` forwards to `ensureTenancy().describe()`, so handles configured with `.inject(...)` throw `TENANT_CONFIG_INVALID` if called before DI module initialization.
+
+### Operational Boundary Caveats
+
+- Data-plane scoping only: pair with database-level RLS (`FORCE ROW LEVEL SECURITY` and `NOBYPASSRLS`) and your own control plane for provisioning and migrations.
+- `tenancy.load()` and `tenancy.resolve()` bypass `admit()`. Enforce suspension or maintenance checks inside queue workers and internal callers explicitly.
+- Ambient tenant identifiers must never become Prometheus metric labels; use `readAmbientTenant: true` for sampled spans and wide events only.
+- `@nextrush/tenancy/propagation` uses shared-secret HMAC-SHA256; compromise of any signing key compromises every service holding that key until rotated via `kid`.
+- On Cloudflare Workers (`workerd`), set `limits: { coalesce: false }` when requests cannot share cross-request promises or I/O objects across isolates.
+
+## 18. Future Work
 
 - Ecosystem cache adapters (`@nextrush/tenancy-redis`, Cloudflare KV / DynamoDB adapters) built on `TenantStore`.
 - Optional ORM/database integration recipes or companion packages (Drizzle / Prisma / `pg` RLS) keeping `@nextrush/tenancy` ORM-free.

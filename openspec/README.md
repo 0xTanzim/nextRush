@@ -73,7 +73,7 @@ set actually grows.
 
 ## 2. Capability registry
 
-The registry currently contains **23 durable capabilities**. This is the ownership index for
+The registry currently contains **24 durable capabilities**. This is the ownership index for
 changes; it is not a target count or a reason to create more folders. For each change, select
 the closest existing owner based on the behavior being specified.
 
@@ -102,6 +102,7 @@ the closest existing owner based on the behavior being specified.
 | `dev-tooling` | The `@nextrush/dev` local-development lifecycle contract: the CLI (`dev`, `build`, `generate`, `codemod`), SWC-everywhere TypeScript compilation with guaranteed decorator-metadata emission (so DI works), cross-runtime process spawning and native-watcher auto-restart, the incremental build cache, type-declaration emission, the cross-runtime loader-resolution strategy, and the toolchain's diagnostics and verification bar. |
 | `ecosystem-interop` | Optional, opt-in adapters that wrap a stable external execution contract into NextRush `Middleware`, without reversing the dependency arrow into core, without claiming Edge portability, and with a test-backed compatibility registry. |
 | `agent-experience` | Package-native, CLI-independent Agent Experience (AX): per-package offline `agent-manifest.json`, optional tree-shakeable `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`), standalone `@nextrush/ax` / `nextrush/ax`, `nextrush.model.v1` with split hashes and certainty states, `nextrush.error.v1` dual-channel diagnostics, single-engine tracing, and `nextrush.receipt.v1` verification receipts. |
+| `multi-tenancy` | Pre-auth multi-tenant request data plane (`@nextrush/tenancy`): stutter-free `defineTenancy()`, tree-shakeable selectors, strict JSON-only frozen `Tenant`, sync L1 fast path, ref-counted coalescing, two-stage hierarchical `narrow()`, distributed L2 `TenantStore` consistency contract, `region`/`cell`/`version` placement isolation, zero-`reflect-metadata` Class DI parity, signed HMAC propagation, queue `load()`, and admission-bounded active-lease resource pools. |
 
 ### How to choose a capability
 

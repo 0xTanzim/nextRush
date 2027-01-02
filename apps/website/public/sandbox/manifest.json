@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "generatedAt": "2027-01-01T13:16:22.312Z",
+  "generatedAt": "2027-01-02T06:41:50.277Z",
   "modules": [
     {
       "specifier": "nextrush",
       "file": "nextrush.mjs",
-      "sizeBytes": 158324
+      "sizeBytes": 158463
     },
     {
       "specifier": "nextrush/fetch",
       "file": "nextrush-fetch.mjs",
-      "sizeBytes": 74845
+      "sizeBytes": 74929
     },
     {
       "specifier": "@nextrush/core/compiler",
@@ -20,12 +20,12 @@
     {
       "specifier": "nextrush/ax",
       "file": "nextrush-ax.mjs",
-      "sizeBytes": 231103
+      "sizeBytes": 232350
     },
     {
       "specifier": "nextrush/class",
       "file": "nextrush-class.mjs",
-      "sizeBytes": 153457
+      "sizeBytes": 154143
     },
     {
       "specifier": "@nextrush/errors",
@@ -55,7 +55,7 @@
     {
       "specifier": "@nextrush/validation",
       "file": "nextrush-validation.mjs",
-      "sizeBytes": 17619
+      "sizeBytes": 17756
     },
     {
       "specifier": "@nextrush/health",

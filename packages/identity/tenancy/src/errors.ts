@@ -1,4 +1,33 @@
 import { NextRushError, NotFoundError, isNextRushError } from '@nextrush/errors';
+import type { TenantErrorCode } from './types.js';
+
+export const TENANT_ERROR_CODES: readonly TenantErrorCode[] = /* @__PURE__ */ Object.freeze([
+  'TENANT_ADMISSION_FAILED',
+  'TENANT_AUTH_MISMATCH',
+  'TENANT_CACHE_FAILED',
+  'TENANT_CLS_NOT_ACTIVE',
+  'TENANT_CONFIG_INVALID',
+  'TENANT_ERROR',
+  'TENANT_IMMUTABLE',
+  'TENANT_INVALID_IDENTIFIER',
+  'TENANT_INVALID_RECORD',
+  'TENANT_NOT_FOUND',
+  'TENANT_NOT_MOUNTED',
+  'TENANT_POOL_CLOSED',
+  'TENANT_POOL_OVERLOADED',
+  'TENANT_POOL_TIMEOUT',
+  'TENANT_REQUEST_ABORTED',
+  'TENANT_RESOLVER_FAILED',
+  'TENANT_RESOLVER_OVERLOADED',
+  'TENANT_RESOLVER_STALE_ABANDONED',
+  'TENANT_RESOLVER_TIMEOUT',
+  'TENANT_SCOPE_MOVED',
+  'TENANT_STALE',
+  'TENANT_STATE_CONFLICT',
+  'TENANT_TOKEN_INVALID',
+  'TENANT_WRONG_CELL',
+  'TENANT_WRONG_REGION',
+]);
 
 export interface TenantErrorOptions {
   readonly status?: number;
@@ -257,5 +286,27 @@ export function poolClosedError(): TenantError {
     'Tenant resource pool is closed',
     'Do not call use() after close() has started.',
     { retryable: false }
+  );
+}
+
+export function poolOverloadedError(maxLiveEntries: number): TenantError {
+  return internal(
+    503,
+    'TENANT_POOL_OVERLOADED',
+    `Tenant resource pool reached maxLiveEntries (${String(maxLiveEntries)})`,
+    'Raise maxLiveEntries or share pools across tenants using a coarser composite key.',
+    { retryable: true }
+  );
+}
+
+export function poolTimeoutError(stage: 'create' | 'dispose', key: string, timeoutMs: number): TenantError {
+  return internal(
+    503,
+    'TENANT_POOL_TIMEOUT',
+    `Tenant resource pool ${stage} timed out for "${key}" after ${String(timeoutMs)}ms`,
+    stage === 'create'
+      ? 'Honor the AbortSignal in create() or raise createTimeoutMs.'
+      : 'Ensure dispose() resolves promptly or raise disposeTimeoutMs.',
+    { retryable: true }
   );
 }

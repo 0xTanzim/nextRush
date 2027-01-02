@@ -278,3 +278,29 @@ The repository SHALL ship a standalone Agent Skill at `skills/nextrush-auth/SKIL
 - **GIVEN** `skills/nextrush-auth/SKILL.md` and the cross-links in `skills/nextrush*/SKILL.md`
 - **WHEN** documentation link checks and export-alignment checks run
 - **THEN** every referenced symbol, error code, and subpath in `skills/nextrush-auth/SKILL.md` SHALL match the built `@nextrush/auth` and `@nextrush/class` `.d.ts` surfaces with zero broken links
+
+### Requirement: Application model and security matrix project route-level tenancy coverage
+`@nextrush/ax` SHALL project `tenantScoped?: boolean` onto compiled `ApplicationModel['routes'][number]` (true when any effective stage up to and including `StageKind.HANDLER` satisfies `isTenancyStage(stage.fn)`), include `rsec:<method>:<path>:tenant-scoped` in `hashes.securityHash`, and expose additive `tenantScoped: boolean` on `SecurityMatrixRow` and `tenantScoped: number` on `SecurityMatrixSummary` under `nextrush.matrix.v1`.
+
+#### Scenario: Functional and Class tenant-scoped routes appear in matrix() and securityHash
+- **GIVEN** an application with a Functional route behind `tenancy.middleware()`, a Class route behind `@UseGuard(tenancy.Guard)` (both lowered and fused), and a public health route with no tenancy stage
+- **WHEN** `buildApplicationModel(app)` and `matrix(app)` execute
+- **THEN** the Functional and Class tenant routes SHALL report `tenantScoped: true`, the health route SHALL report `tenantScoped: false`, `matrix(app).summary.tenantScoped` SHALL equal the exact count of tenant-scoped routes, and removing `tenancy.middleware()` SHALL deterministically change `model.hashes.securityHash`
+
+#### Scenario: Non-tenant routes report tenantScoped false and existing matrix consumers remain compatible
+- **GIVEN** an existing application that does not use `@nextrush/tenancy`
+- **WHEN** `matrix(app)` and `matrix(app, { format: 'markdown' })` execute
+- **THEN** `schema` SHALL remain `'nextrush.matrix.v1'`, `summary.tenantScoped` SHALL equal `0`, every row SHALL report `tenantScoped: false`, and existing `SecurityMatrixRow` fields and markdown columns SHALL remain intact
+
+### Requirement: AX security analyzer detects auth stages executing before tenancy resolution
+`analyzeSecurityPolicy()` (`doctor(app)`) SHALL emit `NR_SEC_AUTH_BEFORE_TENANCY` when any effective pre-handler stage enforcing authentication or authorization (`ENFORCES_AUTHN`, `ENFORCES_AUTHZ`, `'authn'`, or `'authz'`) executes at a strictly earlier stage index than an effective stage satisfying `isTenancyStage(stage.fn)` (including `StageKind.HANDLER` for fused Class routes), using `policySeverity` (`'warning'` by default, `'error'` under `strict: true`).
+
+#### Scenario: Functional auth-before-tenancy and mixed global-auth before Class tenancy guard emit NR_SEC_AUTH_BEFORE_TENANCY
+- **GIVEN** (a) a Functional router mounting `auth.protect()` before `tenancy.middleware()` (directly or wrapped via `forwardStageMeta`), and (b) an application mounting global `app.use(auth.protect())` before a Class controller decorated with `@UseGuard(tenancy.Guard)` (in both lowered and fused compilation modes)
+- **WHEN** `doctor(app)` and `doctor(app, { strict: true })` run
+- **THEN** every misordered route SHALL emit `NR_SEC_AUTH_BEFORE_TENANCY` naming the route target and offending stage order with remediation instructions to place tenancy resolution before authentication, with severity `'warning'` by default and `'error'` under `strict: true`
+
+#### Scenario: Valid tenancy-before-auth on functional, lowered Class, and fused Class routes emits zero false positives
+- **GIVEN** (a) a Functional router mounting `tenancy.middleware()` before `auth.protect()`, (b) a lowered Class route decorated with `@UseGuard(tenancy.Guard, AuthGuard)`, and (c) a fused Class route (with request-scoped DI or exception filter) decorated with `@UseGuard(tenancy.Guard, AuthGuard)`
+- **WHEN** `doctor(app, { strict: true })` runs
+- **THEN** none of the three valid routes SHALL emit `NR_SEC_AUTH_BEFORE_TENANCY`

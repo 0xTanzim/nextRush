@@ -83,6 +83,7 @@ export function createTestAuthContext(
     ...(overrides.method !== undefined ? { method: overrides.method } : {}),
     ...(overrides.sessionId !== undefined ? { sessionId: overrides.sessionId } : {}),
     ...(overrides.scope !== undefined ? { scope: overrides.scope } : {}),
+    ...(overrides.grants !== undefined ? { grants: overrides.grants } : {}),
     ...(overrides.authoritySource !== undefined
       ? { authoritySource: overrides.authoritySource }
       : {}),

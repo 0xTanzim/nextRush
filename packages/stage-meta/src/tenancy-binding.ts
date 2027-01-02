@@ -9,6 +9,8 @@ export const MAX_SCOPE_DEPTH = 16;
 export interface AmbientTenantBinding {
   readonly tenantId: string;
   readonly path: readonly ScopeNode[];
+  readonly region?: string;
+  readonly cell?: string;
 }
 
 export interface ScopeBindingMismatch {
@@ -122,7 +124,16 @@ export function readAmbientTenantBinding(
   if (!isIdentifier(tenantId)) return undefined;
   const path = readPath(raw, false);
   if (path === undefined) return undefined;
-  return Object.freeze({ tenantId, path });
+  const rawRegion = readOwn(raw, 'region');
+  const region = isIdentifier(rawRegion) ? rawRegion : undefined;
+  const rawCell = readOwn(raw, 'cell');
+  const cell = isIdentifier(rawCell) ? rawCell : undefined;
+  return Object.freeze({
+    tenantId,
+    path,
+    ...(region !== undefined ? { region } : {}),
+    ...(cell !== undefined ? { cell } : {}),
+  });
 }
 
 export function bindingCoversPath(

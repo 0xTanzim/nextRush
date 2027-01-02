@@ -16,10 +16,10 @@ interface Slots extends Record<string, unknown> {
   override?: Tenant<unknown>;
 }
 
-export interface TenantClsStore<TData = Record<string, unknown>> {
-  run<R>(tenant: Tenant<TData>, fn: () => R): R;
-  get(): Tenant<TData> | undefined;
-  require(): Tenant<TData>;
+export interface TenantClsStore<TData = Record<string, unknown>, K extends string = string> {
+  run<R>(tenant: Tenant<TData, K>, fn: () => R): R;
+  get(): Tenant<TData, K> | undefined;
+  require(): Tenant<TData, K>;
 }
 
 export interface TenantClsStoreOptions {
@@ -28,35 +28,35 @@ export interface TenantClsStoreOptions {
 
 const STORES = new WeakMap<object, ClsStore<Slots>>();
 
-export function createTenantClsStore<TData = Record<string, unknown>>(
+export function createTenantClsStore<TData = Record<string, unknown>, K extends string = string>(
   options?: TenantClsStoreOptions
-): TenantClsStore<TData> {
+): TenantClsStore<TData, K> {
   const store = createClsStore<Slots>({ ...options, keys: ['carrier', 'override'] });
-  const readOverride = (): Tenant<TData> | undefined => store.get('override') as Tenant<TData> | undefined;
-  const facade: TenantClsStore<TData> = Object.freeze({
-    run<R>(tenant: Tenant<TData>, fn: () => R): R {
+  const readOverride = (): Tenant<TData, K> | undefined => store.get('override') as Tenant<TData, K> | undefined;
+  const facade: TenantClsStore<TData, K> = Object.freeze({
+    run<R>(tenant: Tenant<TData, K>, fn: () => R): R {
       return store.run({ override: adoptTenant<unknown>(tenant) }, fn);
     },
-    get(): Tenant<TData> | undefined {
+    get(): Tenant<TData, K> | undefined {
       const override = readOverride();
       if (override !== undefined) return override;
       const carrier = store.get('carrier');
-      return carrier === undefined ? undefined : getTenant<TData>(carrier);
+      return carrier === undefined ? undefined : getTenant<TData, K>(carrier);
     },
-    require(): Tenant<TData> {
+    require(): Tenant<TData, K> {
       const override = readOverride();
       if (override !== undefined) return override;
       const carrier = store.get('carrier');
       if (carrier === undefined) throw clsInactiveError();
-      return requireTenant<TData>(carrier);
+      return requireTenant<TData, K>(carrier);
     },
   });
   STORES.set(facade, store);
   return facade;
 }
 
-export function tenantClsMiddleware<TData>(
-  tenantCls: TenantClsStore<TData>,
+export function tenantClsMiddleware<TData, K extends string = string>(
+  tenantCls: TenantClsStore<TData, K>,
   options?: ClsMiddlewareOptions<Context>
 ): Middleware {
   const store = STORES.get(tenantCls);

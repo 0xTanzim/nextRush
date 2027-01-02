@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { LISTEN_HOST, METRICS_INTERVAL_MS, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../../catalog/constants.js';
 import { getDriver } from '../drivers/index.js';
 import {
@@ -27,7 +28,11 @@ export function buildUrl(scenario, port, host = resolveTargetHost()) {
 
 export async function runBenchmark(tool, opts) {
   const driver = getDriver(tool);
-  const clientCpus = opts.clientPinCores ? expandCpuList(opts.clientPinCores) : [];
+  const clientCpus = opts.clientPinCores
+    ? expandCpuList(opts.clientPinCores)
+    : opts.sampleAllClientCpus === true
+      ? Array.from({ length: os.cpus().length }, (_, i) => i)
+      : [];
   const window = clientCpus.length > 0 ? startCpuWindow(clientCpus, opts.readCpuStat ? { read: opts.readCpuStat } : undefined) : null;
   const result = await driver.run({
     url: opts.url,

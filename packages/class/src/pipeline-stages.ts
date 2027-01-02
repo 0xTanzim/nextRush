@@ -1,4 +1,4 @@
-import { ForbiddenError, UnauthorizedError, toErrorEnvelope } from '@nextrush/errors';
+import { ForbiddenError, NotFoundError, UnauthorizedError, toErrorEnvelope } from '@nextrush/errors';
 import { isThenable } from '@nextrush/http-codec/thenable';
 import {
   GUARD_DENY_STATUS_KEY,
@@ -6,6 +6,7 @@ import {
   TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
+  isTenancyStage,
 } from '@nextrush/stage-meta';
 import type {
   Middleware as CoreMiddleware,
@@ -45,39 +46,53 @@ import {
   type ValidationOutcome,
 } from './validation.js';
 
-export const DEFAULT_FORBIDDEN_BODY = Object.freeze(
-  toErrorEnvelope(new ForbiddenError('Forbidden')),
-);
+export const DEFAULT_FORBIDDEN_BODY = Object.freeze(toErrorEnvelope(new ForbiddenError()));
+export const DEFAULT_UNAUTHORIZED_BODY = Object.freeze(toErrorEnvelope(new UnauthorizedError()));
+export const DEFAULT_NOT_FOUND_BODY = Object.freeze(toErrorEnvelope(new NotFoundError()));
 
-export const DEFAULT_UNAUTHORIZED_BODY = Object.freeze(
-  toErrorEnvelope(new UnauthorizedError('Unauthorized')),
-);
+export type GuardDenyStatus = 401 | 403 | 404;
 
 export class GuardForbiddenError extends ForbiddenError {
-  constructor(message = 'Forbidden') {
+  constructor(message?: string) {
     super(message);
     this.name = 'GuardForbiddenError';
   }
 }
 
 export class GuardUnauthorizedError extends UnauthorizedError {
-  constructor(message = 'Unauthorized') {
+  constructor(message?: string) {
     super(message);
     this.name = 'GuardUnauthorizedError';
   }
 }
 
+export class GuardNotFoundError extends NotFoundError {
+  constructor(message?: string) {
+    super(message);
+    this.name = 'GuardNotFoundError';
+  }
+}
+
 export function denyGuardResponse(
   ctx: RouteContext,
-  denyStatus: 401 | 403,
+  denyStatus: GuardDenyStatus,
   shortCircuit: boolean,
 ): unknown {
   if (shortCircuit) {
-    return denyStatus === 401
-      ? ctx.json(DEFAULT_UNAUTHORIZED_BODY, 401)
-      : ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+    return ctx.json(
+      denyStatus === 401
+        ? DEFAULT_UNAUTHORIZED_BODY
+        : denyStatus === 404
+          ? DEFAULT_NOT_FOUND_BODY
+          : DEFAULT_FORBIDDEN_BODY,
+      denyStatus,
+    );
   }
-  throw denyStatus === 401 ? new GuardUnauthorizedError() : new GuardForbiddenError();
+  throw denyStatus === 401
+    ? new GuardUnauthorizedError()
+    : denyStatus === 404
+      ? new GuardNotFoundError()
+      : new GuardForbiddenError();
 }
 
 const EMPTY_SECURITY_CAPS: readonly SecurityCapability[] = Object.freeze([]);
@@ -85,14 +100,14 @@ const EMPTY_SECURITY_CAPS: readonly SecurityCapability[] = Object.freeze([]);
 interface GuardSecurityMeta {
   readonly effects: StageEffectsMask;
   readonly securityCapabilities: readonly SecurityCapability[];
-  readonly denyStatus: 401 | 403;
+  readonly denyStatus: GuardDenyStatus;
   readonly isTenancy?: boolean;
 }
 
 function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMeta {
   let effects: StageEffectsMask = StageEffects.NONE;
   let caps: Set<SecurityCapability> | undefined;
-  let explicitDenyStatus: 401 | 403 | undefined;
+  let explicitDenyStatus: GuardDenyStatus | undefined;
   let isTenancy = false;
   for (const source of sources) {
     if (source === undefined || source === null) continue;
@@ -105,10 +120,15 @@ function extractGuardSecurityMeta(sources: readonly unknown[]): GuardSecurityMet
       for (const cap of srcCaps) caps.add(cap);
     }
     const rawDeny = (source as Record<symbol, unknown>)[GUARD_DENY_STATUS_KEY];
-    if (rawDeny === 401 || rawDeny === 403) explicitDenyStatus = rawDeny;
-    if ((source as Record<symbol, unknown>)[TENANCY_STAGE_KEY] === true) isTenancy = true;
+    if (rawDeny === 401 || rawDeny === 403 || rawDeny === 404) explicitDenyStatus = rawDeny;
+    if (
+      isTenancyStage(source) ||
+      (typeof source === 'object' && (source as Record<symbol, unknown>)[TENANCY_STAGE_KEY] === true)
+    ) {
+      isTenancy = true;
+    }
   }
-  const denyStatus: 401 | 403 =
+  const denyStatus: GuardDenyStatus =
     explicitDenyStatus ??
     ((effects & StageEffects.ENFORCES_AUTHN) !== 0 && (effects & StageEffects.ENFORCES_AUTHZ) === 0
       ? 401
@@ -142,7 +162,7 @@ export interface CompiledGuardEntry {
   readonly needsSlots: boolean;
   readonly effects: StageEffectsMask;
   readonly securityCapabilities: readonly SecurityCapability[];
-  readonly denyStatus: 401 | 403;
+  readonly denyStatus: GuardDenyStatus;
   readonly isTenancy?: boolean;
 }
 
@@ -353,7 +373,7 @@ function continueGuardAsync1(
   slots: unknown[] | undefined,
   nextStage: PipelineFn,
   shortCircuitForbidden: boolean,
-  denyStatus: 401 | 403,
+  denyStatus: GuardDenyStatus,
 ): PromiseLike<unknown> {
   return pending.then((ok) => {
     if ((ok as unknown) !== true) {
@@ -369,7 +389,7 @@ function finishGuardOutcome(
   slots: unknown[] | undefined,
   nextStage: PipelineFn,
   shortCircuitForbidden: boolean,
-  denyStatus: 401 | 403,
+  denyStatus: GuardDenyStatus,
 ): unknown {
   if (allowed === false) {
     return denyGuardResponse(ctx, denyStatus, shortCircuitForbidden);

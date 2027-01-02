@@ -72,6 +72,27 @@ test('runBenchmark records nothing when the client is not pinned, so there is no
   assert.equal('clientCpu' in result, false);
 });
 
+test('runBenchmark samples all logical CPUs on a dedicated two-machine client when sampleAllClientCpus is true', async () => {
+  const os = await import('node:os');
+  const cpuCount = os.default.cpus().length;
+  const expectedCpus = Array.from({ length: cpuCount }, (_, i) => i);
+  const zero = Object.fromEntries(expectedCpus.map((c) => [c, [0, 0, 0]]));
+  const busy = Object.fromEntries(expectedCpus.map((c) => [c, [30, 0, 70]]));
+  registerFake({ rps: 5 });
+  const reads = [stat(zero), stat(busy)];
+  const result = await runBenchmark('fake-sat', {
+    url: 'http://x',
+    connections: 1,
+    threads: 1,
+    duration: '1s',
+    scenario: {},
+    clientPinCores: null,
+    sampleAllClientCpus: true,
+    readCpuStat: () => reads.shift(),
+  });
+  assert.deepEqual(result.clientCpu, { cpus: expectedCpus, busyPct: 30 });
+});
+
 const cellsWith = (runs) => ({
   'raw-node': {
     scenarios: {

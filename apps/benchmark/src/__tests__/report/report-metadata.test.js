@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { generateMarkdownReport } from '../../../scripts/report-md.js';
+import { buildReadmeTables } from '../../report/readme-tables.js';
+import { buildScoreboard } from '../../report/scoreboard.js';
 import { resolveFrameworkVersions } from '../../report/versions.js';
 
 function cell(rps) {
@@ -295,4 +297,22 @@ test('FA11: an unchecked build is reported as unverified, never as fresh', () =>
   const md = generateMarkdownReport(report({ configuration: {} }));
   assert.match(md, /\*\*Build:\*\* not verified/);
   assert.doesNotMatch(md, /built after their last source change/);
+});
+
+test('two-machine reports render isolation topology instead of claiming CPU pinning is off', () => {
+  const r = report({
+    configuration: {
+      topology: 'two-machine',
+      placementStrength: 'cgroup_contained',
+      pinCores: null,
+      clientPinCores: null,
+    },
+  });
+  const sb = buildScoreboard(r);
+  const tables = buildReadmeTables(sb);
+  assert.match(tables, /two-machine \(cgroup_contained\)/);
+  assert.doesNotMatch(tables, /CPU pinning off/);
+
+  const md = generateMarkdownReport(r);
+  assert.match(md, /\| CPU pinning \| two-machine \(cgroup_contained\) \|/);
 });

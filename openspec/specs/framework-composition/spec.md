@@ -326,3 +326,53 @@ GitHub Actions workflows SHALL prevent `0-job` workflow failures on `changeset-r
 - **GIVEN** a pull request modifying only `.github/workflows/release.yml` or `docs/**`
 - **WHEN** `ci.yml` runs on the pull request
 - **THEN** the `changes` gate job reports `code=false`, heavy workspace jobs (`ci`, `runtime-parity`, `request-cost-gate`, `create-nextrush-install-matrix`) are skipped or short-circuited cleanly while the workflow completes green with `>0` executed jobs
+
+---
+
+### Requirement: `@nextrush/tenancy` composes as one Layer-3 ESM-only package with zero-bleed subpaths and optional `nextrush/tenancy` umbrella re-export
+`@nextrush/tenancy` SHALL publish as one Layer-3 ESM-only `sideEffects: false` package with subpaths `.`, `./class`, `./cls`, `./propagation`, and `./testing`, optional peers `@nextrush/class` and `@nextrush/cls`, zero runtime dependency on `@nextrush/auth`, and zero `node:*` in portable `src/`/`dist/`. `nextrush/tenancy` SHALL add `0 B` to core bundles and throw `TENANCY_PEER_MISSING` when absent.
+
+#### Scenario: Monorepo composition, portability, bundle-budget, and missing-peer gates pass with zero core bloat
+- **GIVEN** `@nextrush/tenancy` built across all 5 subpaths and registered in the package catalog alongside `nextrush/tenancy`
+- **WHEN** `pnpm validate:v5-invariants`, `pnpm validate:architecture-boundaries`, `pnpm validate:bundle-size`, `pnpm validate:esm-only`, `pnpm validate:manifest-composition`, and `pnpm --filter @nextrush/tenancy run exports:check` execute, and `nextrush/tenancy` is imported with `@nextrush/tenancy` unresolvable
+- **THEN** all validators exit `0` with zero `node:*` leakage in portable `src/`/`dist/`, `0 B` added to `nextrush` root / `core-only` / adapter bundles, and missing-peer import fails with `TENANCY_PEER_MISSING` naming `@nextrush/tenancy` and the package-manager install command
+
+---
+
+### Requirement: `@nextrush/class` `@UseMiddleware` accepts canonical `Middleware` cleanly without unsafe type intersections
+`@UseMiddleware` in `@nextrush/class` SHALL accept both `MiddlewareFn` and canonical `@nextrush/types` `Middleware` directly so `@nextrush/tenancy` (`Tenancy.middleware()`) returns plain `Middleware` without intersecting `Omit<TenantRequest, 'get'>` or other unsound type casts.
+
+#### Scenario: Functional `tenancy.middleware()` mounts cleanly inside `@UseMiddleware()` with strict TypeScript checking
+- **GIVEN** a `@Controller('/items')` decorated with `@UseMiddleware(tenancy.middleware())` where `tenancy.middleware()` has return type `Middleware`
+- **WHEN** compiled under `tsc --strict` and executed via `registerModule()`
+- **THEN** TypeScript compiles with zero errors or casts, and requests execute `tenancy.middleware()` before controller guards and handlers
+
+---
+
+### Requirement: Multi-tenant testing helpers preserve scoped grants and dynamic module imports
+`@nextrush/auth/testing` `createTestAuthContext(overrides)` SHALL preserve `overrides.grants` on normalized `AuthenticatedAuthContext` objects. `@nextrush/testing` `createTestModule(config)` SHALL accept `imports?: readonly ModuleImport[]`, resolve imported module providers and controllers via canonical `@nextrush/class` semantics before applying `.override(...)` bindings, and reject invalid or cyclic imports fail-fast.
+
+#### Scenario: `createTestAuthContext({ grants })` enforces one-way scoped grants against an ambient narrowed tenant
+- **GIVEN** a route guarded by `@nextrush/auth` with an ambient tenant `{ tenantId: 'acme', path: [{ kind: 'company', id: 'c1' }, { kind: 'branch', id: 'b1' }] }`
+- **WHEN** tests construct auth contexts via `createTestAuthContext({ grants: [{ tenantId: 'acme', path: [{ kind: 'company', id: 'c1' }], roles: ['manager'], permissions: ['payroll:read'] }] })` and a sibling-branch grant for `c2`
+- **THEN** `auth.grants` is preserved and frozen on the returned context, the `c1` ancestor grant authorizes the `c1/b1` route, and the `c2` grant fails closed (`403`) without falling back to unscoped top-level roles
+
+#### Scenario: `createTestModule({ imports: [erp.module()] })` boots `defineClassTenancy()` and honors `.override()` precedence
+- **GIVEN** `defineClassTenancy('erp').inject(DbService)...` and a controller decorated with `@UseGuard(erp.Guard)` and `@erp.CurrentTenant()`
+- **WHEN** a test executes `await createTestModule({ imports: [DatabaseModule, erp.module({ imports: [DatabaseModule] })], controllers: [PayrollController] }).override(DbService).useValue(fakeDb).compile()` and sends a request via `ref.request('GET', ...)`
+- **THEN** `erp.module()` registers `erp.TENANCY` and `erp.TENANT`, `.override(DbService).useValue(fakeDb)` replaces the imported `DbService` before `container.bootstrap()`, `TenancyGuard` resolves the tenant using `fakeDb`, and `@erp.CurrentTenant()` injects the isolated `Tenant`
+
+#### Scenario: `createTestModule()` rejects invalid, non-`@Module`, or cyclic `imports` fail-fast without partial container corruption
+- **GIVEN** `createTestModule({ imports: [NotAModule] })` (a bare class missing `@Module(...)`), `createTestModule({ imports: [null] })`, or `createTestModule({ imports: [CyclicModule] })`
+- **WHEN** `.compile()` is called
+- **THEN** `.compile()` rejects fail-fast with a deterministic DI/module error rather than silently skipping imported providers
+
+---
+
+### Requirement: Tenant CLS stores and scheduled tenant bindings preserve full scope metadata
+`@nextrush/tenancy/cls` `TenantClsStore<TData, K>` and `createTenantClsStore<TData, K>()` SHALL preserve the literal scope-kind generic `K extends string = string` through `run()`, `get()`, `require()`, and `defineClassTenancy().CURRENT`. `@nextrush/extensions/schedule` `ScheduleTenant` SHALL declare optional `path`, `version`, `region`, and `cell` fields via `@nextrush/types` with zero runtime dependency on `@nextrush/tenancy`.
+
+#### Scenario: `TenantClsStore<TData, K>` and `ScheduleTenant` type-check strictly with narrow ERP scope kinds and preserve runtime metadata
+- **GIVEN** `defineClassTenancy('erp').scopes('company', 'branch')...` and a scheduled tenant job binding `tenants: { resolve: (id, signal) => erp.load(id, { signal }), run: (t, fn) => t ? erp.CURRENT.run(t, fn) : fn() }`
+- **WHEN** type-checked under `tsc --strict` and executed in a tenant-scoped schedule run
+- **THEN** `erp.CURRENT.require().path[number]['kind']` infers `'company' | 'branch'` (not widened `string`), `erp.load()`'s `Tenant` is assignable to `ScheduleTenant` without type assertions, and `@nextrush/extensions/schedule` retains zero dependency on `@nextrush/tenancy`

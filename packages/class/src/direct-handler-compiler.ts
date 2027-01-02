@@ -3,6 +3,7 @@ import {
   MIDDLEWARE_NAME_KEY,
   StageEffects,
   StageKind,
+  TENANCY_STAGE_KEY,
   tagSecurityCapabilities,
   tagStage,
   tagStageEffects,
@@ -194,6 +195,13 @@ export function compileDirectUnobservedHandler(
       }
       if (g.securityCapabilities.length > 0) {
         tagSecurityCapabilities(guardStage as unknown as CoreMiddleware, g.securityCapabilities);
+      }
+      if (g.isTenancy === true) {
+        Object.defineProperty(guardStage, TENANCY_STAGE_KEY, {
+          value: true,
+          enumerable: false,
+          configurable: true,
+        });
       }
       stagesOut.push(guardStage);
     }

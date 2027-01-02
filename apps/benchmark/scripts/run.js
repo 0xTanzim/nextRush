@@ -296,8 +296,23 @@ async function main() {
   const environmentStart = captureEnvironmentSnapshot();
   const buildFreshness = inspectBuild();
 
+  const targetHostEnv = process.env.TARGET_HOST?.trim();
+  const hasRemoteAgent = Boolean(process.env.REMOTE_AGENT_URL?.trim());
+  const detectedTopology =
+    hasRemoteAgent ||
+    (targetHostEnv && targetHostEnv !== LISTEN_HOST && targetHostEnv !== '127.0.0.1' && targetHostEnv !== 'localhost')
+      ? 'two-machine'
+      : 'single-machine';
+
   if (invocation.publish) {
-    const blockers = publishBlockers({ toolName: activeTool, buildFreshness, environmentStart });
+    const blockers = publishBlockers({
+      toolName: activeTool,
+      buildFreshness,
+      environmentStart,
+      topology: detectedTopology,
+      clientPinCores,
+      sampleAllClientCpus: hasRemoteAgent,
+    });
     if (blockers.length > 0) throw publishBlockedError(blockers);
   }
 
@@ -366,6 +381,27 @@ async function main() {
     physicalCoreGroups: readPhysicalCoreGroups(),
     allowedCpuSet: expandCpuList(clientPinCores ?? pinCores ?? '') || null,
   };
+  if (hasRemoteAgent) {
+    try {
+      const headers = process.env.NB_AGENT_TOKEN ? { 'x-nb-token': process.env.NB_AGENT_TOKEN } : {};
+      const resp = await fetch(`${process.env.REMOTE_AGENT_URL.trim().replace(/\/+$/, '')}/v2/health`, {
+        headers,
+        signal: AbortSignal.timeout(3000),
+      });
+      if (resp.ok) {
+        const health = await resp.json();
+        const remoteSys = health?.system;
+        if (remoteSys && typeof remoteSys === 'object') {
+          if (remoteSys.bunVersion) sysInfo.bunVersion = remoteSys.bunVersion;
+          if (remoteSys.nodeVersion) sysInfo.nodeVersion = remoteSys.nodeVersion;
+          if (remoteSys.cpuModel) sysInfo.cpuModel = remoteSys.cpuModel;
+          if (typeof remoteSys.cpuCores === 'number') sysInfo.cpuCores = remoteSys.cpuCores;
+        }
+      }
+    } catch {
+      logWarn('Could not fetch remote server system info from /v2/health; using local host metadata.');
+    }
+  }
   if (!Array.isArray(sysInfo.allowedCpuSet) || sysInfo.allowedCpuSet.length === 0) {
     try {
       const { readFileSync } = await import('node:fs');
@@ -504,12 +540,7 @@ async function main() {
 
   const environmentEnd = captureEnvironmentSnapshot();
 
-  const targetHostEnv = process.env.TARGET_HOST?.trim();
-  const topology =
-    process.env.REMOTE_AGENT_URL ||
-    (targetHostEnv && targetHostEnv !== LISTEN_HOST && targetHostEnv !== '127.0.0.1' && targetHostEnv !== 'localhost')
-      ? 'two-machine'
-      : 'single-machine';
+  const topology = detectedTopology;
 
   const cgroupCaps = probeCgroupCapabilities();
   const placementStrengthObserved =

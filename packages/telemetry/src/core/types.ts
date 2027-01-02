@@ -213,6 +213,7 @@ export interface TelemetryOptions {
   readonly sampling?: SamplingOptions;
   readonly baggage?: BaggagePolicy;
   readonly redaction?: RedactionOptions;
+  readonly readAmbientTenant?: boolean;
   readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly sinks?: readonly TelemetrySink[];
   readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
