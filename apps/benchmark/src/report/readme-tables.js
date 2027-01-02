@@ -8,6 +8,13 @@
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { fairnessTag, int, intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
 
+export function formatIsolationLabel(configuration, system) {
+  if (configuration?.topology === 'two-machine') {
+    return `two-machine (${configuration.placementStrength || 'isolated'})`;
+  }
+  return configuration?.pinCores ? `server cores ${configuration.pinCores}` : system?.cpuPinning || 'off';
+}
+
 function runtimeFooterLabel(scoreboard) {
   const runtimes = new Set(scoreboard.frameworks.map((fw) => FRAMEWORKS[fw.id]?.runtime).filter(Boolean));
   const parts = [];
@@ -70,9 +77,13 @@ export function buildReadmeTables(scoreboard) {
     )
   );
   lines.push('');
+  const isolationLabel =
+    scoreboard.configuration?.topology === 'two-machine'
+      ? formatIsolationLabel(scoreboard.configuration, scoreboard.system)
+      : `CPU pinning ${scoreboard.system.cpuPinning || 'off'}`;
   lines.push(
     `Measured on ${scoreboard.system.cpuModel || 'unknown CPU'} · ${runtimeFooterLabel(scoreboard)} · ${scoreboard.tool} ` +
-      `${scoreboard.system.toolVersion || ''} · CPU pinning ${scoreboard.system.cpuPinning || 'off'}.`
+      `${scoreboard.system.toolVersion || ''} · ${isolationLabel}.`
   );
   lines.push('');
   return `${lines.join('\n')}\n`;

@@ -216,6 +216,28 @@ test('captureEnvironmentSnapshot records logicalCpus and derivePublishable scale
   assert.equal(okViaSystemFallback.publishable, true, okViaSystemFallback.reason);
 });
 
+test('publishBlockers fails fast when a two-machine publish run lacks client CPU monitoring', () => {
+  const blocked = publishBlockers({
+    toolName: 'oha',
+    buildFreshness: { checked: true, staleCount: 0, packageCount: 1 },
+    environmentStart: { hostLoadAvg: 0.5, logicalCpus: 8 },
+    topology: 'two-machine',
+    clientPinCores: null,
+    sampleAllClientCpus: false,
+  });
+  assert.ok(blocked.some((b) => b.code === 'E_PUBLISH_CLIENT_CPU_UNMONITORED'));
+
+  const ok = publishBlockers({
+    toolName: 'oha',
+    buildFreshness: { checked: true, staleCount: 0, packageCount: 1 },
+    environmentStart: { hostLoadAvg: 0.5, logicalCpus: 8 },
+    topology: 'two-machine',
+    clientPinCores: null,
+    sampleAllClientCpus: true,
+  });
+  assert.equal(ok.length, 0);
+});
+
 test('publishable profile membership cannot be overridden by a caller supplied boolean', () => {
   assert.equal(
     checkPublishProfile({ profile: 'quick', profilePublishable: true, publishableProfiles: ['full'] }).code,
