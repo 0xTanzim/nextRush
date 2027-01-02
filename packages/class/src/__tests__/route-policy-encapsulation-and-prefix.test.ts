@@ -279,4 +279,66 @@ describe('route public/optional/tenancy elision, strict module encapsulation, an
     expect(res4.status).toBe(200);
     expect(await res4.json()).toEqual({ val: 'from-async-static' });
   });
+
+  it('rejects diamond prefix conflicts when the re-imported wrapper module has only controller-bearing descendants', () => {
+    @Controller('/leaf')
+    class LeafCtrl {
+      @Get('/')
+      index() {
+        return { ok: true };
+      }
+    }
+
+    @Module({ controllers: [LeafCtrl] })
+    class LeafMod {}
+
+    @Module({ imports: [LeafMod] })
+    class WrapperMod {}
+
+    @Module({ prefix: '/v1', imports: [WrapperMod] })
+    class V1Mod {}
+
+    @Module({ prefix: '/v2', imports: [WrapperMod] })
+    class V2Mod {}
+
+    @Module({ imports: [V1Mod, V2Mod] })
+    class DiamondWrapperMod {}
+
+    const app = createApp({ router: createRouter() });
+    expect(() => registerModule(app, DiamondWrapperMod)).toThrow(/conflicting prefixes/);
+  });
+
+  it('elides method-level TENANCY_STAGE_KEY guards when @Public({ tenant: "skip" }) is set', async () => {
+    let tenancyCalls = 0;
+    const MethodTenancyGuard = (_ctx: GuardContext) => {
+      tenancyCalls++;
+      return false;
+    };
+    tagStage(MethodTenancyGuard as unknown as Middleware, StageKind.GUARD);
+    tagStageEffects(MethodTenancyGuard as unknown as Middleware, StageEffects.PARSES_IDENTITY);
+    Object.defineProperty(MethodTenancyGuard, TENANCY_STAGE_KEY, {
+      value: true,
+      configurable: true,
+    });
+
+    @Controller('/method-tenancy')
+    class MethodTenancyCtrl {
+      @Get('/health')
+      @UseGuard(MethodTenancyGuard)
+      @Public({ tenant: 'skip' })
+      health() {
+        return { ok: true };
+      }
+    }
+
+    @Module({ controllers: [MethodTenancyCtrl] })
+    class MethodTenancyMod {}
+
+    const app = createApp({ router: createRouter() });
+    registerModule(app, MethodTenancyMod);
+    const res = await toFetchHandler(app)(new Request('http://localhost/method-tenancy/health'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(tenancyCalls).toBe(0);
+  });
 });

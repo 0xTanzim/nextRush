@@ -138,6 +138,7 @@ export function walkModuleGraph(
   const visited = new Map<Constructor, MutableVisibilityNode>();
   const modulePrefixes = new Map<Constructor, string>();
   const moduleHasControllers = new Map<Constructor, boolean>();
+  const hasControllersInSubtree = new WeakMap<ModuleVisibilityNode, boolean>();
   const seenModuleNames = new Map<string, Constructor>();
   const providerOwners = new Map<Token, string>();
   const mountedControllers = new Set<Constructor>();
@@ -227,9 +228,17 @@ export function walkModuleGraph(
       }
       if (isDynamicModule(input)) {
         if (input.global) existing.global = true;
+        if ((input.controllers?.length ?? 0) > 0) {
+          hasControllersInSubtree.set(existing, true);
+          moduleHasControllers.set(modCtor, true);
+        }
         for (const imp of input.imports ?? []) {
           const child = visitModule(imp as ModuleInput, currentPrefix);
           if (!existing.imports.includes(child)) existing.imports.push(child);
+          if (hasControllersInSubtree.get(child) === true) {
+            hasControllersInSubtree.set(existing, true);
+            moduleHasControllers.set(modCtor, true);
+          }
         }
         registerProvidersAndControllers(
           existing.name,
@@ -262,12 +271,18 @@ export function walkModuleGraph(
     };
     visited.set(modCtor, node);
     modulePrefixes.set(modCtor, currentPrefix);
-    moduleHasControllers.set(modCtor, (meta.controllers?.length ?? 0) > 0);
+    const hasDirectControllers = (meta.controllers?.length ?? 0) > 0;
+    moduleHasControllers.set(modCtor, hasDirectControllers);
+    hasControllersInSubtree.set(node, hasDirectControllers);
     moduleNames.push(name);
 
     for (const imp of meta.imports ?? []) {
       const child = visitModule(imp as ModuleInput, currentPrefix);
       if (!node.imports.includes(child)) node.imports.push(child);
+      if (hasControllersInSubtree.get(child) === true) {
+        hasControllersInSubtree.set(node, true);
+        moduleHasControllers.set(modCtor, true);
+      }
     }
 
     registerProvidersAndControllers(name, node, meta.providers, meta.controllers, currentPrefix);

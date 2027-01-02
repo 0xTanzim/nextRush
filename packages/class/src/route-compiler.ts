@@ -149,10 +149,14 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     (g) => !shouldElideGuard(g, effectiveAuthPolicy, skipTenancy),
   );
 
+  const effectiveRouteGuards = skipTenancy
+    ? route.guards.filter((g) => !isGuardTenancyStage(g))
+    : route.guards;
+
   const rawGuards: GuardInput[] = [
     ...effectiveAppGuards,
     ...effectiveControllerGuards,
-    ...route.guards,
+    ...effectiveRouteGuards,
   ];
   const rawInterceptors: InterceptorInput[] = [
     ...appInterceptors,
