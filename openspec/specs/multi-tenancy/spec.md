@@ -8,14 +8,10 @@ concurrency and cancellation, first-class zero-`reflect-metadata` Class DI tenan
 multi-region and cell placement isolation, signed cross-service propagation, async queue tenant
 loading, and active-lease shared resource pool contracts across supported runtimes.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Stutter-free builder, zero-annotation TypeScript inference, and fail-closed selector hardening
-`defineTenancy()` SHALL construct an immutable `Tenancy<TData, TKind>` via a two-stage builder
-accepting standalone selectors (`subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`,
-`customSource`) in `.from(...)`. TypeScript inference SHALL validate `.resolve()` data against any
-Standard Schema input type and narrow outputs without manual `<TData>` annotations. All selectors
-SHALL fail closed (`400 TENANT_INVALID_IDENTIFIER`) on malformed inputs and tolerate missing `req.get`.
+`defineTenancy()` SHALL construct an immutable `Tenancy<TData, TKind>` via a two-stage builder accepting standalone selectors (`subdomain`, `customDomain`, `header`, `pathParam`, `pathSegment`, `customSource`) in `.from(...)`. TypeScript inference SHALL validate `.resolve()` data against any Standard Schema input type and narrow outputs without manual `<TData>` annotations. All selectors SHALL fail closed (`400 TENANT_INVALID_IDENTIFIER`) on malformed inputs and tolerate missing `req.get`.
 
 #### Scenario: Host, Unicode, IP literal, multi-value header, and path traversal inputs fail closed across fallback selectors
 - **GIVEN** `defineTenancy().from(subdomain({ rootDomain: 'erp.com', reserved: ['api'] }), customDomain(), header('x-tenant-id'))`
@@ -33,11 +29,7 @@ SHALL fail closed (`400 TENANT_INVALID_IDENTIFIER`) on malformed inputs and tole
 - **THEN** the selector safely reads `headers` case-insensitively and resolves `acme` instead of throwing `TypeError`
 
 ### Requirement: Strict JSON-only immutable `Tenant` records and raw L2 schema persistence
-Cached `Tenant<TData, K>` records SHALL expose only `{ tenantId, path, data, region?, cell?, version? }`
-(omitting `source`, which belongs to lookups and events). `Tenant.data` SHALL be deeply frozen and
-strictly limited to JSON values (string, boolean, null, finite number, dense Array, plain Object).
-Non-JSON values SHALL fail closed (`500 TENANT_INVALID_RECORD`) without entering cache. External L2
-`TenantStore` SHALL persist raw pre-schema envelopes so transforming schemas run once per L2 hit.
+Cached `Tenant<TData, K>` records SHALL expose only `{ tenantId, path, data, region?, cell?, version? }` (omitting `source`). `Tenant.data` SHALL be deeply frozen and strictly limited to JSON values; non-JSON values SHALL fail closed (`500 TENANT_INVALID_RECORD`) without entering cache. External L2 `TenantStore` SHALL persist raw pre-schema envelopes so transforming schemas run once per L2 hit.
 
 #### Scenario: Hostile and non-JSON resolver records fail closed without polluting cache or `Object.prototype`
 - **GIVEN** a tenancy with L1 cache enabled whose resolver returns records containing (a) a `Date` or `Map` (which could be mutated via `Date.prototype.setTime.call`), (b) a getter property, (c) `NaN` or `Infinity`, (d) a sparse array `[1, , 3]`, (e) a circular object, or (f) `JSON.parse('{"__proto__":{"polluted":true}}')`
@@ -50,11 +42,7 @@ Non-JSON values SHALL fail closed (`500 TENANT_INVALID_RECORD`) without entering
 - **THEN** Pod B hits L2 without calling `resolve()` a second time, executes the transforming schema once on the raw envelope, and yields `{ timeoutMs: 30000 }` (never failing schema input validation or doubling the transform)
 
 ### Requirement: Synchronous L1 cache-hit fast path and ref-counted single-flight cancellation
-On a synchronous L1 cache hit with sync or absent `admit()`, `tenancy.middleware()(ctx, next)` SHALL
-return `next()` directly without constructing a `Promise` inside tenancy. Under `coalesce: true`,
-concurrent misses SHALL track waiter ref-counts: aborting callers reject immediately (`499`), and
-when the last waiter leaves (`waiters === 0`), the shared upstream `AbortSignal` aborts immediately
-while `maxInFlight` stays pinned until work settles. `coalesce: false` SHALL isolate per-request I/O.
+On a synchronous L1 cache hit with sync or absent `admit()`, `tenancy.middleware()(ctx, next)` SHALL return `next()` directly without constructing a `Promise`. Under `coalesce: true`, concurrent misses SHALL track waiter ref-counts: aborting callers reject immediately (`499`), and when `waiters === 0`, the shared upstream `AbortSignal` aborts immediately while `maxInFlight` stays pinned until work settles. `coalesce: false` SHALL isolate per-request I/O.
 
 #### Scenario: Synchronous L1 cache hit returns without allocating a Promise while async miss transitions cleanly
 - **GIVEN** a tenancy with in-memory `.cache({ ttlMs: 30_000 })` and synchronous `.admit((t) => t.data.active ? true : tenantDenied('INACTIVE', 403))`
@@ -72,11 +60,7 @@ while `maxInFlight` stays pinned until work settles. `coalesce: false` SHALL iso
 - **THEN** Request 2 fails closed with retryable `503 TENANT_RESOLVER_OVERLOADED` (preventing unbounded pool exhaustion), `onEvent` emits a `staleAbandoned` signal, and once Request 1's promise finally settles the slot is released for Request 3
 
 ### Requirement: Explicit distributed cache consistency contract, targeted invalidation, and store fault policy
-L1 cache SHALL use an O(1) `byTenantId` index so targeted `invalidate(id)` / `invalidateLocal(id)`
-never wipes the negative LRU and SHALL invoke `onInvalidate` for cross-pod fan-out. `TenantStore`
-SHALL require `namespace` and `invalidate()`. Store `get`/`set` faults SHALL follow `onStoreError`
-(`'bypass-to-resolve'` default or `'fail-closed'`), while `invalidate()` errors SHALL always throw
-`503`. `middleware({ bypassCache: true })` SHALL skip L1 and L2 caches.
+L1 cache SHALL use an O(1) `byTenantId` index so targeted `invalidate(id)` / `invalidateLocal(id)` never wipes the negative LRU and SHALL invoke `onInvalidate` for cross-pod fan-out. `TenantStore` SHALL require `namespace` and `invalidate()`. Store `get`/`set` faults SHALL follow `onStoreError` (`'bypass-to-resolve'` default or `'fail-closed'`), while `invalidate()` errors SHALL always throw `503`. `middleware({ bypassCache: true })` SHALL skip L1 and L2 caches.
 
 #### Scenario: Targeted tenant suspension does not wipe negative-cache DDoS protection and syncs sibling pods
 - **GIVEN** Pod A and Pod B sharing an L2 `TenantStore` and wired via `onInvalidate` -> `invalidateLocal()`, with 500 unknown subdomains cached in Pod A's negative LRU (`negativeTtlMs: 10_000`) and tenant `acme` cached in both pods' L1
@@ -94,11 +78,7 @@ SHALL require `namespace` and `invalidate()`. Store `get`/`set` faults SHALL fol
 - **THEN** (a) and (b) bypass the stale L1 entry and return `version: 4`, while (c) fails closed with retryable `503 TENANT_STALE`
 
 ### Requirement: Two-stage global root resolution and monotonic route-level scope narrowing (`narrow`)
-Global `tenancy.middleware()` SHALL resolve and cache the root tenant once. Route `narrow(kind, from)`
-SHALL extend `tenant.path` monotonically downward via `.resolveScope(...)` and a separate bounded
-scope cache, sharing the root tenant's frozen `data` reference without duplicating root entries.
-`narrow()` SHALL re-run route `admit()` and auth binding, and SHALL fail closed on missing route
-params, missing root middleware, non-extending paths, depth `> 16`, or post-DI-read narrowing.
+Global `tenancy.middleware()` SHALL resolve and cache the root tenant once. Route `narrow(kind, from)` SHALL extend `tenant.path` monotonically downward via `.resolveScope(...)` and a separate bounded scope cache, sharing root `tenant.data`. `narrow()` SHALL re-run `admit()` and auth binding, failing closed on missing params, missing root middleware, non-extending paths, depth `> 16`, or post-DI-read narrowing.
 
 #### Scenario: Multi-level ERP route narrows Company and Branch without duplicating root cache or re-fetching root tenant
 - **GIVEN** global `app.use(erp.middleware())` plus a child router mounting `erp.narrow('company', 'companyId')` and `erp.narrow('branch', 'branchId')` on `/companies/:companyId/branches/:branchId/payroll`
@@ -111,10 +91,7 @@ params, missing root middleware, non-extending paths, depth `> 16`, or post-DI-r
 - **THEN** (a) throws `500 TENANT_CONFIG_INVALID`, (b) throws `500 TENANT_NOT_MOUNTED`, (c) throws `500 TENANT_INVALID_RECORD`, and (d) throws `500 TENANT_STATE_CONFLICT`
 
 ### Requirement: Multi-region and cell placement isolation (`region`, `cell`, `version`)
-`Tenant` SHALL support optional `region?: string` (residency boundary), `cell?: string` (sharding
-unit), and `version?: number`. When `.regions(...)` or `.cells(...)` is configured, any tenant
-with a missing or non-matching `region` or `cell` SHALL be rejected before `admit()` with `421`
-(`TENANT_WRONG_REGION` / `TENANT_WRONG_CELL`) or byte-identical `404` under `denyMode: '404'`.
+`Tenant` SHALL support optional `region?: string` (residency boundary), `cell?: string` (sharding unit), and `version?: number`. When `.regions(...)` or `.cells(...)` is configured, any tenant with a missing or non-matching `region` or `cell` SHALL be rejected before `admit()` with `421` (`TENANT_WRONG_REGION` / `TENANT_WRONG_CELL`) or byte-identical `404` under `denyMode: '404'`.
 
 #### Scenario: EU-resident tenant routed to a US cell fails before `admit()` with 421 or masked 404
 - **GIVEN** a US-cell deployment configured with `.regions('us').cells('us-cell-2')` (tested under both `denyMode: '403'` and `denyMode: '404'`)
@@ -122,10 +99,7 @@ with a missing or non-matching `region` or `cell` SHALL be rejected before `admi
 - **THEN** `admit()` and downstream handlers do NOT execute; `denyMode: '403'` returns `421 TENANT_WRONG_REGION`, `denyMode: '404'` returns byte-identical `404 NOT_FOUND`, and `onEvent` receives `stage: 'region'`, `region: 'eu'`, and `cell: 'eu-cell-1'`
 
 ### Requirement: First-class zero-`reflect-metadata` Class DI parity (`@nextrush/tenancy/class`)
-`defineClassTenancy()` SHALL export one import-time handle providing `module()`, `TENANCY` singleton
-token, `TENANT` request-scoped token (`ROUTE_CONTEXT`, zero `AsyncLocalStorage`), `CURRENT` CLS
-accessor, single `Guard`, per-kind `@Narrow(kind, param)` decorators (preserving both controller and
-method metadata), owner-checked `@CurrentTenant()`, `@Skip()`, and `@Optional()`.
+`defineClassTenancy()` SHALL export one import-time handle providing `module()`, `TENANCY` singleton token, `TENANT` request-scoped token (`ROUTE_CONTEXT`, zero `AsyncLocalStorage`), `CURRENT` CLS accessor, single `Guard`, per-kind `@Narrow(kind, param)` decorators (preserving both controller and method metadata), owner-checked `@CurrentTenant()`, `@Skip()`, and `@Optional()`.
 
 #### Scenario: Concurrent ERP Class requests inject DI resolver dependencies and isolated request-scoped `erp.TENANT` without `AsyncLocalStorage`
 - **GIVEN** `defineClassTenancy('erp').inject(DbService, ConfigService)...` wired via `@Module({ imports: [DatabaseModule, erp.module()] })`, `@Repository()` injecting `[erp.TENANT, DbService]`, and `@Controller('/c/:companyId') @UseGuard(erp.Guard) @erp.Narrow('company', 'companyId')` with method `@Get('/b/:branchId') @erp.Narrow('branch', 'branchId')`
@@ -138,11 +112,7 @@ method metadata), owner-checked `@CurrentTenant()`, `@Skip()`, and `@Optional()`
 - **THEN** (a) fails at module bootstrap with a DI cycle error, and (b) fails closed with `500 TENANT_CONFIG_INVALID`
 
 ### Requirement: Scoped isolation keys (`tenantKey`), CLS read-through, and testing helpers
-`tenantKey()` SHALL accept `(tenantId, namespace, key)` or `(tenant, namespace, key)` and emit
-collision-free length-prefixed keys framing `tenantId` and every `path` node. `@nextrush/tenancy/cls`
-SHALL read through the active request carrier so narrowed tenants stay visible and isolate concurrent
-`store.run()` jobs. `@nextrush/tenancy/testing` SHALL provide `createTestTenant`, `seedTestTenant`,
-and `createMemoryTenantStore`.
+`tenantKey()` SHALL accept `(tenantId, namespace, key)` or `(tenant, namespace, key)` and emit collision-free length-prefixed keys framing `tenantId` and every `path` node. `@nextrush/tenancy/cls` SHALL read through the active request carrier so narrowed tenants stay visible and isolate concurrent `store.run()` jobs. `@nextrush/tenancy/testing` SHALL provide `createTestTenant`, `seedTestTenant`, and `createMemoryTenantStore`.
 
 #### Scenario: Length-prefixed scoped `tenantKey` prevents sibling-branch collisions and CLS reflects narrowed scope
 - **GIVEN** two narrowed tenants under `acme`: Branch A (`[{ kind: 'a:b', id: 'c' }]`) and Branch B (`[{ kind: 'a', id: 'b:c' }]`), plus `tenantClsMiddleware` mounted before global tenancy and route `narrow()`
@@ -150,11 +120,7 @@ and `createMemoryTenantStore`.
 - **THEN** the two keys are strictly distinct, invalid control/prototype characters throw `400 TENANT_INVALID_IDENTIFIER`, and `tenantCls.require()` returns the narrowed branch `Tenant`
 
 ### Requirement: Signed cross-service propagation (`@nextrush/tenancy/propagation`) and queue `load()`
-`@nextrush/tenancy/propagation` SHALL split `createTenantSigner` and `createTenantVerifier` using Web
-Crypto `HMAC-SHA256` (`v1.<kid>.<claims>.<mac>`, `<= 4096 B`, `kid` rotation, `iss`/`aud`/`exp`,
-optional `allowedRegions` and `ReplayStore`). `trustSigned()` SHALL default to verify + local
-`load()` (opt-in `mode: 'claims'`), reject invalid tokens (`401 TENANT_TOKEN_INVALID`) with zero
-fallback, and queue `load()` SHALL reject moved paths (`409 TENANT_SCOPE_MOVED`).
+`@nextrush/tenancy/propagation` SHALL split `createTenantSigner` and `createTenantVerifier` using Web Crypto `HMAC-SHA256` (`v1.<kid>.<claims>.<mac>`, `<= 4096 B`, `kid` rotation, `iss`/`aud`/`exp`, optional `allowedRegions` and `ReplayStore`). `trustSigned()` SHALL default to verify + local `load()` (opt-in `mode: 'claims'`), reject invalid tokens (`401 TENANT_TOKEN_INVALID`) with zero fallback, and queue `load()` SHALL reject moved paths (`409 TENANT_SCOPE_MOVED`).
 
 #### Scenario: Gateway-to-downstream HMAC propagation succeeds across key rotation and rejects confused-deputy, expired, tampered, replayed, and oversized tokens with zero fallback
 - **GIVEN** Gateway `createTenantSigner({ issuer: 'gateway', activeKeyId: 'k2', keys: { k1, k2 }, ttlMs: 30_000 })`, Downstream Billing `createTenantVerifier({ audience: 'billing', allowedIssuers: ['gateway'], keys: { k1, k2 }, allowedRegions: ['eu'], replayStore })`, and a fallback `subdomain()` selector after `trustSigned(verifier)`
@@ -167,11 +133,7 @@ fallback, and queue `load()` SHALL reject moved paths (`409 TENANT_SCOPE_MOVED`)
 - **THEN** (a) fails closed with `409 TENANT_SCOPE_MOVED` without running the job, and (b) fails with retryable `503 TENANT_STALE`
 
 ### Requirement: Active-lease shared resource pool (`createTenantResourcePool`)
-`createTenantResourcePool()` SHALL manage shared live resources (DB shard pools, SDK clients) outside
-cached `Tenant.data`. Concurrent cold requests for the same composite key SHALL coalesce into one
-`create()` call; failed `create()` calls SHALL NOT be cached; `use(tenant, fn)` SHALL hold an active
-lease delaying `dispose()` on LRU eviction or `invalidate()` until `activeLeases === 0`; and `close()`
-SHALL reject new `use()` calls and drain all active leases before disposal.
+`createTenantResourcePool()` SHALL manage shared live resources (DB shard pools, SDK clients) outside cached `Tenant.data`. Concurrent cold requests for the same key SHALL coalesce into one `create()` call; failed `create()` calls SHALL NOT be cached; `use(tenant, fn)` SHALL hold an active lease delaying `dispose()` on eviction or `invalidate()` until `activeLeases === 0`; and `close()` SHALL reject new `use()` calls and drain active leases before disposal.
 
 #### Scenario: Slow in-flight DB query survives LRU eviction and disposes immediately on release while concurrent init coalesces
 - **GIVEN** `createTenantResourcePool(erp, { key: (t) => `${t.region}:${t.data.dbShard}:${t.version}`, maxEntries: 2, create, dispose })`
