@@ -51,14 +51,37 @@ describe('resolveClientIp', () => {
     ).toBe('10.0.0.1');
   });
 
-  it('consults cf-connecting-ip first only when cloudflare option is set', () => {
+  it('walks x-forwarded-for before cf-connecting-ip under numeric trust, and trusts cf-connecting-ip when peer is in CIDR allowlist or x-forwarded-for is absent', () => {
     const headers = { 'cf-connecting-ip': '203.0.113.10', 'x-forwarded-for': '10.0.0.9, 203.0.113.20' };
     expect(
       resolveClientIp(lookup(headers), { trust: 1, directIp: '10.0.0.9', cloudflare: true })
-    ).toBe('203.0.113.10');
+    ).toBe('203.0.113.20');
     expect(resolveClientIp(lookup(headers), { trust: 1, directIp: '10.0.0.9' })).toBe(
       '203.0.113.20'
     );
+    expect(
+      resolveClientIp(lookup(headers), {
+        trust: ['10.0.0.0/8'],
+        directIp: '10.0.0.9',
+        cloudflare: true,
+      })
+    ).toBe('203.0.113.10');
+    expect(
+      resolveClientIp(lookup({ 'cf-connecting-ip': '203.0.113.10' }), {
+        trust: 1,
+        directIp: '10.0.0.9',
+        cloudflare: true,
+      })
+    ).toBe('203.0.113.10');
+  });
+
+  it('fails closed to directIp when numeric trust with cloudflare:true sees a short/invalid x-forwarded-for chain', () => {
+    expect(
+      resolveClientIp(
+        lookup({ 'cf-connecting-ip': '1.2.3.4', 'x-forwarded-for': '203.0.113.9' }),
+        { trust: 2, directIp: '10.0.0.9', cloudflare: true }
+      )
+    ).toBe('10.0.0.9');
   });
 });
 
@@ -79,11 +102,16 @@ describe('getClientIp (web)', () => {
 });
 
 describe('getEdgeClientIp', () => {
-  it('trusts cf-connecting-ip first when a hop-count trust is set', () => {
-    const req = new Request('http://x/', {
+  it('preserves cf-connecting-ip precedence on socketless edge runtimes when cloudflare is enabled', () => {
+    const reqWithXff = new Request('http://x/', {
       headers: { 'cf-connecting-ip': '203.0.113.3', 'x-forwarded-for': '203.0.113.9' },
     });
-    expect(getEdgeClientIp(req, 1)).toBe('203.0.113.3');
-    expect(getEdgeClientIp(req, false)).toBe('');
+    expect(getEdgeClientIp(reqWithXff, 1)).toBe('203.0.113.3');
+    expect(getEdgeClientIp(reqWithXff, false)).toBe('');
+
+    const reqCfOnly = new Request('http://x/', {
+      headers: { 'cf-connecting-ip': '203.0.113.3' },
+    });
+    expect(getEdgeClientIp(reqCfOnly, 1)).toBe('203.0.113.3');
   });
 });

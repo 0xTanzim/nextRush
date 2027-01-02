@@ -224,15 +224,22 @@ export function resolveClientIp(get: HeaderLookup, options: ClientIpOptions): st
   const peerTrusted = typeof trust === 'number' || isTrustedPeer(peerIp, trust);
   if (!peerTrusted) return directIp;
 
-  if (cloudflare) {
-    const cf = isValidClientIp(get('cf-connecting-ip'));
-    if (cf) return cf;
-  }
-
   const forwarded = get('x-forwarded-for');
 
   if (typeof trust === 'number') {
+    if (forwarded && directIp !== '') {
+      return resolveByHopCount(forwarded, trust) ?? directIp;
+    }
+    if (cloudflare) {
+      const cf = isValidClientIp(get('cf-connecting-ip'));
+      if (cf) return cf;
+    }
     return (forwarded ? resolveByHopCount(forwarded, trust) : undefined) ?? directIp;
+  }
+
+  if (cloudflare) {
+    const cf = isValidClientIp(get('cf-connecting-ip'));
+    if (cf) return cf;
   }
 
   if (forwarded) {

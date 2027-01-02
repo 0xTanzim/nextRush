@@ -380,12 +380,16 @@ Every published `nextrush` tarball also bundles `agent-manifest.json`, `errors.j
 
 ---
 
-## v5 Status & v6 Roadmap
+## Roadmap
 
 | Milestone | Status | Highlights |
 | --- | --- | --- |
-| **v5.0 (`5.0.0-beta.3`)** | Current Beta | `CompiledAppIR` + 12 boot invariants (`IR-INV-01..12`), unrolled `route-first-lean` fastpaths, zero-`reflect-metadata` Class/DI with enforced module visibility (`DI_MODULE_VISIBILITY`), `@nextrush/tenancy`, `@nextrush/auth`, `@nextrush/config`, `@nextrush/schedule`, `@nextrush/observe`, `nextrush/ax`, and two-machine `oha` benchmark suite across 6 runtimes. |
-| **v6 (Planned)** | Roadmap | Deeper AOT IR optimization passes (specialized route lowering and static serialization hooks), extended multi-tenant ERP & workflow primitives, and richer automated AX verification harnesses. |
+| **v5.0.0** | **Released (Stable)** | `CompiledAppIR` + 12 boot invariants (`IR-INV-01..12`), unrolled `route-first-lean` fastpaths, zero-`reflect-metadata` Class/DI with enforced module visibility (`DI_MODULE_VISIBILITY`), `@nextrush/tenancy`, `@nextrush/auth`, `@nextrush/config`, `@nextrush/schedule`, `@nextrush/observe`, `nextrush/ax`, and two-machine benchmark suites across 6 runtimes. [Release notes](https://github.com/0xTanzim/nextRush/releases/tag/v5.0.0) |
+| **v5.0.x** | Planned | Uniform `nextrush.error.v1` envelope across router `404`, validation, body-parser, and `500` responses ([#177](https://github.com/0xTanzim/nextRush/issues/177)). Fixed: `cloudflare: true` hop-count validation precedence ([#110](https://github.com/0xTanzim/nextRush/issues/110)). |
+| **v5.x** | Roadmap | [`@nextrush/resilience`](https://github.com/0xTanzim/nextRush/issues/180) (retry, circuit-breaker, timeout, bulkhead for outbound calls) and a [gRPC wrapper package](https://github.com/0xTanzim/nextRush/issues/53). |
+| **v6** | Exploring | Deeper AOT IR optimization passes (specialized route lowering and static serialization hooks), extended multi-tenant workflow primitives, and richer automated AX verification. |
+
+Full roadmap: [docs/architecture/roadmap](https://nextrush.dev/docs/architecture/roadmap) · Open issues: [GitHub Issues](https://github.com/0xTanzim/nextRush/issues).
 
 ---
 
