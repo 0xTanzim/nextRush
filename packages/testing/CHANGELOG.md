@@ -1,5 +1,22 @@
 # @nextrush/testing
 
+## 2.1.0
+
+### Minor Changes
+
+- [#196](https://github.com/0xTanzim/nextRush/pull/196) [`77c9629`](https://github.com/0xTanzim/nextRush/commit/77c96297df1875dcc8694a8acc2f8adcbe70bcf7) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Harden `@nextrush/tenancy` Phase 1 and close cross-package composition gaps:
+  
+  - **`@nextrush/tenancy`:** Enforce hard `maxLiveEntries` admission cap (`503 TENANT_POOL_OVERLOADED`) with awaited idle-victim drain, add `createTimeoutMs`/`disposeTimeoutMs`/`idleTtlMs`/`onError`/`invalidateMatch`, abort in-flight initializers on `close()`, and auto-drain exclusively-owned pools on `tenancy.invalidate(tenantId)` / `invalidateLocal(tenantId)`. Bound L2 `TenantStore` `get()`/`set()` by `limits.timeoutMs` and `maxRecordBytes` (`65_536` UTF-8 bytes) before `JSON.parse()`, refresh L2 on `load({ minVersion })` through the pending-write fence, add `invalidateLookup(ref)` / `invalidateLookupLocal(ref)`, guard `cache.clock()` with `Number.isFinite()`, coalesce and backpressure `narrow()` with a zero-Promise sync L1 fast path, and preserve scope-kind generic `K` on `TenantClsStore<TData, K>`.
+  - **`@nextrush/class`:** Propagate `GUARD_DENY_STATUS_KEY = 404` (`GuardNotFoundError` / `DEFAULT_NOT_FOUND_BODY`) across direct, async, composed, and telemetry-observed guard execution paths.
+  - **`@nextrush/auth`:** Forward `overrides.grants` in `createTestAuthContext()`.
+  - **`@nextrush/testing`:** Add `imports?: readonly ModuleInput[]` to `TestModuleConfig` with `.override()` precedence over imported module providers.
+  - **`@nextrush/schedule`:** Add optional `path`, `version`, `region`, and `cell` fields to `ScheduleTenant` for direct structural compatibility with L1 `Tenant`.
+
+### Patch Changes
+
+- Updated dependencies [[`77c9629`](https://github.com/0xTanzim/nextRush/commit/77c96297df1875dcc8694a8acc2f8adcbe70bcf7), [`1299a24`](https://github.com/0xTanzim/nextRush/commit/1299a249c9c882727da5d5531dd5985f735f274a)]:
+  - @nextrush/class@2.1.0
+
 ## 2.0.0
 
 ### Major Changes

@@ -1,6 +1,6 @@
 {
   "name": "nextrush",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Minimal, modular TypeScript HTTP framework for Node.js and other runtimes",
   "homepage": "https://nextrush.dev",
   "repository": "https://github.com/0xTanzim/nextRush",
@@ -77,7 +77,7 @@
     },
     {
       "name": "@nextrush/auth",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "responsibility": "Runtime-independent L1 identity, authentication, authority resolution, and authorization core for NextRush",
       "entrypoints": [
         ".",
@@ -92,7 +92,7 @@
     },
     {
       "name": "@nextrush/ax",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "responsibility": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
       "entrypoints": [
         "."
@@ -110,7 +110,7 @@
     },
     {
       "name": "@nextrush/class",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "responsibility": "Class-based API for NextRush - decorators, DI, and controller registration",
       "entrypoints": [
         "."
@@ -161,7 +161,7 @@
     },
     {
       "name": "@nextrush/config",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "responsibility": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
       "entrypoints": [
         ".",
@@ -418,7 +418,7 @@
     },
     {
       "name": "@nextrush/runtime",
-      "version": "5.0.0",
+      "version": "5.0.1",
       "responsibility": "Runtime detection and cross-runtime abstractions for NextRush",
       "entrypoints": [
         "./core",
@@ -429,7 +429,7 @@
     },
     {
       "name": "@nextrush/schedule",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "responsibility": "Portable cron and occurrence engine for NextRush with DST-aware time zones and broker handoff",
       "entrypoints": [
         ".",
@@ -469,7 +469,7 @@
     },
     {
       "name": "@nextrush/stage-meta",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "responsibility": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
       "entrypoints": [
         ".",
@@ -498,7 +498,7 @@
     },
     {
       "name": "@nextrush/telemetry",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "responsibility": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
       "entrypoints": [
         ".",
@@ -518,7 +518,7 @@
     },
     {
       "name": "@nextrush/tenancy",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "responsibility": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
       "entrypoints": [
         ".",
@@ -531,7 +531,7 @@
     },
     {
       "name": "@nextrush/testing",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
       "entrypoints": [
         "."
@@ -581,7 +581,7 @@
     },
     {
       "name": "nextrush",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "responsibility": "Compiled-IR, multi-runtime TypeScript backend framework (Functional & zero-reflect-metadata Class/DI)",
       "entrypoints": [
         ".",

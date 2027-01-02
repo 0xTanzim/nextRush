@@ -1,5 +1,30 @@
 # @nextrush/class
 
+## 2.1.0
+
+### Minor Changes
+
+- [#196](https://github.com/0xTanzim/nextRush/pull/196) [`77c9629`](https://github.com/0xTanzim/nextRush/commit/77c96297df1875dcc8694a8acc2f8adcbe70bcf7) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Harden `@nextrush/tenancy` Phase 1 and close cross-package composition gaps:
+  
+  - **`@nextrush/tenancy`:** Enforce hard `maxLiveEntries` admission cap (`503 TENANT_POOL_OVERLOADED`) with awaited idle-victim drain, add `createTimeoutMs`/`disposeTimeoutMs`/`idleTtlMs`/`onError`/`invalidateMatch`, abort in-flight initializers on `close()`, and auto-drain exclusively-owned pools on `tenancy.invalidate(tenantId)` / `invalidateLocal(tenantId)`. Bound L2 `TenantStore` `get()`/`set()` by `limits.timeoutMs` and `maxRecordBytes` (`65_536` UTF-8 bytes) before `JSON.parse()`, refresh L2 on `load({ minVersion })` through the pending-write fence, add `invalidateLookup(ref)` / `invalidateLookupLocal(ref)`, guard `cache.clock()` with `Number.isFinite()`, coalesce and backpressure `narrow()` with a zero-Promise sync L1 fast path, and preserve scope-kind generic `K` on `TenantClsStore<TData, K>`.
+  - **`@nextrush/class`:** Propagate `GUARD_DENY_STATUS_KEY = 404` (`GuardNotFoundError` / `DEFAULT_NOT_FOUND_BODY`) across direct, async, composed, and telemetry-observed guard execution paths.
+  - **`@nextrush/auth`:** Forward `overrides.grants` in `createTestAuthContext()`.
+  - **`@nextrush/testing`:** Add `imports?: readonly ModuleInput[]` to `TestModuleConfig` with `.override()` precedence over imported module providers.
+  - **`@nextrush/schedule`:** Add optional `path`, `version`, `region`, and `cell` fields to `ScheduleTenant` for direct structural compatibility with L1 `Tenant`.
+
+- [#196](https://github.com/0xTanzim/nextRush/pull/196) [`1299a24`](https://github.com/0xTanzim/nextRush/commit/1299a249c9c882727da5d5531dd5985f735f274a) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Add Phase 2 multi-tenant AX introspection, diagnostics, and opt-in observability:
+  
+  - **`@nextrush/stage-meta`:** Forward `TENANCY_STAGE_KEY` inside `forwardStageMeta()`, export cycle-safe `isTenancyStage()`, and expose optional validated own-property `region` and `cell` on `AmbientTenantBinding` via `readAmbientTenantBinding()`.
+  - **`@nextrush/class`:** Propagate `TENANCY_STAGE_KEY` onto lowered `StageKind.GUARD` wrappers and non-lowered fused route handlers carrying tenancy guards or tenancy middleware; use `isTenancyStage()` in `extractGuardSecurityMeta()`.
+  - **`@nextrush/tenancy` & `nextrush/tenancy`:** Add pre-computed, deeply frozen, secret-free `describe(): TenancyDescription` (`schema: 'nextrush.tenancy.v1'`) on `Tenancy` and `ClassTenancyHandle`, with selector `kind` metadata and exported description types.
+  - **`@nextrush/ax`:** Project `tenantScoped` onto `ApplicationModel` routes, `securityHash`, `SecurityMatrixRow`, and `SecurityMatrixSummary` (`nextrush.matrix.v1` JSON), and emit `NR_SEC_AUTH_BEFORE_TENANCY` from `analyzeSecurityPolicy()` (`doctor()`) with strict `i > firstAuthIdx` ordering so valid fused Class routes produce zero false positives.
+  - **`@nextrush/telemetry`:** Add opt-in `TelemetryOptions.readAmbientTenant` (default `false`) enriching sampled SERVER spans and `nextrush.event.v1` wide events from `readAmbientTenantBinding(token.ctx.state)` inside `finalizeRequest()` with zero Prometheus metric labels, and allowlist `nextrush.tenant.{id,region,cell}` in `OPAQUE_ALLOWED_KEYS` while preserving secret scrubbing and custom `redactAttribute` hooks.
+
+### Patch Changes
+
+- Updated dependencies [[`1299a24`](https://github.com/0xTanzim/nextRush/commit/1299a249c9c882727da5d5531dd5985f735f274a)]:
+  - @nextrush/stage-meta@1.1.0
+
 ## 2.0.0
 
 ### Major Changes

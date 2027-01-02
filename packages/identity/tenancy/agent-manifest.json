@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/tenancy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runtime-independent pre-auth tenant resolution, validation, caching, admission, and CLS propagation for NextRush",
   "source": "packages/identity/tenancy",
   "entrypoints": [
