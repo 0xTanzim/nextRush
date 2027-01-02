@@ -64,6 +64,7 @@ export const EXECUTION_TIERS = [
 
 export const ROUTE_AUTH_POLICIES = [
   'public',
+  'optional',
   'authenticated',
   'authorized',
   'webhook-hmac',

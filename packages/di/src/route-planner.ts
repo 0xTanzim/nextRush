@@ -85,7 +85,7 @@ export function compileRoutePlanForGraph(
     buildSlotCreator,
     wrapSlotMemo,
   } = pctx;
-  const { records, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
+  const { records, depsByToken, delayedTargets, effectiveScopes, usesRequestScope, lazySingletons } = graph;
 
   const getNoneResolver = <T>(tok: Token<T>): RouteScopedResolver<T> => {
     const r = rawResolvers.get(tok);
@@ -195,8 +195,12 @@ export function compileRoutePlanForGraph(
       const scopeKind = effectiveScopes.get(token)!;
 
       if (scopeKind === 'singleton') {
-        const inst = singletons.get(token);
-        localResolvers.set(token, () => inst);
+        if (lazySingletons.has(token)) {
+          localResolvers.set(token, rawResolvers.get(token)!);
+        } else {
+          const inst = singletons.get(token);
+          localResolvers.set(token, () => inst);
+        }
         continue;
       }
       if (contextToken !== undefined && token === contextToken) {
@@ -229,6 +233,7 @@ export function compileRoutePlanForGraph(
         reg1Tok,
         undefined,
         containerResolver,
+        lazySingletons,
       );
 
       let rawFactory: RawResolverFn;
@@ -343,8 +348,12 @@ export function compileRoutePlanForGraph(
     const scopeKind = effectiveScopes.get(token)!;
 
     if (scopeKind === 'singleton') {
-      const inst = singletons.get(token);
-      localResolvers.set(token, () => inst);
+      if (lazySingletons.has(token)) {
+        localResolvers.set(token, rawResolvers.get(token)!);
+      } else {
+        const inst = singletons.get(token);
+        localResolvers.set(token, () => inst);
+      }
       continue;
     }
     if (contextToken !== undefined && token === contextToken) {
@@ -380,6 +389,7 @@ export function compileRoutePlanForGraph(
         undefined,
         undefined,
         containerResolver,
+        lazySingletons,
       );
       rawFactory = buildClassThunk(record.provider.useClass, bindings);
     } else {
@@ -390,6 +400,11 @@ export function compileRoutePlanForGraph(
         singletons,
         localResolvers,
         contextToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        lazySingletons,
       );
       rawFactory = buildFactoryThunk(
         token,

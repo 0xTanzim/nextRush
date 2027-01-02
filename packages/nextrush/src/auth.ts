@@ -41,12 +41,14 @@ export const authzEvaluationFailedError = authPkg.authzEvaluationFailedError;
 export const authzEvaluatorTimeoutError = authPkg.authzEvaluatorTimeoutError;
 export const authenticate = authPkg.authenticate;
 export const authorize = authPkg.authorize;
+export const buildScopePath = authPkg.buildScopePath;
 export const buildScopedFilter = authPkg.buildScopedFilter;
 export const composeProviders = authPkg.composeProviders;
 export const createAuth = authPkg.createAuth;
 export const forbidImpersonation = authPkg.forbidImpersonation;
 export const freezeStringList = authPkg.freezeStringList;
 export const getAuth = authPkg.getAuth;
+export const getScopeId = authPkg.getScopeId;
 export const grantedScopes = authPkg.grantedScopes;
 export const isAuthError = authPkg.isAuthError;
 export const isAuthenticated = authPkg.isAuthenticated;
@@ -61,6 +63,7 @@ export const requireScope = authPkg.requireScope;
 export const resolveAuthority = authPkg.resolveAuthority;
 export const sanitizeClaims = authPkg.sanitizeClaims;
 export const setAuth = authPkg.setAuth;
+export const toTenantScope = authPkg.toTenantScope;
 export const unauthenticated = authPkg.unauthenticated;
 export const validateImpersonation = authPkg.validateImpersonation;
 export const validateScopeConstraints = authPkg.validateScopeConstraints;
@@ -106,6 +109,7 @@ export type {
   ScopeConstraintValidationOptions,
   ScopeNode,
   ScopedGrant,
+  ScopedGrantInput,
   SetAuthOptions,
   StateCarrier,
   TenantScope,

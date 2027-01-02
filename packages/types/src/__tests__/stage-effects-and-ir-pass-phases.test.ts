@@ -41,9 +41,9 @@ describe('StageEffectsMask and SecurityCapability types', () => {
 });
 
 describe('RouteAuthPolicy', () => {
-  it('admits only the four published policy values on metadata and inline contracts', () => {
+  it('admits only the five published policy values on metadata and inline contracts', () => {
     expectTypeOf<RouteAuthPolicy>().toEqualTypeOf<
-      'public' | 'authenticated' | 'authorized' | 'webhook-hmac'
+      'public' | 'optional' | 'authenticated' | 'authorized' | 'webhook-hmac'
     >();
 
     const metadata: RouteMetadata = { authPolicy: 'authorized' };

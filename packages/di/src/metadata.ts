@@ -24,6 +24,7 @@ export const METADATA_KEYS = Object.freeze({
 interface ServiceMetaRecord {
   type?: ServiceKind;
   scope?: Scope;
+  lazy?: boolean;
   configPrefix?: string;
   injectable: boolean;
 }
@@ -46,6 +47,7 @@ export function setServiceMetadata(
   type: ServiceKind,
   scope: Scope = 'singleton',
   configPrefix?: string,
+  lazy?: boolean,
 ): void {
   const rec = getOrCreateServiceMeta(target);
   rec.type = type;
@@ -53,6 +55,9 @@ export function setServiceMetadata(
   rec.injectable = true;
   if (configPrefix !== undefined) {
     rec.configPrefix = configPrefix;
+  }
+  if (lazy !== undefined) {
+    rec.lazy = lazy;
   }
 }
 
@@ -66,6 +71,10 @@ export function getServiceType(target: object): ServiceKind | undefined {
 
 export function getServiceScope(target: object): Scope | undefined {
   return serviceMetaStore.get(target)?.scope;
+}
+
+export function isServiceLazy(target: object): boolean {
+  return Boolean(serviceMetaStore.get(target)?.lazy);
 }
 
 export function getConfigPrefix(target: object): string | undefined {

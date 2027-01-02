@@ -159,7 +159,7 @@ describe('auth 0.3 scoped grants, one-way containment, and mount-order symmetry'
         id: 'u1',
         roles: ['ADMIN'],
         grants: erpGrants,
-      })
+      } as never)
     ).toThrow(/AUTH_CONFIG_INVALID|cannot combine/i);
 
     expect(() =>

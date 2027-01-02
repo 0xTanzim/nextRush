@@ -836,4 +836,12 @@ describe('@nextrush/auth/class differential parity with functional track', () =>
       expect(typeof guard.canActivate).toBe('function');
     }
   });
+
+  it('re-exports Public and AuthPolicy identically from @nextrush/auth/class', async () => {
+    const authClassMod = (await import('../class.js')) as Record<string, unknown>;
+    const classMod = await import('@nextrush/class');
+
+    expect(authClassMod.Public).toBe(classMod.Public);
+    expect(authClassMod.AuthPolicy).toBe(classMod.AuthPolicy);
+  });
 });

@@ -11,7 +11,7 @@ export interface RouteMetaMarker {
 
 export type RouteEntry = Middleware | RouteMetaMarker;
 
-export type RouteAuthPolicy = 'public' | 'authenticated' | 'authorized' | 'webhook-hmac';
+export type RouteAuthPolicy = 'public' | 'optional' | 'authenticated' | 'authorized' | 'webhook-hmac';
 
 export interface RouteMetadata {
   readonly request?: {

@@ -18,8 +18,10 @@ try {
 }
 
 export const CONTAINER = di.CONTAINER;
+export const DI_TOKEN = di.DI_TOKEN;
 export const CircularDependencyError = di.CircularDependencyError;
 export const Config = di.Config;
+export const assertValidToken = di.assertValidToken;
 export const createContainer = di.createContainer;
 export const createToken = di.createToken;
 export const delay = di.delay;
@@ -32,12 +34,18 @@ export const InvalidProviderError = di.InvalidProviderError;
 export const isToken = di.isToken;
 export const MissingDependencyMetadataError = di.MissingDependencyMetadataError;
 export const ModuleVisibilityError = di.ModuleVisibilityError;
+export const normalizeProviderInput = di.normalizeProviderInput;
 export const Optional = di.Optional;
+export const provideClass = di.provideClass;
+export const provideFactory = di.provideFactory;
+export const provideValue = di.provideValue;
 export const Repository = di.Repository;
 export const Service = di.Service;
 export const TeardownTimeoutError = di.TeardownTimeoutError;
+export const unwrapToken = di.unwrapToken;
 
 export type {
+  AbstractConstructor,
   ClassProvider,
   CompileOptions,
   CompiledContainer,
@@ -46,8 +54,13 @@ export type {
   Constructor,
   Container,
   ContainerInspection,
+  DefaultTokenProvider,
   DelayedToken,
+  DependencySpec,
   FactoryProvider,
+  InferToken,
+  InferTokens,
+  NormalizedProviderRegistration,
   Provider,
   ProviderInspection,
   RequestScope,
@@ -57,7 +70,14 @@ export type {
   Scope,
   ServiceOptions,
   ShutdownOptions,
+  SymbolToken,
   Token,
+  TokenCarrier,
+  TokenInput,
+  TypedClassProviderRegistration,
+  TypedFactoryProviderRegistration,
+  TypedProviderRegistration,
+  TypedValueProviderRegistration,
   ValueProvider,
 } from '@nextrush/di';
 
@@ -81,9 +101,11 @@ export const Deprecated = cls.Deprecated;
 export const DuplicateRouteError = cls.DuplicateRouteError;
 export const Endpoint = cls.Endpoint;
 export const Get = cls.Get;
+export const GuardEffects = cls.GuardEffects;
 export const getCatchErrors = cls.getCatchErrors;
 export const getControllerMetadata = cls.getControllerMetadata;
 export const GuardForbiddenError = cls.GuardForbiddenError;
+export const GuardNotFoundError = cls.GuardNotFoundError;
 export const GuardUnauthorizedError = cls.GuardUnauthorizedError;
 export const Head = cls.Head;
 export const Header = cls.Header;
@@ -147,6 +169,8 @@ export type {
   ExtensionLike,
   FilterInput,
   GuardContext,
+  GuardEffectName,
+  GuardEffectsOptions,
   GuardFn,
   GuardInput,
   HttpMethod,

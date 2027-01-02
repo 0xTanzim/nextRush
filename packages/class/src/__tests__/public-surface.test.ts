@@ -14,7 +14,7 @@ describe('@nextrush/class public surface (guard & auth policy exports)', () => {
     expect(new GuardUnauthorizedError().status).toBe(401);
     expect(new GuardForbiddenError().status).toBe(403);
     expectTypeOf<RouteAuthPolicy>().toEqualTypeOf<
-      'public' | 'authenticated' | 'authorized' | 'webhook-hmac'
+      'public' | 'optional' | 'authenticated' | 'authorized' | 'webhook-hmac'
     >();
   });
 });

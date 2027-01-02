@@ -62,11 +62,14 @@ export {
 } from './authorize.js';
 
 export {
+  buildScopePath,
   forbidImpersonation,
+  getScopeId,
   grantedScopes,
   requirePermission,
   requireRole,
   requireScope,
+  toTenantScope,
   type RolePermissionOptions,
 } from './helpers.js';
 
@@ -107,6 +110,7 @@ export type {
   ScopeConstraintOp,
   ScopeConstraintValidationOptions,
   ScopedGrant,
+  ScopedGrantInput,
   ScopeNode,
   StateCarrier,
   TenantScope,

@@ -28,3 +28,15 @@ export interface ScopedGrant<
   readonly permissions: readonly TPermission[];
   readonly inherit?: boolean;
 }
+
+export interface ScopedGrantInput<
+  TRole extends string = string,
+  TPermission extends string = string,
+  K extends string = string,
+> {
+  readonly tenantId: string;
+  readonly path?: readonly ScopeNode<K>[];
+  readonly roles?: readonly TRole[];
+  readonly permissions?: readonly TPermission[];
+  readonly inherit?: boolean;
+}

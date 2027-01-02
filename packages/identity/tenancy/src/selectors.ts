@@ -2,7 +2,7 @@ import { isHttpToken } from '@nextrush/http-codec/http';
 import { isForbiddenProtoKey } from '@nextrush/http-codec/metadata';
 import { isValidIpv4, isValidIpv6 } from '@nextrush/http-codec/net';
 import { safeDecodeSegment } from '@nextrush/http-codec/text';
-import { configError, invalidIdError } from './errors.js';
+import { TenantError, configError, invalidIdError } from './errors.js';
 import {
   MAX_DOMAIN_LENGTH,
   MAX_ID_LENGTH,
@@ -199,6 +199,52 @@ export function customDomain<const TSource extends string = 'custom-domain'>(
   });
 }
 
+function readCookieHeader(req: TenantRequest): string | undefined {
+  let fromRecord: string | undefined;
+  if (isRecord(req.headers)) {
+    const parts: string[] = [];
+    for (const key of Object.keys(req.headers)) {
+      if (key.toLowerCase() !== 'cookie') continue;
+      const raw = req.headers[key];
+      if (typeof raw === 'string' && raw.length > 0) {
+        parts.push(raw);
+      } else if (Array.isArray(raw)) {
+        for (const item of raw) {
+          if (typeof item === 'string' && item.length > 0) parts.push(item);
+        }
+      }
+    }
+    if (parts.length > 0) fromRecord = parts.join('; ');
+  }
+  if (typeof req.get !== 'function') return fromRecord;
+  const fromGet: unknown = req.get('cookie');
+  if (typeof fromGet === 'string' && fromGet.length > 0) {
+    if (fromRecord === undefined) return fromGet;
+    if (fromRecord === fromGet) return fromRecord;
+    return `${fromRecord}; ${fromGet}`;
+  }
+  return fromRecord;
+}
+
+function hasForbiddenCookie(
+  req: TenantRequest,
+  rule: true | readonly string[]
+): boolean {
+  const cookieHeader = readCookieHeader(req);
+  if (cookieHeader === undefined || cookieHeader.trim().length === 0) return false;
+  if (rule === true) return true;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    const cookieName = (eq === -1 ? part : part.slice(0, eq)).trim();
+    if (cookieName.length === 0) continue;
+    for (const prefix of rule) {
+      if (cookieName.startsWith(prefix)) return true;
+    }
+  }
+  return false;
+}
+
 export function header<
   const THeader extends string = 'x-tenant-id',
   const TSource extends string = `header:${Lowercase<THeader>}`,
@@ -214,9 +260,33 @@ export function header<
   const name = readName<TSource>(opts.name, `header:${lower}` as TSource);
   if (!isSource(name)) throw configError('header() needs an explicit options.name for this header.');
   const maxLength = readCount(opts.maxLength, 'maxLength', MAX_ID_LENGTH, MAX_ID_LENGTH);
+  const rawForbid = opts.forbidWhenCookiePresent;
+  let forbidCookieRule: true | readonly string[] | undefined;
+  if (rawForbid === true) {
+    forbidCookieRule = true;
+  } else if (rawForbid !== undefined && rawForbid !== false) {
+    if (!Array.isArray(rawForbid) || rawForbid.length === 0) {
+      throw configError('header() forbidWhenCookiePresent must be a boolean or non-empty string prefix array.');
+    }
+    const prefixes: string[] = [];
+    for (const entry of rawForbid as readonly unknown[]) {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        throw configError('header() forbidWhenCookiePresent entries must be non-empty strings.');
+      }
+      prefixes.push(entry.trim());
+    }
+    forbidCookieRule = Object.freeze(prefixes);
+  }
   return defineSelector(name, 'header', (req) => {
     const value = readHeader(req, lower);
     if (value === undefined) return undefined;
+    if (forbidCookieRule !== undefined && hasForbiddenCookie(req, forbidCookieRule)) {
+      throw new TenantError('Tenant header is forbidden on cookie-authenticated requests', {
+        status: 403,
+        code: 'TENANT_AUTH_MISMATCH',
+        fix: 'Remove the spoofed tenant header on browser cookie-authenticated requests and rely on host/subdomain or session scope.',
+      });
+    }
     if (!isId(value, maxLength)) throw invalidIdError();
     return makeRef(name, value);
   });

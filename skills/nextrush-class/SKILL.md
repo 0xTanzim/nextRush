@@ -99,6 +99,37 @@ registerModule(app, AppModule, { prefix: '/api' });
 
 For **cookie-authenticated web apps**, replace `helmet()` + `rateLimit()` with `security({ csrf: { secret: csrfSecret, getSessionIdentifier: (ctx) => (typeof ctx.state.sessionId === 'string' ? ctx.state.sessionId : undefined), allowedOrigins: ['https://app.example.com'] } })` (`secret` min 32 chars, or `sessionBinding: 'none'`). Never call bare `security()`. For **decoupled auth (`@nextrush/auth/class`, `createClassAuthGuard`, `@CurrentAuth`, `@CurrentScope`, `@Public`, `@AuthPolicy`)**, load [nextrush-auth](../nextrush-auth/SKILL.md). Optional class tools: `delay(() => Target)` for real cycles, `@Optional()`, `@Config`, singular `@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@UseMiddleware`, lifecycle hooks `onInit`/`onShutdown`/`onRequestEnd`, and `@nextrush/cls`.
 
+## DI-Injected Async Guards (`CanActivate`)
+
+For guards that need injected repositories or services (not just static `createClassAuthGuard()` / `GuardFn` closures), implement `CanActivate` with `static readonly inject` and pass the **class** to `@UseGuard(PlatformAdminGuard)`. `@nextrush/class` resolves it from the compiled DI container (singleton or request-scoped) and enforces module visibility:
+
+```typescript
+import { Controller, Get, GuardEffects, Service, UseGuard, type CanActivate, type GuardContext } from 'nextrush/class';
+import { ForbiddenError } from 'nextrush';
+
+@Service()
+@GuardEffects('authz')
+export class PlatformAdminGuard implements CanActivate {
+  static readonly inject = [PlatformRepository] as const;
+  constructor(private readonly repo: PlatformRepository) {}
+
+  async canActivate(ctx: GuardContext): Promise<boolean> {
+    const auth = ctx.state.auth as { readonly userId?: string } | undefined;
+    if (!auth?.userId || !(await this.repo.isActiveAdmin(auth.userId))) {
+      throw new ForbiddenError('Platform Super Admin access required.');
+    }
+    return true;
+  }
+}
+
+@Controller('/platform')
+@UseGuard(PlatformAdminGuard)
+export class PlatformController {
+  @Get('/overview')
+  overview() { return { ok: true }; }
+}
+```
+
 ## Runtime Config & DI (`@nextrush/config/class` / `nextrush/config`)
 
 `@Config({ prefix })` is a metadata-only singleton marker. For actual `.env`/file/remote-secret loading, validation, and secret redaction, use `@nextrush/config` (zero validator lock-in: `env.*`, Standard Schema v1, or custom TS function):
@@ -127,6 +158,12 @@ export class UsersModule {}
 
 - For async bootstrap without top-level `await`, declare `export const DB_CONFIG = createConfigToken<DbConfig>('DB_CONFIG')`, pass `{ token: DB_CONFIG }` to `loadConfig(...)`, and use `await ConfigModule.forRootAsync(...)`.
 - In tests, use `createTestConfig(schema, overrides)` from `@nextrush/config/testing` with `createTestModule(...).override(dbConfig).useValue(fakeDb)`.
+- For **high-scale SaaS apps (100–2,000+ routes)**:
+  - Mount global auth once via `registerModule(app, AppModule, { prefix: '/api', guards: [SessionGuard], validation: { errorStatus: 422 }, lazySingletons: true })` — `@Public()` routes automatically elide `skipOnPublic` global auth guards at compile time (0 ns overhead).
+  - Use single-decorator validated params: `@Body(createUserSchema) body: CreateUser`, `@Query(querySchema) query: QueryDto`, `@Param(paramsSchema) params: ParamsDto` (compiles to the same validator + OpenAPI metadata as `@Validate` + `@Validated`).
+  - Group domain modules cleanly with hierarchical `@Module({ prefix: '/v1/operations', imports: [...] })` and `@Module({ global: true, providers: [...] })`.
+  - Eliminate feature-module provider boilerplate with self-providing default factory tokens: `export const FINANCE_DEPS = createToken<FinanceDeps>('finance:deps', { useFactory: defaultFinanceDeps, lazy: true })` (still overridable via `createTestModule(...).override(FINANCE_DEPS)`).
+- For lazy DB clients or build-time-safe composition without a live `DATABASE_URL`, set `lazy: true` on the singleton provider (`{ provide: DB_CLIENT, useFactory: () => getDb(), lazy: true }`, `@Service({ lazy: true })`, or global `registerModule(app, AppModule, { lazySingletons: true })`). Lazy instantiation propagates automatically to dependent singletons until first resolution while keeping eager singletons zero-overhead.
 - Full recipe & error codes: [config-logging-ops.md](../nextrush/references/config-logging-ops.md).
 
 ## Runtime Entrypoints
@@ -139,7 +176,7 @@ export class UsersModule {}
 | **Edge** (Cloudflare, Vercel, Netlify) | `import { createCloudflareHandler } from '@nextrush/adapter-edge'; export default createCloudflareHandler(app);` |
 | **AWS Lambda** | `import { createLambdaHandler } from '@nextrush/adapter-serverless'; export const handler = createLambdaHandler(app);` |
 | **Deno** | `import { serve } from '@nextrush/adapter-deno'; await serve(app, { port: 8080 });` (or `import { toFetchHandler } from 'nextrush/fetch'; Deno.serve(toFetchHandler(app));`) |
-| **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);` |
+| **Next.js App Router** | `import { handle } from 'nextrush/nextjs'; export const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(() => createApp());` *(factory form defers boot past `next build` route collection)* |
 
 ## Errors
 

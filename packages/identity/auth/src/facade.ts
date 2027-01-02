@@ -40,9 +40,12 @@ export interface AuthDefaults<
 export interface CreateAuthConfig<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
-  readonly provider: AuthProvider<TRole, TPermission>;
-  readonly authority?: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>;
+  readonly provider: AuthProvider<TRole, TPermission, TMeta>;
+  readonly authority?:
+    | AuthorityResolver<TRole, TPermission, TMeta>
+    | AuthorityResolverFn<TRole, TPermission, TMeta>;
   readonly defaults?: AuthDefaults<TRole, TPermission>;
 }
 
@@ -59,9 +62,10 @@ export interface AuthOptionalOptions<
 export interface AuthProtectOptions<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > extends AuthAuditOptions {
   readonly name?: string;
-  readonly evaluate?: PolicyEvaluator<TRole, TPermission>;
+  readonly evaluate?: PolicyEvaluator<TRole, TPermission, TMeta>;
   readonly timeoutMs?: number;
   readonly action?: string;
   readonly allowImpersonation?: boolean;
@@ -76,16 +80,21 @@ export interface AuthProtectOptions<
 export interface AuthInstance<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
-  readonly provider: AuthProvider<TRole, TPermission>;
-  readonly authority?: AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>;
+  readonly provider: AuthProvider<TRole, TPermission, TMeta>;
+  readonly authority?:
+    | AuthorityResolver<TRole, TPermission, TMeta>
+    | AuthorityResolverFn<TRole, TPermission, TMeta>;
   optional(options?: AuthOptionalOptions<TRole, TPermission>): Middleware;
   protect(
-    optionsOrEvaluator?: PolicyEvaluator<TRole, TPermission> | AuthProtectOptions<TRole, TPermission>
+    optionsOrEvaluator?:
+      | PolicyEvaluator<TRole, TPermission, TMeta>
+      | AuthProtectOptions<TRole, TPermission, TMeta>
   ): Middleware;
   protect(
-    evaluator: PolicyEvaluator<TRole, TPermission>,
-    options: Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>
+    evaluator: PolicyEvaluator<TRole, TPermission, TMeta>,
+    options: Omit<AuthProtectOptions<TRole, TPermission, TMeta>, 'evaluate'>
   ): Middleware;
 }
 
@@ -142,8 +151,9 @@ function mergeAudit<
 export function createAuth<
   TRole extends string = string,
   TPermission extends string = string,
->(config: CreateAuthConfig<TRole, TPermission>): AuthInstance<TRole, TPermission> {
-  const rawProvider: unknown = (config as Partial<CreateAuthConfig<TRole, TPermission>> | undefined)?.provider;
+  TMeta extends object = Record<string, unknown>,
+>(config: CreateAuthConfig<TRole, TPermission, TMeta>): AuthInstance<TRole, TPermission, TMeta> {
+  const rawProvider: unknown = (config as Partial<CreateAuthConfig<TRole, TPermission, TMeta>> | undefined)?.provider;
   if (
     typeof rawProvider !== 'object' ||
     rawProvider === null ||
@@ -178,12 +188,15 @@ export function createAuth<
       } as const;
       if (authority === undefined) return createAuthenticateStage(provider, authnOptions);
 
-      const stage = createAuthorityStage(authority, {
-        ...audit,
-        crossTenantDenialMode,
-        allowCrossTenantAmbient,
-        extractRequestedScope: options?.extractRequestedScope ?? defaults?.extractRequestedScope,
-      });
+      const stage = createAuthorityStage(
+        authority as AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
+        {
+          ...audit,
+          crossTenantDenialMode,
+          allowCrossTenantAmbient,
+          extractRequestedScope: options?.extractRequestedScope ?? defaults?.extractRequestedScope,
+        }
+      );
       return createAuthenticateStage(provider, authnOptions, {
         authority: stage.run,
         afterStored: stage.middleware,
@@ -192,7 +205,7 @@ export function createAuth<
 
     protect(
       optionsOrEvaluator?:
-        | PolicyEvaluator<TRole, TPermission>
+        | PolicyEvaluator<TRole, TPermission, TMeta>
         | AuthProtectOptions<TRole, TPermission>,
       maybeOptions?: Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>
     ): Middleware {
@@ -201,12 +214,13 @@ export function createAuth<
       if (maybeOptions !== undefined && optionsOrEvaluator !== undefined) {
         evaluator = optionsOrEvaluator as PolicyEvaluator<TRole, TPermission>;
         opts = maybeOptions;
-      } else if (isPolicyEvaluator(optionsOrEvaluator)) {
-        evaluator = optionsOrEvaluator;
+      } else if (isPolicyEvaluator(optionsOrEvaluator as PolicyEvaluator<TRole, TPermission> | AuthProtectOptions<TRole, TPermission> | undefined)) {
+        evaluator = optionsOrEvaluator as PolicyEvaluator<TRole, TPermission>;
         opts = {};
       } else {
-        evaluator = optionsOrEvaluator?.evaluate;
-        opts = optionsOrEvaluator ?? {};
+        const protectOpts = optionsOrEvaluator as AuthProtectOptions<TRole, TPermission> | undefined;
+        evaluator = protectOpts?.evaluate;
+        opts = protectOpts ?? {};
       }
       const evaluatorName =
         typeof evaluator === 'object' && evaluator.name ? evaluator.name : undefined;
@@ -225,12 +239,15 @@ export function createAuth<
 
       const stage =
         authority !== undefined
-          ? createAuthorityStage(authority, {
-              ...audit,
-              crossTenantDenialMode,
-              allowCrossTenantAmbient,
-              extractRequestedScope: opts.extractRequestedScope ?? defaults?.extractRequestedScope,
-            })
+          ? createAuthorityStage(
+              authority as AuthorityResolver<TRole, TPermission> | AuthorityResolverFn<TRole, TPermission>,
+              {
+                ...audit,
+                crossTenantDenialMode,
+                allowCrossTenantAmbient,
+                extractRequestedScope: opts.extractRequestedScope ?? defaults?.extractRequestedScope,
+              }
+            )
           : undefined;
       const authorityMw = stage?.middleware;
 

@@ -1,6 +1,5 @@
 import {
   createContainer,
-  formatToken,
   isDelayedToken,
   readDependencies,
   unwrapDelayedToken,
@@ -9,8 +8,6 @@ import {
   type DependencySpec,
   type InstanceVisitor,
   type ModuleVisibilityNode,
-  type Provider,
-  type RegisterOptions as DIRegisterOptions,
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
@@ -31,9 +28,18 @@ import {
   OBSERVE_TRACER_CLASS_KEY,
 } from '@nextrush/stage-meta';
 import { OBSERVE_TRACER_TOKEN } from './symbols.js';
-import { getControllerMetadata, getModuleMetadata } from './decorators.js';
-import { ClassError, ModuleCollisionError } from './errors.js';
+import { getControllerMetadata, getModuleMetadata, normalizePath } from './decorators.js';
+import { ClassError } from './errors.js';
 import { buildApplicationInspection } from './inspect.js';
+import {
+  collectProviderMeta,
+  isDynamicModule,
+  registerProviderInput,
+  resolveAsyncModuleTree,
+  walkModuleGraph,
+  type DiscoveredController,
+  type MutableVisibilityNode,
+} from './module-graph.js';
 import {
   createServiceTracingVisitor,
   resolveTraceServicesOption,
@@ -54,13 +60,9 @@ import {
   type ApplicationInspection,
   type AsyncModuleInput,
   type CompiledRoute,
-  type ControllerMetadata,
-  type DynamicModule,
   type HttpMethod,
   type MiddlewareFn,
   type ModuleInput,
-  type ModuleMetadata,
-  type ModuleProviderInput,
   type RegisterOptions,
   type RegisteredApplication,
   type RouteHandler,
@@ -88,72 +90,15 @@ export class DuplicateRouteError extends ClassError {
   }
 }
 
-function normalizeProviderRegistration(input: ModuleProviderInput): {
-  provide: Token;
-  provider: Provider;
-  options?: DIRegisterOptions;
-} {
-  if (typeof input === 'function') {
-    return { provide: input, provider: { useClass: input } };
-  }
-  const raw = input as Record<string, unknown>;
-  const label = formatToken(raw.provide);
-  if ('provider' in raw) {
-    throw new ClassError(
-      `Invalid provider for ${label}: nested "{ provide, provider: { ... } }" syntax is not supported. Use the flat shape: { provide, useValue | useClass | useFactory, inject?, scope?, multi? }.`,
-      'CLASS_INVALID_PROVIDER',
-    );
-  }
-  const hasValue = 'useValue' in raw;
-  const hasClass = 'useClass' in raw;
-  const hasFactory = 'useFactory' in raw;
-  const count = (hasValue ? 1 : 0) + (hasClass ? 1 : 0) + (hasFactory ? 1 : 0);
-  if (count !== 1) {
-    throw new ClassError(
-      `Invalid provider for ${label}: specify exactly one of useValue, useClass, or useFactory.`,
-      'CLASS_INVALID_PROVIDER',
-    );
-  }
-  const options: DIRegisterOptions | undefined =
-    raw.scope !== undefined || raw.multi !== undefined
-      ? {
-          ...(raw.scope !== undefined ? { scope: raw.scope as DIRegisterOptions['scope'] } : {}),
-          ...(raw.multi !== undefined ? { multi: raw.multi as boolean } : {}),
-        }
-      : undefined;
-  if (hasValue) {
-    return { provide: input.provide, provider: { useValue: raw.useValue }, options };
-  }
-  if (hasClass) {
-    return { provide: input.provide, provider: { useClass: raw.useClass as Constructor }, options };
-  }
-  return {
-    provide: input.provide,
-    provider: {
-      useFactory: raw.useFactory as (...deps: unknown[]) => unknown,
-      ...(raw.inject !== undefined ? { inject: raw.inject as readonly DependencySpec[] } : {}),
-    },
-    options,
-  };
-}
-
-function registerProviderInput(container: Container, input: ModuleProviderInput): Token {
-  if (typeof input === 'function') {
-    if (!container.isRegistered(input)) {
-      container.register(input, { useClass: input });
-    }
-    return input;
-  }
-  const normalized = normalizeProviderRegistration(input);
-  container.register(normalized.provide, normalized.provider, normalized.options);
-  return normalized.provide;
-}
+export { isDynamicModule };
 
 function registerPipelineClasses(
   container: Container,
   items: readonly unknown[],
   checker: (item: unknown) => boolean,
   discoveredClasses: Set<Constructor>,
+  ownerModuleNode?: MutableVisibilityNode,
+  appPipelineConsumers?: Token[],
 ): void {
   for (const item of items) {
     if (checker(item)) {
@@ -162,27 +107,13 @@ function registerPipelineClasses(
       if (!container.isRegistered(ctor)) {
         container.register(ctor, { useClass: ctor });
       }
-    }
-  }
-}
-
-function collectProviderMeta(
-  input: ModuleProviderInput,
-  discoveredClasses: Set<Constructor>,
-  discoveredFactoryInjects: DependencySpec[],
-): void {
-  if (typeof input === 'function') {
-    discoveredClasses.add(input);
-    return;
-  }
-  if (typeof input.provide === 'function') {
-    discoveredClasses.add(input.provide as Constructor);
-  }
-  if ('useClass' in input) {
-    discoveredClasses.add(input.useClass);
-  } else if ('useFactory' in input && input.inject !== undefined) {
-    for (const spec of input.inject) {
-      discoveredFactoryInjects.push(spec);
+      if (ownerModuleNode !== undefined) {
+        if (!ownerModuleNode.pipelineConsumers.includes(ctor)) {
+          ownerModuleNode.pipelineConsumers.push(ctor);
+        }
+      } else if (appPipelineConsumers !== undefined && !appPipelineConsumers.includes(ctor)) {
+        appPipelineConsumers.push(ctor);
+      }
     }
   }
 }
@@ -236,183 +167,6 @@ function mountRoute(
   );
 }
 
-interface DiscoveredController {
-  readonly meta: ControllerMetadata;
-  readonly moduleName?: string;
-}
-
-export function isDynamicModule(input: unknown): input is DynamicModule {
-  return (
-    typeof input === 'object' &&
-    input !== null &&
-    'module' in input &&
-    typeof (input as { module?: unknown }).module === 'function'
-  );
-}
-
-interface MutableVisibilityNode {
-  name: string;
-  global?: boolean;
-  imports: ModuleVisibilityNode[];
-  providers: Token[];
-  exports: Token[];
-  controllers: Token[];
-}
-
-interface ModuleGraphWalkResult {
-  readonly rootNode: ModuleVisibilityNode;
-  readonly discoveredControllers: DiscoveredController[];
-  readonly moduleNames: string[];
-}
-
-function resolveModuleEntry(
-  input: ModuleInput,
-): { ctor: Constructor; meta: ModuleMetadata } {
-  if (isDynamicModule(input)) {
-    const staticMeta = getModuleMetadata(input.module);
-    return {
-      ctor: input.module,
-      meta: {
-        imports: [...(staticMeta?.imports ?? []), ...(input.imports ?? [])],
-        providers: [...(staticMeta?.providers ?? []), ...(input.providers ?? [])],
-        exports: [...(staticMeta?.exports ?? []), ...(input.exports ?? [])],
-        controllers: [...(staticMeta?.controllers ?? []), ...(input.controllers ?? [])],
-        global: input.global ?? staticMeta?.global,
-      },
-    };
-  }
-  const meta = getModuleMetadata(input);
-  if (!meta) {
-    throw new ClassError(
-      `Class ${input.name || '<Anonymous>'} is not decorated with @Module(...).`,
-      'CLASS_MISSING_MODULE_METADATA',
-    );
-  }
-  return { ctor: input, meta };
-}
-
-function walkModuleGraph(
-  rootModule: ModuleInput,
-  container: Container,
-  discoveredClasses: Set<Constructor>,
-  discoveredFactoryInjects: DependencySpec[],
-): ModuleGraphWalkResult {
-  const visited = new Map<Constructor, MutableVisibilityNode>();
-  const seenModuleNames = new Map<string, Constructor>();
-  const providerOwners = new Map<Token, string>();
-  const mountedControllers = new Set<Constructor>();
-  const discoveredControllers: DiscoveredController[] = [];
-  const moduleNames: string[] = [];
-
-  const registerProvidersAndControllers = (
-    name: string,
-    node: MutableVisibilityNode,
-    providers: readonly ModuleProviderInput[] | undefined,
-    controllers: readonly Constructor[] | undefined,
-  ): void => {
-    for (const prov of providers ?? []) {
-      const provToken: Token = typeof prov === 'function' ? prov : prov.provide;
-      const isMulti = typeof prov !== 'function' && prov.multi === true;
-      if (!isMulti) {
-        const prevOwner = providerOwners.get(provToken);
-        if (prevOwner !== undefined && prevOwner !== name) {
-          throw new ClassError(
-            `Provider token ${formatToken(provToken)} is declared in both module "${prevOwner}" and module "${name}". Use createToken() or export it from a shared module instead.`,
-            'CLASS_PROVIDER_TOKEN_COLLISION',
-          );
-        }
-        providerOwners.set(provToken, name);
-      }
-      const token = registerProviderInput(container, prov);
-      if (!node.providers.includes(token)) node.providers.push(token);
-      collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
-    }
-
-    for (const ctrlCtor of controllers ?? []) {
-      const ctrlMeta = getControllerMetadata(ctrlCtor);
-      if (!ctrlMeta) {
-        throw new ClassError(
-          `Controller ${ctrlCtor.name || '<Anonymous>'} in module "${name}" has no @Controller() or defineController() metadata.`,
-          'CLASS_MISSING_CONTROLLER_METADATA',
-        );
-      }
-      if (!container.isRegistered(ctrlCtor)) {
-        container.register(ctrlCtor, { useClass: ctrlCtor });
-      }
-      discoveredClasses.add(ctrlCtor);
-      if (!node.controllers.includes(ctrlCtor)) node.controllers.push(ctrlCtor);
-      if (!mountedControllers.has(ctrlCtor)) {
-        mountedControllers.add(ctrlCtor);
-        discoveredControllers.push({ meta: ctrlMeta, moduleName: name });
-      }
-    }
-  };
-
-  const visitModule = (input: ModuleInput): ModuleVisibilityNode => {
-    const { ctor: modCtor, meta } = resolveModuleEntry(input);
-    const existing = visited.get(modCtor);
-    if (existing) {
-      if (isDynamicModule(input)) {
-        if (input.global) existing.global = true;
-        for (const exp of input.exports ?? []) {
-          if (!existing.exports.includes(exp)) existing.exports.push(exp);
-        }
-        for (const imp of input.imports ?? []) {
-          const child = visitModule(imp);
-          if (!existing.imports.includes(child)) existing.imports.push(child);
-        }
-        registerProvidersAndControllers(existing.name, existing, input.providers, input.controllers);
-      }
-      return existing;
-    }
-
-    const name = modCtor.name || '<AnonymousModule>';
-    const prevWithSameName = seenModuleNames.get(name);
-    if (prevWithSameName !== undefined && prevWithSameName !== modCtor) {
-      throw new ModuleCollisionError(name);
-    }
-    seenModuleNames.set(name, modCtor);
-
-    const node: MutableVisibilityNode = {
-      name,
-      ...(meta.global ? { global: true } : {}),
-      imports: [],
-      providers: [],
-      exports: [...(meta.exports ?? [])],
-      controllers: [],
-    };
-    visited.set(modCtor, node);
-    moduleNames.push(name);
-
-    for (const imp of meta.imports ?? []) {
-      const child = visitModule(imp);
-      if (!node.imports.includes(child)) node.imports.push(child);
-    }
-
-    registerProvidersAndControllers(name, node, meta.providers, meta.controllers);
-    return node;
-  };
-
-  const rootNode = visitModule(rootModule);
-  return { rootNode, discoveredControllers, moduleNames };
-}
-
-async function resolveAsyncModuleTree(
-  input: AsyncModuleInput,
-  seen = new WeakSet<object>(),
-): Promise<ModuleInput> {
-  const resolved = await input;
-  if (!isDynamicModule(resolved)) return resolved;
-  if (seen.has(resolved)) return resolved;
-  seen.add(resolved);
-  const rawImports = resolved.imports as readonly AsyncModuleInput[] | undefined;
-  if (!rawImports || rawImports.length === 0) return resolved;
-  const resolvedImports = await Promise.all(
-    rawImports.map((imp) => resolveAsyncModuleTree(imp, seen)),
-  );
-  return { ...resolved, imports: resolvedImports };
-}
-
 interface ObserveHandleLike {
   readonly observer: NonNullable<AppLike['telemetryObserver']>;
   readonly shutdown?: () => Promise<void>;
@@ -439,31 +193,33 @@ interface ObserveAsyncFactoryDescriptor {
 }
 
 function findSymbolInModuleGraph(
-  input: ModuleInput,
+  input: AsyncModuleInput,
   key: symbol,
   seen = new WeakSet<object>(),
 ): unknown {
-  if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, unknown>>;
+  if (typeof (input as { then?: unknown }).then === 'function') return undefined;
+  const mod = input as ModuleInput;
+  if (isDynamicModule(mod)) {
+    const modRec = mod as unknown as Partial<Record<symbol, unknown>>;
     if (modRec[key] !== undefined) {
       return modRec[key];
     }
-    if (seen.has(input)) return undefined;
-    seen.add(input);
-    for (const imp of input.imports ?? []) {
+    if (seen.has(mod)) return undefined;
+    seen.add(mod);
+    for (const imp of mod.imports ?? []) {
       const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
-    const staticMeta = getModuleMetadata(input.module);
+    const staticMeta = getModuleMetadata(mod.module);
     for (const imp of staticMeta?.imports ?? []) {
       const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
     return undefined;
   }
-  if (seen.has(input)) return undefined;
-  seen.add(input);
-  const meta = getModuleMetadata(input);
+  if (seen.has(mod)) return undefined;
+  seen.add(mod);
+  const meta = getModuleMetadata(mod);
   for (const imp of meta?.imports ?? []) {
     const found = findSymbolInModuleGraph(imp, key, seen);
     if (found) return found;
@@ -513,17 +269,18 @@ export function registerModule<TApp extends AppLike>(
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
-  for (const prov of options.providers ?? []) {
-    registerProviderInput(container, prov);
-    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
-  }
-
   const { rootNode, discoveredControllers, moduleNames } = walkModuleGraph(
     rootModule,
     container,
     discoveredClasses,
     discoveredFactoryInjects,
   );
+  const overrideTokens: Token[] = [];
+  for (const prov of options.providers ?? []) {
+    const token = registerProviderInput(container, prov);
+    if (!overrideTokens.includes(token)) overrideTokens.push(token);
+    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
+  }
   return finalizeRegistration(
     app,
     container,
@@ -533,6 +290,7 @@ export function registerModule<TApp extends AppLike>(
     [rootNode],
     moduleNames,
     options,
+    overrideTokens,
   );
 }
 
@@ -550,17 +308,18 @@ export async function registerModuleAsync<TApp extends AppLike>(
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
-  for (const prov of options.providers ?? []) {
-    registerProviderInput(container, prov);
-    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
-  }
-
   const { rootNode, discoveredControllers, moduleNames } = walkModuleGraph(
     syncRoot,
     container,
     discoveredClasses,
     discoveredFactoryInjects,
   );
+  const overrideTokens: Token[] = [];
+  for (const prov of options.providers ?? []) {
+    const token = registerProviderInput(container, prov);
+    if (!overrideTokens.includes(token)) overrideTokens.push(token);
+    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
+  }
   await container.bootstrap();
   if (app.telemetryObserver === undefined) {
     const asyncFactory = findObserveAsyncFactoryInModule(syncRoot);
@@ -583,6 +342,7 @@ export async function registerModuleAsync<TApp extends AppLike>(
     [rootNode],
     moduleNames,
     options,
+    overrideTokens,
   );
 }
 
@@ -648,6 +408,7 @@ function finalizeRegistration<TApp extends AppLike>(
   modules: readonly ModuleVisibilityNode[],
   moduleNames: readonly string[],
   options: RegisterOptions,
+  overrideTokens: readonly Token[] = [],
 ): RegisteredApplication<TApp> {
   const appGuards = options.guards ?? [];
   const appInterceptors = options.interceptors ?? [];
@@ -655,19 +416,20 @@ function finalizeRegistration<TApp extends AppLike>(
   const appFilters = options.filters ?? [];
   const globalPrefix = options.prefix ?? '';
 
-  registerPipelineClasses(container, appGuards, isGuardClass as (x: unknown) => boolean, discoveredClasses);
-  registerPipelineClasses(container, appInterceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses);
-  registerPipelineClasses(container, appFilters, isFilterClass as (x: unknown) => boolean, discoveredClasses);
+  const appPipelineConsumers: Token[] = [];
+  registerPipelineClasses(container, appGuards, isGuardClass as (x: unknown) => boolean, discoveredClasses, undefined, appPipelineConsumers);
+  registerPipelineClasses(container, appInterceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses, undefined, appPipelineConsumers);
+  registerPipelineClasses(container, appFilters, isFilterClass as (x: unknown) => boolean, discoveredClasses, undefined, appPipelineConsumers);
 
-  for (const { meta } of controllers) {
-    registerPipelineClasses(container, meta.guards, isGuardClass as (x: unknown) => boolean, discoveredClasses);
-    registerPipelineClasses(container, meta.interceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses);
-    registerPipelineClasses(container, meta.filters, isFilterClass as (x: unknown) => boolean, discoveredClasses);
+  for (const { meta, moduleNode } of controllers) {
+    registerPipelineClasses(container, meta.guards, isGuardClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
+    registerPipelineClasses(container, meta.interceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
+    registerPipelineClasses(container, meta.filters, isFilterClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
 
     for (const route of meta.routes) {
-      registerPipelineClasses(container, route.guards, isGuardClass as (x: unknown) => boolean, discoveredClasses);
-      registerPipelineClasses(container, route.interceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses);
-      registerPipelineClasses(container, route.filters, isFilterClass as (x: unknown) => boolean, discoveredClasses);
+      registerPipelineClasses(container, route.guards, isGuardClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
+      registerPipelineClasses(container, route.interceptors, isInterceptorClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
+      registerPipelineClasses(container, route.filters, isFilterClass as (x: unknown) => boolean, discoveredClasses, moduleNode);
     }
   }
 
@@ -722,7 +484,10 @@ function finalizeRegistration<TApp extends AppLike>(
 
   const compiled = container.compile({
     modules: modules.length > 0 ? modules : undefined,
+    ...(overrideTokens.length > 0 ? { overrideTokens } : {}),
+    ...(appPipelineConsumers.length > 0 ? { appPipelineConsumers } : {}),
     strictScopes: options.strictScopes,
+    ...(options.lazySingletons === true ? { lazySingletons: true } : {}),
     ...(instanceVisitor !== undefined ? { instanceVisitor } : {}),
   });
 
@@ -749,7 +514,8 @@ function finalizeRegistration<TApp extends AppLike>(
     readonly compileInput: Omit<Parameters<typeof compileRoute>[0], 'telemetryObserver' | 'isCompilableHost'>;
   }[] = [];
 
-  for (const { meta, moduleName } of controllers) {
+  for (const { meta, moduleName, modulePrefix } of controllers) {
+    const effectivePrefix = modulePrefix ? normalizePath(globalPrefix, modulePrefix) : globalPrefix;
     for (const route of meta.routes) {
       const compileInput = {
         controllerMeta: meta,
@@ -759,7 +525,8 @@ function finalizeRegistration<TApp extends AppLike>(
         appInterceptors,
         appMiddlewares,
         appFilters,
-        globalPrefix,
+        globalPrefix: effectivePrefix,
+        validationOptions: options.validation,
         moduleName,
       };
       const compiledRoute = compileRoute({
@@ -814,7 +581,11 @@ function finalizeRegistration<TApp extends AppLike>(
     if (lateVisitor === undefined) return;
     lateVisitorRef.current = lateVisitor;
     for (const clsCtor of discoveredClasses) {
-      if (compiled.has(clsCtor) && compiled.effectiveScopeOf(clsCtor) === 'singleton') {
+      if (
+        compiled.has(clsCtor) &&
+        compiled.effectiveScopeOf(clsCtor) === 'singleton' &&
+        !compiled.isLazyOf(clsCtor)
+      ) {
         const meta = {
           token: clsCtor,
           scope: 'singleton' as const,

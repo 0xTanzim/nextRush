@@ -1,4 +1,4 @@
-import { Controller, Get, Injectable, Module } from '@nextrush/class';
+import { Controller, Get, Injectable, Module, ModuleVisibilityError } from '@nextrush/class';
 import { describe, expect, it } from 'vitest';
 import { createTestModule } from '../index.js';
 
@@ -80,5 +80,86 @@ describe('createTestModule() imports support', () => {
         imports: [CyclicModule],
       }).compile()
     ).rejects.toThrow();
+  });
+
+  it('preserves lazy: true providers from imported modules during compile()', async () => {
+    const LAZY_DB = Symbol('LAZY_DB');
+    let factoryCalls = 0;
+
+    @Module({
+      providers: [
+        {
+          provide: LAZY_DB,
+          lazy: true,
+          useFactory: () => {
+            factoryCalls++;
+            return { ready: true };
+          },
+        },
+      ],
+      exports: [LAZY_DB],
+    })
+    class LazyDbModule {}
+
+    @Controller('/ping')
+    class PingController {
+      @Get('/')
+      ping() {
+        return { ok: true };
+      }
+    }
+
+    const ref = await createTestModule({
+      imports: [LazyDbModule],
+      controllers: [PingController],
+    }).compile();
+
+    try {
+      expect(factoryCalls).toBe(0);
+      const res = await ref.request('GET', '/ping');
+      expect(res.status).toBe(200);
+      expect(factoryCalls).toBe(0);
+      expect(ref.get<{ ready: boolean }>(LAZY_DB)).toEqual({ ready: true });
+      expect(factoryCalls).toBe(1);
+    } finally {
+      await ref.close();
+    }
+  });
+
+  it('enforces ModuleVisibilityError when an imported module injects an unexported provider', async () => {
+    @Injectable()
+    class PrivateSecretService {
+      read() {
+        return 'secret';
+      }
+    }
+
+    @Module({
+      providers: [PrivateSecretService],
+    })
+    class SecretModule {}
+
+    @Controller('/leak')
+    class LeakController {
+      static readonly inject = [PrivateSecretService] as const;
+      constructor(private readonly secret: PrivateSecretService) {}
+
+      @Get('/')
+      leak() {
+        return { value: this.secret.read() };
+      }
+    }
+
+    @Module({
+      imports: [SecretModule],
+      controllers: [LeakController],
+    })
+    class LeakModule {}
+
+    await expect(
+      createTestModule({
+        imports: [LeakModule],
+      }).compile(),
+    ).rejects.toThrow(ModuleVisibilityError);
   });
 });

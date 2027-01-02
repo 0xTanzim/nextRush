@@ -1,7 +1,10 @@
 import type { RouteScopedResolver, Scope, Token } from '@nextrush/di';
 import type { Middleware as CoreMiddleware, SecurityCapability } from '@nextrush/types';
 import {
+  GUARD_SKIP_ON_OPTIONAL_KEY,
+  GUARD_SKIP_ON_PUBLIC_KEY,
   StageEffects,
+  TENANCY_ROUTE_MODE_KEY,
   TENANCY_STAGE_KEY,
   classifySecurityCapabilities,
   classifyStageEffects,
@@ -68,6 +71,44 @@ export {
   isInterceptorClass,
 };
 
+function hasGuardFlag(guard: GuardInput, key: symbol): boolean {
+  const raw: unknown = guard;
+  if (typeof raw === 'function' || (typeof raw === 'object' && raw !== null)) {
+    if ((raw as Record<symbol, unknown>)[key] === true) {
+      return true;
+    }
+    const ctor: unknown = (raw as { constructor?: unknown }).constructor;
+    if (
+      typeof ctor === 'function' &&
+      ctor !== Object &&
+      ctor !== Function &&
+      (ctor as unknown as Record<symbol, unknown>)[key] === true
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isGuardTenancyStage(guard: GuardInput): boolean {
+  return hasGuardFlag(guard, TENANCY_STAGE_KEY) || isTenancyStage(guard);
+}
+
+function shouldElideGuard(
+  guard: GuardInput,
+  effectiveAuthPolicy: string | undefined,
+  skipTenancy: boolean,
+): boolean {
+  if (skipTenancy && isGuardTenancyStage(guard)) return true;
+  if (effectiveAuthPolicy === 'public' && hasGuardFlag(guard, GUARD_SKIP_ON_PUBLIC_KEY)) {
+    return true;
+  }
+  if (effectiveAuthPolicy === 'optional' && hasGuardFlag(guard, GUARD_SKIP_ON_OPTIONAL_KEY)) {
+    return true;
+  }
+  return false;
+}
+
 export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const {
     controllerMeta,
@@ -78,6 +119,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     appMiddlewares,
     appFilters,
     globalPrefix,
+    validationOptions,
     moduleName,
   } = input;
 
@@ -96,7 +138,26 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     routeMetadata = merged.size > 0 ? Object.freeze(merged) : EMPTY_METADATA_MAP;
   }
 
-  const rawGuards: GuardInput[] = [...appGuards, ...controllerMeta.guards, ...route.guards];
+  const effectiveAuthPolicy =
+    route.authPolicy ?? route.doc?.authPolicy ?? controllerMeta.authPolicy;
+  const routeTenancyMode = routeMetadata.get(TENANCY_ROUTE_MODE_KEY);
+  const skipTenancy = routeTenancyMode === 'skip';
+  const effectiveAppGuards = appGuards.filter(
+    (g) => !shouldElideGuard(g, effectiveAuthPolicy, skipTenancy),
+  );
+  const effectiveControllerGuards = controllerMeta.guards.filter(
+    (g) => !shouldElideGuard(g, effectiveAuthPolicy, skipTenancy),
+  );
+
+  const effectiveRouteGuards = skipTenancy
+    ? route.guards.filter((g) => !isGuardTenancyStage(g))
+    : route.guards;
+
+  const rawGuards: GuardInput[] = [
+    ...effectiveAppGuards,
+    ...effectiveControllerGuards,
+    ...effectiveRouteGuards,
+  ];
   const rawInterceptors: InterceptorInput[] = [
     ...appInterceptors,
     ...controllerMeta.interceptors,
@@ -134,10 +195,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const disposeSlots = plan.disposeSlots;
   const fullCtxSlotId = plan.mode === 'full' ? plan.contextSlotId : undefined;
 
+  const isEagerSingletonCtrl =
+    ctrlScope === 'singleton' && !compiled.isLazyOf(ctrlCtor);
   const singletonController =
-    ctrlScope === 'singleton' ? (compiled.getSingleton(ctrlCtor) as object) : undefined;
+    isEagerSingletonCtrl ? (compiled.getSingleton(ctrlCtor) as object) : undefined;
   const controllerResolver: RouteScopedResolver<object> | undefined =
-    ctrlScope === 'singleton'
+    isEagerSingletonCtrl
       ? undefined
       : (plan.getResolver(ctrlCtor) as RouteScopedResolver<object>);
 
@@ -194,10 +257,38 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
 
   const compiledGuards = compileGuards(rawGuards, compiled, plan);
   const fullRoutePath = normalizePath(normalizePath(globalPrefix, controllerMeta.prefix), route.path);
+  if (effectiveAuthPolicy === 'public') {
+    const preElisionGuards = compileGuards(
+      [...controllerMeta.guards, ...route.guards],
+      compiled,
+      plan,
+    );
+    for (const guard of preElisionGuards) {
+      if ((guard.effects & StageEffects.ENFORCES_AUTHZ) !== 0) {
+        throw new ClassError(
+          `Route ${route.method} ${fullRoutePath} declares @Public() while also attaching authorization guard "${guard.name}".`,
+          'CLASS_CONFLICTING_AUTH_POLICY',
+          {
+            fix: 'Remove @Public() or replace it with @AuthPolicy("authorized") / @RequirePermission() on the protected route.',
+          },
+        );
+      }
+    }
+  }
   let firstAuthGuardName: string | undefined;
   for (const guard of compiledGuards) {
+    const isAuthZ = (guard.effects & StageEffects.ENFORCES_AUTHZ) !== 0;
     const isAuth =
       (guard.effects & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) !== 0;
+    if (effectiveAuthPolicy === 'public' && isAuthZ) {
+      throw new ClassError(
+        `Route ${route.method} ${fullRoutePath} declares @Public() while also attaching authorization guard "${guard.name}".`,
+        'CLASS_CONFLICTING_AUTH_POLICY',
+        {
+          fix: 'Remove @Public() or replace it with @AuthPolicy("authorized") / @RequirePermission() on the protected route.',
+        },
+      );
+    }
     if (guard.isTenancy && firstAuthGuardName !== undefined) {
       throw new ClassError(
         `Route ${route.method} ${fullRoutePath} registers auth guard "${firstAuthGuardName}" before tenancy guard "${guard.name}". Place tenancy guards before auth guards.`,
@@ -208,9 +299,13 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       firstAuthGuardName = guard.name;
     }
   }
-  const compiledValidators: CompiledValidatorFn[] = route.validations.map((v) =>
-    compileValidator(v.spec, v.options, shortCircuitErrors),
-  );
+  const compiledValidators: CompiledValidatorFn[] = route.validations.map((v) => {
+    const mergedOptions =
+      validationOptions !== undefined || v.options !== undefined
+        ? { ...validationOptions, ...v.options }
+        : undefined;
+    return compileValidator(v.spec, mergedOptions, shortCircuitErrors);
+  });
   const compiledInterceptors = compileInterceptors(rawInterceptors, compiled, plan);
   const compiledFilters = compileFilters(rawFilters, compiled, plan);
 

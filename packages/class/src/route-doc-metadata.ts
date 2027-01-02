@@ -8,6 +8,7 @@ import type {
   MiddlewareFn,
   RouteDocMetadata,
   RouteMetadata,
+  ValidateOptions,
 } from './types.js';
 
 export interface CompileRouteInput {
@@ -19,6 +20,7 @@ export interface CompileRouteInput {
   readonly appMiddlewares: readonly MiddlewareFn[];
   readonly appFilters: readonly FilterInput[];
   readonly globalPrefix: string;
+  readonly validationOptions?: ValidateOptions | undefined;
   readonly moduleName?: string | undefined;
   readonly telemetryObserver?: TelemetryObserver | undefined;
   readonly isCompilableHost?: boolean | undefined;

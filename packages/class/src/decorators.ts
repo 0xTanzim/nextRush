@@ -1,10 +1,20 @@
 import type { Constructor } from '@nextrush/di';
-import type { Middleware as CoreMiddleware } from '@nextrush/types';
+import type { Middleware as CoreMiddleware, SecurityCapability } from '@nextrush/types';
 import { joinNormalizedPath } from '@nextrush/http-codec/text';
 import { acceptQuery } from '@nextrush/router';
-import { CLASS_PARAM_DECORATOR_FACTORY_KEY, isRouteAuthPolicy } from '@nextrush/stage-meta';
+import {
+  CLASS_PARAM_DECORATOR_FACTORY_KEY,
+  GUARD_DENY_STATUS_KEY,
+  GUARD_SKIP_ON_OPTIONAL_KEY,
+  GUARD_SKIP_ON_PUBLIC_KEY,
+  StageEffects,
+  TENANCY_ROUTE_MODE_KEY,
+  isRouteAuthPolicy,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
 import { ClassError } from './errors.js';
-import { normalizeValidationSpec } from './validation.js';
+import { isStandardSchema, normalizeValidationSpec } from './validation.js';
 import {
   ROUTE_METADATA,
   type ControllerDefinitionInput,
@@ -184,7 +194,7 @@ function invalidAuthPolicyError(policy: unknown, targetLabel?: string): ClassErr
     `Invalid auth policy "${String(policy)}"${targetLabel ? ` on ${targetLabel}` : ''}.`,
     'CLASS_INVALID_AUTH_POLICY',
     {
-      fix: "Pass 'public', 'authenticated', 'authorized', or 'webhook-hmac' to @AuthPolicy().",
+      fix: "Pass 'public', 'optional', 'authenticated', 'authorized', or 'webhook-hmac' to @AuthPolicy().",
     },
   );
 }
@@ -380,8 +390,18 @@ export const Head = createMethodDecorator('HEAD');
 export const Options = createMethodDecorator('OPTIONS');
 export const All = createMethodDecorator('ALL');
 
+const PARAM_VALIDATION_TARGET: Readonly<
+  Partial<Record<ParamSource, 'params' | 'query' | 'body' | 'headers'>>
+> = Object.freeze({
+  param: 'params',
+  query: 'query',
+  body: 'body',
+  header: 'headers',
+});
+
 function createBuiltinParamDecorator(source: ParamSource) {
-  return (key?: string): ParameterDecorator =>
+  const validationTarget = PARAM_VALIDATION_TARGET[source];
+  return (keyOrSchema?: string | StandardSchemaV1, options?: ValidateOptions): ParameterDecorator =>
     (target, propertyKey, parameterIndex) => {
       if (typeof parameterIndex !== 'number' || propertyKey === undefined) {
         throw new ClassError(
@@ -391,7 +411,27 @@ function createBuiltinParamDecorator(source: ParamSource) {
       }
       const ctor = target.constructor;
       const route = getOrCreateRouteMeta(ctor, propertyKey);
-      route.params.push({ index: parameterIndex, source, key });
+      if (keyOrSchema !== undefined && typeof keyOrSchema !== 'string') {
+        const rawSchema: unknown = keyOrSchema;
+        if (validationTarget !== undefined && isStandardSchema(rawSchema)) {
+          const spec = normalizeValidationSpec({ [validationTarget]: rawSchema });
+          route.validations.unshift({ spec, options });
+          route.params.push({ index: parameterIndex, source: 'validated', key: validationTarget });
+          return;
+        }
+        throw new ClassError(
+          `@${source[0]!.toUpperCase()}${source.slice(1)}() expected a string key or a Standard Schema v1 validator, received ${rawSchema === null ? 'null' : typeof rawSchema}.`,
+          'CLASS_INVALID_DECORATOR_TARGET',
+          {
+            fix: 'Pass a string field key or a Standard Schema v1 object (Zod v4+, Valibot, ArkType, or @nextrush/validation).',
+          },
+        );
+      }
+      route.params.push({
+        index: parameterIndex,
+        source,
+        key: typeof keyOrSchema === 'string' ? keyOrSchema : undefined,
+      });
     };
 }
 
@@ -426,10 +466,15 @@ export function createParamDecorator<TData = unknown>(
 (globalThis as Record<PropertyKey, unknown>)[CLASS_PARAM_DECORATOR_FACTORY_KEY] =
   createParamDecorator;
 
-export const Param = createBuiltinParamDecorator('param');
-export const Query = createBuiltinParamDecorator('query');
-export const Body = createBuiltinParamDecorator('body');
-export const Header = createBuiltinParamDecorator('header');
+export interface ValidatedParamDecorator {
+  (key?: string): ParameterDecorator;
+  (schema: StandardSchemaV1, options?: ValidateOptions): ParameterDecorator;
+}
+
+export const Param: ValidatedParamDecorator = createBuiltinParamDecorator('param');
+export const Query: ValidatedParamDecorator = createBuiltinParamDecorator('query');
+export const Body: ValidatedParamDecorator = createBuiltinParamDecorator('body');
+export const Header: ValidatedParamDecorator = createBuiltinParamDecorator('header');
 export const Ctx = (): ParameterDecorator => createBuiltinParamDecorator('ctx')(undefined);
 
 export const Validated = (
@@ -548,8 +593,27 @@ export function AuthPolicy(policy: RouteAuthPolicy): DualClassAndMethodDecorator
   }) as DualClassAndMethodDecorator;
 }
 
-export function Public(): DualClassAndMethodDecorator {
-  return AuthPolicy('public');
+export interface PublicOptions {
+  readonly tenant?: 'skip' | 'optional';
+}
+
+export function Public(options?: PublicOptions): DualClassAndMethodDecorator {
+  const rawTenantMode: unknown = options?.tenant;
+  if (rawTenantMode !== undefined && rawTenantMode !== 'skip' && rawTenantMode !== 'optional') {
+    throw new ClassError(
+      `Invalid tenant option "${typeof rawTenantMode === 'string' ? rawTenantMode : typeof rawTenantMode}" in @Public().`,
+      'CLASS_INVALID_DECORATOR_TARGET',
+      { fix: "Pass { tenant: 'skip' } or { tenant: 'optional' } to @Public()." },
+    );
+  }
+  const tenantMode = rawTenantMode;
+  const authDecorator = AuthPolicy('public');
+  if (tenantMode === undefined) return authDecorator;
+  const tenantDecorator = SetMetadata(TENANCY_ROUTE_MODE_KEY, tenantMode);
+  return ((target: object, propertyKey?: string | symbol | Stage3DecoratorContext, descriptor?: PropertyDescriptor) => {
+    (authDecorator as (...args: unknown[]) => unknown)(target, propertyKey, descriptor);
+    (tenantDecorator as (...args: unknown[]) => unknown)(target, propertyKey, descriptor);
+  }) as DualClassAndMethodDecorator;
 }
 
 export function UseMiddleware(
@@ -669,6 +733,96 @@ export function UseFilter(
       route.filters.unshift(...filters);
     }
   }) as DualClassAndMethodDecorator;
+}
+
+export type GuardEffectName = 'authn' | 'authz' | 'identity' | 'validates';
+
+export interface GuardEffectsOptions {
+  readonly denyStatus?: 401 | 403 | 404;
+  readonly capabilities?: readonly SecurityCapability[];
+  readonly skipOnPublic?: boolean;
+  readonly skipOnOptional?: boolean;
+}
+
+const GUARD_EFFECT_MASKS: Readonly<Record<GuardEffectName, number>> = Object.freeze({
+  authn: StageEffects.ENFORCES_AUTHN,
+  authz: StageEffects.ENFORCES_AUTHZ,
+  identity: StageEffects.PARSES_IDENTITY,
+  validates: StageEffects.VALIDATES_INPUT,
+});
+
+export function GuardEffects(
+  effects: GuardEffectName | readonly GuardEffectName[],
+  options?: GuardEffectsOptions,
+): DualClassDecorator {
+  const list = typeof effects === 'string' ? [effects] : effects;
+  let mask: number = StageEffects.NONE;
+  for (const name of list) {
+    const bit = Object.hasOwn(GUARD_EFFECT_MASKS, name) ? GUARD_EFFECT_MASKS[name] : undefined;
+    if (bit === undefined) {
+      throw new ClassError(
+        `Invalid guard effect "${name}" in @GuardEffects().`,
+        'CLASS_INVALID_DECORATOR_TARGET',
+        { fix: "Pass 'authn', 'authz', 'identity', or 'validates' to @GuardEffects()." },
+      );
+    }
+    mask |= bit;
+  }
+  const rawDenyStatus: unknown = options?.denyStatus;
+  if (
+    rawDenyStatus !== undefined &&
+    rawDenyStatus !== 401 &&
+    rawDenyStatus !== 403 &&
+    rawDenyStatus !== 404
+  ) {
+    throw new ClassError(
+      `Invalid denyStatus "${typeof rawDenyStatus === 'number' || typeof rawDenyStatus === 'string' ? String(rawDenyStatus) : typeof rawDenyStatus}" in @GuardEffects().`,
+      'CLASS_INVALID_DECORATOR_TARGET',
+      { fix: 'Pass 401, 403, or 404 to @GuardEffects(..., { denyStatus }).' },
+    );
+  }
+  return (target: object, context?: unknown): undefined => {
+    if (isStage3Context(context)) {
+      if (context.kind !== 'class') {
+        throw new ClassError(
+          `@GuardEffects() can only decorate a guard class (received "${context.kind}").`,
+          'CLASS_INVALID_DECORATOR_TARGET',
+        );
+      }
+    } else if (typeof target !== 'function') {
+      throw new ClassError(
+        '@GuardEffects() can only decorate a guard class constructor.',
+        'CLASS_INVALID_DECORATOR_TARGET',
+      );
+    }
+    if (mask !== StageEffects.NONE) {
+      tagStageEffects(target as unknown as CoreMiddleware, mask);
+    }
+    if (options?.denyStatus !== undefined) {
+      Object.defineProperty(target, GUARD_DENY_STATUS_KEY, {
+        value: options.denyStatus,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    if (options?.skipOnPublic === true) {
+      Object.defineProperty(target, GUARD_SKIP_ON_PUBLIC_KEY, {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    if (options?.skipOnOptional === true) {
+      Object.defineProperty(target, GUARD_SKIP_ON_OPTIONAL_KEY, {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    if (options?.capabilities !== undefined && options.capabilities.length > 0) {
+      tagSecurityCapabilities(target as unknown as CoreMiddleware, options.capabilities);
+    }
+  };
 }
 
 export function Catch(...errors: ErrorConstructor[]): DualClassDecorator {

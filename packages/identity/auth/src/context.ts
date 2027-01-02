@@ -10,7 +10,7 @@ import {
   type AmbientTenantBinding,
   type ScopeBindingMismatch,
 } from '@nextrush/stage-meta';
-import type { ScopedGrant, ScopeNode } from '@nextrush/types';
+import type { ScopedGrant, ScopedGrantInput, ScopeNode } from '@nextrush/types';
 import {
   authConfigError,
   authRequiredError,
@@ -235,9 +235,9 @@ export function grantCoversScopePath(grant: TenantScope, target: readonly ScopeN
 export function normalizeGrants<
   TRole extends string = string,
   TPermission extends string = string,
->(grants: readonly ScopedGrant<TRole, TPermission>[]): readonly ScopedGrant<TRole, TPermission>[] {
+>(grants: readonly ScopedGrantInput<TRole, TPermission>[]): readonly ScopedGrant<TRole, TPermission>[] {
   if (NORMALIZED_GRANTS.has(grants)) {
-    return grants;
+    return grants as readonly ScopedGrant<TRole, TPermission>[];
   }
   const raw: unknown = grants;
   if (!Array.isArray(raw)) {
@@ -396,7 +396,9 @@ export function findAmbientTenantFailure(
   }
 }
 
-export function normalizeScope(scope: TenantScope): TenantScope {
+export function normalizeScope<
+  TMeta extends object = Record<string, unknown>,
+>(scope: TenantScope<TMeta>): TenantScope<TMeta> {
   if (NORMALIZED_SCOPES.has(scope)) {
     return scope;
   }
@@ -413,13 +415,13 @@ export function normalizeScope(scope: TenantScope): TenantScope {
   const out: {
     tenantId: string;
     path?: readonly ScopeNode[];
-    metadata?: Readonly<Record<string, unknown>>;
+    metadata?: Readonly<TMeta>;
   } = { tenantId: scope.tenantId };
   if (Object.hasOwn(scope, 'path') && scope.path !== undefined) {
     out.path = normalizeScopePath(scope.path);
   }
   if (Object.hasOwn(scope, 'metadata') && scope.metadata !== undefined) {
-    out.metadata = sanitizeClaims(scope.metadata);
+    out.metadata = sanitizeClaims(scope.metadata) as Readonly<TMeta>;
   }
   const frozen = Object.freeze(out);
   NORMALIZED_SCOPES.add(frozen);
@@ -586,9 +588,10 @@ export function normalizeAuthContext(auth: AuthContext): AuthContext {
 export function isAuthenticated<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 >(
-  auth: AuthContext<TRole, TPermission> | undefined
-): auth is AuthenticatedAuth<TRole, TPermission> {
+  auth: AuthContext<TRole, TPermission, TMeta> | undefined
+): auth is AuthenticatedAuth<TRole, TPermission, TMeta> {
   return auth?.status === 'authenticated';
 }
 
@@ -605,21 +608,23 @@ function isAuthContextValue(value: unknown): value is AuthContext {
 export function getAuth<
   TRole extends string = string,
   TPermission extends string = string,
->(ctx: StateCarrier): AuthContext<TRole, TPermission> | undefined {
+  TMeta extends object = Record<string, unknown>,
+>(ctx: StateCarrier): AuthContext<TRole, TPermission, TMeta> | undefined {
   const state = ctx.state as unknown;
   if (typeof state !== 'object' || state === null) return undefined;
   const descriptor = Object.getOwnPropertyDescriptor(state, AUTH_CONTEXT_KEY);
   if (descriptor === undefined || !('value' in descriptor)) return undefined;
   return isAuthContextValue(descriptor.value)
-    ? (descriptor.value as AuthContext<TRole, TPermission>)
+    ? (descriptor.value as AuthContext<TRole, TPermission, TMeta>)
     : undefined;
 }
 
 export function requireAuth<
   TRole extends string = string,
   TPermission extends string = string,
->(ctx: StateCarrier): AuthenticatedAuthContext<TRole, TPermission> {
-  const auth = getAuth<TRole, TPermission>(ctx);
+  TMeta extends object = Record<string, unknown>,
+>(ctx: StateCarrier): AuthenticatedAuthContext<TRole, TPermission, TMeta> {
+  const auth = getAuth<TRole, TPermission, TMeta>(ctx);
   if (auth?.status !== 'authenticated') {
     throw authRequiredError('Authenticated context is required');
   }

@@ -114,7 +114,7 @@ export const auth = createAuth({
 });
 ```
 
-`requested` is an untrusted lookup hint. `resolveAuthority()` checks `tenantId`, `orgId`, `branchId`, `workspaceId`, and `path` in `requested` against the returned canonical `scope`. Any mismatch throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`. An unknown key on a requested scope, or on the target passed to `requireScope()`, also fails closed with `AUTHZ_SCOPE_DENIED`.
+`requested` is an untrusted lookup hint. `resolveAuthority()` checks `tenantId` and `path` in `requested` against the returned canonical `scope`. Any mismatch throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`. Unknown or legacy keys (`orgId`, `branchId`, `workspaceId`) on a requested scope, or on the target passed to `requireScope()`, also fail closed with `AUTHZ_SCOPE_DENIED`. Use `getScopeId(scope, 'branch')` to read a node ID from `scope.path`.
 
 <TrackCodeTabs title="Evaluate policies and anchor tenant queries" defaultTrack="fn">
   <TrackPanel track="fn">

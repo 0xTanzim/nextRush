@@ -1,4 +1,4 @@
-import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import { CLASS_CONTAINER_KEY, INSPECT_PROVIDER } from '@nextrush/stage-meta';
 import type { AXFragment } from '@nextrush/types';
 import {
   compileContainerGraph,
@@ -16,9 +16,10 @@ import {
 import {
   getServiceScope,
   isDelayedToken,
+  isServiceLazy,
   unwrapDelayedToken,
 } from './metadata.js';
-import { unwrapToken } from './token.js';
+import { assertValidToken, getDefaultTokenProvider, unwrapToken } from './token.js';
 import {
   CONTAINER,
   type CompileOptions,
@@ -48,17 +49,21 @@ class NextRushContainer implements Container {
 
   register<T>(tokenInput: TokenInput<T>, provider: Provider<T>, options?: RegisterOptions): this {
     const token = unwrapToken(tokenInput);
+    assertValidToken(token);
     validateProvider(token, provider);
 
     let declaredScope: Scope = options?.scope ?? 'singleton';
     if (options?.scope === undefined && 'useClass' in provider) {
       declaredScope = getServiceScope(provider.useClass) ?? 'singleton';
     }
+    const lazy =
+      options?.lazy ?? ('useClass' in provider ? isServiceLazy(provider.useClass) : false);
 
     const record: ProviderRecord = {
       token,
       provider,
       declaredScope,
+      ...(lazy ? { lazy: true } : {}),
     };
 
     this.records.set(token, record);
@@ -83,7 +88,8 @@ class NextRushContainer implements Container {
   isRegistered(tokenInput: TokenInput): boolean {
     const token = unwrapToken(tokenInput);
     if (this.records.has(token)) return true;
-    return this.parent ? this.parent.isRegistered(token) : false;
+    if (this.parent?.isRegistered(token)) return true;
+    return getDefaultTokenProvider(token) !== undefined;
   }
 
   resolve<T>(tokenInput: TokenInput<T>): T {
@@ -136,6 +142,20 @@ class NextRushContainer implements Container {
 
   async bootstrap(): Promise<void> {
     const merged = this.collectAllRecords();
+    const expansionQueue: Token[] = Array.from(merged.keys());
+    for (const curTok of expansionQueue) {
+      const rec = merged.get(curTok);
+      if (!rec) continue;
+      for (const dep of getProviderDependencies(rec)) {
+        const depTok = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+        if (depTok === CONTAINER || merged.has(depTok)) continue;
+        const defaultRec = getDefaultTokenProvider(depTok);
+        if (defaultRec !== undefined) {
+          merged.set(depTok, defaultRec);
+          expansionQueue.push(depTok);
+        }
+      }
+    }
     const state = new Map<Token, 0 | 1 | 2>();
     const chain: Token[] = [];
     const ordered: Token[] = [];
@@ -169,14 +189,14 @@ class NextRushContainer implements Container {
 
     for (const token of ordered) {
       const record = merged.get(token)!;
-      if ('useFactory' in record.provider && record.declaredScope === 'singleton') {
+      if ('useFactory' in record.provider && record.declaredScope === 'singleton' && record.lazy !== true) {
         if (this.bootstrappedValues.has(token)) continue;
         const deps = getProviderDependencies(record);
         const args = deps.map((dep) => this.resolveDepForDynamic(dep.token, Boolean(dep.optional), [token]));
         let pending: Promise<unknown>;
         this.resolvingRecords.push(record);
         try {
-          pending = Promise.resolve(record.provider.useFactory(...args));
+          pending = Promise.resolve(Reflect.apply(record.provider.useFactory, undefined, args));
         } finally {
           this.resolvingRecords.pop();
         }
@@ -190,11 +210,17 @@ class NextRushContainer implements Container {
   compile(options?: CompileOptions): CompiledContainer {
     const mergedRecords = this.collectAllRecords();
     const mergedPreResolved = this.collectPreResolvedSingletons();
-    return compileContainerGraph(mergedRecords, mergedPreResolved, this, options, (token, inst) => {
+    const compiled = compileContainerGraph(mergedRecords, mergedPreResolved, this, options, (token, inst) => {
       if (this.records.has(token) && !this.singletons.has(token)) {
         this.singletons.set(token, inst);
       }
     });
+    Object.defineProperty(this, CLASS_CONTAINER_KEY, {
+      value: compiled,
+      enumerable: false,
+      configurable: true,
+    });
+    return compiled;
   }
 
   [INSPECT_PROVIDER](): AXFragment {
@@ -230,7 +256,9 @@ class NextRushContainer implements Container {
   private lookupRecord(token: Token): ProviderRecord | undefined {
     const local = this.records.get(token);
     if (local) return local;
-    return this.parent?.lookupRecord(token);
+    const inherited = this.parent?.lookupRecord(token);
+    if (inherited) return inherited;
+    return getDefaultTokenProvider(token);
   }
 
   private collectMultiRecords(token: Token): ProviderRecord[] {
@@ -277,9 +305,19 @@ class NextRushContainer implements Container {
       if (singleton !== undefined || this.singletons.has(token)) {
         return singleton;
       }
-      // If inherited from parent and not overridden locally, delegate singleton cache to parent.
       if (!this.records.has(token) && this.parent) {
-        return this.parent.resolveInternal(token, chain);
+        let cur: NextRushContainer | undefined = this.parent;
+        let inAncestor = false;
+        while (cur !== undefined) {
+          if (cur.records.has(token)) {
+            inAncestor = true;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (inAncestor) {
+          return this.parent.resolveInternal(token, chain);
+        }
       }
     }
     const start = chain.indexOf(token);
@@ -406,7 +444,7 @@ class NextRushContainer implements Container {
       const args = deps.map((dep) =>
         this.resolveDepForDynamic(dep.token, Boolean(dep.optional), chain),
       );
-      return provider.useFactory(...args);
+      return Reflect.apply(provider.useFactory, undefined, args);
     }
 
     const Ctor = provider.useClass as unknown as new (...args: unknown[]) => unknown;

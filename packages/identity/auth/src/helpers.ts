@@ -1,4 +1,4 @@
-import type { Context, TenantScopePath } from '@nextrush/types';
+import type { Context, ScopeNode, TenantScopePath } from '@nextrush/types';
 import {
   grantCoversScopePath,
   hasUnsupportedScopeField,
@@ -188,6 +188,60 @@ export function requireScope<
       return true;
     },
   };
+}
+
+export function toTenantScope<TMeta extends object = Record<string, unknown>>(
+  tenant: { readonly tenantId: string; readonly path?: readonly ScopeNode[] },
+  metadata?: Readonly<TMeta>
+): TenantScope<TMeta> {
+  return {
+    tenantId: tenant.tenantId,
+    ...(tenant.path !== undefined ? { path: tenant.path } : {}),
+    ...(metadata !== undefined ? { metadata } : {}),
+  };
+}
+
+export function buildScopePath<K extends string = string>(
+  entries:
+    | Readonly<Record<K, string | undefined | null>>
+    | readonly (readonly [K, string | undefined | null])[]
+): readonly ScopeNode<K>[] {
+  const nodes: ScopeNode[] = [];
+  if (Array.isArray(entries)) {
+    for (const pair of entries) {
+      const [kind, rawId] = pair as readonly [string, string | undefined | null];
+      if (rawId === undefined || rawId === null) continue;
+      nodes.push({ kind, id: rawId });
+    }
+  } else {
+    const record = entries as Record<string, string | undefined | null>;
+    for (const kind of Object.keys(record)) {
+      if (!Object.hasOwn(record, kind)) continue;
+      const rawId = record[kind];
+      if (rawId === undefined || rawId === null) continue;
+      nodes.push({ kind, id: rawId });
+    }
+  }
+  return normalizeScopePath(nodes) as readonly ScopeNode<K>[];
+}
+
+export function getScopeId<K extends string = string>(
+  scope: { readonly tenantId?: string; readonly path?: readonly ScopeNode<K>[] } | undefined,
+  kind: NoInfer<K> | (string & {})
+): string | undefined {
+  if (scope === undefined || !isValidScopeIdentifier(kind)) return undefined;
+  const path = scope.path;
+  if (!Array.isArray(path) || path.length === 0) return undefined;
+  const nodes: readonly unknown[] = path;
+  for (const rawNode of nodes) {
+    if (typeof rawNode !== 'object' || rawNode === null) continue;
+    const node = rawNode as { readonly kind?: unknown; readonly id?: unknown };
+    if (!Object.hasOwn(node, 'kind') || !Object.hasOwn(node, 'id')) continue;
+    if (node.kind === kind && isValidScopeIdentifier(node.id)) {
+      return node.id;
+    }
+  }
+  return undefined;
 }
 
 export function grantedScopes<

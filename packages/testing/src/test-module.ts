@@ -2,10 +2,24 @@ import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { toFetchHandler } from '@nextrush/runtime/web';
-import { createContainer, unwrapToken } from '@nextrush/di';
-import type { CompiledContainer, Container, Constructor, Token, TokenInput } from '@nextrush/di';
-import { getModuleMetadata, isDynamicModule, registerControllers } from '@nextrush/class';
+import { createContainer, normalizeProviderInput, unwrapToken } from '@nextrush/di';
 import type {
+  CompiledContainer,
+  Container,
+  Constructor,
+  DependencySpec,
+  InferTokens,
+  Token,
+  TokenInput,
+} from '@nextrush/di';
+import {
+  getModuleMetadata,
+  isDynamicModule,
+  registerControllers,
+  registerModuleAsync,
+} from '@nextrush/class';
+import type {
+  AsyncModuleInput,
   FilterInput,
   GuardInput,
   InterceptorInput,
@@ -13,9 +27,10 @@ import type {
   ModuleInput,
   ModuleProviderInput,
   RegisteredApplication,
+  ValidateOptions,
 } from '@nextrush/class';
 
-type FactoryFn = (...args: unknown[]) => unknown;
+type FactoryFn = (...args: never[]) => unknown;
 
 interface OverrideConfig {
   token: Token;
@@ -23,17 +38,20 @@ interface OverrideConfig {
   useValue?: unknown;
   useClass?: Constructor;
   useFactory?: FactoryFn;
-  useFactoryInjects?: Token[];
+  useFactoryInjects?: readonly DependencySpec[];
 }
 
-interface OverrideBuilder {
-  useValue(value: unknown): TestModuleBuilder;
-  useClass(cls: Constructor): TestModuleBuilder;
-  useFactory(fn: FactoryFn, inject?: Token[]): TestModuleBuilder;
+export interface OverrideBuilder<T = unknown> {
+  useValue(value: T): TestModuleBuilder;
+  useClass(cls: Constructor<T>): TestModuleBuilder;
+  useFactory<const TDeps extends readonly DependencySpec[] = readonly []>(
+    fn: (...args: InferTokens<TDeps>) => T | Promise<T>,
+    inject?: TDeps,
+  ): TestModuleBuilder;
 }
 
 export interface TestModuleConfig {
-  imports?: readonly ModuleInput[];
+  imports?: readonly AsyncModuleInput[];
   controllers?: Constructor[];
   providers?: ModuleProviderInput[];
   prefix?: string;
@@ -42,6 +60,9 @@ export interface TestModuleConfig {
   middlewares?: MiddlewareFn[];
   filters?: FilterInput[];
   bodyParser?: boolean | BodyParserOptions;
+  strictScopes?: 'bubble' | 'error';
+  lazySingletons?: boolean;
+  validation?: ValidateOptions;
 }
 
 export interface TestRequestOptions {
@@ -160,6 +181,10 @@ export class TestModuleRef {
     (this.fetchHandler as { dispose?: () => void }).dispose?.();
     await this.app.close();
   }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    await this.close();
+  }
 }
 
 export class TestModuleBuilder {
@@ -170,21 +195,28 @@ export class TestModuleBuilder {
     this.config = config;
   }
 
-  override(tokenInput: TokenInput): OverrideBuilder {
+  override<T>(tokenInput: TokenInput<T>): OverrideBuilder<T> {
     const token = unwrapToken(tokenInput);
     return {
-      useValue: (value: unknown): TestModuleBuilder => {
+      useValue: (value: T): TestModuleBuilder => {
         this.overrides.set(token, { token, hasValue: true, useValue: value });
         return this;
       },
 
-      useClass: (cls: Constructor): TestModuleBuilder => {
+      useClass: (cls: Constructor<T>): TestModuleBuilder => {
         this.overrides.set(token, { token, useClass: cls });
         return this;
       },
 
-      useFactory: (fn: FactoryFn, inject?: Token[]): TestModuleBuilder => {
-        this.overrides.set(token, { token, useFactory: fn, useFactoryInjects: inject });
+      useFactory: <const TDeps extends readonly DependencySpec[] = readonly []>(
+        fn: (...args: InferTokens<TDeps>) => T | Promise<T>,
+        inject?: TDeps,
+      ): TestModuleBuilder => {
+        this.overrides.set(token, {
+          token,
+          useFactory: fn,
+          useFactoryInjects: inject,
+        });
         return this;
       },
     };
@@ -192,65 +224,7 @@ export class TestModuleBuilder {
 
   async compile(): Promise<TestModuleRef> {
     const container = createContainer();
-    const importedControllers: Constructor[] = [];
-    const seenModules = new Set<Constructor>();
-
-    const collectImport = (raw: unknown): void => {
-      if (raw === null || raw === undefined || (typeof raw !== 'function' && typeof raw !== 'object')) {
-        // ax-allow: web-spec
-        throw new TypeError('createTestModule() imports entries must be module classes or DynamicModule objects.');
-      }
-      const input = raw as ModuleInput;
-      const isDyn = isDynamicModule(input);
-      const ctor = isDyn ? input.module : input;
-      if (typeof ctor !== 'function') {
-        // ax-allow: web-spec
-        throw new TypeError('createTestModule() DynamicModule.module must be a class constructor.');
-      }
-      const staticMeta = getModuleMetadata(ctor);
-      if (!isDyn && staticMeta === undefined) {
-        // ax-allow: web-spec
-        throw new TypeError(`Class "${ctor.name || '<Anonymous>'}" is not decorated with @Module(...).`);
-      }
-      const alreadyVisited = seenModules.has(ctor);
-      if (!alreadyVisited) {
-        seenModules.add(ctor);
-        for (const child of staticMeta?.imports ?? []) {
-          collectImport(child);
-        }
-        for (const provider of staticMeta?.providers ?? []) {
-          registerProvider(provider, container);
-        }
-        for (const ctrl of staticMeta?.controllers ?? []) {
-          if (!importedControllers.includes(ctrl)) importedControllers.push(ctrl);
-        }
-      }
-      if (isDyn) {
-        for (const child of input.imports ?? []) {
-          collectImport(child);
-        }
-        for (const provider of input.providers ?? []) {
-          registerProvider(provider, container);
-        }
-        for (const ctrl of input.controllers ?? []) {
-          if (!importedControllers.includes(ctrl)) importedControllers.push(ctrl);
-        }
-      }
-    };
-
-    for (const imp of this.config.imports ?? []) {
-      collectImport(imp);
-    }
-
-    for (const provider of this.config.providers ?? []) {
-      registerProvider(provider, container);
-    }
-
-    for (const override of this.overrides.values()) {
-      registerOverride(override, container);
-    }
-
-    await container.bootstrap();
+    const hasImports = (this.config.imports?.length ?? 0) > 0;
 
     const router = new Router();
     const app = new Application({ router, container });
@@ -261,23 +235,102 @@ export class TestModuleBuilder {
       app.use(bodyParser(this.config.bodyParser));
     }
 
-    const controllers: Constructor[] = [...importedControllers];
-    for (const ctrl of this.config.controllers ?? []) {
-      if (!controllers.includes(ctrl)) controllers.push(ctrl);
-    }
+    let registered: RegisteredApplication;
 
-    const registered = registerControllers(
-      app as unknown as Parameters<typeof registerControllers>[0],
-      controllers,
-      {
-        container,
-        prefix: this.config.prefix,
-        guards: this.config.guards,
-        interceptors: this.config.interceptors,
-        middlewares: this.config.middlewares,
-        filters: this.config.filters,
-      },
-    );
+    if (hasImports) {
+      const validateImport = (raw: unknown): void => {
+        if (raw === null || raw === undefined || (typeof raw !== 'function' && typeof raw !== 'object')) {
+          // ax-allow: web-spec
+          throw new TypeError('createTestModule() imports entries must be module classes or DynamicModule objects.');
+        }
+        if (typeof (raw as { then?: unknown }).then === 'function') {
+          return;
+        }
+        const input = raw as ModuleInput;
+        const isDyn = isDynamicModule(input);
+        const ctor = isDyn ? input.module : input;
+        if (typeof ctor !== 'function') {
+          // ax-allow: web-spec
+          throw new TypeError('createTestModule() DynamicModule.module must be a class constructor.');
+        }
+        if (!isDyn && getModuleMetadata(ctor) === undefined) {
+          // ax-allow: web-spec
+          throw new TypeError(`Class "${ctor.name || '<Anonymous>'}" is not decorated with @Module(...).`);
+        }
+      };
+
+      for (const imp of this.config.imports ?? []) {
+        validateImport(imp);
+      }
+
+      const overrideProviders: ModuleProviderInput[] = [];
+      for (const override of this.overrides.values()) {
+        if (override.hasValue) {
+          overrideProviders.push({ provide: override.token, useValue: override.useValue, multi: false });
+        } else if (override.useClass) {
+          overrideProviders.push({ provide: override.token, useClass: override.useClass, multi: false });
+        } else if (override.useFactory) {
+          overrideProviders.push({
+            provide: override.token,
+            useFactory: override.useFactory,
+            ...(override.useFactoryInjects !== undefined ? { inject: override.useFactoryInjects } : {}),
+            multi: false,
+          });
+        }
+      }
+
+      class TestRootModule {
+        readonly isTestRoot = true;
+      }
+
+      registered = await registerModuleAsync(
+        app as unknown as Parameters<typeof registerModuleAsync>[0],
+        {
+          module: TestRootModule,
+          imports: this.config.imports,
+          controllers: this.config.controllers,
+          providers: this.config.providers,
+        },
+        {
+          container,
+          prefix: this.config.prefix,
+          guards: this.config.guards,
+          interceptors: this.config.interceptors,
+          middlewares: this.config.middlewares,
+          filters: this.config.filters,
+          providers: overrideProviders,
+          strictScopes: this.config.strictScopes,
+          lazySingletons: this.config.lazySingletons,
+          validation: this.config.validation,
+        },
+      );
+    } else {
+      for (const provider of this.config.providers ?? []) {
+        registerProvider(provider, container);
+      }
+
+      for (const override of this.overrides.values()) {
+        registerOverride(override, container);
+      }
+
+      await container.bootstrap();
+
+      registered = registerControllers(
+        app as unknown as Parameters<typeof registerControllers>[0],
+        this.config.controllers ?? [],
+        {
+          container,
+          prefix: this.config.prefix,
+          guards: this.config.guards,
+          interceptors: this.config.interceptors,
+          middlewares: this.config.middlewares,
+          filters: this.config.filters,
+          strictScopes: this.config.strictScopes,
+          lazySingletons: this.config.lazySingletons,
+          validation: this.config.validation,
+        },
+      );
+    }
 
     await registered.init();
 
@@ -286,35 +339,8 @@ export class TestModuleBuilder {
 }
 
 function registerProvider(provider: ModuleProviderInput, container: Container): void {
-  if (typeof provider === 'function') {
-    container.register(provider, { useClass: provider });
-    return;
-  }
-
-  const options =
-    provider.scope !== undefined || provider.multi !== undefined
-      ? {
-          ...(provider.scope !== undefined ? { scope: provider.scope } : {}),
-          ...(provider.multi !== undefined ? { multi: provider.multi } : {}),
-        }
-      : undefined;
-
-  if ('useValue' in provider) {
-    container.register(provider.provide, { useValue: provider.useValue }, options);
-    return;
-  }
-  if ('useClass' in provider) {
-    container.register(provider.provide, { useClass: provider.useClass }, options);
-    return;
-  }
-  container.register(
-    provider.provide,
-    {
-      useFactory: provider.useFactory as (...deps: unknown[]) => unknown,
-      ...(provider.inject !== undefined ? { inject: provider.inject } : {}),
-    },
-    options,
-  );
+  const normalized = normalizeProviderInput(provider);
+  container.register(normalized.provide, normalized.provider, normalized.options);
 }
 
 function registerOverride(override: OverrideConfig, container: Container): void {
