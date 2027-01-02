@@ -108,4 +108,57 @@ describe('defineClassTenancy with lazy: true singleton DI dependencies', () => {
     const reg = registerModule(app, BadAppModule);
     await expect(reg.init()).rejects.toThrow(/singleton-scoped/i);
   });
+
+  it('rejects spoofed x-tenant-id header when HTTP/2 Cookie array carries a matching cookie', () => {
+    const sel = header('x-tenant-id', { forbidWhenCookiePresent: ['session'] });
+    expect(() =>
+      sel.select({
+        method: 'GET',
+        path: '/api',
+        params: {},
+        query: {},
+        headers: {
+          'x-tenant-id': 'tenant-a',
+          cookie: ['theme=dark', 'session=abc'],
+        },
+        state: {},
+      }),
+    ).toThrow(/cookie/i);
+
+    expect(
+      sel.select({
+        method: 'GET',
+        path: '/api',
+        params: {},
+        query: {},
+        headers: {
+          'x-tenant-id': 'tenant-a',
+          cookie: ['theme=dark'],
+        },
+        state: {},
+      }),
+    ).toEqual({ source: 'header:x-tenant-id', value: 'tenant-a' });
+
+    const selAll = header('x-tenant-id', { forbidWhenCookiePresent: true });
+    expect(() =>
+      selAll.select({
+        method: 'GET',
+        path: '/api',
+        params: {},
+        query: {},
+        headers: {
+          'x-tenant-id': 'tenant-a',
+          cookie: ['any=1'],
+        },
+        state: {},
+      }),
+    ).toThrow(/cookie/i);
+
+    expect(() => header('x-tenant-id', { forbidWhenCookiePresent: [] })).toThrow(
+      /non-empty string prefix array/i,
+    );
+    expect(() => header('x-tenant-id', { forbidWhenCookiePresent: [''] })).toThrow(
+      /non-empty strings/i,
+    );
+  });
 });

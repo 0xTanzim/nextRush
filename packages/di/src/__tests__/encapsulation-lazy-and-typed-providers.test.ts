@@ -5,6 +5,7 @@ import {
   DI_TOKEN,
   InvalidProviderError,
   ModuleVisibilityError,
+  normalizeProviderInput,
   provideClass,
   provideFactory,
   provideValue,
@@ -231,5 +232,39 @@ describe('DI strict encapsulation, lazySingletons + OnInit, default tokens, and 
     expect(compiled.has(carrier)).toBe(true);
     expect(compiled.getSingleton(carrier)).toBe('http://localhost:8080');
     expect(compiled.isLazyOf(carrier)).toBe(false);
+  });
+
+  it('normalizes class, value, factory, and optioned provider inputs while rejecting invalid shapes', () => {
+    class Svc {}
+    const TOK = createToken<string>('tok');
+
+    expect(normalizeProviderInput(Svc)).toEqual({ provide: Svc, provider: { useClass: Svc } });
+    expect(normalizeProviderInput({ provide: TOK, useValue: 'v' })).toEqual({
+      provide: TOK,
+      provider: { useValue: 'v' },
+    });
+    expect(
+      normalizeProviderInput({ provide: TOK, useClass: Svc, scope: 'request', multi: true, lazy: true }),
+    ).toEqual({
+      provide: TOK,
+      provider: { useClass: Svc },
+      options: { scope: 'request', multi: true, lazy: true },
+    });
+    expect(
+      normalizeProviderInput({ provide: TOK, useFactory: () => 'ok', inject: [Svc] }),
+    ).toMatchObject({
+      provide: TOK,
+      provider: { inject: [Svc] },
+    });
+
+    expect(() => normalizeProviderInput(null)).toThrow(InvalidProviderError);
+    expect(() => normalizeProviderInput(42)).toThrow(InvalidProviderError);
+    expect(() =>
+      normalizeProviderInput({ provide: TOK, provider: { useValue: 'nested' } }),
+    ).toThrow(/nested/);
+    expect(() => normalizeProviderInput({ provide: TOK })).toThrow(/exactly one/);
+    expect(() =>
+      normalizeProviderInput({ provide: TOK, useValue: 'a', useClass: Svc }),
+    ).toThrow(/exactly one/);
   });
 });
