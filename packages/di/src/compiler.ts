@@ -447,10 +447,12 @@ export function compileContainerGraph(
             resolvingSingletonChain.pop();
           }
           if (
+            'useFactory' in record.provider &&
             cached !== null &&
             (typeof cached === 'object' || typeof cached === 'function') &&
             typeof (cached as { then?: unknown }).then === 'function'
           ) {
+            Promise.resolve(cached as PromiseLike<unknown>).catch(() => undefined);
             throw new DIError(
               `Lazy singleton factory for ${formatToken(token)} returned a Promise at runtime. Async factories cannot be lazy; call await container.bootstrap() before compile() and remove lazy: true.`,
               'DI_ASYNC_FACTORY_NOT_BOOTSTRAPPED',
@@ -498,13 +500,7 @@ export function compileContainerGraph(
     for (const token of lazySingletons) {
       const rec = records.get(token);
       if (!rec) continue;
-      if ('useClass' in rec.provider) {
-        const proto: unknown = rec.provider.useClass.prototype;
-        if (isOnInit(proto) || isOnShutdown(proto)) {
-          hasLifecycleHooks = true;
-          break;
-        }
-      } else if ('useFactory' in rec.provider) {
+      if ('useClass' in rec.provider || 'useFactory' in rec.provider) {
         hasLifecycleHooks = true;
         break;
       }

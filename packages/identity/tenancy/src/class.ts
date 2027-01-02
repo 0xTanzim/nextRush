@@ -294,11 +294,13 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
 
     canActivate(ctx: GuardContext): boolean | Promise<boolean> {
       const routeMode = ctx.getMetadata(TENANCY_ROUTE_MODE_KEY);
-      if (ctx.getMetadata(skipSym) === true || routeMode === 'skip') {
+      if (routeMode === 'skip' || (routeMode === undefined && ctx.getMetadata(skipSym) === true)) {
         markMounted(ctx, ownerOfTenancy(this.tenancy));
         return true;
       }
-      const optional = ctx.getMetadata(optionalSym) === true || routeMode === 'optional';
+      const optional =
+        routeMode === 'optional' ||
+        (routeMode === undefined && ctx.getMetadata(optionalSym) === true);
       const baseMw = optional ? this.optionalMw : this.requiredMw;
 
       let narrowChain: Middleware[] | undefined;
@@ -455,22 +457,8 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
       return SetMetadata(sym, spec);
     },
     CurrentTenant: (options) => CurrentTenant(options),
-    Skip: () => {
-      const a = SetMetadata(skipSym, true);
-      const b = SetMetadata(TENANCY_ROUTE_MODE_KEY, 'skip');
-      return (target: object, key?: string | symbol, desc?: PropertyDescriptor) => {
-        (a as (...args: unknown[]) => unknown)(target, key, desc);
-        (b as (...args: unknown[]) => unknown)(target, key, desc);
-      };
-    },
-    Optional: () => {
-      const a = SetMetadata(optionalSym, true);
-      const b = SetMetadata(TENANCY_ROUTE_MODE_KEY, 'optional');
-      return (target: object, key?: string | symbol, desc?: PropertyDescriptor) => {
-        (a as (...args: unknown[]) => unknown)(target, key, desc);
-        (b as (...args: unknown[]) => unknown)(target, key, desc);
-      };
-    },
+    Skip: () => SetMetadata(skipSym, true),
+    Optional: () => SetMetadata(optionalSym, true),
     middleware: (opts) => ensureTenancy().middleware(opts),
     narrow: (kind, paramOrSelector, opts) => ensureTenancy().narrow(kind, paramOrSelector, opts),
     resolve: (ref, signal) => ensureTenancy().resolve(ref, signal),

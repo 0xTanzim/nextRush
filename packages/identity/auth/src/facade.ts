@@ -62,9 +62,10 @@ export interface AuthOptionalOptions<
 export interface AuthProtectOptions<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > extends AuthAuditOptions {
   readonly name?: string;
-  readonly evaluate?: PolicyEvaluator<TRole, TPermission>;
+  readonly evaluate?: PolicyEvaluator<TRole, TPermission, TMeta>;
   readonly timeoutMs?: number;
   readonly action?: string;
   readonly allowImpersonation?: boolean;
@@ -89,11 +90,11 @@ export interface AuthInstance<
   protect(
     optionsOrEvaluator?:
       | PolicyEvaluator<TRole, TPermission, TMeta>
-      | AuthProtectOptions<TRole, TPermission>
+      | AuthProtectOptions<TRole, TPermission, TMeta>
   ): Middleware;
   protect(
     evaluator: PolicyEvaluator<TRole, TPermission, TMeta>,
-    options: Omit<AuthProtectOptions<TRole, TPermission>, 'evaluate'>
+    options: Omit<AuthProtectOptions<TRole, TPermission, TMeta>, 'evaluate'>
   ): Middleware;
 }
 

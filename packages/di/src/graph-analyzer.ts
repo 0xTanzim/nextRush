@@ -374,11 +374,13 @@ export function analyzeDependencyGraph(
   }
 
   const lazySingletons = new Set<Token>();
+  const reachesLazy = new Set<Token>();
   const explicitLazyQueue: Token[] = [];
   for (const [token, record] of records) {
     if (effectiveScopes.get(token) !== 'singleton') continue;
     if (record.lazy === true) {
       lazySingletons.add(token);
+      reachesLazy.add(token);
       explicitLazyQueue.push(token);
     }
   }
@@ -386,8 +388,11 @@ export function analyzeDependencyGraph(
     const parents = dependents.get(targetToken);
     if (parents === undefined) continue;
     for (const parent of parents) {
-      if (effectiveScopes.get(parent) !== 'singleton' || lazySingletons.has(parent)) continue;
-      lazySingletons.add(parent);
+      if (reachesLazy.has(parent)) continue;
+      const parentScope = effectiveScopes.get(parent);
+      if (parentScope === 'request') continue;
+      reachesLazy.add(parent);
+      if (parentScope === 'singleton') lazySingletons.add(parent);
       explicitLazyQueue.push(parent);
     }
   }

@@ -763,7 +763,7 @@ In `@nextrush/class` (`nextrush/class` and re-exported from `@nextrush/auth/clas
 ### `401` vs `403` Guard Parity & Runtime Caveat
 
 - **Guard deny status parity:** In `packages/class/src/pipeline-stages.ts`, guards carrying `ENFORCES_AUTHN` **without** `ENFORCES_AUTHZ` return `401 GuardUnauthorizedError` on `false`. Untagged guards and guards carrying `ENFORCES_AUTHZ` return `403 GuardForbiddenError` (unless overridden via `GUARD_DENY_STATUS_KEY`, such as masked `404`).
-- **Runtime caveat:** `@Public()` and `@AuthPolicy()` record **static metadata** for `@nextrush/ax` and OpenAPI inspection, and **automatically elide global app-level auth guards** registered via `registerModule(app, AppModule, { guards: [SessionGuard] })` when the guard carries `GUARD_SKIP_ON_PUBLIC_KEY` (enabled by default on `createClassAuth().SessionGuard`, `createClassAuthGuard()`, and `createAuthGuard()`, or opt-in on DI guards via `@GuardEffects('authn', { skipOnPublic: true })`). They do **not** bypass explicit controller-level or method-level `@UseGuard(...)` or middleware attached directly to a route.
+- **Runtime caveat:** `@Public()` and `@AuthPolicy()` record **static metadata** for `@nextrush/ax` and OpenAPI inspection, and **automatically elide both app-level and controller-level auth guards** carrying `GUARD_SKIP_ON_PUBLIC_KEY` (enabled by default on `createClassAuth().SessionGuard`, `createClassAuthGuard()`, and `createAuthGuard()`, or opt-in on DI guards via `@GuardEffects('authn', { skipOnPublic: true })`). They do **not** bypass method-level `@UseGuard(...)` or middleware attached directly to a route.
 
 ---
 

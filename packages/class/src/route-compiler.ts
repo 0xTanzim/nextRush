@@ -257,6 +257,24 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
 
   const compiledGuards = compileGuards(rawGuards, compiled, plan);
   const fullRoutePath = normalizePath(normalizePath(globalPrefix, controllerMeta.prefix), route.path);
+  if (effectiveAuthPolicy === 'public') {
+    const preElisionGuards = compileGuards(
+      [...controllerMeta.guards, ...route.guards],
+      compiled,
+      plan,
+    );
+    for (const guard of preElisionGuards) {
+      if ((guard.effects & StageEffects.ENFORCES_AUTHZ) !== 0) {
+        throw new ClassError(
+          `Route ${route.method} ${fullRoutePath} declares @Public() while also attaching authorization guard "${guard.name}".`,
+          'CLASS_CONFLICTING_AUTH_POLICY',
+          {
+            fix: 'Remove @Public() or replace it with @AuthPolicy("authorized") / @RequirePermission() on the protected route.',
+          },
+        );
+      }
+    }
+  }
   let firstAuthGuardName: string | undefined;
   for (const guard of compiledGuards) {
     const isAuthZ = (guard.effects & StageEffects.ENFORCES_AUTHZ) !== 0;

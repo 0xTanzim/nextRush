@@ -218,7 +218,11 @@ function readCookieHeader(req: TenantRequest): string | undefined {
   }
   if (typeof req.get !== 'function') return fromRecord;
   const fromGet: unknown = req.get('cookie');
-  if (typeof fromGet === 'string' && fromGet.length > 0) return fromGet;
+  if (typeof fromGet === 'string' && fromGet.length > 0) {
+    if (fromRecord === undefined) return fromGet;
+    if (fromRecord === fromGet) return fromRecord;
+    return `${fromRecord}; ${fromGet}`;
+  }
   return fromRecord;
 }
 

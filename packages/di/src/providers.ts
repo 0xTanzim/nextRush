@@ -42,7 +42,7 @@ export interface TypedFactoryProviderRegistration<
 export type TypedProviderRegistration<T = unknown> =
   | TypedValueProviderRegistration<T>
   | TypedClassProviderRegistration<T>
-  | TypedFactoryProviderRegistration<T>;
+  | TypedFactoryProviderRegistration<T, readonly never[]>;
 
 export interface NormalizedProviderRegistration {
   readonly provide: Token;

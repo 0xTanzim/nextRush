@@ -54,8 +54,12 @@ export type InferToken<T> = T extends SymbolToken<infer V>
   : T extends TokenCarrier<infer V>
     ? V
     : T extends InjectionDescriptor<infer V>
-      ? T extends { readonly optional: true }
-        ? V | undefined
+      ? T extends { readonly optional?: infer Opt }
+        ? boolean extends Opt
+          ? V | undefined
+          : Opt extends true
+            ? V | undefined
+            : V
         : V
       : T extends DelayedToken<infer V>
         ? V

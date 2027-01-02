@@ -114,8 +114,8 @@ export class PlatformAdminGuard implements CanActivate {
   constructor(private readonly repo: PlatformRepository) {}
 
   async canActivate(ctx: GuardContext): Promise<boolean> {
-    const userId = ctx.get('x-user-id');
-    if (!userId || !(await this.repo.isActiveAdmin(userId))) {
+    const auth = ctx.state.auth as { readonly userId?: string } | undefined;
+    if (!auth?.userId || !(await this.repo.isActiveAdmin(auth.userId))) {
       throw new ForbiddenError('Platform Super Admin access required.');
     }
     return true;
