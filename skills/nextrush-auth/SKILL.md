@@ -36,11 +36,11 @@ bun add @nextrush/class @nextrush/cls
 
 | Subpath | Runtime Status | Requires Peer | Primary Exports |
 |---|---|---|---|
-| `@nextrush/auth` (or `nextrush/auth`) | Bun -> Node >= 24 -> Edge -> Lambda -> Deno | — | `createAuth`, `okAuth`, `unauthenticated`, `abstain`, `isAuthenticated`, `getAuth`, `requireAuth`, `setAuth`, `authenticate`, `composeProviders`, `resolveAuthority`, `validateImpersonation`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `requireRole`, `requirePermission`, `requireScope`, `forbidImpersonation`, `isAuthError`, `AuthError` |
+| `@nextrush/auth` (or `nextrush/auth`) | Bun -> Node >= 24 -> Edge -> Lambda -> Deno | — | `createAuth`, `okAuth`, `unauthenticated`, `abstain`, `isAuthenticated`, `getAuth`, `requireAuth`, `setAuth`, `authenticate`, `composeProviders`, `resolveAuthority`, `validateImpersonation`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`, `requireRole`, `requirePermission`, `requireScope`, `buildScopePath`, `getScopeId`, `grantedScopes`, `forbidImpersonation`, `isAuthError`, `AuthError` |
 | `@nextrush/auth/better-auth` | Portable (Fetch `Headers`/`Request`/`Response`) | — | `betterAuthProvider`, `mountBetterAuth` |
 | `@nextrush/auth/jwks` | Portable (`crypto.subtle`, `fetch`) | — | `jwksAuthProvider`, `createJwksVerifier`, `keycloakClaimMapper`, `oktaClaimMapper`, `auth0ClaimMapper`, `clerkClaimMapper` |
 | `@nextrush/auth/webhook` | Portable (`crypto.subtle`) | — | `verifyWebhook`, `getWebhookContext`, `requireWebhookContext`, `constantTimeEqualBytes`, `WEBHOOK_CONTEXT_KEY` |
-| `@nextrush/auth/class` | Portable | `@nextrush/class` | `createClassAuthGuard`, `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `CurrentAuth`, `CurrentScope` |
+| `@nextrush/auth/class` | Portable | `@nextrush/class` | `createClassAuth`, `createClassAuthGuard`, `createAuthGuard`, `createAuthorityGuard`, `createAuthorizeGuard`, `CurrentAuth`, `CurrentScope`, `Public`, `AuthPolicy` |
 | `@nextrush/auth/cls` | AsyncLocalStorage-backed runtimes | `@nextrush/cls` | `createAuthClsStore`, `authClsMiddleware` |
 | `@nextrush/auth/testing` | Portable | — | `mockAuthProvider`, `mockAuthorityResolver`, `createTestAuthContext`, `asImpersonator`, `createMemoryReplayStore` |
 
@@ -293,7 +293,7 @@ Downgrade-prevention rules enforced by `composeProviders()`:
 
 ## 4. Multi-Tenant SaaS (`Tenant -> Org -> Branch`) Recipe
 
-Canonical scope uses `TenantScope` (`{ tenantId, path, metadata? }`). `path` is an ordered list of `{ kind, id }` nodes. Legacy `orgId`, `branchId`, and `workspaceId` fields were removed in `@nextrush/auth` `0.3.0-beta.0`. Client-supplied headers, params, or query values are **untrusted `requested` hints** — never copy them directly into `auth.scope` or SQL.
+Canonical scope uses `TenantScope<TMeta>` (`{ tenantId, path?, metadata? }`). `path` is an ordered list of `{ kind, id }` nodes, read cleanly via `getScopeId(scope, 'branch')`. Legacy `orgId`, `branchId`, and `workspaceId` fields were removed in `@nextrush/auth` `0.2.0` (upgrade note from `0.2.0-beta.2`: move `orgId`/`branchId` into `path: [{ kind: 'org', id }, { kind: 'branch', id }]`, read with `getScopeId(scope, 'branch')`, and type custom attributes via `TenantScope<MyMeta>`). Client-supplied headers, params, or query values are **untrusted `requested` hints** — never copy them directly into `auth.scope` or SQL.
 
 ### Pre-Auth Multi-Tenancy (`@nextrush/tenancy`)
 
@@ -317,7 +317,7 @@ const tenancy = defineTenancy('app')
 app.use(tenancy.middleware());
 ```
 
-- **One-way scoped grants (`@nextrush/auth` `0.3.0-beta.0+`):** Multi-tenant roles and permissions live in `grants: readonly ScopedGrant[]` (`<= 256` cap; legacy `orgId`/`branchId`/`workspaceId` removed). `bindingCoversPath()` checks strictly one-way ancestor-to-descendant containment (`inherit: false` = exact node). Unscoped authenticated principals fail closed when an ambient tenant is present unless `allowCrossTenantAmbient: true`.
+- **One-way scoped grants (`@nextrush/auth` `0.2.0+`):** Multi-tenant roles and permissions live in `grants: readonly ScopedGrant[]` (`<= 256` cap; legacy `orgId`/`branchId`/`workspaceId` removed). `bindingCoversPath()` checks strictly one-way ancestor-to-descendant containment (`inherit: false` = exact node). Unscoped authenticated principals fail closed when an ambient tenant is present unless `allowCrossTenantAmbient: true`.
 - **Rebind & order parity:** `narrow()` invokes `AUTH_REBIND_HOOK_KEY` synchronously if auth ran first (failing closed `500` if missing). `ALLOW_CROSS_TENANT_AMBIENT_KEY` makes `allowCrossTenantAmbient: true` symmetric in both mount orders. Use `grantedScopes(auth, filter?)` to list authorized scopes.
 - **Subpaths:** `@nextrush/tenancy/class` (`defineClassTenancy`, `createTenantGuard`, `CurrentTenant`), `@nextrush/tenancy/propagation` (`createTenantSigner`, `createTenantVerifier`, `trustSigned`, queue envelopes), `@nextrush/tenancy/cls` (`createTenantClsStore`, `tenantClsMiddleware`), `@nextrush/tenancy/testing` (`createTestTenant`, `seedTestTenant`, `createMemoryTenantStore`).
 - Database isolation such as Postgres RLS stays in your repository code.
@@ -328,9 +328,11 @@ app.use(tenancy.middleware());
 import {
   buildScopedFilter,
   createAuth,
+  getScopeId,
   requireAuth,
   type AuthorityResolution,
   type ScopeConstraint,
+  type ScopeNode,
   type TenantScope,
 } from '@nextrush/auth';
 import { createApp, errorHandler } from 'nextrush';
@@ -361,15 +363,19 @@ export const auth = createAuth({
       const orgId = ctx.get('x-org-id');
       const branchId = ctx.get('x-branch-id');
       if (!tenantId && !orgId && !branchId) return undefined;
+      const path: ScopeNode[] = [
+        ...(orgId ? [{ kind: 'org', id: orgId }] : []),
+        ...(branchId ? [{ kind: 'branch', id: branchId }] : []),
+      ];
       return {
         ...(tenantId ? { tenantId } : {}),
-        ...(orgId ? { orgId } : {}),
-        ...(branchId ? { branchId } : {}),
+        ...(path.length > 0 ? { path } : {}),
       };
     },
     constraintValidation: {
       allowedFields: ['tenantId', 'orgId', 'branchId', 'status', 'ownerId'],
       allowedOps: ['eq', 'neq', 'in', 'not_in', 'exists'],
+      pathFieldMap: { org: 'orgId', branch: 'branchId' },
     },
   },
   async authority({ auth: current, requested, signal }): Promise<AuthorityResolution> {
@@ -382,8 +388,10 @@ export const auth = createAuth({
       status: 'active',
       scope: {
         tenantId: member.tenantId,
-        orgId: member.orgId,
-        branchId: member.branchId,
+        path: [
+          { kind: 'org', id: member.orgId },
+          { kind: 'branch', id: member.branchId },
+        ],
       },
       roles: member.roles,
       permissions: member.permissions,
@@ -411,15 +419,17 @@ app.get(
   (ctx) => {
     const current = requireAuth(ctx);
     const scope = current.scope as TenantScope;
+    const branchId = getScopeId(scope, 'branch');
 
     // Validate any user-supplied query/filter constraints against an explicit allowlist.
     const userFilters: ScopeConstraint[] = [
-      { field: 'branchId', op: 'eq', value: scope.branchId },
+      ...(branchId ? [{ field: 'branchId', op: 'eq' as const, value: branchId }] : []),
       { field: 'status', op: 'in', value: ['open', 'paid'] },
     ];
     const safeFilter = buildScopedFilter(scope, userFilters, {
       allowedFields: ['tenantId', 'orgId', 'branchId', 'status', 'ownerId'],
       allowedOps: ['eq', 'neq', 'in', 'not_in', 'exists'],
+      pathFieldMap: { org: 'orgId', branch: 'branchId' },
     });
     // safeFilter[0] is always { field: 'tenantId', op: 'eq', value: scope.tenantId }.
     ctx.json({ scope, filter: safeFilter });
@@ -429,7 +439,7 @@ app.get(
 
 What `resolveAuthority()` and `buildScopedFilter()` enforce:
 - **Canonical replacement:** On `'active'`, `roles`, `permissions`, `entitlements`, `authorityVersion`, `scope`, and `claims` replace token values via `setAuth(ctx, nextAuth, { replace: true })` and set `authoritySource: 'authority'`. Stale token roles/permissions are **never** merged.
-- **Untrusted `requested` check:** If any field among `tenantId`, `orgId`, `branchId`, `workspaceId`, `path` in `requested` disagrees with the canonical scope, `resolveAuthority()` throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`. Unknown scope keys fail closed with `AUTHZ_SCOPE_DENIED`.
+- **Untrusted `requested` check:** If `tenantId` or `path` in `requested` disagrees with the canonical scope (or if any unknown/legacy field such as `orgId`/`branchId`/`workspaceId` is present), `resolveAuthority()` throws `403 AUTHZ_SCOPE_DENIED` and audits `crossTenant: true`.
 - **Constraint defense:** `validateScopeConstraints()` and `buildScopedFilter()` throw `403 AUTHZ_CONSTRAINT_INVALID` on prototype-pollution keys (`__proto__`, `constructor`, `prototype`), non-allowlisted fields/ops, non-array values for `in`/`not_in`, or any attempt to override `tenantId`.
 - **Masked 404:** When `authorize()` sees `{ allow: false, crossTenant: true }` with `crossTenantDenialMode: '404'`, the HTTP response is a generic `404 NOT_FOUND` (no fix hint or internal reason leaked), and `GUARD_DENY_STATUS_KEY` is set to `404`.
 - **Data layer:** Always apply the returned `safeFilter` inside your repository query builder or database RLS policy.
@@ -735,7 +745,7 @@ Validation rules:
 
 ## 10. `@Public()` / `@AuthPolicy()` Precedence, Inheritance & Guard Parity
 
-In `@nextrush/class` (`nextrush/class`):
+In `@nextrush/class` (`nextrush/class` and re-exported from `@nextrush/auth/class`):
 
 - Valid policies: `'public' | 'authenticated' | 'authorized' | 'webhook-hmac'` (any other value throws `ClassError` with `CLASS_INVALID_AUTH_POLICY`).
 - `@Public()` is shorthand for `@AuthPolicy('public')`.
@@ -753,7 +763,7 @@ In `@nextrush/class` (`nextrush/class`):
 ### `401` vs `403` Guard Parity & Runtime Caveat
 
 - **Guard deny status parity:** In `packages/class/src/pipeline-stages.ts`, guards carrying `ENFORCES_AUTHN` **without** `ENFORCES_AUTHZ` return `401 GuardUnauthorizedError` on `false`. Untagged guards and guards carrying `ENFORCES_AUTHZ` return `403 GuardForbiddenError` (unless overridden via `GUARD_DENY_STATUS_KEY`, such as masked `404`).
-- **Runtime caveat:** `@Public()` and `@AuthPolicy()` record **static metadata** for `@nextrush/ax`, OpenAPI/route inspection, and auth-aware global guards. They do **not** bypass arbitrary custom `@UseGuard` or middleware attached directly to the route or controller.
+- **Runtime caveat:** `@Public()` and `@AuthPolicy()` record **static metadata** for `@nextrush/ax` and OpenAPI inspection, and **automatically elide global app-level auth guards** registered via `registerModule(app, AppModule, { guards: [SessionGuard] })` when the guard carries `GUARD_SKIP_ON_PUBLIC_KEY` (enabled by default on `createClassAuth().SessionGuard`, `createClassAuthGuard()`, and `createAuthGuard()`, or opt-in on DI guards via `@GuardEffects('authn', { skipOnPublic: true })`). They do **not** bypass explicit controller-level or method-level `@UseGuard(...)` or middleware attached directly to a route.
 
 ---
 
@@ -826,7 +836,7 @@ describe('auth pipeline', () => {
       provider: mockAuthProvider({ status: 'authenticated', auth: impersonated }),
       authority: mockAuthorityResolver({
         status: 'active',
-        scope: { tenantId: 't-1', orgId: 'o-1' },
+        scope: { tenantId: 't-1', path: [{ kind: 'org', id: 'o-1' }] },
         roles: ['billing-admin'],
         permissions: ['orders:read', 'billing:write'],
       }),

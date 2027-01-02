@@ -165,7 +165,7 @@ class ItemsController {
 2. **Resolve authority (`AuthorityResolver`, `resolveAuthority`, `validateImpersonation`)**
    - Optional post-AuthN stage returning `'active' | 'inactive' | 'not_member'`.
    - On `'active'`, returned `roles`, `permissions`, `entitlements`, `authorityVersion`, `claims`, and canonical `scope` (`TenantScope`) **replace** token-derived permissions via `setAuth(ctx, nextAuth, { replace: true })`. Stale token roles/permissions are never merged.
-   - Requested scope hints from `extractRequestedScope(ctx, auth)` are checked against the canonical scope (`tenantId`, `orgId`, `branchId`, `workspaceId`, `path`) and rejected with `403 AUTHZ_SCOPE_DENIED` on mismatch.
+   - Requested scope hints from `extractRequestedScope(ctx, auth)` are checked against the canonical scope (`tenantId` and `path`) and rejected with `403 AUTHZ_SCOPE_DENIED` on mismatch or unknown/legacy keys. Use `getScopeId(scope, kind)` to read a node ID from `scope.path`.
    - Impersonation requires a finite future `expiresAt` (epoch ms), non-empty `actorId` and `reason`, forbids nested impersonation, and intersects `allowedActions`.
 3. **Authorize (`PolicyEvaluator`, `authorize`, `validateScopeConstraints`, `buildScopedFilter`)**
    - Runs a local sync/async callback `(ctx, auth, signal)` or `{ name?, evaluate }` object.
