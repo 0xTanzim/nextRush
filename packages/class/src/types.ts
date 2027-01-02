@@ -7,7 +7,9 @@ import type {
   RouteAllocationPlan,
   Scope,
   ShutdownOptions,
+  SymbolToken,
   Token,
+  TokenInput,
 } from '@nextrush/di';
 import { BODY_READER } from '@nextrush/http-codec/symbols';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
@@ -32,7 +34,9 @@ export type {
   StandardSchemaV1,
 };
 
-export const ROUTE_CONTEXT: unique symbol = Symbol.for('nextrush:class:routeContext') as never;
+export const ROUTE_CONTEXT: SymbolToken<RouteContext> = Symbol.for(
+  'nextrush:class:routeContext',
+);
 
 export interface ValidationTargetSpec {
   readonly body?: StandardSchemaV1;
@@ -275,12 +279,14 @@ export type ProviderRegistration<T = unknown> =
       readonly useValue: T;
       readonly scope?: Scope;
       readonly multi?: boolean;
+      readonly lazy?: boolean;
     }
   | {
       readonly provide: Token<T>;
       readonly useClass: Constructor<T>;
       readonly scope?: Scope;
       readonly multi?: boolean;
+      readonly lazy?: boolean;
     }
   | {
       readonly provide: Token<T>;
@@ -288,16 +294,18 @@ export type ProviderRegistration<T = unknown> =
       readonly inject?: readonly DependencySpec[];
       readonly scope?: Scope;
       readonly multi?: boolean;
+      readonly lazy?: boolean;
     };
 
 export type ModuleProviderInput = Constructor | ProviderRegistration;
 
 export interface ModuleMetadata {
-  readonly imports?: readonly ModuleInput[];
+  readonly imports?: readonly AsyncModuleInput[];
   readonly providers?: readonly ModuleProviderInput[];
-  readonly exports?: readonly Token[];
+  readonly exports?: readonly TokenInput[];
   readonly controllers?: readonly Constructor[];
   readonly global?: boolean;
+  readonly prefix?: string;
 }
 
 export interface DynamicModule extends ModuleMetadata {
@@ -386,7 +394,9 @@ export interface RegisterOptions {
   readonly middlewares?: readonly MiddlewareFn[];
   readonly filters?: readonly FilterInput[];
   readonly strictScopes?: 'bubble' | 'error';
+  readonly lazySingletons?: boolean;
   readonly prefix?: string;
+  readonly validation?: ValidateOptions;
 }
 
 export interface ModuleInspection {

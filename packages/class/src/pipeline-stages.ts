@@ -210,7 +210,8 @@ export function compileGuards(
     if (isGuardClass(g)) {
       const name = g.name || `guard#${String(idx)}`;
       const protoCanActivate = (g.prototype as { canActivate?: unknown } | undefined)?.canActivate;
-      if (compiled.effectiveScopeOf(g) === 'singleton') {
+      const isSingleton = compiled.effectiveScopeOf(g) === 'singleton';
+      if (isSingleton && !compiled.isLazyOf(g)) {
         const inst = compiled.getSingleton<CanActivate>(g);
         const meta = extractGuardSecurityMeta([g, protoCanActivate, inst]);
         return {
@@ -227,7 +228,7 @@ export function compileGuards(
         name,
         fn: (guardCtx, slots, ctx) => resolver(slots, ctx).canActivate(guardCtx),
         resolver,
-        needsSlots: true,
+        needsSlots: !isSingleton,
         ...meta,
       };
     }
@@ -259,7 +260,8 @@ export function compileInterceptors(
   return rawInterceptors.map((ic, idx): CompiledInterceptorEntry => {
     if (isInterceptorClass(ic)) {
       const name = ic.name || `interceptor#${String(idx)}`;
-      if (compiled.effectiveScopeOf(ic) === 'singleton') {
+      const isSingleton = compiled.effectiveScopeOf(ic) === 'singleton';
+      if (isSingleton && !compiled.isLazyOf(ic)) {
         const inst = compiled.getSingleton<Interceptor>(ic);
         return { name, fn: (ctx, next) => inst.intercept(ctx, next), singleton: inst, needsSlots: false };
       }
@@ -267,7 +269,7 @@ export function compileInterceptors(
       return {
         name,
         fn: (ctx, next, slots) => resolver(slots, ctx).intercept(ctx, next),
-        needsSlots: true,
+        needsSlots: !isSingleton,
       };
     }
     if (typeof ic === 'function') {
@@ -331,7 +333,8 @@ export function compileFilters(
     if (isFilterClass(f)) {
       const name = f.name || `filter#${String(idx)}`;
       const catchTypes = getCatchErrors(f);
-      if (compiled.effectiveScopeOf(f) === 'singleton') {
+      const isSingleton = compiled.effectiveScopeOf(f) === 'singleton';
+      if (isSingleton && !compiled.isLazyOf(f)) {
         const inst = compiled.getSingleton<ExceptionFilter>(f);
         return { name, catchTypes, invoke: (err, ctx) => inst.catch(err, ctx), needsSlots: false };
       }
@@ -340,7 +343,7 @@ export function compileFilters(
         name,
         catchTypes,
         invoke: (err, ctx, slots) => resolver(slots, ctx).catch(err, ctx),
-        needsSlots: true,
+        needsSlots: !isSingleton,
       };
     }
     const ctor: unknown = f.constructor;
@@ -665,6 +668,11 @@ export function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unkno
     return error.message === 'Forbidden'
       ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)
       : ctx.json(toErrorEnvelope(new GuardForbiddenError(error.message)), 403);
+  }
+  if (error instanceof GuardNotFoundError) {
+    return error.message === 'Not Found'
+      ? ctx.json(DEFAULT_NOT_FOUND_BODY, 404)
+      : ctx.json(toErrorEnvelope(new GuardNotFoundError(error.message)), 404);
   }
   if (error instanceof ValidationError) {
     return ctx.json(

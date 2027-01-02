@@ -302,6 +302,7 @@ export function analyzeSecurityPolicy(
       if (
         firstAuthIdx === -1 &&
         ((eff & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) !== 0 ||
+          (!isTenancy && (eff & StageEffects.PARSES_IDENTITY) !== 0) ||
           caps.includes('authn') ||
           caps.includes('authz'))
       ) {
@@ -372,6 +373,20 @@ export function analyzeSecurityPolicy(
     const missingWebhookHmac = policyVerdict.violations.includes('missing-webhook-hmac');
     const missingAuthz = policyVerdict.violations.includes('missing-authz');
 
+    if (isPublic && combinedCaps.has('authz')) {
+      push({
+        id: `sec-public-with-authz-${route.method}-${route.pattern}`,
+        code: 'NR_SEC_CONFLICTING_AUTH_POLICY',
+        severity: policySeverity,
+        confidence: 'high',
+        target,
+        message: `Route "${target}" declares authPolicy "public" while also attaching an ENFORCES_AUTHZ authorization stage.`,
+        fix: 'Remove @Public() / authPolicy "public", or replace it with authPolicy "authorized".',
+        retryable: false,
+        state: 'inferred',
+      });
+    }
+
     if (missingAuthn || missingWebhookHmac) {
       const message = isWebhookHmac
         ? `Route "${target}" declares authPolicy "webhook-hmac" without the "webhook-hmac" security capability.`
@@ -410,7 +425,7 @@ export function analyzeSecurityPolicy(
         confidence: explicitAuthorized ? 'high' : 'medium',
         target,
         message,
-        fix: 'Attach authorization middleware via tagStageEffects(authzMiddleware, StageEffects.ENFORCES_AUTHZ), or change authPolicy to "authenticated" if only authentication is required.',
+        fix: 'Attach authorization middleware via tagStageEffects(authzMiddleware, StageEffects.ENFORCES_AUTHZ), decorate a DI CanActivate guard with @GuardEffects(\'authz\'), or change authPolicy to "authenticated" if only authentication is required.',
         retryable: false,
         state: 'inferred',
       });

@@ -86,14 +86,9 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
       const effectNames = r.effectNames ?? effectBitNames(effects);
       const caps = r.securityCapabilities ?? [];
       const authenticated =
-        (effects & StageEffects.ENFORCES_AUTHN) !== 0 ||
-        caps.includes('authn') ||
-        r.authPolicy === 'authenticated' ||
-        r.authPolicy === 'authorized';
+        (effects & StageEffects.ENFORCES_AUTHN) !== 0 || caps.includes('authn');
       const authorized =
-        (effects & StageEffects.ENFORCES_AUTHZ) !== 0 ||
-        caps.includes('authz') ||
-        r.authPolicy === 'authorized';
+        (effects & StageEffects.ENFORCES_AUTHZ) !== 0 || caps.includes('authz');
       const validatesInput = (effects & StageEffects.VALIDATES_INPUT) !== 0;
       const rateLimited =
         (effects & StageEffects.RATE_LIMITS) !== 0 || caps.includes('rate-limit');
@@ -136,6 +131,7 @@ export function matrix(app: Application, opts?: MatrixOptions): SecurityMatrixRe
       MUTATING_METHODS.has(r.method) &&
       !r.authenticated &&
       r.authPolicy !== 'public' &&
+      r.authPolicy !== 'optional' &&
       r.authPolicy !== 'webhook-hmac'
     ) {
       unauthenticatedMutations++;

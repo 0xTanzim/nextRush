@@ -63,6 +63,7 @@ export interface PathSegmentSelectorOptions<TSource extends string = string> {
 export interface HeaderSelectorOptions<TSource extends string = string> {
   readonly maxLength?: number;
   readonly name?: TSource;
+  readonly forbidWhenCookiePresent?: boolean | readonly string[];
 }
 
 export interface TenantMeta<K extends string = string> {

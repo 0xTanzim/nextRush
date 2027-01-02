@@ -397,7 +397,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     try {
       const out =
         compiledMiddlewares.length > 0
-          ? await settle(ctx, await runWithMiddlewares(0))
+          ? await runWithMiddlewares(0)
           : await executePipeline();
       if (hasDisposers && slots !== undefined) {
         await runDisposal(false, undefined);

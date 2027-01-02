@@ -1,9 +1,12 @@
 import {
+  CONTAINER,
   ROUTE_CONTEXT,
   SetMetadata,
   createParamDecorator,
   createToken,
   type CanActivate,
+  type CompiledContainer,
+  type Container,
   type DynamicModule,
   type GuardContext,
   type GuardFn,
@@ -13,15 +16,17 @@ import {
 import { isThenable } from '@nextrush/http-codec/thenable';
 import type { InferInput, InferOutput, StandardSchemaV1 } from '@nextrush/schema';
 import {
+  CLASS_CONTAINER_KEY,
   GUARD_DENY_STATUS_KEY,
   MIDDLEWARE_NAME_KEY,
   StageEffects,
   StageKind,
+  TENANCY_ROUTE_MODE_KEY,
   TENANCY_STAGE_KEY,
   tagStage,
   tagStageEffects,
 } from '@nextrush/stage-meta';
-import type { Context, Middleware, Next, Tenant } from '@nextrush/types';
+import type { Context, Middleware, Next, SymbolToken, Tenant } from '@nextrush/types';
 import { defineTenancy } from './builder.js';
 import {
   getTenant,
@@ -83,11 +88,13 @@ export const CurrentTenant = createParamDecorator<CurrentTenantOptions | undefin
 );
 
 type ExtractTokenValue<T> =
-  T extends Token<infer V>
+  T extends SymbolToken<infer V>
     ? V
     : T extends new (...args: never[]) => infer Instance
       ? Instance
-      : unknown;
+      : T extends Token<infer V>
+        ? V
+        : unknown;
 
 type MapTokens<T extends readonly unknown[]> = {
   readonly [I in keyof T]: ExtractTokenValue<T[I]>;
@@ -275,33 +282,54 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
   class TenancyGuard implements CanActivate {
     static readonly inject = [TENANCY] as const;
     private readonly tenancy: Tenancy;
+    private readonly requiredMw: Middleware;
+    private readonly optionalMw: Middleware;
+    private readonly narrowCache = new Map<string, Middleware>();
+
     constructor(tenancy: Tenancy) {
       this.tenancy = tenancy;
+      this.requiredMw = tenancy.middleware({ optional: false });
+      this.optionalMw = tenancy.middleware({ optional: true });
     }
 
     canActivate(ctx: GuardContext): boolean | Promise<boolean> {
-      const owner = ownerOfTenancy(this.tenancy);
-      if (ctx.getMetadata(skipSym) === true) {
-        markMounted(ctx, owner);
+      const routeMode = ctx.getMetadata(TENANCY_ROUTE_MODE_KEY);
+      if (ctx.getMetadata(skipSym) === true || routeMode === 'skip') {
+        markMounted(ctx, ownerOfTenancy(this.tenancy));
         return true;
       }
-      const optional = ctx.getMetadata(optionalSym) === true;
-      const chain: Middleware[] = [this.tenancy.middleware({ optional })];
+      const optional = ctx.getMetadata(optionalSym) === true || routeMode === 'optional';
+      const baseMw = optional ? this.optionalMw : this.requiredMw;
+
+      let narrowChain: Middleware[] | undefined;
       for (const kind of declaredOrder) {
         const sym = narrowSymbols.get(kind);
         if (sym === undefined) continue;
         const spec = ctx.getMetadata(sym) as NarrowMetaSpec | undefined;
         if (spec !== undefined) {
-          chain.push(this.tenancy.narrow(kind, spec.paramOrSelector, spec.options));
+          let narrowMw: Middleware | undefined;
+          if (typeof spec.paramOrSelector === 'string' && spec.options === undefined) {
+            const cacheKey = `${kind}:${spec.paramOrSelector}`;
+            narrowMw = this.narrowCache.get(cacheKey);
+            if (narrowMw === undefined) {
+              narrowMw = this.tenancy.narrow(kind, spec.paramOrSelector);
+              this.narrowCache.set(cacheKey, narrowMw);
+            }
+          } else {
+            narrowMw = this.tenancy.narrow(kind, spec.paramOrSelector, spec.options);
+          }
+          narrowChain ??= [];
+          narrowChain.push(narrowMw);
         }
       }
-      const runSeq = (idx: number): boolean | Promise<boolean> => {
-        if (idx >= chain.length) return true;
-        const mw = chain[idx];
+
+      const runNarrow = (idx: number): boolean | Promise<boolean> => {
+        if (narrowChain === undefined || idx >= narrowChain.length) return true;
+        const mw = narrowChain[idx];
         if (mw === undefined) return true;
         let nextResult: boolean | Promise<boolean> = false;
         const next = ((): void | Promise<void> => {
-          nextResult = runSeq(idx + 1);
+          nextResult = runNarrow(idx + 1);
           return isThenable(nextResult) ? Promise.resolve(nextResult).then(() => undefined) : undefined;
         }) as unknown as Next;
         const out = mw(ctx as unknown as Context, next);
@@ -310,7 +338,23 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
         }
         return nextResult;
       };
-      return runSeq(0);
+
+      let baseNextResult: boolean | Promise<boolean> = false;
+      const baseNext = ((): void | Promise<void> => {
+        if (narrowChain !== undefined && (!optional || this.tenancy.get(ctx) !== undefined)) {
+          baseNextResult = runNarrow(0);
+        } else {
+          baseNextResult = true;
+        }
+        return isThenable(baseNextResult)
+          ? Promise.resolve(baseNextResult).then(() => undefined)
+          : undefined;
+      }) as unknown as Next;
+      const out = baseMw(ctx as unknown as Context, baseNext);
+      if (isThenable(out)) {
+        return Promise.resolve(out).then(() => baseNextResult);
+      }
+      return baseNextResult;
     }
   }
   tagStage(TenancyGuard as unknown as Middleware, StageKind.GUARD);
@@ -323,7 +367,25 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
   });
 
   class TenancyScopeValidator implements OnInit {
+    static readonly inject = [CONTAINER] as const;
+    private readonly container: Container;
+    constructor(container: Container) {
+      this.container = container;
+    }
+
     onInit(): void {
+      const compiled = (
+        this.container as unknown as Partial<Record<symbol, CompiledContainer>>
+      )[CLASS_CONTAINER_KEY];
+      if (compiled !== undefined) {
+        if (compiled.has(TENANCY) && compiled.effectiveScopeOf(TENANCY) !== 'singleton') {
+          throw configError(
+            `defineClassTenancy("${name}") resolver dependencies must be singleton-scoped.`,
+            'Remove request-scoped dependencies (such as ROUTE_CONTEXT) from .inject(...).'
+          );
+        }
+        return;
+      }
       if (!instantiatedAsSingleton) {
         throw configError(
           `defineClassTenancy("${name}") resolver dependencies must be singleton-scoped.`,
@@ -336,6 +398,10 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
   class TenancyDynamicModule {
     readonly tenancyName = name;
   }
+  Object.defineProperty(TenancyDynamicModule, 'name', {
+    value: `TenancyModule(${name})`,
+    configurable: true,
+  });
 
   const CURRENT: TenantClsStore = Object.freeze({
     run: <R,>(tenant: Tenant, fn: () => R): R => getClsStore().run(tenant, fn),
@@ -389,8 +455,22 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
       return SetMetadata(sym, spec);
     },
     CurrentTenant: (options) => CurrentTenant(options),
-    Skip: () => SetMetadata(skipSym, true),
-    Optional: () => SetMetadata(optionalSym, true),
+    Skip: () => {
+      const a = SetMetadata(skipSym, true);
+      const b = SetMetadata(TENANCY_ROUTE_MODE_KEY, 'skip');
+      return (target: object, key?: string | symbol, desc?: PropertyDescriptor) => {
+        (a as (...args: unknown[]) => unknown)(target, key, desc);
+        (b as (...args: unknown[]) => unknown)(target, key, desc);
+      };
+    },
+    Optional: () => {
+      const a = SetMetadata(optionalSym, true);
+      const b = SetMetadata(TENANCY_ROUTE_MODE_KEY, 'optional');
+      return (target: object, key?: string | symbol, desc?: PropertyDescriptor) => {
+        (a as (...args: unknown[]) => unknown)(target, key, desc);
+        (b as (...args: unknown[]) => unknown)(target, key, desc);
+      };
+    },
     middleware: (opts) => ensureTenancy().middleware(opts),
     narrow: (kind, paramOrSelector, opts) => ensureTenancy().narrow(kind, paramOrSelector, opts),
     resolve: (ref, signal) => ensureTenancy().resolve(ref, signal),

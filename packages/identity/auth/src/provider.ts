@@ -38,19 +38,13 @@ import type {
   AuthResolution,
   CrossTenantDenialMode,
   ImpersonationContext,
-  ScopedGrant,
+  ScopedGrantInput,
   TenantScope,
 } from './types.js';
 
-export interface OkAuthInput<
-  TRole extends string = string,
-  TPermission extends string = string,
-> {
+interface OkAuthBaseInput<TMeta extends object = Record<string, unknown>> {
   readonly id: string;
-  readonly roles?: readonly TRole[];
-  readonly permissions?: readonly TPermission[];
-  readonly scope?: TenantScope;
-  readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
+  readonly scope?: TenantScope<TMeta>;
   readonly method?: AuthMethod;
   readonly sessionId?: string;
   readonly entitlements?: readonly string[];
@@ -66,6 +60,22 @@ export interface OkAuthInput<
   readonly raw?: unknown;
 }
 
+export type OkAuthInput<
+  TRole extends string = string,
+  TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
+> =
+  | (OkAuthBaseInput<TMeta> & {
+      readonly roles?: readonly TRole[];
+      readonly permissions?: readonly TPermission[];
+      readonly grants?: undefined;
+    })
+  | (OkAuthBaseInput<TMeta> & {
+      readonly grants: readonly ScopedGrantInput<TRole, TPermission>[];
+      readonly roles?: undefined;
+      readonly permissions?: undefined;
+    });
+
 export interface UnauthenticatedOptions {
   readonly code?: string;
   readonly statusCode?: number;
@@ -77,19 +87,20 @@ export interface UnauthenticatedOptions {
 export function okAuth<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 >(
-  input: OkAuthInput<TRole, TPermission>
-): { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission> } {
+  input: OkAuthInput<TRole, TPermission, TMeta>
+): { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission, TMeta> } {
   const grants = input.grants !== undefined ? normalizeGrants(input.grants) : undefined;
   assertNoRolesAndGrantsMix(input.roles, input.permissions, grants);
   const roles = freezeStringList(input.roles) as readonly TRole[];
   const permissions = freezeStringList(input.permissions) as readonly TPermission[];
   const claims = sanitizeClaims(input.claims);
-  const scope = input.scope !== undefined ? normalizeScope(input.scope) : undefined;
+  const scope = input.scope !== undefined ? normalizeScope<TMeta>(input.scope) : undefined;
   const entitlements =
     input.entitlements !== undefined ? freezeStringList(input.entitlements) : undefined;
   const provider = input.provider ?? '';
-  const auth: AuthenticatedAuthContext<TRole, TPermission> = {
+  const auth: AuthenticatedAuthContext<TRole, TPermission, TMeta> = {
     status: 'authenticated',
     authenticated: true,
     authoritySource: 'token',

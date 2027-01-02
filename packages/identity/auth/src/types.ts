@@ -1,6 +1,6 @@
-import type { Context, ScopedGrant, ScopeNode } from '@nextrush/types';
+import type { Context, ScopedGrant, ScopedGrantInput, ScopeNode } from '@nextrush/types';
 
-export type { ScopedGrant, ScopeNode };
+export type { ScopedGrant, ScopedGrantInput, ScopeNode };
 
 export interface StateCarrier {
   readonly state: Record<string | symbol, unknown>;
@@ -26,10 +26,16 @@ export interface Principal<
   readonly claims: Readonly<Record<string, unknown>>;
 }
 
-export interface TenantScope {
+export interface TenantScope<
+  TMeta extends object = Record<string, unknown>,
+> {
   readonly tenantId: string;
   readonly path?: readonly ScopeNode[];
-  readonly metadata?: Readonly<Record<string, unknown>>;
+  readonly metadata?: Readonly<TMeta>;
+  readonly data?: never;
+  readonly region?: never;
+  readonly cell?: never;
+  readonly version?: never;
 }
 
 export interface ImpersonationContext {
@@ -44,6 +50,7 @@ export interface ImpersonationContext {
 export interface AuthenticatedAuthContext<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
   readonly status: 'authenticated';
   readonly authenticated: true;
@@ -51,7 +58,7 @@ export interface AuthenticatedAuthContext<
   readonly provider: string;
   readonly method?: AuthMethod;
   readonly sessionId?: string;
-  readonly scope?: TenantScope;
+  readonly scope?: TenantScope<TMeta>;
   readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
   readonly roles: readonly TRole[];
   readonly permissions: readonly TPermission[];
@@ -74,18 +81,21 @@ export interface UnauthenticatedAuthContext {
 export type AuthContext<
   TRole extends string = string,
   TPermission extends string = string,
-> = AuthenticatedAuthContext<TRole, TPermission> | UnauthenticatedAuthContext;
+  TMeta extends object = Record<string, unknown>,
+> = AuthenticatedAuthContext<TRole, TPermission, TMeta> | UnauthenticatedAuthContext;
 
 export type AuthenticatedAuth<
   TRole extends string = string,
   TPermission extends string = string,
-> = AuthenticatedAuthContext<TRole, TPermission>;
+  TMeta extends object = Record<string, unknown>,
+> = AuthenticatedAuthContext<TRole, TPermission, TMeta>;
 
 export type AuthResolution<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > =
-  | { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission> }
+  | { readonly status: 'authenticated'; readonly auth: AuthenticatedAuthContext<TRole, TPermission, TMeta> }
   | {
       readonly status: 'unauthenticated';
       readonly reason?: string;
@@ -104,12 +114,13 @@ export type AuthResolution<
 export interface AuthProvider<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
   readonly name: string;
   authenticate(
     ctx: Context,
     signal?: AbortSignal
-  ): AuthResolution<TRole, TPermission> | Promise<AuthResolution<TRole, TPermission>>;
+  ): AuthResolution<TRole, TPermission, TMeta> | Promise<AuthResolution<TRole, TPermission, TMeta>>;
 }
 
 export type ScopeConstraintOp = 'eq' | 'neq' | 'in' | 'not_in' | 'exists';
@@ -130,11 +141,12 @@ export interface ScopeConstraintValidationOptions {
 export type AuthorityResolution<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > =
   | {
       readonly status: 'active';
-      readonly scope?: TenantScope;
-      readonly grants?: readonly ScopedGrant<TRole, TPermission>[];
+      readonly scope?: TenantScope<TMeta>;
+      readonly grants?: readonly ScopedGrantInput<TRole, TPermission>[];
       readonly roles?: readonly TRole[];
       readonly permissions?: readonly TPermission[];
       readonly entitlements?: readonly string[];
@@ -157,26 +169,29 @@ export type AuthorityResolution<
 export interface AuthorityRequest<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
   readonly ctx: Context;
-  readonly auth: AuthenticatedAuthContext<TRole, TPermission>;
-  readonly requested?: Partial<TenantScope>;
+  readonly auth: AuthenticatedAuthContext<TRole, TPermission, TMeta>;
+  readonly requested?: Partial<TenantScope<TMeta>>;
   readonly signal?: AbortSignal;
 }
 
 export type AuthorityResolverFn<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > = (
-  request: AuthorityRequest<TRole, TPermission>
-) => AuthorityResolution<TRole, TPermission> | Promise<AuthorityResolution<TRole, TPermission>>;
+  request: AuthorityRequest<TRole, TPermission, TMeta>
+) => AuthorityResolution<TRole, TPermission, TMeta> | Promise<AuthorityResolution<TRole, TPermission, TMeta>>;
 
 export interface AuthorityResolver<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
   readonly name?: string;
-  resolve: AuthorityResolverFn<TRole, TPermission>;
+  resolve: AuthorityResolverFn<TRole, TPermission, TMeta>;
 }
 
 export type AuthorizationDecision =
@@ -193,24 +208,29 @@ export type AuthorizationDecision =
 export type PolicyEvaluatorFn<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > = (
   ctx: Context,
-  auth: AuthenticatedAuthContext<TRole, TPermission>,
+  auth: AuthenticatedAuthContext<TRole, TPermission, TMeta>,
   signal: AbortSignal
 ) => AuthorizationDecision | Promise<AuthorizationDecision>;
 
 export interface PolicyEvaluatorObject<
   TRole extends string = string,
   TPermission extends string = string,
+  TMeta extends object = Record<string, unknown>,
 > {
   readonly name?: string;
-  evaluate: PolicyEvaluatorFn<TRole, TPermission>;
+  evaluate: PolicyEvaluatorFn<TRole, TPermission, TMeta>;
 }
 
 export type PolicyEvaluator<
   TRole extends string = string,
   TPermission extends string = string,
-> = PolicyEvaluatorObject<TRole, TPermission> | PolicyEvaluatorFn<TRole, TPermission>;
+  TMeta extends object = Record<string, unknown>,
+> =
+  | PolicyEvaluatorObject<TRole, TPermission, TMeta>
+  | PolicyEvaluatorFn<TRole, TPermission, TMeta>;
 
 export interface AuthAuditEvent {
   readonly timestamp: number;

@@ -58,6 +58,48 @@ describe('selector security (Day-Zero standalone selectors)', () => {
     expect(thrown(() => hdr.select(fakeReq({ headers: { 'x-tenant': 'a/b' } })))).toMatchObject(INVALID_ID);
   });
 
+  it('rejects header() spoofing when forbidWhenCookiePresent matches session cookies', () => {
+    const antiSpoof = header('x-school-slug', {
+      forbidWhenCookiePresent: ['better-auth.', '__Secure-better-auth.'],
+    });
+
+    expect(
+      antiSpoof.select(fakeReq({ headers: { 'x-school-slug': 'acme' } })),
+    ).toEqual({ source: 'header:x-school-slug', value: 'acme' });
+
+    expect(
+      antiSpoof.select(
+        fakeReq({ headers: { 'x-school-slug': 'acme', cookie: 'theme=dark; locale=en' } }),
+      ),
+    ).toEqual({ source: 'header:x-school-slug', value: 'acme' });
+
+    expect(
+      antiSpoof.select(fakeReq({ headers: { cookie: 'better-auth.session_token=abc' } })),
+    ).toBeUndefined();
+
+    expect(
+      thrown(() =>
+        antiSpoof.select(
+          fakeReq({
+            headers: {
+              'x-school-slug': 'evil-tenant',
+              cookie: 'theme=dark; better-auth.session_token=abc',
+            },
+          }),
+        ),
+      ),
+    ).toMatchObject({ status: 403, code: 'TENANT_AUTH_MISMATCH' });
+
+    const forbidAnyCookie = header('x-school-slug', { forbidWhenCookiePresent: true });
+    expect(
+      thrown(() =>
+        forbidAnyCookie.select(
+          fakeReq({ headers: { 'x-school-slug': 'evil', cookie: 'any=1' } }),
+        ),
+      ),
+    ).toMatchObject({ status: 403, code: 'TENANT_AUTH_MISMATCH' });
+  });
+
   it('validates pathParam() and pathSegment() including encoded case and traversal', () => {
     expect(thrown(() => pathParam('../bad'))).toMatchObject(INVALID_CONFIG);
     expect(thrown(() => pathSegment(-1))).toMatchObject(INVALID_CONFIG);
