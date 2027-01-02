@@ -22,6 +22,7 @@ import {
 } from './param-invoker.js';
 import {
   GuardForbiddenError,
+  GuardNotFoundError,
   GuardUnauthorizedError,
   compileFilters,
   compileGuards,
@@ -58,6 +59,7 @@ import { compileValidator, type CompiledValidatorFn } from './validation.js';
 
 export {
   GuardForbiddenError,
+  GuardNotFoundError,
   GuardUnauthorizedError,
   isFilterClass,
   isGuardClass,

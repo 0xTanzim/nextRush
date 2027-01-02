@@ -232,7 +232,8 @@ function makeBuilder(state: BuilderState): TenancyBuilder {
       const l2 = createL2Coordinator<Record<string, unknown>>(
         state.cacheStore,
         state.cacheStoreOpts,
-        memory?.ttlMs
+        memory?.ttlMs,
+        timeoutMs
       );
       const snapshot = state.schema;
       return createTenancyInstance<Record<string, unknown>, string>({

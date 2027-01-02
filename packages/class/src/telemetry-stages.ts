@@ -238,7 +238,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       if (compiledGuards.length > 0) {
         const guardCtx = new LazyGuardContext(ctx, routeMetadata);
         let guardOk = true;
-        let deniedStatus: 401 | 403 = 403;
+        let deniedStatus: 401 | 403 | 404 = 403;
         for (const g of compiledGuards) {
           const allowed = sampled
             ? await runWithStage(observer, token, 'class.guard', g.name, () =>

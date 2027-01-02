@@ -1,6 +1,6 @@
 # @nextrush/tenancy
 
-Runtime-independent, pre-auth multi-tenant resolution, hierarchical narrowing, strict JSON caching, admission, Class DI parity, signed cross-service propagation, and active-lease resource pooling for NextRush.
+Runtime-independent request-time multi-tenant data plane for NextRush: pre-auth resolution, hierarchical narrowing, strict JSON caching, admission, Class DI parity, signed cross-service propagation, and admission-bounded active-lease resource pooling. Pair with database-level isolation (e.g., PostgreSQL RLS with `FORCE ROW LEVEL SECURITY` and `NOBYPASSRLS`) for storage enforcement and your own control plane for provisioning/migrations.
 
 ## Install
 
@@ -111,7 +111,9 @@ External L2 stores implement `TenantStore`: `{ namespace, get(key), set(key, val
 - L2 stores raw pre-schema JSON envelopes (`{ v: 1, tenantId, path, rawData, region?, cell?, version? }`), so transforming schemas run once in the input-to-output direction across pods.
 - Targeted `invalidate(tenantId)` removes only that tenant's entries via an O(1) `byTenantId` index and never clears the negative LRU. When an L2 store is configured, `invalidate()` waits for matching in-flight pre-invalidation `set()` writes to settle before deleting from L2 and invoking `onInvalidate`.
 - Call `invalidateLocal(tenantId)` on sibling pods receiving pub/sub events from `onInvalidate`.
-- Use `middleware({ bypassCache: true })` for sensitive billing or suspension routes, and `load(tenantId, { minVersion })` to fail stale caches with `503 TENANT_STALE`.
+- Call `invalidateLookup(ref)` (or `invalidateLookupLocal(ref)`) to clear a single cached selector lookup (including negative-cached `404`s during tenant onboarding) without wiping unrelated negative-cache entries.
+- Use `middleware({ bypassCache: true })` for sensitive billing or suspension routes, and `load(tenantId, { minVersion })` to fail stale caches with `503 TENANT_STALE` (and write refreshed envelopes back to L2 through the pending-write fence).
+- L2 `get()` and `set()` calls are bounded by `limits.timeoutMs` and `maxRecordBytes` (default `65_536` UTF-8 bytes) before `JSON.parse()`.
 - `onStoreError` defaults to `'bypass-to-resolve'` (or set `'fail-closed'`). `invalidate()` store errors always throw `503 TENANT_CACHE_FAILED`.
 
 ## Class DI (`@nextrush/tenancy/class`)
@@ -163,6 +165,11 @@ import { createTenantResourcePool } from '@nextrush/tenancy';
 
 const pools = createTenantResourcePool(erp, {
   maxEntries: 64,
+  maxLiveEntries: 64, // hard cap including leased/initializing/draining (default = maxEntries)
+  createTimeoutMs: 5_000,
+  disposeTimeoutMs: 5_000,
+  idleTtlMs: 300_000,
+  onError: ({ stage, key, error }) => logger.error({ stage, key, error }),
   key: (tenant) => `${tenant.region}:${tenant.data.shard}:${tenant.version ?? 0}`,
   create: (tenant, { signal }) => createDbPool(tenant.data.shard, { signal }),
   dispose: (pool) => pool.end(),
@@ -171,7 +178,7 @@ const pools = createTenantResourcePool(erp, {
 await pools.use(tenant, (pool) => pool.query('SELECT 1'));
 ```
 
-Evicted or invalidated entries enter `draining` and delay `dispose()` until `activeLeases === 0`. Failed `create()` calls are never cached. `close()` rejects new `use()` calls and drains active leases before disposing all entries.
+Evicted or invalidated entries enter `draining` and delay `dispose()` until `activeLeases === 0`. At `maxLiveEntries`, the pool drains an idle LRU victim before creating a new entry, or rejects active saturation with retryable `503 TENANT_POOL_OVERLOADED`. `tenancy.invalidate(tenantId)` automatically drains exclusively-owned entries while preserving shared multi-tenant shard pools (override with `invalidateMatch`). Failed `create()` calls are never cached. `close()` rejects new `use()` calls, aborts in-flight initializers, detaches from tenancy invalidation, and drains active leases before disposing all entries.
 
 ## Auth Binding and Scoped Keys
 

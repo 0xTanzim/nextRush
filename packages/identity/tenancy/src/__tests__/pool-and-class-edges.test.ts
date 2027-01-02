@@ -168,7 +168,7 @@ describe('defineClassTenancy builder and guard edge contracts', () => {
     expect(() => handle.Narrow('bad scope' as never, 'orgId')).toThrow();
     expect(typeof handle.clsMiddleware()).toBe('function');
     expect(handle.CURRENT.get()).toBeUndefined();
-    const sample = createTestTenant({ tenantId: 'acme', data: { plan: 'pro' as const } });
+    const sample = createTestTenant<{ readonly plan: 'pro' }, 'org'>({ tenantId: 'acme', data: { plan: 'pro' as const } });
     expect(handle.CURRENT.run(sample, () => handle.CURRENT.require().tenantId)).toBe('acme');
 
     const resolved = await handle.resolve({ source: 'header', value: 'acme' });

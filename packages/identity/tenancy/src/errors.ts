@@ -259,3 +259,25 @@ export function poolClosedError(): TenantError {
     { retryable: false }
   );
 }
+
+export function poolOverloadedError(maxLiveEntries: number): TenantError {
+  return internal(
+    503,
+    'TENANT_POOL_OVERLOADED',
+    `Tenant resource pool reached maxLiveEntries (${String(maxLiveEntries)})`,
+    'Raise maxLiveEntries or share pools across tenants using a coarser composite key.',
+    { retryable: true }
+  );
+}
+
+export function poolTimeoutError(stage: 'create' | 'dispose', key: string, timeoutMs: number): TenantError {
+  return internal(
+    503,
+    'TENANT_POOL_TIMEOUT',
+    `Tenant resource pool ${stage} timed out for "${key}" after ${String(timeoutMs)}ms`,
+    stage === 'create'
+      ? 'Honor the AbortSignal in create() or raise createTimeoutMs.'
+      : 'Ensure dispose() resolves promptly or raise disposeTimeoutMs.',
+    { retryable: true }
+  );
+}

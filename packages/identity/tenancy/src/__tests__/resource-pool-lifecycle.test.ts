@@ -42,6 +42,7 @@ describe('createTenantResourcePool()', () => {
 
     const pool = createTenantResourcePool(tenancy, {
       maxEntries: 1,
+      maxLiveEntries: 2,
       key: (t) => t.tenantId,
       create: (t) => ({ name: t.tenantId }),
       dispose: (_r, key) => {

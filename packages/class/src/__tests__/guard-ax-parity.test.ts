@@ -816,6 +816,74 @@ describe('@nextrush/class guard and AX parity', () => {
       expect(res.status).toBe(403);
     });
 
+    it('emits 404 nextrush.error.v1 NOT_FOUND for GUARD_DENY_STATUS_KEY=404 across direct, async, composed, and telemetry-observed paths', async () => {
+      class SyncMaskedGuard implements CanActivate {
+        canActivate() {
+          return false;
+        }
+      }
+      (SyncMaskedGuard as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
+
+      class AsyncMaskedGuard implements CanActivate {
+        async canActivate() {
+          await Promise.resolve();
+          return false;
+        }
+      }
+      (AsyncMaskedGuard as unknown as Record<symbol, number>)[GUARD_DENY_STATUS_KEY] = 404;
+
+      class PassInterceptor {
+        intercept(_ctx: unknown, next: () => Promise<unknown>) {
+          return next();
+        }
+      }
+
+      @Controller('/masked-404')
+      class Masked404Controller {
+        @Get('/direct')
+        @UseGuard(SyncMaskedGuard)
+        direct() {
+          return { ok: true };
+        }
+
+        @Get('/async')
+        @UseGuard(AsyncMaskedGuard)
+        asyncRoute() {
+          return { ok: true };
+        }
+
+        @Get('/composed')
+        @UseInterceptor(PassInterceptor)
+        @UseGuard(SyncMaskedGuard)
+        composed() {
+          return { ok: true };
+        }
+      }
+
+      for (const observed of [false, true]) {
+        const app = makeApp();
+        if (observed) {
+          app.setTelemetryObserver({
+            onRequestStart: () => ({}),
+            onRequestEnd: () => undefined,
+            isSampled: () => false,
+            startStage: () => undefined,
+            endStage: () => undefined,
+          } as unknown as Parameters<typeof app.setTelemetryObserver>[0]);
+        }
+        registerControllers(app, [Masked404Controller]);
+        const fetch = toFetchHandler(app);
+        for (const path of ['/masked-404/direct', '/masked-404/async', '/masked-404/composed']) {
+          const res = await fetch(new Request(`http://localhost${path}`));
+          expect(res.status, `observed=${String(observed)} path=${path}`).toBe(404);
+          const body = (await res.json()) as { schema?: string; code?: string; status?: number };
+          expect(body.schema).toBe('nextrush.error.v1');
+          expect(body.code).toBe('NOT_FOUND');
+          expect(body.status).toBe(404);
+        }
+      }
+    });
+
     it('rejects auth guard registered ahead of a tenancy guard at route compilation with TENANT_CONFIG_INVALID', () => {
       class AuthGuard implements CanActivate {
         canActivate() {

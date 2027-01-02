@@ -153,6 +153,7 @@ export interface TenantStore {
 
 export interface TenantCacheStoreOptions {
   readonly ttlMs?: number;
+  readonly maxRecordBytes?: number;
   readonly onStoreError?: StoreErrorPolicy;
   readonly onInvalidate?: (tenantId: string | undefined) => MaybePromise<void>;
 }
@@ -211,6 +212,8 @@ export interface Tenancy<TData = Record<string, unknown>, TKind extends string =
   require(ctx: StateCarrier): Tenant<TData, TKind>;
   invalidate(tenantId?: string): void | Promise<void>;
   invalidateLocal(tenantId?: string): void;
+  invalidateLookup(ref: TenantRef): void | Promise<void>;
+  invalidateLookupLocal(ref: TenantRef): void;
 }
 
 export type InferTenant<T> = T extends Tenancy<infer TData, infer TKind>

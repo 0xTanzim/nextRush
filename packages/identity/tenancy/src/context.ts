@@ -31,6 +31,37 @@ const SELECTED = Symbol('nextrush.tenancy.selected');
 export const DI_SEALED_KEY = Symbol('nextrush.tenancy.diSealed');
 const UNOWNED: TenantOwner = Object.freeze({ name: 'tenancy', masked: false });
 
+export type TenancyInvalidateListener = (tenantId: string | undefined) => void;
+const INVALIDATE_LISTENERS = new WeakMap<object, Set<TenancyInvalidateListener>>();
+
+export function subscribeTenancyInvalidate(
+  tenancy: object,
+  listener: TenancyInvalidateListener
+): () => void {
+  let set = INVALIDATE_LISTENERS.get(tenancy);
+  if (set === undefined) {
+    set = new Set<TenancyInvalidateListener>();
+    INVALIDATE_LISTENERS.set(tenancy, set);
+  }
+  set.add(listener);
+  const target = set;
+  return () => {
+    target.delete(listener);
+  };
+}
+
+export function notifyTenancyInvalidate(tenancy: object, tenantId: string | undefined): void {
+  const set = INVALIDATE_LISTENERS.get(tenancy);
+  if (set === undefined || set.size === 0) return;
+  for (const listener of [...set]) {
+    try {
+      listener(tenantId);
+    } catch {
+      continue;
+    }
+  }
+}
+
 export function buildTenant<TData, K extends string = string>(
   tenantId: unknown,
   rawPath: unknown,

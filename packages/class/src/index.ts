@@ -97,7 +97,7 @@ export {
 
 export { ClassError, ModuleCollisionError } from './errors.js';
 export { LazyGuardContext } from './guard-context.js';
-export { GuardForbiddenError, GuardUnauthorizedError, compileRoute } from './route-compiler.js';
+export { GuardForbiddenError, GuardNotFoundError, GuardUnauthorizedError, compileRoute } from './route-compiler.js';
 export {
   DuplicateRouteError,
   isDynamicModule,

@@ -25,6 +25,7 @@ import {
   hasForeignTenant,
   isTenantDiSealed,
   markMounted,
+  notifyTenancyInvalidate,
   readOwned,
   rebindAuthIfPresent,
   rebindAuthOnEnter,
@@ -552,55 +553,123 @@ export function createTenancyInstance<TData, TKind extends string>(
     kind: TKind,
     value: string,
     signal: AbortSignal | undefined,
-    ctx: StateCarrier
-  ): Promise<readonly ScopeNode<TKind>[]> => {
+    ctx: StateCarrier,
+    scopeKey?: string,
+    bypassCache = false
+  ): Promise<{ readonly path: readonly ScopeNode<TKind>[]; readonly stale: boolean }> => {
     if (cfg.resolveScope === undefined) {
       throw configError(
         'narrow() requires .resolveScope(...) on defineTenancy().',
         'Add .resolveScope(({ tenant, kind, value, signal }) => [...tenant.path, { kind, id: value }]).'
       );
     }
-    let raw: unknown;
+    const resolveScope = cfg.resolveScope;
+    const key = scopeKey ?? frameScopeKey(tenant.tenantId, tenant.version, tenant.path, kind, value);
+    let result: { readonly outcome: import('./lookup.js').ScopeOutcome<TKind>; readonly stale: boolean };
     try {
-      const work = Promise.resolve(cfg.resolveScope({ tenant, kind, value, signal: signal ?? new AbortController().signal }));
-      raw = await withDeadline(work, cfg.timeoutMs, signal);
+      result = await coordinator.lookupScope(
+        key,
+        async (sharedSignal) => {
+          let raw: unknown;
+          try {
+            raw = await resolveScope({ tenant, kind, value, signal: sharedSignal });
+          } catch (cause) {
+            throw isTenantError(cause) ? cause : resolverFailedError(cause);
+          }
+          if (raw === undefined || raw === null) {
+            return { status: 'not_found' };
+          }
+          if (isRecord(raw) && raw.status === 'not_found') {
+            return { status: 'not_found' };
+          }
+          if (isRecord(raw) && raw.status === 'denied') {
+            const denial = readDenial(raw);
+            if (denial === undefined) throw invalidRecordError('resolveScope() returned an invalid denial');
+            return { status: 'denied', ...denial };
+          }
+          const nextPath = readPath<TKind>(raw);
+          if (nextPath === undefined || !isStrictPathExtension(tenant.path, nextPath, kind)) {
+            throw invalidRecordError('resolveScope() must return a strictly monotonic path extension ending in the requested kind');
+          }
+          return { status: 'ok', path: nextPath };
+        },
+        signal,
+        bypassCache
+      );
     } catch (cause) {
       if (signal?.aborted === true) throw emitError('narrow', abortedError(signal.reason), undefined, ctx);
       throw emitError('narrow', isTenantError(cause) ? cause : resolverFailedError(cause), undefined, ctx);
     }
-    if (raw === undefined || raw === null) {
+    if (result.outcome.status === 'not_found') {
       throw refuse('not_found', 'narrow', NOT_FOUND_DENIAL, { tenantId: tenant.tenantId }, ctx);
     }
-    if (isRecord(raw) && raw.status === 'not_found') {
-      throw refuse('not_found', 'narrow', NOT_FOUND_DENIAL, { tenantId: tenant.tenantId }, ctx);
+    if (result.outcome.status === 'denied') {
+      throw refuse('denied', 'narrow', result.outcome, { tenantId: tenant.tenantId }, ctx);
     }
-    if (isRecord(raw) && raw.status === 'denied') {
-      const denial = readDenial(raw);
-      if (denial === undefined) throw invalidRecordError('resolveScope() returned an invalid denial');
-      throw refuse('denied', 'narrow', denial, { tenantId: tenant.tenantId }, ctx);
-    }
-    const nextPath = readPath<TKind>(raw);
-    if (nextPath === undefined || !isStrictPathExtension(tenant.path, nextPath, kind)) {
-      throw invalidRecordError('resolveScope() must return a strictly monotonic path extension ending in the requested kind');
-    }
-    return nextPath;
+    return { path: result.outcome.path, stale: result.stale };
   };
 
-  const applyNarrowed = async (
+  const finishNarrowAfterAdmit = async (
+    ctx: Context,
+    narrowed: Tenant<TData, TKind>,
+    pendingDecision: PromiseLike<TenantAdmission>,
+    cacheTier: 'scope' | 'origin',
+    startedAt: number | undefined,
+    next: Next
+  ): Promise<void> => {
+    const signal = ctx.signal;
+    let decision: unknown;
+    try {
+      const work = Promise.resolve(pendingDecision).catch((cause: unknown) => {
+        throw admissionFailedError(cause);
+      });
+      decision = await withDeadline(work, cfg.timeoutMs, signal);
+    } catch (cause) {
+      if (isAborted(signal)) throw emitError('admit', abortedError(signal.reason), undefined, ctx);
+      throw emitError('admit', isTenantError(cause) ? cause : admissionFailedError(cause), undefined, ctx);
+    }
+    if (isAborted(signal)) throw emitError('admit', abortedError(signal.reason), undefined, ctx);
+    verifyAdmissionDecision(ctx, narrowed, decision);
+    rebindAuthIfPresent(ctx, narrowed);
+    enforceAuth(ctx, narrowed, true);
+    storeNarrowedTenant(ctx, narrowed, owner);
+    announce('narrowed', 'narrow', narrowed, cacheTier, startedAt, undefined, ctx);
+    await next();
+  };
+
+  const applyNarrowed = (
     ctx: Context,
     root: Tenant<TData, TKind>,
     nextPath: readonly ScopeNode<TKind>[],
     cacheTier: 'scope' | 'origin',
     startedAt: number | undefined,
     next: Next
-  ): Promise<void> => {
+  ): void | Promise<void> => {
     const narrowed = buildNarrowedTenant<TData, TKind>(root, nextPath, owner);
-    await checkAdmissionAsync(ctx, narrowed);
+    if (cfg.admit !== undefined) {
+      let decision: unknown;
+      try {
+        decision = cfg.admit(narrowed, ctx);
+      } catch (cause) {
+        throw emitError('admit', admissionFailedError(cause), undefined, ctx);
+      }
+      if (isThenable(decision)) {
+        return finishNarrowAfterAdmit(
+          ctx,
+          narrowed,
+          decision as PromiseLike<TenantAdmission>,
+          cacheTier,
+          startedAt,
+          next
+        );
+      }
+      verifyAdmissionDecision(ctx, narrowed, decision);
+    }
     rebindAuthIfPresent(ctx, narrowed);
     enforceAuth(ctx, narrowed, true);
     storeNarrowedTenant(ctx, narrowed, owner);
     announce('narrowed', 'narrow', narrowed, cacheTier, startedAt, undefined, ctx);
-    await next();
+    return next();
   };
 
   const tenancy: Tenancy<TData, TKind> = Object.freeze({
@@ -658,9 +727,9 @@ export function createTenancyInstance<TData, TKind extends string>(
             return applyNarrowed(ctx, root, hit, 'scope', startedAt, next);
           }
         }
-        return resolveScopePath(root, kind, rawValue, ctx.signal, ctx).then((nextPath) => {
-          if (cfg.memory !== undefined) cfg.memory.setScope(scopeKey, root.tenantId, nextPath);
-          return applyNarrowed(ctx, root, nextPath, 'origin', startedAt, next);
+        return resolveScopePath(root, kind, rawValue, ctx.signal, ctx, scopeKey, bypassCache).then((res) => {
+          if (cfg.memory !== undefined && !res.stale) cfg.memory.setScope(scopeKey, root.tenantId, res.path);
+          return applyNarrowed(ctx, root, res.path, 'origin', startedAt, next);
         });
       };
       tagTenancyStage(mw, owner);
@@ -702,6 +771,7 @@ export function createTenancyInstance<TData, TKind extends string>(
       if (minVersion !== undefined && (tenant.version === undefined || tenant.version < minVersion)) {
         result = await coordinator.lookup(ref, key, signal, {
           bypassCache: true,
+          writeL2: true,
           path: loadOpts?.path,
           minVersion,
           actorId: loadOpts?.actorId,
@@ -722,7 +792,7 @@ export function createTenancyInstance<TData, TKind extends string>(
           try {
             for (const node of expected) {
               const extended = await resolveScopePath(current, node.kind, node.id, signal, { state: {} });
-              current = buildNarrowedTenant<TData, TKind>(tenant, extended, owner);
+              current = buildNarrowedTenant<TData, TKind>(tenant, extended.path, owner);
             }
           } catch (err) {
             if (isTenantError(err) && err.code === 'TENANT_INVALID_RECORD') {
@@ -751,6 +821,7 @@ export function createTenancyInstance<TData, TKind extends string>(
       const cutoff = coordinator.generation();
       coordinator.clearInFlight();
       cfg.memory?.invalidateLocal(tenantId);
+      notifyTenancyInvalidate(tenancy, tenantId);
       if (cfg.l2 !== undefined) {
         const l2 = cfg.l2;
         const draining = coordinator.drainWrites(tenantId, cutoff);
@@ -764,6 +835,41 @@ export function createTenancyInstance<TData, TKind extends string>(
       coordinator.bumpGeneration();
       coordinator.clearInFlight();
       cfg.memory?.invalidateLocal(tenantId);
+      notifyTenancyInvalidate(tenancy, tenantId);
+    },
+
+    invalidateLookup(ref: TenantRef): void | Promise<void> {
+      const checked = readRef(ref);
+      const key = frameRef(checked);
+      const cached = cfg.memory?.getSync(key);
+      const cachedTenantId = cached?.status === 'ok' ? cached.tenant.tenantId : undefined;
+      coordinator.bumpGeneration();
+      const cutoff = coordinator.generation();
+      coordinator.clearInFlightKey(key);
+      cfg.memory?.invalidateKey(key);
+      if (cfg.l2 === undefined) return undefined;
+      const l2 = cfg.l2;
+      if (cachedTenantId !== undefined) {
+        const draining = coordinator.drainWrites(cachedTenantId, cutoff);
+        const clearL2 = (): Promise<void> => l2.invalidate(cachedTenantId);
+        return draining === undefined ? clearL2() : draining.then(clearL2);
+      }
+      return l2
+        .get(key, owner, cfg.validateData, ignore)
+        .then((hit) => {
+          if (hit?.status === 'ok') {
+            return l2.invalidate(hit.tenant.tenantId);
+          }
+          return undefined;
+        });
+    },
+
+    invalidateLookupLocal(ref: TenantRef): void {
+      const checked = readRef(ref);
+      const key = frameRef(checked);
+      coordinator.bumpGeneration();
+      coordinator.clearInFlightKey(key);
+      cfg.memory?.invalidateKey(key);
     },
   });
 

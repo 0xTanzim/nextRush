@@ -23,6 +23,7 @@
 | --- | --- | --- |
 | `1.0` | `2026-12-31` | Initial Architecture Freeze RFC replacing the uncommitted pre-release draft in `RFC-063 §17`. Locks L1 strict-JSON `Tenant`, stutter-free tree-shakeable `defineTenancy()` & `defineClassTenancy()`, two-stage `narrow()`, P0 `ScopedGrant` + one-way auth binding, distributed cache consistency contract, separate `createTenantResourcePool()`, HMAC signer/verifier propagation, and separate `region`/`cell`/`version` fields. |
 | `1.1` | `2026-12-31` | Adopted Option B pre-`1.0` clean-break for `@nextrush/auth` (`0.2.0-beta.2 -> 0.3.0-beta.0`): deleted legacy `orgId`/`branchId`/`workspaceId` fields, `isLegacyCompatible()`, two-way `isPrefixCompatible()`, and multi-tenant flat-`roles` duality. Made `grants: readonly ScopedGrant[]` the sole multi-tenant authorization model while keeping unscoped `roles`/`permissions` strictly for single-tenant (non-tenancy) apps — failing closed if an ambient tenant is present without `allowCrossTenantAmbient: true`. |
+| `1.2` | `2027-01-02` | Phase 1 hardening (`openspec/changes/tenancy-phase-one-hardening`): hard `maxLiveEntries` admission cap (`503 TENANT_POOL_OVERLOADED`), `createTimeoutMs`/`disposeTimeoutMs`/`idleTtlMs`/`onError`/`invalidateMatch`, `close()` initializer abort, exclusive-owner auto-drain on `Tenancy` invalidation; bounded L2 `TenantStore` I/O (`timeoutMs`, `maxRecordBytes: 65_536` pre-`JSON.parse()`), `load({ minVersion })` L2 write-back through `pendingWrites` fence, `invalidateLookup(ref)` / `invalidateLookupLocal(ref)`, finite `cache.clock()` fail-closed guard; coalesced & backpressured `narrow()` with sync L1 zero-Promise fast path; cross-package fixes (`@nextrush/class` `GUARD_DENY_STATUS_KEY = 404`, `@nextrush/auth/testing` `grants`, `@nextrush/testing` `imports`, `TenantClsStore<TData, K>`, `ScheduleTenant` optional metadata). |
 
 ---
 
@@ -427,7 +428,8 @@ export function createTenantResourcePool<TData, K extends string, TResource>(
 - `use(tenant, fn, opts?)`: acquires lease (`activeLeases++`), executes `fn(resource)`, releases in `finally` (`activeLeases--`; triggers `dispose()` if entry is `draining` and `activeLeases === 0`).
 - Failed `create()` removes the entry immediately (never caches broken pools).
 - `invalidate(key?)` marks entries `draining` (disposes immediately if `activeLeases === 0`, otherwise on last lease release).
-- `close()` rejects new `use()` calls, waits for all active leases to drain, and disposes every entry.
+- Hard admission cap (`maxLiveEntries`, default `maxEntries`) counts `entries`, `draining`, and unsettled timed-out drivers; idle LRU victims drain before rejecting active saturation with retryable `503 TENANT_POOL_OVERLOADED`. Optional `createTimeoutMs`, `disposeTimeoutMs`, `idleTtlMs`, `onError`, and `invalidateMatch` bound lifecycle hangs and sync exclusive-owner auto-drain on `Tenancy` invalidation.
+- `close()` rejects new `use()` calls, aborts in-flight initializers, detaches invalidation listeners, waits for active leases to drain, and disposes every entry (including late-resolving resources).
 - **Contract note:** Shared connection pool does **not** grant shared tenant authority — application repositories must still scope queries by `tenant.tenantId` / Postgres RLS.
 
 ---

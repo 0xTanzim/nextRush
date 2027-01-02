@@ -4,12 +4,13 @@ import { Router } from '@nextrush/router';
 import { toFetchHandler } from '@nextrush/runtime/web';
 import { createContainer, unwrapToken } from '@nextrush/di';
 import type { CompiledContainer, Container, Constructor, Token, TokenInput } from '@nextrush/di';
-import { registerControllers } from '@nextrush/class';
+import { getModuleMetadata, isDynamicModule, registerControllers } from '@nextrush/class';
 import type {
   FilterInput,
   GuardInput,
   InterceptorInput,
   MiddlewareFn,
+  ModuleInput,
   ModuleProviderInput,
   RegisteredApplication,
 } from '@nextrush/class';
@@ -32,6 +33,7 @@ interface OverrideBuilder {
 }
 
 export interface TestModuleConfig {
+  imports?: readonly ModuleInput[];
   controllers?: Constructor[];
   providers?: ModuleProviderInput[];
   prefix?: string;
@@ -190,6 +192,55 @@ export class TestModuleBuilder {
 
   async compile(): Promise<TestModuleRef> {
     const container = createContainer();
+    const importedControllers: Constructor[] = [];
+    const seenModules = new Set<Constructor>();
+
+    const collectImport = (raw: unknown): void => {
+      if (raw === null || raw === undefined || (typeof raw !== 'function' && typeof raw !== 'object')) {
+        // ax-allow: web-spec
+        throw new TypeError('createTestModule() imports entries must be module classes or DynamicModule objects.');
+      }
+      const input = raw as ModuleInput;
+      const isDyn = isDynamicModule(input);
+      const ctor = isDyn ? input.module : input;
+      if (typeof ctor !== 'function') {
+        // ax-allow: web-spec
+        throw new TypeError('createTestModule() DynamicModule.module must be a class constructor.');
+      }
+      const staticMeta = getModuleMetadata(ctor);
+      if (!isDyn && staticMeta === undefined) {
+        // ax-allow: web-spec
+        throw new TypeError(`Class "${ctor.name || '<Anonymous>'}" is not decorated with @Module(...).`);
+      }
+      const alreadyVisited = seenModules.has(ctor);
+      if (!alreadyVisited) {
+        seenModules.add(ctor);
+        for (const child of staticMeta?.imports ?? []) {
+          collectImport(child);
+        }
+        for (const provider of staticMeta?.providers ?? []) {
+          registerProvider(provider, container);
+        }
+        for (const ctrl of staticMeta?.controllers ?? []) {
+          if (!importedControllers.includes(ctrl)) importedControllers.push(ctrl);
+        }
+      }
+      if (isDyn) {
+        for (const child of input.imports ?? []) {
+          collectImport(child);
+        }
+        for (const provider of input.providers ?? []) {
+          registerProvider(provider, container);
+        }
+        for (const ctrl of input.controllers ?? []) {
+          if (!importedControllers.includes(ctrl)) importedControllers.push(ctrl);
+        }
+      }
+    };
+
+    for (const imp of this.config.imports ?? []) {
+      collectImport(imp);
+    }
 
     for (const provider of this.config.providers ?? []) {
       registerProvider(provider, container);
@@ -210,9 +261,14 @@ export class TestModuleBuilder {
       app.use(bodyParser(this.config.bodyParser));
     }
 
+    const controllers: Constructor[] = [...importedControllers];
+    for (const ctrl of this.config.controllers ?? []) {
+      if (!controllers.includes(ctrl)) controllers.push(ctrl);
+    }
+
     const registered = registerControllers(
       app as unknown as Parameters<typeof registerControllers>[0],
-      this.config.controllers ?? [],
+      controllers,
       {
         container,
         prefix: this.config.prefix,

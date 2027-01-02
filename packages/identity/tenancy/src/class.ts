@@ -104,7 +104,7 @@ export interface ClassTenancyHandle<
 > extends Tenancy<TData, TKind> {
   readonly TENANCY: Token<Tenancy<TData, TKind>>;
   readonly TENANT: Token<Tenant<TData, TKind>>;
-  readonly CURRENT: TenantClsStore<TData>;
+  readonly CURRENT: TenantClsStore<TData, TKind>;
   readonly Guard: new (tenancy: Tenancy<TData, TKind>) => CanActivate;
   module(options?: { readonly imports?: DynamicModule['imports'] }): DynamicModule;
   clsMiddleware(): Middleware;
@@ -400,6 +400,10 @@ function buildHandle(state: ClassBuilderState): ClassTenancyHandle {
     invalidate: (tenantId) => ensureTenancy().invalidate(tenantId),
     invalidateLocal: (tenantId) => {
       ensureTenancy().invalidateLocal(tenantId);
+    },
+    invalidateLookup: (ref) => ensureTenancy().invalidateLookup(ref),
+    invalidateLookupLocal: (ref) => {
+      ensureTenancy().invalidateLookupLocal(ref);
     },
   };
 

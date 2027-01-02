@@ -113,6 +113,7 @@ describe('tenancy grant path containment, load cache keys, and pool LRU leases',
 
     const pool = createTenantResourcePool(tenancy, {
       maxEntries: 1,
+      maxLiveEntries: 2,
       key: (tenant) => tenant.tenantId,
       create: (tenant) => {
         const id = `${tenant.tenantId}:${counter++}`;
