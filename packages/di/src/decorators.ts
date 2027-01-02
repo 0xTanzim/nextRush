@@ -28,30 +28,34 @@ export interface DualClassDecorator {
 
 export function Service(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
+  const lazy = options?.lazy;
   return (target: AnyClassFn): undefined => {
-    setServiceMetadata(target, 'service', scope);
+    setServiceMetadata(target, 'service', scope, undefined, lazy);
   };
 }
 
 export function Repository(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
+  const lazy = options?.lazy;
   return (target: AnyClassFn): undefined => {
-    setServiceMetadata(target, 'repository', scope);
+    setServiceMetadata(target, 'repository', scope, undefined, lazy);
   };
 }
 
 export function Config(options?: ConfigOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
+  const lazy = options?.lazy;
   return (target: AnyClassFn): undefined => {
-    setServiceMetadata(target, 'config', scope, options?.prefix);
+    setServiceMetadata(target, 'config', scope, options?.prefix, lazy);
   };
 }
 
 export function Injectable(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
+  const lazy = options?.lazy;
   return (target: AnyClassFn): undefined => {
     markInjectable(target);
-    setServiceMetadata(target, 'injectable', scope);
+    setServiceMetadata(target, 'injectable', scope, undefined, lazy);
   };
 }
 

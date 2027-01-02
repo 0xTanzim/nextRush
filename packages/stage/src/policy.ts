@@ -51,7 +51,7 @@ export function verifyRouteSecurityPolicy(
     return { ok: violations.length === 0, violations };
   }
 
-  if (policy === 'public') {
+  if (policy === 'public' || policy === 'optional') {
     return { ok: true, violations };
   }
 

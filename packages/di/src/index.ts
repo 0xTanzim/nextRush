@@ -1,5 +1,16 @@
 export { createContainer, registerClass } from './container.js';
-export { createToken, isToken, unwrapToken } from './token.js';
+export { assertValidToken, createToken, isToken, unwrapToken } from './token.js';
+export {
+  normalizeProviderInput,
+  provideClass,
+  provideFactory,
+  provideValue,
+  type NormalizedProviderRegistration,
+  type TypedClassProviderRegistration,
+  type TypedFactoryProviderRegistration,
+  type TypedProviderRegistration,
+  type TypedValueProviderRegistration,
+} from './providers.js';
 export { DI_TOKEN } from '@nextrush/stage-meta';
 
 export {
@@ -56,9 +67,12 @@ export type {
   Constructor,
   Container,
   ContainerInspection,
+  DefaultTokenProvider,
   DelayedToken,
   DependencySpec,
   FactoryProvider,
+  InferToken,
+  InferTokens,
   InjectionDescriptor,
   InstanceDecoratorMeta,
   InstanceVisitor,
@@ -78,6 +92,7 @@ export type {
   ServiceOptions,
   ShutdownOptions,
   StaticInjectableConstructor,
+  SymbolToken,
   Token,
   TokenCarrier,
   TokenInput,

@@ -1,5 +1,6 @@
 import {
   CircularDependencyError,
+  DIError,
   DependencyResolutionError,
   InvalidProviderError,
   formatToken,
@@ -19,7 +20,7 @@ import {
   runInitHooks,
   runShutdownHooks,
 } from './lifecycle.js';
-import { getServiceScope, isDelayedToken, unwrapDelayedToken } from './metadata.js';
+import { getServiceScope, isDelayedToken, isServiceLazy, unwrapDelayedToken } from './metadata.js';
 import { compileRoutePlanForGraph, type SlotDisposerFn } from './route-planner.js';
 import { buildContainerInspection } from './compiler-diagnostics.js';
 import {
@@ -35,6 +36,7 @@ import {
   wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
+import { getDefaultTokenProvider, unwrapToken } from './token.js';
 import { CONTAINER } from './types.js';
 import type {
   CompileOptions,
@@ -48,6 +50,7 @@ import type {
   Scope,
   ShutdownOptions,
   Token,
+  TokenInput,
 } from './types.js';
 
 export { getProviderDependencies, validateProvider, type ProviderRecord };
@@ -218,20 +221,43 @@ export function compileContainerGraph(
   for (const entry of options.entryTokens ?? []) {
     if (!records.has(entry) && typeof entry === 'function') {
       const ctor = entry as Constructor;
+      const lazy = isServiceLazy(ctor);
       records.set(entry, {
         token: entry,
         provider: { useClass: ctor },
         declaredScope: getServiceScope(ctor) ?? 'singleton',
+        ...(lazy ? { lazy: true } : {}),
       });
     }
   }
 
-  if (options.modules && options.modules.length > 0) {
-    validateModuleVisibility(options.modules, records);
+  const defaultProviderTokens = new Set<Token>();
+  const expansionQueue: Token[] = Array.from(records.keys());
+  for (const curTok of expansionQueue) {
+    const rec = records.get(curTok);
+    if (!rec) continue;
+    for (const dep of getProviderDependencies(rec)) {
+      const depTok = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+      if (depTok === CONTAINER || records.has(depTok)) continue;
+      const defaultRec = getDefaultTokenProvider(depTok);
+      if (defaultRec !== undefined) {
+        records.set(depTok, defaultRec);
+        defaultProviderTokens.add(depTok);
+        expansionQueue.push(depTok);
+      }
+    }
   }
 
-  const graph = analyzeDependencyGraph(records, options.strictScopes);
-  const { topoOrder, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
+  if (options.modules && options.modules.length > 0) {
+    validateModuleVisibility(options.modules, records, {
+      overrideTokens: options.overrideTokens,
+      appPipelineConsumers: options.appPipelineConsumers,
+      defaultProviderTokens,
+    });
+  }
+
+  const graph = analyzeDependencyGraph(records, options.strictScopes, options.lazySingletons === true);
+  const { topoOrder, depsByToken, delayedTargets, effectiveScopes, usesRequestScope, lazySingletons } = graph;
 
   let hasGraphContainerToken = false;
   for (const deps of depsByToken.values()) {
@@ -327,17 +353,23 @@ export function compileContainerGraph(
         undefined,
         resolvingSingletonChain,
         containerResolver,
+        lazySingletons,
       );
       rawFactory = buildClassThunk(record.provider.useClass, bindings);
     } else {
       const fn = record.provider.useFactory;
-      if (
-        scopeKind !== 'singleton' &&
-        (fn as { constructor?: { name?: string } }).constructor?.name === 'AsyncFunction'
-      ) {
+      const isAsyncFactory =
+        (fn as { constructor?: { name?: string } }).constructor?.name === 'AsyncFunction';
+      if (scopeKind !== 'singleton' && isAsyncFactory) {
         throw new InvalidProviderError(
           token,
           'async useFactory is only supported for singleton scope (call await container.bootstrap() before compile())',
+        );
+      }
+      if (lazySingletons.has(token) && isAsyncFactory) {
+        throw new InvalidProviderError(
+          token,
+          'async useFactory cannot be combined with lazy: true',
         );
       }
       const bindings = buildArgBindings(
@@ -350,6 +382,8 @@ export function compileContainerGraph(
         undefined,
         undefined,
         resolvingSingletonChain,
+        undefined,
+        lazySingletons,
       );
       rawFactory = buildFactoryThunk(
         token,
@@ -388,17 +422,59 @@ export function compileContainerGraph(
     }
 
     if (scopeKind === 'singleton') {
-      resolvingSingletonChain.push(token);
-      let instance: unknown;
-      try {
-        instance = rawFactory(undefined, undefined);
-      } finally {
-        resolvingSingletonChain.pop();
+      if (lazySingletons.has(token) && !bootstrappedValues.has(token)) {
+        if ('useClass' in record.provider && isOnInit(record.provider.useClass.prototype)) {
+          throw new InvalidProviderError(
+            token,
+            'OnInit lifecycle hook cannot be combined with lazy: true',
+          );
+        }
+        const factory = rawFactory;
+        let initialized = false;
+        let cached: unknown;
+        rawResolvers.set(token, () => {
+          if (initialized) return cached;
+          const cycleIdx = resolvingSingletonChain.indexOf(token);
+          if (cycleIdx !== -1) {
+            throw new CircularDependencyError(
+              [...resolvingSingletonChain.slice(cycleIdx), token].map(formatToken),
+            );
+          }
+          resolvingSingletonChain.push(token);
+          try {
+            cached = factory(undefined, undefined);
+          } finally {
+            resolvingSingletonChain.pop();
+          }
+          if (
+            cached !== null &&
+            (typeof cached === 'object' || typeof cached === 'function') &&
+            typeof (cached as { then?: unknown }).then === 'function'
+          ) {
+            throw new DIError(
+              `Lazy singleton factory for ${formatToken(token)} returned a Promise at runtime. Async factories cannot be lazy; call await container.bootstrap() before compile() and remove lazy: true.`,
+              'DI_ASYNC_FACTORY_NOT_BOOTSTRAPPED',
+            );
+          }
+          initialized = true;
+          singletons.set(token, cached);
+          onSingletonCreated?.(token, cached);
+          orderedSingletonInstances.push(cached);
+          return cached;
+        });
+      } else {
+        resolvingSingletonChain.push(token);
+        let instance: unknown;
+        try {
+          instance = rawFactory(undefined, undefined);
+        } finally {
+          resolvingSingletonChain.pop();
+        }
+        singletons.set(token, instance);
+        onSingletonCreated?.(token, instance);
+        orderedSingletonInstances.push(instance);
+        rawResolvers.set(token, () => instance);
       }
-      singletons.set(token, instance);
-      onSingletonCreated?.(token, instance);
-      orderedSingletonInstances.push(instance);
-      rawResolvers.set(token, () => instance);
     } else if (scopeKind === 'request') {
       const slotId = slotIds.get(token)!;
       const guardReentrancy =
@@ -416,6 +492,22 @@ export function compileContainerGraph(
     if (isOnInit(inst) || isOnShutdown(inst)) {
       hasLifecycleHooks = true;
       break;
+    }
+  }
+  if (!hasLifecycleHooks && lazySingletons.size > 0) {
+    for (const token of lazySingletons) {
+      const rec = records.get(token);
+      if (!rec) continue;
+      if ('useClass' in rec.provider) {
+        const proto: unknown = rec.provider.useClass.prototype;
+        if (isOnInit(proto) || isOnShutdown(proto)) {
+          hasLifecycleHooks = true;
+          break;
+        }
+      } else if ('useFactory' in rec.provider) {
+        hasLifecycleHooks = true;
+        break;
+      }
     }
   }
 
@@ -484,26 +576,36 @@ export function compileContainerGraph(
     hasLifecycleHooks,
     hasRequestDisposers,
 
-    has(token: Token): boolean {
+    has(tokenInput: TokenInput): boolean {
+      const token = unwrapToken(tokenInput);
       return records.has(token);
     },
 
-    effectiveScopeOf(token: Token): Scope {
+    effectiveScopeOf(tokenInput: TokenInput): Scope {
+      const token = unwrapToken(tokenInput);
       const found = effectiveScopes.get(token);
       if (!found) throw new DependencyResolutionError(token);
       return found;
     },
 
-    usesRequestScopeOf(token: Token): boolean {
+    isLazyOf(tokenInput: TokenInput): boolean {
+      const token = unwrapToken(tokenInput);
+      if (!records.has(token)) throw new DependencyResolutionError(token);
+      return lazySingletons.has(token);
+    },
+
+    usesRequestScopeOf(tokenInput: TokenInput): boolean {
+      const token = unwrapToken(tokenInput);
       if (!records.has(token)) throw new DependencyResolutionError(token);
       return usesRequestScope.get(token) ?? false;
     },
 
-    getSlotId(token: Token): number | undefined {
-      return slotIds.get(token);
+    getSlotId(tokenInput: TokenInput): number | undefined {
+      return slotIds.get(unwrapToken(tokenInput));
     },
 
-    getSingleton<T>(token: Token<T>): T {
+    getSingleton<T>(tokenInput: TokenInput<T>): T {
+      const token = unwrapToken(tokenInput);
       if (!records.has(token)) throw new DependencyResolutionError(token);
       const eff = effectiveScopes.get(token)!;
       if (eff !== 'singleton') {
@@ -511,6 +613,9 @@ export function compileContainerGraph(
           token,
           `cannot read ${formatToken(token)} via getSingleton() because its effectiveScope is "${eff}"`,
         );
+      }
+      if (lazySingletons.has(token) && !singletons.has(token)) {
+        return rawResolvers.get(token)!(undefined, undefined) as T;
       }
       return singletons.get(token) as T;
     },
@@ -521,7 +626,8 @@ export function compileContainerGraph(
 
     createRawSlots,
 
-    resolveInRequest<T>(token: Token<T>, scope: RequestScope): T {
+    resolveInRequest<T>(tokenInput: TokenInput<T>, scope: RequestScope): T {
+      const token = unwrapToken(tokenInput);
       const resolver = rawResolvers.get(token);
       if (!resolver) throw new DependencyResolutionError(token);
       const maybeScope = scope as RequestScope | undefined;
@@ -553,7 +659,8 @@ export function compileContainerGraph(
       return runDisposeAndClear(maybeScope.slots, disposeFullSlots, true, hasGraphContainerToken);
     },
 
-    getResolver<T>(token: Token<T>): (scope?: RequestScope) => T {
+    getResolver<T>(tokenInput: TokenInput<T>): (scope?: RequestScope) => T {
+      const token = unwrapToken(tokenInput);
       const resolver = rawResolvers.get(token);
       if (!resolver) throw new DependencyResolutionError(token);
       const reqDep = usesRequestScope.get(token) ?? false;
@@ -573,7 +680,8 @@ export function compileContainerGraph(
       return (scope?: RequestScope): T => resolver(scope?.slots) as T;
     },
 
-    getRawResolver<T>(token: Token<T>): (slots?: unknown[]) => T {
+    getRawResolver<T>(tokenInput: TokenInput<T>): (slots?: unknown[]) => T {
+      const token = unwrapToken(tokenInput);
       const resolver = rawResolvers.get(token);
       if (!resolver) throw new DependencyResolutionError(token);
       return resolver as (slots?: unknown[]) => T;
@@ -592,6 +700,7 @@ export function compileContainerGraph(
         requestSlotCount,
         hasLifecycleHooks,
         hasRequestDisposers,
+        lazySingletons,
       );
     },
 

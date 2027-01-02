@@ -17,6 +17,8 @@ import {
 } from './constants.js';
 import {
   GUARD_DENY_STATUS_KEY,
+  GUARD_SKIP_ON_OPTIONAL_KEY,
+  GUARD_SKIP_ON_PUBLIC_KEY,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   ROUTE_METADATA,
@@ -212,6 +214,20 @@ export function forwardStageMeta<T extends Middleware>(source: Middleware, targe
   ) {
     Object.defineProperty(target, GUARD_DENY_STATUS_KEY, {
       value: src[GUARD_DENY_STATUS_KEY],
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  if (src[GUARD_SKIP_ON_PUBLIC_KEY] === true && dst[GUARD_SKIP_ON_PUBLIC_KEY] === undefined) {
+    Object.defineProperty(target, GUARD_SKIP_ON_PUBLIC_KEY, {
+      value: true,
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  if (src[GUARD_SKIP_ON_OPTIONAL_KEY] === true && dst[GUARD_SKIP_ON_OPTIONAL_KEY] === undefined) {
+    Object.defineProperty(target, GUARD_SKIP_ON_OPTIONAL_KEY, {
+      value: true,
       enumerable: false,
       configurable: true,
     });

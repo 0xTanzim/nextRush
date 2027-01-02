@@ -1,3 +1,4 @@
+import { CLASS_CONTAINER_KEY } from '@nextrush/stage-meta';
 import { createDelayedProxy, runWithScopeSlots } from './delayed-proxy.js';
 import { CircularDependencyError, DIError, InvalidProviderError, formatToken } from './errors.js';
 import type { ProviderRecord } from './graph-analyzer.js';
@@ -182,6 +183,10 @@ export class ScopedContainerView implements Container {
   compile(options?: CompileOptions): CompiledContainer {
     return this._base.compile(options);
   }
+
+  get [CLASS_CONTAINER_KEY](): CompiledContainer | undefined {
+    return (this._base as unknown as Partial<Record<symbol, CompiledContainer>>)[CLASS_CONTAINER_KEY];
+  }
 }
 
 function getOrCreateScopedView(
@@ -223,6 +228,7 @@ export function buildArgBindings(
   ssaReg1Token?: Token,
   resolvingSingletonChain?: readonly Token[],
   containerResolver?: RawResolverFn,
+  lazySingletons?: ReadonlySet<Token>,
 ): ArgBinding[] {
   return deps.map((dep): ArgBinding => {
     const delayed = isDelayedToken(dep.token);
@@ -248,6 +254,7 @@ export function buildArgBindings(
 
     if (delayed) {
       if (targetScope === 'singleton') {
+        const isLazyTarget = lazySingletons?.has(targetToken) === true;
         return {
           kind: 'fn',
           fn: () => {
@@ -256,12 +263,18 @@ export function buildArgBindings(
             }
             return createDelayedProxy(() => {
               if (!singletons.has(targetToken)) {
-                if (resolvingSingletonChain && resolvingSingletonChain.length > 0) {
-                  const chain = resolvingSingletonChain.map(formatToken);
-                  chain.push(formatToken(targetToken));
-                  throw new CircularDependencyError(chain);
+                if (isLazyTarget) {
+                  const resolver = resolverMap.get(targetToken);
+                  if (resolver) resolver(undefined, undefined);
                 }
-                throw new CircularDependencyError([formatToken(targetToken)]);
+                if (!singletons.has(targetToken)) {
+                  if (resolvingSingletonChain && resolvingSingletonChain.length > 0) {
+                    const chain = resolvingSingletonChain.map(formatToken);
+                    chain.push(formatToken(targetToken));
+                    throw new CircularDependencyError(chain);
+                  }
+                  throw new CircularDependencyError([formatToken(targetToken)]);
+                }
               }
               const resolved = singletons.get(targetToken);
               if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
@@ -296,6 +309,9 @@ export function buildArgBindings(
     }
 
     if (targetScope === 'singleton') {
+      if (lazySingletons?.has(targetToken)) {
+        return { kind: 'fn', fn: resolverMap.get(targetToken)! };
+      }
       return { kind: 'const', value: singletons.get(targetToken) };
     }
 
@@ -635,7 +651,7 @@ function rejectAsyncNonSingletonResult(token: Token, value: unknown): unknown {
 
 export function buildFactoryThunk(
   token: Token,
-  factory: (...deps: unknown[]) => unknown,
+  factoryInput: (...deps: never[]) => unknown,
   bindings: readonly ArgBinding[],
   baseContainer: Container,
   compiledSingletons: ReadonlyMap<Token, unknown>,
@@ -644,6 +660,7 @@ export function buildFactoryThunk(
   enforceSyncResult: boolean,
   chains: ResolutionChains = new ResolutionChains(),
 ): RawResolverFn {
+  const factory = factoryInput as (...deps: unknown[]) => unknown;
   const resolveBindingFn = (b: ArgBinding): RawResolverFn | undefined => {
     if (b.kind === 'container') {
       return (s) =>

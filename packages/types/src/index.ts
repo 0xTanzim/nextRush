@@ -77,9 +77,12 @@ export type {
   Constructor,
   Container,
   ContainerInspection,
+  DefaultTokenProvider,
   DelayedToken,
   DependencySpec,
   FactoryProvider,
+  InferToken,
+  InferTokens,
   InjectionDescriptor,
   InstanceDecoratorMeta,
   InstanceVisitor,
@@ -99,6 +102,7 @@ export type {
   ServiceOptions,
   ShutdownOptions,
   StaticInjectableConstructor,
+  SymbolToken,
   Token,
   TokenCarrier,
   TokenInput,
@@ -228,6 +232,7 @@ export type {
 
 export type {
   ScopedGrant,
+  ScopedGrantInput,
   ScopeNode,
   Tenant,
   TenantScopePath,

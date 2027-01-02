@@ -5,6 +5,7 @@ import {
   ModuleVisibilityError,
   formatToken,
 } from './errors.js';
+import { isOnInit } from './lifecycle.js';
 import {
   isDelayedToken,
   normalizeDependencySpec,
@@ -24,6 +25,7 @@ export interface ProviderRecord {
   readonly token: Token;
   readonly provider: Provider;
   readonly declaredScope: Scope;
+  readonly lazy?: boolean;
 }
 
 export interface AnalyzedDependencyGraph {
@@ -33,6 +35,7 @@ export interface AnalyzedDependencyGraph {
   readonly delayedTargets: ReadonlySet<Token>;
   readonly effectiveScopes: ReadonlyMap<Token, Scope>;
   readonly usesRequestScope: ReadonlyMap<Token, boolean>;
+  readonly lazySingletons: ReadonlySet<Token>;
 }
 
 export function validateProvider(token: Token, provider: unknown): void {
@@ -70,9 +73,16 @@ export function getProviderDependencies(record: ProviderRecord): readonly Inject
   return [];
 }
 
+export interface ModuleVisibilityValidationOptions {
+  readonly overrideTokens?: readonly Token[];
+  readonly appPipelineConsumers?: readonly Token[];
+  readonly defaultProviderTokens?: ReadonlySet<Token>;
+}
+
 export function validateModuleVisibility(
   modules: readonly ModuleVisibilityNode[],
   records: ReadonlyMap<Token, ProviderRecord>,
+  options?: ModuleVisibilityValidationOptions,
 ): void {
   const allModules = new Set<ModuleVisibilityNode>();
   const visit = (mod: ModuleVisibilityNode): void => {
@@ -83,18 +93,40 @@ export function validateModuleVisibility(
         visit(imp);
       }
     }
+    if (mod.exportedModules) {
+      for (const expMod of mod.exportedModules) {
+        visit(expMod);
+      }
+    }
   };
   for (const mod of modules) {
     visit(mod);
   }
 
+  const overrideSet = new Set<Token>(options?.overrideTokens ?? []);
   const tokenOwners = new Map<Token, Set<string>>();
   const exportedByModule = new Map<string, Set<Token>>();
 
+  const collectTransitiveExports = (
+    mod: ModuleVisibilityNode,
+    seen = new Set<ModuleVisibilityNode>(),
+  ): Set<Token> => {
+    const out = new Set<Token>(mod.exports ?? []);
+    if (seen.has(mod)) return out;
+    seen.add(mod);
+    for (const expMod of mod.exportedModules ?? []) {
+      for (const tok of collectTransitiveExports(expMod, seen)) {
+        out.add(tok);
+      }
+    }
+    return out;
+  };
+
   for (const mod of allModules) {
-    exportedByModule.set(mod.name, new Set<Token>(mod.exports ?? []));
+    exportedByModule.set(mod.name, collectTransitiveExports(mod));
     const ownedTokens = [...(mod.providers ?? []), ...(mod.controllers ?? [])];
     for (const token of ownedTokens) {
+      if (overrideSet.has(token)) continue;
       let owners = tokenOwners.get(token);
       if (!owners) {
         owners = new Set();
@@ -122,21 +154,51 @@ export function validateModuleVisibility(
   };
 
   const globalVisible = new Set<Token>();
-  for (const mod of allModules) {
-    if (!mod.global) continue;
-    const modLocalVisible = new Set<Token>();
+  const globalModules = Array.from(allModules).filter((m) => m.global);
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const mod of globalModules) {
+      const modLocalVisible = new Set<Token>(globalVisible);
+      for (const t of mod.providers ?? []) modLocalVisible.add(t);
+      for (const t of mod.controllers ?? []) modLocalVisible.add(t);
+      for (const imp of mod.imports ?? []) {
+        for (const exp of exportedByModule.get(imp.name) ?? []) {
+          modLocalVisible.add(exp);
+        }
+      }
+      for (const expToken of exportedByModule.get(mod.name) ?? []) {
+        if (!globalVisible.has(expToken) && modLocalVisible.has(expToken)) {
+          globalVisible.add(expToken);
+          progressed = true;
+        }
+      }
+    }
+  }
+  for (const mod of globalModules) {
+    const modLocalVisible = new Set<Token>(globalVisible);
     for (const t of mod.providers ?? []) modLocalVisible.add(t);
     for (const t of mod.controllers ?? []) modLocalVisible.add(t);
     const modImportedNames = new Set<string>();
     for (const imp of mod.imports ?? []) {
       modImportedNames.add(imp.name);
-      for (const exp of imp.exports ?? []) {
+      for (const exp of exportedByModule.get(imp.name) ?? []) {
         modLocalVisible.add(exp);
       }
     }
     for (const expToken of mod.exports ?? []) {
       assertVisible(mod.name, expToken, expToken, modLocalVisible, modImportedNames);
-      globalVisible.add(expToken);
+    }
+  }
+
+  const rootVisible = new Set<Token>(globalVisible);
+  for (const rootMod of modules) {
+    for (const t of rootMod.providers ?? []) rootVisible.add(t);
+    for (const t of rootMod.controllers ?? []) rootVisible.add(t);
+    for (const imp of rootMod.imports ?? []) {
+      for (const exp of exportedByModule.get(imp.name) ?? []) {
+        rootVisible.add(exp);
+      }
     }
   }
 
@@ -148,17 +210,24 @@ export function validateModuleVisibility(
     const importedNames = new Set<string>();
     for (const imp of mod.imports ?? []) {
       importedNames.add(imp.name);
-      for (const exp of imp.exports ?? []) {
+      for (const exp of exportedByModule.get(imp.name) ?? []) {
         visible.add(exp);
       }
     }
 
-    // Prevent smuggling private tokens from another module via re-export.
     for (const expToken of mod.exports ?? []) {
       assertVisible(mod.name, expToken, expToken, visible, importedNames);
     }
 
-    const consumers = [...(mod.providers ?? []), ...(mod.controllers ?? [])];
+    for (const pipelineToken of mod.pipelineConsumers ?? []) {
+      assertVisible(mod.name, pipelineToken, pipelineToken, visible, importedNames);
+    }
+
+    const consumers = [
+      ...(mod.providers ?? []),
+      ...(mod.controllers ?? []),
+      ...(mod.pipelineConsumers ?? []),
+    ];
     for (const consumerToken of consumers) {
       const record = records.get(consumerToken);
       if (!record) continue;
@@ -170,11 +239,43 @@ export function validateModuleVisibility(
       }
     }
   }
+
+  const rootImportedNames = new Set<string>();
+  for (const rootMod of modules) {
+    for (const imp of rootMod.imports ?? []) {
+      rootImportedNames.add(imp.name);
+    }
+  }
+  const rootLabel = modules[0]?.name ?? '<App>';
+  for (const consumerToken of options?.appPipelineConsumers ?? []) {
+    assertVisible(rootLabel, consumerToken, consumerToken, rootVisible, rootImportedNames);
+    const record = records.get(consumerToken);
+    if (!record) continue;
+    for (const dep of getProviderDependencies(record)) {
+      const rawToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+      if (rawToken === CONTAINER) continue;
+      assertVisible(rootLabel, consumerToken, rawToken, rootVisible, rootImportedNames);
+    }
+  }
+
+  if (options?.defaultProviderTokens && options.defaultProviderTokens.size > 0) {
+    const emptyImports = new Set<string>();
+    for (const defTok of options.defaultProviderTokens) {
+      const record = records.get(defTok);
+      if (!record) continue;
+      for (const dep of getProviderDependencies(record)) {
+        const rawToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+        if (rawToken === CONTAINER) continue;
+        assertVisible('<DefaultTokenProvider>', defTok, rawToken, globalVisible, emptyImports);
+      }
+    }
+  }
 }
 
 export function analyzeDependencyGraph(
   records: ReadonlyMap<Token, ProviderRecord>,
   strictScopes: 'bubble' | 'error' = 'bubble',
+  lazySingletonsMode = false,
 ): AnalyzedDependencyGraph {
   const state = new Map<Token, 0 | 1 | 2>();
   const activeChain: Token[] = [];
@@ -272,6 +373,65 @@ export function analyzeDependencyGraph(
     }
   }
 
+  const lazySingletons = new Set<Token>();
+  const explicitLazyQueue: Token[] = [];
+  for (const [token, record] of records) {
+    if (effectiveScopes.get(token) !== 'singleton') continue;
+    if (record.lazy === true) {
+      lazySingletons.add(token);
+      explicitLazyQueue.push(token);
+    }
+  }
+  for (const targetToken of explicitLazyQueue) {
+    const parents = dependents.get(targetToken);
+    if (parents === undefined) continue;
+    for (const parent of parents) {
+      if (effectiveScopes.get(parent) !== 'singleton' || lazySingletons.has(parent)) continue;
+      lazySingletons.add(parent);
+      explicitLazyQueue.push(parent);
+    }
+  }
+
+  if (lazySingletonsMode) {
+    const eagerRequired = new Set<Token>();
+    const eagerQueue: Token[] = [];
+    for (const [token, record] of records) {
+      if (effectiveScopes.get(token) !== 'singleton' || lazySingletons.has(token)) continue;
+      const isClassInit = 'useClass' in record.provider && isOnInit(record.provider.useClass.prototype);
+      const isAsyncFact =
+        'useFactory' in record.provider &&
+        (record.provider.useFactory as { constructor?: { name?: string } }).constructor?.name ===
+          'AsyncFunction';
+      if (isClassInit || isAsyncFact) {
+        eagerRequired.add(token);
+        eagerQueue.push(token);
+      }
+    }
+    for (const token of eagerQueue) {
+      const deps = depsByToken.get(token);
+      if (deps === undefined) continue;
+      for (const dep of deps) {
+        const targetToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+        if (
+          targetToken === CONTAINER ||
+          effectiveScopes.get(targetToken) !== 'singleton' ||
+          eagerRequired.has(targetToken) ||
+          lazySingletons.has(targetToken)
+        ) {
+          continue;
+        }
+        eagerRequired.add(targetToken);
+        eagerQueue.push(targetToken);
+      }
+    }
+    for (const token of records.keys()) {
+      if (effectiveScopes.get(token) !== 'singleton') continue;
+      if (!eagerRequired.has(token) && !lazySingletons.has(token)) {
+        lazySingletons.add(token);
+      }
+    }
+  }
+
   return {
     records,
     topoOrder,
@@ -279,5 +439,6 @@ export function analyzeDependencyGraph(
     delayedTargets,
     effectiveScopes,
     usesRequestScope,
+    lazySingletons,
   };
 }

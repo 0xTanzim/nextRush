@@ -21,6 +21,7 @@ export function buildContainerInspection(
   requestSlotCount: number,
   hasLifecycleHooks: boolean,
   hasRequestDisposers: boolean,
+  lazySingletons?: ReadonlySet<Token>,
 ): ContainerInspection {
   const providers: ProviderInspection[] = [];
   for (const token of topoOrder) {
@@ -28,6 +29,7 @@ export function buildContainerInspection(
     if (!record) continue;
     const declaredScope = record.declaredScope;
     const effectiveScope = effectiveScopes.get(token) ?? declaredScope;
+    const isLazy = lazySingletons?.has(token) === true;
     const bubbled = declaredScope === 'singleton' && effectiveScope === 'request';
     const deps = depsByToken.get(token) ?? [];
     const depLabels: string[] = [];
@@ -40,14 +42,17 @@ export function buildContainerInspection(
       }
     }
     const singletonInst = singletons.get(token);
+    const proto: unknown = 'useClass' in record.provider ? record.provider.useClass.prototype : undefined;
     const hasInit = singletonInst !== undefined && isOnInit(singletonInst);
-    const hasShutdown = singletonInst !== undefined && isOnShutdown(singletonInst);
+    const hasShutdown =
+      singletonInst !== undefined ? isOnShutdown(singletonInst) : isLazy && isOnShutdown(proto);
     const hasRequestEnd = isTokenPotentiallyDisposable(record);
     providers.push(
       Object.freeze({
         token: formatToken(token),
         declaredScope,
         effectiveScope,
+        ...(isLazy ? { lazy: true } : {}),
         bubbled,
         ...(bubbledFrom !== undefined ? { bubbledFrom } : {}),
         dependencies: Object.freeze(depLabels),

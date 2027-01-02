@@ -77,8 +77,20 @@ export const TENANT_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
 export const TENANCY_STAGE_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.tenancy.stage'
 );
+export const TENANCY_ROUTE_MODE_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.tenancy.routeMode'
+);
 export const GUARD_DENY_STATUS_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.guard.denyStatus'
+);
+export const GUARD_SKIP_ON_PUBLIC_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.guard.skipOnPublic'
+);
+export const GUARD_SKIP_ON_OPTIONAL_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.guard.skipOnOptional'
+);
+export const AUTH_PARAM_REQUIRED_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
+  'nextrush.auth.paramRequired'
 );
 export const WEBHOOK_CONTEXT_KEY: unique symbol = /* @__PURE__ */ Symbol.for(
   'nextrush.auth.webhookContext'
