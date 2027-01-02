@@ -1,0 +1,64 @@
+---
+title: Roadmap
+description: "NextRush v5.0.0 release summary, planned v5.0.x hardening fixes, v5.x packages (@nextrush/resilience, gRPC), and v6 compiler exploration."
+keywords: [roadmap, v5, v6, resilience, grpc, nextrush]
+---
+
+<DocHero eyebrow="NextRush roadmap">
+
+NextRush v5.0.0 is stable on npm (`51` published packages). This page tracks what shipped in v5.0.0, what is planned for v5.0.x and v5.x, and what is being explored for v6.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>v5.0.0 stable</DocHeroPill>
+  <DocHeroPill>v5.0.x fixes</DocHeroPill>
+  <DocHeroPill>v5.x packages</DocHeroPill>
+  <DocHeroPill>v6 exploration</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Released: v5.0.0
+
+All 51 publishable packages are live on npm under `@latest`. See the [v5.0.0 release notes](https://github.com/0xTanzim/nextRush/releases/tag/v5.0.0) and the [launch blog](/blog/nextrush-5-0-release).
+
+<CheckListCard tone="ok" pill="Shipped in v5.0.0">
+  <CheckItem tone="ok">`CompiledAppIR` v2 with 12 boot invariants (`IR-INV-01..12`) and 3 execution tiers (`route-first-lean`, `tier1-direct`, `tier1-onion`)</CheckItem>
+  <CheckItem tone="ok">Two tracks on one core: Functional (`nextrush`) and zero-`reflect-metadata` Class/DI (`nextrush/class`) with boot-enforced module visibility</CheckItem>
+  <CheckItem tone="ok">First-class SaaS packages: `@nextrush/tenancy`, `@nextrush/auth`, `@nextrush/config`, `@nextrush/schedule`, and `@nextrush/observe`</CheckItem>
+  <CheckItem tone="ok">AX-first CLI (`nextrush/ax`) with zero-port IR capture, security matrix, doctor profiles, and 19 JSON schemas</CheckItem>
+  <CheckItem tone="ok">Interactive documentation, browser playground sandbox, and verified two-machine benchmark suites across Node 24+ and Bun</CheckItem>
+</CheckListCard>
+
+## Planned: v5.0.x (hardening & contract parity)
+
+Small, focused fixes tracked as open issues:
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Error envelope parity (issue 177)" tone="warn" badge="v5.0.x">
+    Default `405 Method Not Allowed` with `Allow` and `Accept-Query` shipped in v5.0.0. Next step: make router `404`, validation, body-parser, and `500` responses emit the exact same `nextrush.error.v1` envelope with `schema` and `code`.
+  </ConceptCard>
+  <ConceptCard title="Cloudflare proxy hardening (issue 110)" tone="ok" badge="Fixed">
+    Under numeric `trust` with `cloudflare: true` and a non-empty `directIp`, `resolveClientIp()` now walks `x-forwarded-for` hop counts before consulting `cf-connecting-ip`. Explicit CIDR peer allowlists and socketless edge runtimes (`directIp === ''`) still give `cf-connecting-ip` precedence.
+  </ConceptCard>
+</ConceptCards>
+
+## Roadmap: v5.x (new packages)
+
+<ConceptCards cols={2}>
+  <ConceptCard title="@nextrush/resilience (issue 180)" tone="fn" badge="Planned">
+    Runtime-independent outbound resilience primitives: retry with jittered backoff, circuit breaker, timeout, and bulkhead guards designed to compose cleanly with `@nextrush/errors` and telemetry.
+  </ConceptCard>
+  <ConceptCard title="gRPC wrapper package (issue 53)" tone="cls" badge="Planned">
+    Thin wrapper package adding gRPC service registration and lifecycle integration without pulling protobuf or gRPC dependencies into the portable core.
+  </ConceptCard>
+</ConceptCards>
+
+## Exploring: v6
+
+- **Deeper AOT IR optimization passes:** specialized route lowering and static JSON serialization hooks built on top of `CompiledAppIR`.
+- **Extended multi-tenant workflow primitives:** building on `@nextrush/tenancy` and `@nextrush/schedule`.
+- **Richer automated AX verification:** tighter CI checks for generated skills, error catalogs, and agent specs.
+
+## Contributing
+
+Pick any open issue on [GitHub Issues](https://github.com/0xTanzim/nextRush/issues) or read [Contributing](/docs/community/contributing) before opening a PR.

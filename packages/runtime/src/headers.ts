@@ -205,9 +205,11 @@ export interface ClientIpOptions {
  * allocation, byte-identical to today. Otherwise the chain is walked from
  * the right under the configured trust (hop count or CIDR peer list), never
  * trusting the leftmost (client-authored) entry outright — the vulnerability
- * this policy exists to close (SEC-01). `cf-connecting-ip` is still
- * consulted first when `cloudflare` is set, but only once the peer/hop trust
- * above has already been satisfied for the rest of the chain.
+ * this policy exists to close (SEC-01). When `cloudflare` is set,
+ * `cf-connecting-ip` is consulted first for explicit CIDR allowlists or
+ * socketless runtimes (`directIp === ''`); with numeric `trust`, a non-empty
+ * `directIp`, and a non-empty `x-forwarded-for`, hop-count walking runs first
+ * so callers cannot spoof `cf-connecting-ip` ahead of hop validation.
  *
  * Centralizing this here means Node, Bun, Deno, and Edge resolve `ctx.ip`
  * identically for a given header set and trust configuration.
@@ -224,15 +226,22 @@ export function resolveClientIp(get: HeaderLookup, options: ClientIpOptions): st
   const peerTrusted = typeof trust === 'number' || isTrustedPeer(peerIp, trust);
   if (!peerTrusted) return directIp;
 
-  if (cloudflare) {
-    const cf = isValidClientIp(get('cf-connecting-ip'));
-    if (cf) return cf;
-  }
-
   const forwarded = get('x-forwarded-for');
 
   if (typeof trust === 'number') {
+    if (forwarded && directIp !== '') {
+      return resolveByHopCount(forwarded, trust) ?? directIp;
+    }
+    if (cloudflare) {
+      const cf = isValidClientIp(get('cf-connecting-ip'));
+      if (cf) return cf;
+    }
     return (forwarded ? resolveByHopCount(forwarded, trust) : undefined) ?? directIp;
+  }
+
+  if (cloudflare) {
+    const cf = isValidClientIp(get('cf-connecting-ip'));
+    if (cf) return cf;
   }
 
   if (forwarded) {
