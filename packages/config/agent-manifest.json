@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/config",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Vendor-agnostic, layered, secret-safe, multi-runtime configuration for NextRush",
   "source": "packages/config",
   "entrypoints": [

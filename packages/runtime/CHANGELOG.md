@@ -1,5 +1,13 @@
 # @nextrush/runtime
 
+## 5.0.1
+
+### Patch Changes
+
+- [#195](https://github.com/0xTanzim/nextRush/pull/195) [`fddca35`](https://github.com/0xTanzim/nextRush/commit/fddca352c94d8f05dd0b7332f67a81c5b69a73d9) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Walk `x-forwarded-for` hop count before consulting `cf-connecting-ip` when `trust` is numeric and `cloudflare: true` is enabled, while keeping `cf-connecting-ip` precedence for explicit CIDR peer allowlists and `x-forwarded-for`-absent edge requests. Closes [#110](https://github.com/0xTanzim/nextrush/issues/110).
+- Updated dependencies [[`1299a24`](https://github.com/0xTanzim/nextRush/commit/1299a249c9c882727da5d5531dd5985f735f274a)]:
+  - @nextrush/stage-meta@1.1.0
+
 ## 5.0.0
 
 ### Minor Changes

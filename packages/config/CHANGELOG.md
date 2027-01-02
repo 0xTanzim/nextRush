@@ -1,5 +1,16 @@
 # @nextrush/config
 
+## 0.1.1
+
+### Patch Changes
+
+- [#196](https://github.com/0xTanzim/nextRush/pull/196) [`7393d87`](https://github.com/0xTanzim/nextRush/commit/7393d876bd8767ac615c0e4d3bbed440b23b8aa0) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Harden `@nextrush/config` redaction and file loading (red-team & Grok audit fixes):
+  
+  - Redact non-plain config objects safely without leaking secret values or throwing.
+  - Refuse symlinked config files via `O_NOFOLLOW` when reading from disk.
+- Updated dependencies [[`1299a24`](https://github.com/0xTanzim/nextRush/commit/1299a249c9c882727da5d5531dd5985f735f274a)]:
+  - @nextrush/stage-meta@1.1.0
+
 ## 0.1.0
 
 ### Patch Changes

@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/runtime",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "description": "Runtime detection and cross-runtime abstractions for NextRush",
   "source": "packages/runtime",
   "entrypoints": [
